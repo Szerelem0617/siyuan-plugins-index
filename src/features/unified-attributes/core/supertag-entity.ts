@@ -102,11 +102,14 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
     const records: SupertagDbRecord[] = [];
     const SYSTEM_EXCLUDED = SYSTEM_EXCLUDED_SUPERTAGS;
     
-    // 1. 优先尝试从内存 SQLite 系统表 "supertag-db" (开箱即用，SQL 为单一真理源) 查询
+    // 1. 优先从 SQLite 核心系统表 "supertag-db" (SQL-First 单一真理源) 查询
     try {
+        const { initSystemTables } = await import("../../command/indexos/command-sqlite");
+        await initSystemTables();
+
+        const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
         const { db } = await getSqliteEngine();
 
-        // 1.1 核心系统表 "supertag-db"
         const sysCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='supertag-db';`);
         if (sysCheck.length > 0 && sysCheck[0].values.length > 0) {
             const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av" FROM "supertag-db";`);
@@ -126,119 +129,11 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
                 }
             }
         }
+    } catch (e) {
+        console.warn("[SupertagEntity] Failed to read supertag-db from SQLite:", e);
+    }
 
-        // 1.2 兼容历史思源物理表 av_${typeAvId}
-        const { getTypeAvId } = await import("../../command/registration");
-        const typeAvId = getTypeAvId();
-
-        if (typeAvId) {
-            const typeTableName = `av_${typeAvId.replace(/[^a-zA-Z0-9]/g, "_")}`;
-            const check = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${typeTableName}';`);
-            if (check.length > 0 && check[0].values.length > 0) {
-                const schemaRows = db.exec(`SELECT col_name, key_name, key_type FROM _av_schema WHERE av_id = ?;`, [typeAvId]);
-                let primaryKeyCol = "supertag";
-                let manualCol: string | null = null;
-                let autoCol: string | null = null;
-                let relatedAvCol: string | null = null;
-
-                if (schemaRows.length > 0 && schemaRows[0].values.length > 0) {
-                    for (const s of schemaRows[0].values) {
-                        const colName = String(s[0]);
-                        const keyName = String(s[1] || "").toLowerCase();
-                        const keyType = String(s[2] || "").toLowerCase();
-
-                        if (keyType === "block") {
-                            primaryKeyCol = colName;
-                        } else if (keyName === "manual" || keyName.includes("manual") || keyName.includes("icon menu")) {
-                            manualCol = colName;
-                        } else if (keyName === "auto" || keyName.includes("auto") || keyName.includes("conditional")) {
-                            autoCol = colName;
-                        } else if (keyName === "related av" || keyName === "related_av" || keyName.includes("related")) {
-                            relatedAvCol = colName;
-                        }
-                    }
-                } else {
-                    const pragma = db.exec(`PRAGMA table_info("${typeTableName}");`);
-                    const cols = pragma[0].values.map((v: any) => String(v[1]));
-                    primaryKeyCol = cols.find(c => c.toLowerCase() === "主键" || c.toLowerCase() === "supertag") || (cols[2] || cols[0]);
-                    manualCol = cols.find(c => c.toLowerCase().includes("manual")) || null;
-                    autoCol = cols.find(c => c.toLowerCase().includes("auto") || c.toLowerCase().includes("conditional")) || null;
-                    relatedAvCol = cols.find(c => c.toLowerCase().includes("related")) || null;
-                }
-
-                let sql = `SELECT rowID, "${primaryKeyCol}"`;
-                sql += manualCol ? `, "${manualCol}"` : `, ''`;
-                sql += autoCol ? `, "${autoCol}"` : `, ''`;
-                sql += relatedAvCol ? `, "${relatedAvCol}"` : `, ''`;
-                sql += ` FROM "${typeTableName}";`;
-
-                const rows = db.exec(sql);
-                if (rows.length > 0 && rows[0].values.length > 0) {
-                    for (const r of rows[0].values) {
-                        const rowId = String(r[0] || "");
-                        const typeTag = String(r[1] || "").replace(/^#+/, "").trim().toLowerCase();
-                        const manual = String(r[2] || "").trim();
-                        const auto = String(r[3] || "").trim();
-                        const relatedAv = String(r[4] || "").trim();
-                        if (typeTag && !isIdLike(typeTag) && !SYSTEM_EXCLUDED.has(typeTag)) {
-                            records.push({ rowId, typeTag, manual, auto, relatedAv });
-                        }
-                    }
-                    if (records.length > 0) {
-                        return records;
-                    }
-                }
-            }
-        }
-    } catch (_) {}
-
-    // 2. 如果 SQLite 未就绪，尝试从 SiYuan 原生 AV 读取 "supertag-db" (已实例化状态)
-    try {
-        const typeAttrSql = `SELECT block_id FROM attributes WHERE name = 'custom-index-supertag-db' LIMIT 1`;
-        const typeAttrs = await post("/api/query/sql", { stmt: typeAttrSql });
-        if (typeAttrs && typeAttrs.length > 0) {
-            const blockId = typeAttrs[0].block_id;
-            const domRes = await post("/api/block/getBlockDOM", { id: blockId });
-            const html = domRes?.data?.dom || domRes?.dom || "";
-            const match = html.match(/data-av-id="([^"]+)"/);
-            const avId = match ? match[1] : blockId;
-                if (avId) {
-                    const renderRes = await post("/api/av/renderAttributeView", { id: avId });
-                    const view = renderRes?.view || renderRes;
-                    const rows: any[] = view?.rows || [];
-                    const columns: any[] = view?.columns || [];
-                    const manualIdx = columns.findIndex((c: any) => c.name?.toLowerCase() === "manual");
-                    const autoIdx = columns.findIndex((c: any) => c.name?.toLowerCase() === "auto" || c.name?.toLowerCase() === "conditional");
-                    const relAvIdx = columns.findIndex((c: any) => c.name?.toLowerCase() === "related av" || c.name?.toLowerCase() === "related_av");
-                    for (const row of rows) {
-                        const rowId = row.id || "";
-                        const typeTagRaw = row.cells?.[0]?.value?.text?.content || row.cells?.[0]?.value?.block?.content || "";
-                        const cleanTag = typeTagRaw.replace(/^#+/, "").trim().toLowerCase();
-                        let manual = "";
-                        let auto = "";
-                        let relatedAv = "";
-                        if (manualIdx >= 0 && row.cells?.[manualIdx]) {
-                            manual = row.cells[manualIdx]?.value?.text?.content || "";
-                        }
-                        if (autoIdx >= 0 && row.cells?.[autoIdx]) {
-                            auto = row.cells[autoIdx]?.value?.text?.content || "";
-                        }
-                        if (relAvIdx >= 0 && row.cells?.[relAvIdx]) {
-                            const val = row.cells[relAvIdx]?.value;
-                            relatedAv = val?.text?.content || val?.block?.id || "";
-                        }
-                        if (cleanTag && !isIdLike(cleanTag) && !SYSTEM_EXCLUDED.has(cleanTag)) {
-                            records.push({ rowId, typeTag: cleanTag, manual, auto, relatedAv });
-                        }
-                    }
-                    if (records.length > 0) {
-                        return records;
-                    }
-                }
-            }
-    } catch (_) {}
-
-    // 3. 未实例化状态：读取 seed-data.ts TS 常量种子 (单一真理源)
+    // 2. 初始预设状态：读取 seed-data.ts TS 常量种子 (单一真理源)
     const seedRows = getSeedSupertagRows();
     for (const seed of seedRows) {
         records.push({

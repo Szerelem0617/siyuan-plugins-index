@@ -1,13 +1,9 @@
 import { Dialog, showMessage } from "siyuan";
 import { getCommandAvId, getTypeAvId, COMMAND_BINDINGS } from "../registration";
-import { encodeBtnHref } from "../global-registration/inline-button";
 import { commandRegistry } from "../registry/command-registry";
-import { updateCellValue } from "../../av/attribute-view/special/special-handlers";
-import { getSqliteEngine, executeWritableSql } from "../../sqlite/sqlite-manager";
-import { post } from "../../../shared/api-client/request";
-import { getInputColKeyId, getOutputColKeyId } from "./query-helper";
+import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import RegistryCommandSelectorDialog from "./dialogs/RegistryCommandSelectorDialog.svelte";
-import { readCompositeRow, openCompositeEditorForRow, openCompositeEditor } from "../composite/manager";
+import { openCompositeEditor } from "../composite/manager";
 import GlobalBackgroundEngineDialog from "./dialogs/GlobalBackgroundEngineDialog.svelte";
 
 /** 检测当前 command-db 视图是否处于“复合命令”View 切页 */
@@ -232,22 +228,6 @@ async function insertCommandIntoAv(avId: string, cmd: any) {
         const { saveMetaToStorage } = await import("../indexos/command-sqlite");
         await saveMetaToStorage();
 
-        // 3. 兼容模式：若存在物理 AV，同步向物理表写入
-        if (avId) {
-            try {
-                const schemaCols = db.exec(`SELECT col_name, key_name FROM _av_schema WHERE av_id = ? AND key_type = 'block'`, [avId]);
-                let pkColName = "主键";
-                if (schemaCols.length > 0 && schemaCols[0].values.length > 0) {
-                    pkColName = String(schemaCols[0].values[0][1] || "主键");
-                }
-                const tableName = `av_${avId.replace(/[^a-zA-Z0-9]/g, "_")}`;
-                const insertSql = `INSERT INTO ${tableName} ("${pkColName}", "Command ID", "Input", "Output") VALUES ('${finalName}', '${finalId}', '${inputVal}', '${outputVal}')`;
-                await executeWritableSql(insertSql);
-            } catch (avErr) {
-                console.warn("[insertCommandIntoAv] Optional AV sync skipped:", avErr);
-            }
-        }
-
         const { refreshSupertagRegistry } = await import("../utils/sync-service");
         await refreshSupertagRegistry();
         showMessage(`✓ 已成功添加命令: ${finalName}`);
@@ -266,7 +246,6 @@ export async function openConfigForCommand(cmdDef: any, cleanLabel: string) {
 
     try {
         const { db } = await getSqliteEngine();
-        const commandAvId = getCommandAvId();
 
         // 1. 优先从 SQLite 内存 command-db 表匹配行
         let cmdRowId = "";
@@ -337,20 +316,6 @@ export async function openConfigForCommand(cmdDef: any, cleanLabel: string) {
                         await saveMetaToStorage();
                     } catch (sqlErr) {
                         console.error("[openConfigForCommand] SQLite update error:", sqlErr);
-                    }
-
-                    // 2. 兼容模式：若存在物理 AV，同步更新物理表单元格
-                    if (commandAvId) {
-                        try {
-                            const inputColKeyId = await getInputColKeyId(commandAvId);
-                            const outputColKeyId = await getOutputColKeyId(commandAvId);
-                            if (inputColKeyId) {
-                                await updateCellValue(null, commandAvId, cmdRowId, inputColKeyId, inputJson);
-                            }
-                            if (outputColKeyId && Object.keys(updatedOutput).length > 0) {
-                                await updateCellValue(null, commandAvId, cmdRowId, outputColKeyId, outputJson);
-                            }
-                        } catch (_) {}
                     }
 
                     const { refreshSupertagRegistry } = await import("../utils/sync-service");
