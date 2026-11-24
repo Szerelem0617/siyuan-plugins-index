@@ -522,10 +522,12 @@ export class SupertagMonitor {
 
             const segments = path.split("/").filter(Boolean);
             const filename = segments.slice(-1)[0] || "";
-            const docId = data.id || filename.replace(/\.sy$/i, "");
-            const parentId = segments.slice(-2, -1)[0] || "";
+            const docId = data.id || data.rootID || filename.replace(/\.sy$/i, "");
+            const parentId = data.parentID || segments.slice(-2, -1)[0] || "";
 
             if (!docId) return;
+
+            console.log("[SupertagListener] 监听到文档生成事件:", { docId, parentId, path });
 
             // 构造完整的文档级别目标元数据 (零网络查询，100% 准确)
             const docTargetInfo: TargetBlockInfo = {
@@ -548,7 +550,7 @@ export class SupertagMonitor {
             };
 
             // ⚡ 派发 block_created 事件：
-            // 若 parentId (父文档) 挂载了超级标签且配置了 [Scope: inner_blocks, Filter: doc] (或 all)，
+            // 若 parentId (父文档) 挂载了超级标签且配置了 [Scope: children / full_scope, Filter: doc] (或 all)，
             // 父文档将作为宿主捕获该事件，对新建的子文档自动执行绑定动作
             await dispatchScopeEvents(docId, "block_created", docTargetInfo);
         } catch (err) {

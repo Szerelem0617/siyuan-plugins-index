@@ -25,8 +25,8 @@ export async function triggerConditionalCommands(
         const hostId = extraContext?.hostBlockId || blockId;
         const targetId = extraContext?.targetBlockId || blockId;
 
-        // 🛡️ 底层执行防护：若规则明确声明为非 self 级联作用域 (如 inner_blocks / current_doc)，宿主自身绝不能作为执行目标
-        const isCascadeScope = /Scope:\s*(inner_blocks|current_doc)/i.test(conditionalVal);
+        // 🛡️ 底层执行防护：若规则明确声明为非 self 级联作用域 (如 children / full_scope / inner_blocks / current_doc)，宿主自身绝不能作为执行目标
+        const isCascadeScope = /Scope:\s*(inner_blocks|children|current_doc|full_scope)/i.test(conditionalVal);
         if (isCascadeScope && hostId === targetId) {
             return;
         }

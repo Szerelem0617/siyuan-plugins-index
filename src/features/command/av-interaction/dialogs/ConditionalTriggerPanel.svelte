@@ -26,9 +26,9 @@
     ];
 
     const SCOPE_OPTIONS = [
-        { id: "self", label: "仅自身 (Self)", desc: "仅当打上此标签的实体自身变动时触发 (默认)" },
-        { id: "inner_blocks", label: "内部子级 (Inner Blocks / Sub-docs)", desc: "当前实体内部直接子块或其下直接创建的子文档变动时触发" },
-        { id: "current_doc", label: "所在当前文档 (Current Doc)", desc: "同一文档内任意匹配块变动时触发 (角色/挂件环境感知)" }
+        { id: "self", label: "仅自身 (Self)", desc: "仅当打上此标签的实体自身（块或页面）变动时触发 (默认)" },
+        { id: "children", label: "同维子级 (Children)", desc: "同维度向下派生：块对应子块（如列表缩进项）；页面对应子文档（页面正文输入不触发）" },
+        { id: "full_scope", label: "全域空间 (Full Scope)", desc: "广域联动：挂在页面上监听正文变动与子页面创建；挂在块上监听所在页面全域变动" }
     ];
 
     const FILTER_OPTIONS = [
@@ -59,6 +59,10 @@
         eventCommandsMap = { ...parsed.eventCommandsMap };
         if (parsed.eventConfigsMap) {
             eventConfigsMap = { ...parsed.eventConfigsMap };
+            for (const [k, v] of Object.entries(eventConfigsMap)) {
+                if (v.scope === "inner_blocks") v.scope = "children";
+                if (v.scope === "current_doc") v.scope = "full_scope";
+            }
         }
         for (const ev of selectedEvents) {
             if (!eventCommandsMap[ev]) eventCommandsMap[ev] = [];
@@ -284,7 +288,8 @@
 
     <!-- 展开的高级范围与过滤配置面板 -->
     {#if showScopeFilterPanel && (activeEventTab === "block_created" || activeEventTab === "block_content_changed" || activeEventTab === "block_attribute_changed")}
-        {@const curScope = eventConfigsMap[activeEventTab]?.scope || "self"}
+        {@const rawScope = eventConfigsMap[activeEventTab]?.scope || "self"}
+        {@const curScope = (rawScope === "inner_blocks" ? "children" : rawScope === "current_doc" ? "full_scope" : rawScope)}
         {@const curFilter = eventConfigsMap[activeEventTab]?.filter || "all"}
         {@const curCondition = eventConfigsMap[activeEventTab]?.condition || ""}
         <div style="background: var(--indexos-bg-surface); border: 1px solid {isScopeFilterCustomized(activeEventTab) ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">

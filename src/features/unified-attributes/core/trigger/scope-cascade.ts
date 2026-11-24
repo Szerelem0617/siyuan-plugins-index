@@ -53,17 +53,55 @@ export async function dispatchScopeEvents(
                 tags: globalSupertagsCache.get(targetInfo.id) || []
             });
         }
-        if (targetInfo.parent_id && globalSupertagsCache.has(targetInfo.parent_id) && !hostCandidates.some(h => h.id === targetInfo.parent_id)) {
-            hostCandidates.push({
-                id: targetInfo.parent_id,
-                root_id: targetInfo.root_id,
-                parent_id: "",
-                path: targetInfo.path,
-                tags: globalSupertagsCache.get(targetInfo.parent_id) || []
-            });
+
+        // 检索父级宿主 (如父文档/父块)
+        if (targetInfo.parent_id) {
+            if (globalSupertagsCache.has(targetInfo.parent_id)) {
+                if (!hostCandidates.some(h => h.id === targetInfo.parent_id)) {
+                    hostCandidates.push({
+                        id: targetInfo.parent_id,
+                        root_id: targetInfo.parent_id,
+                        parent_id: "",
+                        path: targetInfo.path,
+                        tags: globalSupertagsCache.get(targetInfo.parent_id) || []
+                    });
+                }
+            } else {
+                // 尝试从当前打开的编辑器 DOM 中读取父文档标签
+                const parentTitleEl = document.querySelector(`.protyle-title[data-node-id="${targetInfo.parent_id}"]`);
+                const domParentTags = parentTitleEl ? parseSupertags(parentTitleEl.getAttribute("custom-supertags") || "") : [];
+                if (domParentTags.length > 0) {
+                    hostCandidates.push({
+                        id: targetInfo.parent_id,
+                        root_id: targetInfo.parent_id,
+                        parent_id: "",
+                        path: targetInfo.path,
+                        tags: domParentTags
+                    });
+                    globalSupertagsCache.set(targetInfo.parent_id, domParentTags);
+                } else {
+                    // 通过 API 异步查询父文档的属性
+                    try {
+                        const parentAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.parent_id });
+                        const attrs = parentAttrsRes?.data || parentAttrsRes || {};
+                        const parentTags = parseSupertags(attrs["custom-supertags"] || "");
+                        if (parentTags.length > 0) {
+                            hostCandidates.push({
+                                id: targetInfo.parent_id,
+                                root_id: targetInfo.parent_id,
+                                parent_id: "",
+                                path: targetInfo.path,
+                                tags: parentTags
+                            });
+                            globalSupertagsCache.set(targetInfo.parent_id, parentTags);
+                        }
+                    } catch (_) {}
+                }
+            }
         }
+
+        // 检索文档根宿主 (root_id)
         if (targetInfo.root_id && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
-            // 优先检查全局缓存
             if (globalSupertagsCache.has(targetInfo.root_id)) {
                 hostCandidates.push({
                     id: targetInfo.root_id,
@@ -73,10 +111,9 @@ export async function dispatchScopeEvents(
                     tags: globalSupertagsCache.get(targetInfo.root_id) || []
                 });
             } else {
-                // 尝试从 DOM 标题节点提取 (零网络请求)
-                const titleEl = targetInfo.domEl?.closest(".protyle")?.querySelector(".protyle-title") || document.querySelector(".protyle-title");
-                const rawDocTags = titleEl?.getAttribute("custom-supertags");
-                const domDocTags = rawDocTags ? parseSupertags(rawDocTags) : [];
+                // 严禁写盲目 fallback：仅当标题元素的 data-node-id 与 root_id 完全一致时才采用
+                const titleEl = document.querySelector(`.protyle-title[data-node-id="${targetInfo.root_id}"]`);
+                const domDocTags = titleEl ? parseSupertags(titleEl.getAttribute("custom-supertags") || "") : [];
                 if (domDocTags.length > 0) {
                     hostCandidates.push({
                         id: targetInfo.root_id,
@@ -90,7 +127,8 @@ export async function dispatchScopeEvents(
                     // 后台/API 异步校验当前文档 root_id
                     try {
                         const docAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.root_id });
-                        const docTags = parseSupertags(docAttrsRes?.["custom-supertags"] || "");
+                        const attrs = docAttrsRes?.data || docAttrsRes || {};
+                        const docTags = parseSupertags(attrs["custom-supertags"] || "");
                         if (docTags.length > 0) {
                             hostCandidates.push({
                                 id: targetInfo.root_id,
@@ -144,7 +182,7 @@ export async function dispatchScopeEvents(
             if (!hostCandidates.some(h => h.id === id) && tags && tags.length > 0) {
                 hostCandidates.push({
                     id,
-                    root_id: targetInfo?.root_id || "",
+                    root_id: id,
                     parent_id: "",
                     path: targetInfo?.path || "",
                     tags
@@ -176,13 +214,44 @@ export async function dispatchScopeEvents(
                 if (scope === "self") {
                     scopeMatched = (host.id === targetInfo.id);
                 } else {
-                    // 非 self 作用域下，目标绝不能是宿主块自身或提权至宿主自身
+                    // 排除宿主自身
                     if (host.id === targetInfo.id || host.id === targetInfo.actualTargetId) {
                         scopeMatched = false;
-                    } else if (scope === "current_doc") {
-                        scopeMatched = (host.root_id === targetInfo.root_id || host.id === targetInfo.root_id);
-                    } else if (scope === "inner_blocks") {
-                        scopeMatched = (targetInfo.parent_id === host.id || (host.id === targetInfo.root_id));
+                    } else {
+                        const hostIsDoc = (host.id === host.root_id) 
+                            || (Boolean(host.id) && Boolean(targetInfo.root_id) && host.id === targetInfo.root_id)
+                            || (targetInfo.isDoc && targetInfo.parent_id === host.id)
+                            || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
+
+                        if (scope === "children" || scope === "inner_blocks") {
+                            // 🌱 同维子级 (Children): 严格保持在同一维度内的下级派生
+                            if (hostIsDoc) {
+                                // 宿主是页面 -> 同维子级只能是【子页面/子文档】(正文输入不触发)
+                                scopeMatched = Boolean(targetInfo.isDoc) && (
+                                    targetInfo.parent_id === host.id || 
+                                    (Boolean(targetInfo.path) && targetInfo.path.includes(host.id))
+                                );
+                            } else {
+                                // 宿主是块 -> 同维子级只能是【子块】(非文档)
+                                scopeMatched = !targetInfo.isDoc && (targetInfo.parent_id === host.id);
+                            }
+                        } else if (scope === "full_scope" || scope === "current_doc") {
+                            // 🌐 全域空间 (Full Scope): 广域联动生态
+                            if (hostIsDoc) {
+                                // 宿主是页面 -> 页面正文内容变动 + 下级子页面创建，统统触发
+                                scopeMatched = (
+                                    targetInfo.root_id === host.id ||
+                                    targetInfo.parent_id === host.id ||
+                                    (Boolean(targetInfo.path) && targetInfo.path.includes(host.id))
+                                );
+                            } else {
+                                // 宿主是块 -> 块升维到所在整篇文档空间，同文档内任意内容变动即时感知
+                                scopeMatched = (
+                                    targetInfo.root_id === host.root_id ||
+                                    (Boolean(host.root_id) && targetInfo.id === host.root_id)
+                                );
+                            }
+                        }
                     }
                 }
 
