@@ -12,7 +12,7 @@
  */
 
 import { dispatchScopeEvents } from "./supertag-trigger";
-import { globalSupertagsCache } from "../../command/registration";
+import { SUPERTAG_REGISTRY } from "../../command/registration";
 
 export class ProtyleMutationWatcher {
     private observer: MutationObserver | null = null;
@@ -51,8 +51,8 @@ export class ProtyleMutationWatcher {
     }
 
     private handleMutations(mutations: MutationRecord[]) {
-        // 意图哨兵：若当前全局根本未缓存任何超级标签宿主，直接短路避免无谓遍历
-        if (globalSupertagsCache.size === 0) {
+        // 意图哨兵：若当前系统根本未注册任何超级标签规则，直接短路避免无谓遍历
+        if (SUPERTAG_REGISTRY.length === 0) {
             return;
         }
 

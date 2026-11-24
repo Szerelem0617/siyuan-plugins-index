@@ -116,21 +116,22 @@ export class SupertagRenderer {
      */
     public static async renderDocumentTags(docId: string, editorEl: HTMLElement) {
         try {
-            const titleEl = editorEl.querySelector(".protyle-title");
+            const titleEl = (editorEl?.classList?.contains("protyle-title") 
+                ? editorEl 
+                : editorEl?.querySelector?.(".protyle-title")) as HTMLElement || document.querySelector(".protyle-title") as HTMLElement;
             if (!titleEl) return;
 
-            // Ensure docId matches actual page document node ID
+            // Ensure targetDocId matches actual page document node ID
             const pageDocId = titleEl.getAttribute("data-node-id");
-            if (pageDocId && docId !== pageDocId) {
-                return;
-            }
+            const targetDocId = pageDocId || docId;
+            if (!targetDocId) return;
 
             // Query page attributes
-            const attrsRes = await post("/api/attr/getBlockAttrs", { id: docId });
+            const attrsRes = await post("/api/attr/getBlockAttrs", { id: targetDocId });
             const attrs = attrsRes?.data || attrsRes || {};
             const rawTags = attrs["custom-supertags"];
             const tags = parseSupertags(rawTags);
-            globalSupertagsCache.set(docId, tags);
+            globalSupertagsCache.set(targetDocId, tags);
 
             const taskStatus = attrs["custom-task"] || attrs["custom-index-task"] || attrs["custom-task-status"];
             const isTask = Boolean(taskStatus);
@@ -155,18 +156,18 @@ export class SupertagRenderer {
             container.style.display = "flex";
 
             if (isTask) {
-                const checkboxPill = this.createCheckboxPill(docId, taskStatus, editorEl);
+                const checkboxPill = this.createCheckboxPill(targetDocId, taskStatus, editorEl);
                 container.appendChild(checkboxPill);
             }
 
             tags.forEach(tag => {
                 const pill = this.createTagPill(tag, async () => {
-                    await this.removeTagFromBlock(docId, tag, "doc", editorEl);
+                    await this.removeTagFromBlock(targetDocId, tag, "doc", editorEl);
                 }, false);
                 container.appendChild(pill);
 
                 // 挂载文档级 Supertag 的虚拟按钮
-                this.renderVirtualButtonsForTag(docId, tag, titleEl, editorEl, container);
+                this.renderVirtualButtonsForTag(targetDocId, tag, titleEl, editorEl, container);
             });
         } catch (e) {
             console.error("[SupertagRenderer] Failed to render document tags:", e);

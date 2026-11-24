@@ -50,7 +50,7 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
     if (domEl && domEl.isConnected) {
         const protyleEl = domEl.closest(".protyle");
         const titleEl = protyleEl?.querySelector(".protyle-title");
-        const rootId = titleEl?.getAttribute("data-node-id") || "";
+        const rootId = titleEl?.getAttribute("data-node-id") || (window as any).activeProtyleInstance?.block?.rootID || (window as any).activeProtyleInstance?.block?.id || "";
         const parentEl = domEl.parentElement?.closest("[data-node-id]");
         const parentId = parentEl?.getAttribute("data-node-id") || rootId;
         const ial = domEl.getAttribute("custom-supertags") || "";

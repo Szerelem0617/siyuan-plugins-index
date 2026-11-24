@@ -1,72 +1,100 @@
 import { post } from "../../../shared/api-client/request";
+import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
-import { SUPERTAG_REGISTRY, globalSupertagsCache, isDevInitSysEnabled } from "../../command/registration";
+import { globalSupertagsCache, isDevInitSysEnabled } from "../../command/registration";
 import { SupertagRenderer } from "./SupertagRenderer";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
-import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
+import { getUnifiedSupertagList } from "../core/supertag-entity";
 
-import { findActiveBlock } from "../../command/utils/context-extractor";
+interface DocContext {
+    docId: string;
+    editorContainer: HTMLElement;
+    titleEl: HTMLElement | null;
+}
 
-async function addBlockSupertag(blockId: string, tag: string, blockEl: HTMLElement | null, protyle: any) {
-    (window.siyuan.menus.menu as any)?.remove?.();
-
-    const attrsRes = await post("/api/attr/getBlockAttrs", { id: blockId });
-    const attrs = attrsRes?.data || attrsRes || {};
-    const rawTags = attrs["custom-supertags"];
+function resolveCurrentDocContext(): DocContext | null {
+    const menu = (window as any).siyuan?.menus?.menu;
+    const anchor = (menu?.data || menu?.position?.target) as HTMLElement | null;
+    let editorEl = anchor?.closest(".protyle") as HTMLElement | null;
     
-    const currentCustom = parseSupertags(rawTags);
-    const updatedCustom = Array.from(new Set([...currentCustom, tag]));
-    const updatedCustomJSON = serializeSupertags(updatedCustom);
-
-    if (blockEl) {
-        blockEl.setAttribute("custom-supertags", updatedCustomJSON);
-        SupertagRenderer.renderSingleBlockElement(blockEl);
+    if (!editorEl) {
+        editorEl = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)") as HTMLElement | null
+            || document.querySelector(".protyle:not(.fn__none)") as HTMLElement | null;
     }
 
-    await post("/api/attr/setBlockAttrs", {
-        id: blockId,
-        attrs: {
-            "custom-supertags": updatedCustomJSON
-        }
-    });
-    globalSupertagsCache.set(blockId, updatedCustom);
+    const titleEl = editorEl?.querySelector(".protyle-title") as HTMLElement | null
+        || document.querySelector(".protyle:not(.fn__none) .protyle-title") as HTMLElement | null;
 
-    await supertagMonitor.processNewTag(blockId, tag);
-    if (protyle?.element) {
-        SupertagRenderer.renderBlockTags(protyle.element);
+    const docId = titleEl?.getAttribute("data-node-id") 
+        || (window as any).activeProtyleInstance?.block?.rootID
+        || (window as any).activeProtyleInstance?.block?.id;
+
+    if (!docId) {
+        return null;
+    }
+
+    return {
+        docId,
+        editorContainer: editorEl || document.body,
+        titleEl
+    };
+}
+
+async function toggleDocumentSupertag(docId: string, tag: string, context?: DocContext | null): Promise<boolean> {
+    try {
+        const attrsRes = await post("/api/attr/getBlockAttrs", { id: docId });
+        const attrs = attrsRes?.data || attrsRes || {};
+        const rawTags = attrs["custom-supertags"];
+        const currentCustom = parseSupertags(rawTags);
+        const exists = currentCustom.some(t => t.toLowerCase() === tag.toLowerCase());
+
+        let updatedCustom: string[];
+        if (exists) {
+            updatedCustom = currentCustom.filter(t => t.toLowerCase() !== tag.toLowerCase());
+        } else {
+            updatedCustom = Array.from(new Set([...currentCustom, tag]));
+        }
+
+        const updatedCustomJSON = serializeSupertags(updatedCustom);
+
+        await post("/api/attr/setBlockAttrs", {
+            id: docId,
+            attrs: {
+                "custom-supertags": updatedCustomJSON
+            }
+        });
+
+        globalSupertagsCache.set(docId, updatedCustom);
+
+        const titleEl = context?.titleEl || document.querySelector(`.protyle-title[data-node-id="${docId}"]`) as HTMLElement | null;
+        if (titleEl) {
+            if (updatedCustomJSON) {
+                titleEl.setAttribute("custom-supertags", updatedCustomJSON);
+            } else {
+                titleEl.removeAttribute("custom-supertags");
+            }
+        }
+
+        const editorContainer = context?.editorContainer || (titleEl?.closest(".protyle") as HTMLElement) || document.body;
+        await SupertagRenderer.renderDocumentTags(docId, editorContainer);
+
+        if (!exists) {
+            await supertagMonitor.processNewTag(docId, tag);
+            showMessage(`✓ 已为页面添加超级标签: #${tag}`, 2000);
+        } else {
+            supertagMonitor.emit("tag_removed", { blockId: docId, removedTag: tag });
+            showMessage(`已移除超级标签: #${tag}`, 2000, "info");
+        }
+
+        return !exists;
+    } catch (err: any) {
+        console.error("[TagMenuInterceptor] 页面更新超级标签失败:", err);
+        showMessage(`更新超级标签失败: ${err?.message || err}`, 4000, "error");
+        throw err;
     }
 }
 
-async function addDocumentSupertag(docId: string, tag: string, protyle: any) {
-    // 1. Close Siyuan's menu popover
-    (window.siyuan.menus.menu as any)?.remove?.();
-
-    // 2. Fetch current page attributes
-    const attrsRes = await post("/api/attr/getBlockAttrs", { id: docId });
-    const attrs = attrsRes?.data || attrsRes || {};
-    const rawTags = attrs["custom-supertags"];
-    
-    const currentCustom = parseSupertags(rawTags);
-    const updatedCustom = Array.from(new Set([...currentCustom, tag]));
-    const updatedCustomJSON = serializeSupertags(updatedCustom);
-
-    // 3. Save attributes
-    await post("/api/attr/setBlockAttrs", {
-        id: docId,
-        attrs: {
-            "custom-supertags": updatedCustomJSON
-        }
-    });
-    globalSupertagsCache.set(docId, updatedCustom);
-
-    // 4. Process trigger rules and render pills
-    await supertagMonitor.processNewTag(docId, tag);
-    SupertagRenderer.render(protyle);
-}
-
-import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-
-async function renderSupertagsInPanel(panel: HTMLElement, query: string) {
+async function renderSupertagsInPanel(panel: HTMLElement, query: string, docContext?: DocContext | null) {
     panel.innerHTML = "";
 
     const allSupertags = await getUnifiedSupertagList();
@@ -75,7 +103,7 @@ async function renderSupertagsInPanel(panel: HTMLElement, query: string) {
     const matched = allSupertags.filter(t => {
         if (!t.enabled) return false;
         if (!queryLower) return true;
-        return t.typeName.includes(queryLower);
+        return t.typeName.toLowerCase().includes(queryLower);
     });
 
     if (matched.length === 0) {
@@ -94,11 +122,20 @@ async function renderSupertagsInPanel(panel: HTMLElement, query: string) {
     const list = document.createElement("div");
     list.style.cssText = "display: flex; flex-direction: column; gap: 2px;";
 
+    const docId = docContext?.docId;
+    const currentTags = docId 
+        ? (globalSupertagsCache.get(docId) || parseSupertags(docContext?.titleEl?.getAttribute("custom-supertags") || ""))
+        : [];
+
+    const checkedSvg = '<svg class="b3-menu__checked" style="margin-left: auto;"><use xlink:href="#iconSelect"></use></svg>';
+
     matched.forEach(item => {
         const tagItem = document.createElement("div");
         tagItem.className = "b3-list-item b3-list-item--narrow";
         tagItem.style.cssText = "display: flex; align-items: center; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: background 0.15s ease-in-out;";
         
+        const isChecked = currentTags.some(t => t.toLowerCase() === item.typeName.toLowerCase());
+
         let labelHtml = `<svg class="b3-list-item__graphic" style="width: 12px; height: 12px; color: var(--indexos-accent-primary); margin-right: 6px;"><use xlink:href="#iconTags"></use></svg><span class="b3-list-item__text" style="font-weight: 500; color: var(--b3-theme-on-background);">#${item.typeName}</span>`;
         if (item.hasDataSchema) {
             labelHtml += `<span style="font-size: 9px; opacity: 0.7; margin-left: 4px;">📊</span>`;
@@ -106,50 +143,29 @@ async function renderSupertagsInPanel(panel: HTMLElement, query: string) {
         if (item.hasBehavior) {
             labelHtml += `<span style="font-size: 9px; opacity: 0.7; margin-left: 2px;">⚡</span>`;
         }
+        if (isChecked) {
+            labelHtml += checkedSvg;
+        }
         tagItem.innerHTML = labelHtml;
         
         tagItem.addEventListener("click", async (e) => {
             e.stopPropagation();
             e.preventDefault();
             
-            const protyle = (window as any).activeProtyleInstance;
-            if (!protyle) return;
-
-            const menuEl = (window as any).siyuan?.menus?.menu?.element as HTMLElement | null;
-            const menuName = menuEl?.getAttribute("data-name");
-            const isDocMenu = menuName === "docTag" || menuName === "openDocTagMenu";
-
-            const docId = protyle.block?.id || protyle.blockId;
-
-            // 1. 如果明确是文档顶栏标签菜单，打在文档上
-            if (isDocMenu) {
-                if (docId) {
-                    await addDocumentSupertag(docId, item.typeName, protyle);
-                }
+            const ctx = resolveCurrentDocContext();
+            if (!ctx?.docId) {
+                showMessage("未找到当前文档上下文，无法添加超级标签", 3000, "error");
                 return;
             }
 
-            // 2. 查找当前活跃块或选中块
-            let targetBlockEl = protyle.wysiwyg?.element?.querySelector(".protyle-wysiwyg--select") as HTMLElement | null;
-            if (!targetBlockEl) {
-                targetBlockEl = findActiveBlock(protyle);
-            }
-
-            // 如果处于列表项内，提权到外层 NodeListItem
-            if (targetBlockEl) {
-                const parentLi = targetBlockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
-                if (parentLi) {
-                    targetBlockEl = parentLi;
+            const isAdded = await toggleDocumentSupertag(ctx.docId, item.typeName, ctx);
+            const existingCheck = tagItem.querySelector(".b3-menu__checked");
+            if (isAdded) {
+                if (!existingCheck) {
+                    tagItem.insertAdjacentHTML("beforeend", checkedSvg);
                 }
-            }
-
-            const targetBlockId = targetBlockEl?.getAttribute("data-node-id");
-
-            // 3. 若找到了正文中的具体块，打给该块；否则才打给 docId
-            if (targetBlockId && targetBlockId !== docId) {
-                await addBlockSupertag(targetBlockId, item.typeName, targetBlockEl, protyle);
-            } else if (docId) {
-                await addDocumentSupertag(docId, item.typeName, protyle);
+            } else {
+                existingCheck?.remove();
             }
         });
         
@@ -186,11 +202,12 @@ function transformTagMenu(menuFilter: HTMLElement, inputEl: HTMLInputElement) {
     rowContainer.appendChild(supertagPanel);
     rowContainer.appendChild(nativeList);
 
-    void renderSupertagsInPanel(supertagPanel, "");
+    const docContext = resolveCurrentDocContext();
+    void renderSupertagsInPanel(supertagPanel, "", docContext);
 
     inputEl.addEventListener("input", () => {
         const query = inputEl.value.trim().toLowerCase();
-        void renderSupertagsInPanel(supertagPanel, query);
+        void renderSupertagsInPanel(supertagPanel, query, resolveCurrentDocContext());
     });
 }
 
@@ -237,4 +254,3 @@ export function destroyTagMenuInterceptor() {
         el.classList.remove("indexos-transformed");
     });
 }
-

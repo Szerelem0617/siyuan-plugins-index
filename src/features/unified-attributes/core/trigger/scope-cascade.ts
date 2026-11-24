@@ -6,7 +6,7 @@
  */
 
 import { post } from "../../../../shared/api-client/request";
-import { globalSupertagsCache } from "../../../command/registration";
+import { globalSupertagsCache, SUPERTAG_REGISTRY } from "../../../command/registration";
 import { parseMultiEventRuleScript } from "../../../command/composite/script-dsl";
 import { parseSupertags, cleanTagString } from "../supertag-diff";
 import { evaluateCondition } from "../condition-evaluator";
@@ -22,8 +22,8 @@ export async function dispatchScopeEvents(
 ) {
     if (!targetBlockId) return;
 
-    // 意图哨兵：若全局根本没有注册任何超级标签，直接短路
-    if (globalSupertagsCache.size === 0) return;
+    // 意图哨兵：若当前系统根本未注册任何超级标签规则，直接短路避免无谓遍历
+    if (SUPERTAG_REGISTRY.length === 0) return;
 
     try {
         const targetInfo = predefinedTargetInfo || await resolveTargetBlockInfo(targetBlockId);
@@ -62,14 +62,48 @@ export async function dispatchScopeEvents(
                 tags: globalSupertagsCache.get(targetInfo.parent_id) || []
             });
         }
-        if (targetInfo.root_id && globalSupertagsCache.has(targetInfo.root_id) && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
-            hostCandidates.push({
-                id: targetInfo.root_id,
-                root_id: targetInfo.root_id,
-                parent_id: "",
-                path: targetInfo.path,
-                tags: globalSupertagsCache.get(targetInfo.root_id) || []
-            });
+        if (targetInfo.root_id && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
+            // 优先检查全局缓存
+            if (globalSupertagsCache.has(targetInfo.root_id)) {
+                hostCandidates.push({
+                    id: targetInfo.root_id,
+                    root_id: targetInfo.root_id,
+                    parent_id: "",
+                    path: targetInfo.path,
+                    tags: globalSupertagsCache.get(targetInfo.root_id) || []
+                });
+            } else {
+                // 尝试从 DOM 标题节点提取 (零网络请求)
+                const titleEl = targetInfo.domEl?.closest(".protyle")?.querySelector(".protyle-title") || document.querySelector(".protyle-title");
+                const rawDocTags = titleEl?.getAttribute("custom-supertags");
+                const domDocTags = rawDocTags ? parseSupertags(rawDocTags) : [];
+                if (domDocTags.length > 0) {
+                    hostCandidates.push({
+                        id: targetInfo.root_id,
+                        root_id: targetInfo.root_id,
+                        parent_id: "",
+                        path: targetInfo.path,
+                        tags: domDocTags
+                    });
+                    globalSupertagsCache.set(targetInfo.root_id, domDocTags);
+                } else {
+                    // 后台/API 异步校验当前文档 root_id
+                    try {
+                        const docAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.root_id });
+                        const docTags = parseSupertags(docAttrsRes?.["custom-supertags"] || "");
+                        if (docTags.length > 0) {
+                            hostCandidates.push({
+                                id: targetInfo.root_id,
+                                root_id: targetInfo.root_id,
+                                parent_id: "",
+                                path: targetInfo.path,
+                                tags: docTags
+                            });
+                            globalSupertagsCache.set(targetInfo.root_id, docTags);
+                        }
+                    } catch (_) {}
+                }
+            }
         }
 
         // 仅在离屏 (后台任务) 且内存缓存未命中时，才向思源 attributes 数据库发起查询补充
@@ -103,23 +137,6 @@ export async function dispatchScopeEvents(
             } catch (e) {
                 console.warn("[Supertag-Scope] Query attributes table failed:", e);
             }
-        }
-
-        // B. 直接通过 getBlockAttrs 检查当前文档 root_id 自身是否拥有超级标签
-        if (targetInfo.root_id && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
-            try {
-                const docAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.root_id });
-                const docTags = parseSupertags(docAttrsRes?.["custom-supertags"] || "");
-                if (docTags.length > 0) {
-                    hostCandidates.push({
-                        id: targetInfo.root_id,
-                        root_id: targetInfo.root_id,
-                        parent_id: "",
-                        path: targetInfo.path,
-                        tags: docTags
-                    });
-                }
-            } catch (_) {}
         }
 
         // C. 补充内存全局缓存 globalSupertagsCache
