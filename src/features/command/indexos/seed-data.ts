@@ -109,7 +109,7 @@ const defaultProjectConditional = `// 名称: #project 级联任务标记
 
 async ({ dispatch, state, eventName }) => {
     if (["block_created", "block_content_changed"].includes(eventName)) {
-        // [Scope: subtree, Filter: list]
+        // [Scope: inner_blocks, Filter: list]
         await dispatch("index.addSupertag", {
             id: "{{id}}",
             tag: "task"

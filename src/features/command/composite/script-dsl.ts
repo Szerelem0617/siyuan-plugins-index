@@ -9,7 +9,7 @@ export interface RuleCommand {
 }
 
 export interface EventScopeFilter {
-    scope?: "self" | "inner_blocks" | "current_doc" | "subtree";
+    scope?: "self" | "inner_blocks" | "current_doc";
     filter?: "all" | "todo" | "list" | "doc" | "heading" | "paragraph" | "av";
     condition?: string;
 }
@@ -19,7 +19,7 @@ export interface RuleScript {
     commands: RuleCommand[];
     /** Conditional 用：触发事件列表（空 = 不限） */
     events?: string[];
-    scope?: "self" | "inner_blocks" | "current_doc" | "subtree";
+    scope?: "self" | "inner_blocks" | "current_doc";
     filter?: "all" | "todo" | "list" | "doc" | "heading" | "paragraph" | "av";
     condition?: string;
 }

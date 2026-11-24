@@ -10,7 +10,7 @@ import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
 import { parseSupertags, diffSupertags, cleanTagString, tagCache } from "./supertag-diff";
 import { supertagBinder } from "./supertag-binder";
-import { triggerConditionalCommands, dispatchScopeEvents } from "./supertag-trigger";
+import { triggerConditionalCommands, dispatchScopeEvents, type TargetBlockInfo } from "./supertag-trigger";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { encodeBtnHref } from "../../command/global-registration/inline-button";
@@ -34,6 +34,13 @@ export class SupertagMonitor {
             if (cmd === "databaseIndexCommit") {
                 // 仅在思源数据库索引提交广播时，防抖触发 supertag-db 状态同步与自愈
                 this.triggerSupertagDbSync();
+            }
+
+            // 🌟 监听新建文档 / 子文档广播 (跨越编辑器 DOM 限制，感知文档树上的子文档生成)
+            if (["create", "heading2doc", "li2doc", "createdailynote"].includes(cmd)) {
+                if (detail?.data) {
+                    void this.handleDocumentCreated(detail.data);
+                }
             }
 
             if (cmd === "databaseIndexCommit" || cmd === "transactions" || cmd === "updateBlock" || cmd === "doOperations" || cmd === "setBlockAttrs" || cmd === "insertBlock") {
@@ -501,6 +508,51 @@ export class SupertagMonitor {
             await dispatchScopeEvents(blockId, "block_content_changed");
         } catch (e) {
             console.error("[Supertag] Failed to process block content changed:", blockId, e);
+        }
+    }
+
+    /**
+     * 响应思源文件树新建文档/子文档广播 (跨越编辑器 DOM 限制，感知文档树上的子文档生成)
+     */
+    public async handleDocumentCreated(data: any) {
+        try {
+            if (!data) return;
+            const path = data.path;
+            if (typeof path !== "string") return;
+
+            const segments = path.split("/").filter(Boolean);
+            const filename = segments.slice(-1)[0] || "";
+            const docId = data.id || filename.replace(/\.sy$/i, "");
+            const parentId = segments.slice(-2, -1)[0] || "";
+
+            if (!docId) return;
+
+            // 构造完整的文档级别目标元数据 (零网络查询，100% 准确)
+            const docTargetInfo: TargetBlockInfo = {
+                id: docId,
+                root_id: docId,
+                parent_id: parentId,
+                path: path,
+                type: "d",
+                subType: "d",
+                markdown: "",
+                tags: [],
+                isList: false,
+                isTodo: false,
+                isHeading: false,
+                isParagraph: false,
+                isDoc: true,
+                isAv: false,
+                actualTargetId: docId,
+                domEl: null
+            };
+
+            // ⚡ 派发 block_created 事件：
+            // 若 parentId (父文档) 挂载了超级标签且配置了 [Scope: inner_blocks, Filter: doc] (或 all)，
+            // 父文档将作为宿主捕获该事件，对新建的子文档自动执行绑定动作
+            await dispatchScopeEvents(docId, "block_created", docTargetInfo);
+        } catch (err) {
+            console.error("[Supertag] 处理新建文档广播异常:", err);
         }
     }
 }

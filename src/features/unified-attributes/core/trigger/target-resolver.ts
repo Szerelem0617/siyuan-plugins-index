@@ -6,6 +6,7 @@
 
 import { post } from "../../../../shared/api-client/request";
 import { parseSupertags } from "../supertag-diff";
+import { globalSupertagsCache } from "../../../command/registration";
 import { TargetBlockInfo } from "./types";
 
 function mapNodeTypeToSiYuanType(rawType: string): string {
@@ -45,71 +46,96 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
         tags: string[];
     } | null = null;
 
-    // 1. 通过思源官方 HTTP SQL API (/api/query/sql) 查询持久化元数据
-    try {
-        const sqlRes = await post("/api/query/sql", {
-            stmt: `SELECT id, root_id, parent_id, path, type, subtype, markdown, ial FROM blocks WHERE id = '${targetBlockId}' LIMIT 1`
-        });
-        const rows = Array.isArray(sqlRes) ? sqlRes : (sqlRes?.data || []);
-        if (rows.length > 0) {
-            const row = rows[0];
-            rawInfo = {
-                id: String(row.id || ""),
-                root_id: String(row.root_id || ""),
-                parent_id: String(row.parent_id || ""),
-                path: String(row.path || ""),
-                // 🌟 优先级关键修复：实时 DOM 类型优先于异步写入尚未落盘的 SQL 旧记录
-                type: domType || String(row.type || ""),
-                subType: domSubType || String(row.subtype || row.subType || ""),
-                markdown: String(row.markdown || ""),
-                tags: parseSupertags(String(row.ial || ""))
-            };
-        }
-    } catch (queryErr) {
-        console.warn("[Supertag-Scope] /api/query/sql failed:", queryErr);
-    }
+    // 🌟 纯前端 DOM 极速通道：优先从当前活跃 DOM 树解析上下文，彻底避免向后端发起异步未落盘的 HTTP 查询
+    if (domEl && domEl.isConnected) {
+        const protyleEl = domEl.closest(".protyle");
+        const titleEl = protyleEl?.querySelector(".protyle-title");
+        const rootId = titleEl?.getAttribute("data-node-id") || "";
+        const parentEl = domEl.parentElement?.closest("[data-node-id]");
+        const parentId = parentEl?.getAttribute("data-node-id") || rootId;
+        const ial = domEl.getAttribute("custom-supertags") || "";
+        const tags = globalSupertagsCache.get(targetBlockId) || parseSupertags(ial);
 
-    // 2. 若 SQL 尚未建立索引，从 getBlockDOM 及 getBlockInfo 获取第一手实时数据
-    if (!rawInfo) {
+        rawInfo = {
+            id: targetBlockId,
+            root_id: rootId,
+            parent_id: parentId,
+            path: "",
+            type: domType,
+            subType: domSubType,
+            markdown: domEl.textContent || "",
+            tags
+        };
+    } else {
+        // 只有当 DOM 节点离屏或不存在时（如后台 WebSocket 事务处理），才向思源后端做异步查询
         try {
-            let liveType = domType;
-            let liveSubType = domSubType;
+            const sqlRes = await post("/api/query/sql", {
+                stmt: `SELECT id, root_id, parent_id, path, type, subtype, markdown, ial FROM blocks WHERE id = '${targetBlockId}' LIMIT 1`
+            });
+            const rows = Array.isArray(sqlRes) ? sqlRes : (sqlRes?.data || []);
+            if (rows.length > 0) {
+                const row = rows[0];
+                rawInfo = {
+                    id: String(row.id || ""),
+                    root_id: String(row.root_id || ""),
+                    parent_id: String(row.parent_id || ""),
+                    path: String(row.path || ""),
+                    type: domType || String(row.type || ""),
+                    subType: domSubType || String(row.subtype || row.subType || ""),
+                    markdown: String(row.markdown || ""),
+                    tags: parseSupertags(String(row.ial || ""))
+                };
+            }
+        } catch (queryErr) {
+            console.warn("[Supertag-Scope] 离屏目标块 /api/query/sql 失败:", queryErr);
+        }
 
-            if (!liveType) {
-                const domRes = await post("/api/block/getBlockDOM", { id: targetBlockId });
-                const domHtml = domRes?.data?.dom || domRes?.dom || "";
-                if (domHtml) {
-                    const tpl = document.createElement("template");
-                    tpl.innerHTML = domHtml;
-                    const rootEl = tpl.content.firstElementChild;
-                    if (rootEl) {
-                        liveType = mapNodeTypeToSiYuanType(rootEl.getAttribute("data-type") || "");
-                        liveSubType = rootEl.getAttribute("data-subtype") || "";
+        // 若 SQL 尚未建立索引，从 getBlockDOM 及 getBlockInfo 获取第一手实时数据
+        if (!rawInfo) {
+            try {
+                let liveType = domType;
+                let liveSubType = domSubType;
+
+                if (!liveType) {
+                    const domRes = await post("/api/block/getBlockDOM", { id: targetBlockId });
+                    const domHtml = domRes?.data?.dom || domRes?.dom || "";
+                    if (domHtml) {
+                        const tpl = document.createElement("template");
+                        tpl.innerHTML = domHtml;
+                        const rootEl = tpl.content.firstElementChild;
+                        if (rootEl) {
+                            liveType = mapNodeTypeToSiYuanType(rootEl.getAttribute("data-type") || "");
+                            liveSubType = rootEl.getAttribute("data-subtype") || "";
+                        }
                     }
                 }
+
+                const infoRes = await post("/api/block/getBlockInfo", { id: targetBlockId });
+                const rootID = infoRes?.rootID || infoRes?.root_id || "";
+                const parentID = infoRes?.parentID || infoRes?.parent_id || "";
+                const path = infoRes?.path || "";
+                const attrRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
+                const ial = attrRes?.["custom-supertags"] || "";
+
+                rawInfo = {
+                    id: targetBlockId,
+                    root_id: rootID,
+                    parent_id: parentID,
+                    path: path,
+                    type: liveType,
+                    subType: liveSubType,
+                    markdown: "",
+                    tags: parseSupertags(ial)
+                };
+            } catch (err) {
+                console.error("[Supertag-Scope] 实时解析目标块失败:", err);
+                return null;
             }
-
-            const infoRes = await post("/api/block/getBlockInfo", { id: targetBlockId });
-            const rootID = infoRes?.rootID || infoRes?.root_id || "";
-            const parentID = infoRes?.parentID || infoRes?.parent_id || "";
-            const path = infoRes?.path || "";
-            const attrRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
-            const ial = attrRes?.["custom-supertags"] || "";
-
-            rawInfo = {
-                id: targetBlockId,
-                root_id: rootID,
-                parent_id: parentID,
-                path: path,
-                type: liveType,
-                subType: liveSubType,
-                markdown: "",
-                tags: parseSupertags(ial)
-            };
-        } catch (err) {
-            console.error("[Supertag-Scope] 实时解析目标块失败:", err);
-            return null;
         }
+    }
+
+    if (!rawInfo) {
+        return null;
     }
 
     if (!domEl) {
@@ -151,7 +177,7 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
                 parentIsListItem = true;
             }
         }
-        if (!isList) {
+        if (!isList && !domEl) {
             try {
                 const pSql = await post("/api/query/sql", {
                     stmt: `SELECT type FROM blocks WHERE id = '${rawInfo.parent_id}' LIMIT 1`
@@ -195,16 +221,18 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
     }
 
     if ((rawInfo.type === "l" || domType === "l") && actualTargetId === rawInfo.id) {
-        try {
-            const domRes = await post("/api/block/getBlockDOM", { id: rawInfo.id });
-            const domHtml = domRes?.data?.dom || domRes?.dom || "";
-            if (domHtml) {
-                const match = domHtml.match(/data-type="NodeListItem"[^>]*data-node-id="([^"]+)"/);
-                if (match && match[1]) {
-                    actualTargetId = match[1];
+        if (!domEl) {
+            try {
+                const domRes = await post("/api/block/getBlockDOM", { id: rawInfo.id });
+                const domHtml = domRes?.data?.dom || domRes?.dom || "";
+                if (domHtml) {
+                    const match = domHtml.match(/data-type="NodeListItem"[^>]*data-node-id="([^"]+)"/);
+                    if (match && match[1]) {
+                        actualTargetId = match[1];
+                    }
                 }
-            }
-        } catch (_) {}
+            } catch (_) {}
+        }
     }
 
     return {

@@ -12,6 +12,7 @@
  */
 
 import { dispatchScopeEvents } from "./supertag-trigger";
+import { globalSupertagsCache } from "../../command/registration";
 
 export class ProtyleMutationWatcher {
     private observer: MutationObserver | null = null;
@@ -50,6 +51,11 @@ export class ProtyleMutationWatcher {
     }
 
     private handleMutations(mutations: MutationRecord[]) {
+        // 意图哨兵：若当前全局根本未缓存任何超级标签宿主，直接短路避免无谓遍历
+        if (globalSupertagsCache.size === 0) {
+            return;
+        }
+
         for (const mutation of mutations) {
             if (mutation.type !== "childList" || mutation.addedNodes.length === 0) {
                 continue;
@@ -160,6 +166,12 @@ export class ProtyleMutationWatcher {
             this.pendingBlockIds.clear();
 
             for (const blockId of blockIds) {
+                // DOM 存活守卫：过滤已在 DOM 树中被销毁的瞬态节点 (如拼音输入占位、瞬时 Backspace 撤销)
+                const domEl = document.querySelector(`[data-node-id="${blockId}"]`);
+                if (!domEl || !domEl.isConnected) {
+                    continue;
+                }
+
                 try {
                     // ⚡ 快轨毫秒级触发：直接分发 block_created 事件
                     await dispatchScopeEvents(blockId, "block_created");

@@ -27,9 +27,8 @@
 
     const SCOPE_OPTIONS = [
         { id: "self", label: "仅自身 (Self)", desc: "仅当打上此标签的实体自身变动时触发 (默认)" },
-        { id: "inner_blocks", label: "内部子块 (Inner Blocks)", desc: "当前实体内部直接/间接子块变动时触发" },
-        { id: "current_doc", label: "所在当前文档 (Current Doc)", desc: "同一文档内任意匹配块变动时触发 (角色/挂件环境感知)" },
-        { id: "subtree", label: "全子树 (Subtree)", desc: "当前实体及所有子孙文档/块变动时触发 (项目管理/大纲级联)" }
+        { id: "inner_blocks", label: "内部子级 (Inner Blocks / Sub-docs)", desc: "当前实体内部直接子块或其下直接创建的子文档变动时触发" },
+        { id: "current_doc", label: "所在当前文档 (Current Doc)", desc: "同一文档内任意匹配块变动时触发 (角色/挂件环境感知)" }
     ];
 
     const FILTER_OPTIONS = [
@@ -38,7 +37,7 @@
         { id: "todo", label: "待办任务", icon: "☑" },
         { id: "heading", label: "各级标题", icon: "📑" },
         { id: "paragraph", label: "文本段落", icon: "✍️" },
-        { id: "doc", label: "文档页面", icon: "📄" },
+        { id: "doc", label: "子文档/页面", icon: "📄" },
         { id: "av", label: "属性视图", icon: "📊" }
     ];
 
