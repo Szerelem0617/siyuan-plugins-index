@@ -19,7 +19,6 @@ import { commandRegistry } from "./features/command/registry/command-registry";
 import { dispatchCommand } from "./features/command/command-dispatcher";
 import { 
     supertagMonitor, 
-    protyleMutationWatcher,
     supertagManager, 
     supertagBinder,
     initSupertagPalette, 
@@ -228,7 +227,6 @@ export default class IndexPlugin extends Plugin {
 
         // 1. Supertag 系统
         supertagMonitor.init(this);
-        protyleMutationWatcher.init();
         supertagManager.updateState();
         SupertagRenderer.initAutoObserver();
         await initSupertagPalette(this);
@@ -314,7 +312,6 @@ export default class IndexPlugin extends Plugin {
         SupertagRenderer.destroyAutoObserver();
         SupertagRenderer.clearAllPills();
         supertagMonitor.destroy();
-        protyleMutationWatcher.destroy();
         supertagManager.destroy();
         destroyDockInspector(this);
     }

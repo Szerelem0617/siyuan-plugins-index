@@ -68,9 +68,12 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
 
                 const txs = reqBody?.transactions || [];
                 let hasVirtualAvOp = false;
+                const createdBlockIds: string[] = [];
 
                 for (const tx of txs) {
                     const ops = tx?.doOperations || [];
+                    const isFoldTx = ops.some((o: any) => o.action === "foldHeading" || o.action === "unfoldHeading");
+
                     for (const op of ops) {
                         if (op.avID && handler.isVirtualProjection(op.avID)) {
                             // 单元格值编辑：拦截并写回块属性 custom-tag--*
@@ -93,6 +96,8 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                 hasVirtualAvOp = true;
                                 showMessage("🏷️ 当前为 Supertag 虚拟投影视图，为笔记块打上标签即可自动呈现在此；如需管理物理结构，请切换至原生物理数据视图", 4000, "info");
                             }
+                        } else if (!isFoldTx && op.action === "insert" && op.id && typeof op.id === "string" && !op.avID) {
+                            createdBlockIds.push(op.id);
                         }
                     }
                 }
@@ -106,6 +111,25 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                         status: 200,
                         headers: { "Content-Type": "application/json" }
                     });
+                }
+
+                if (createdBlockIds.length > 0) {
+                    const response = await originalFetch.apply(this, arguments as any);
+                    if (response.ok) {
+                        void (async () => {
+                            try {
+                                const { SUPERTAG_REGISTRY } = await import("../../command/registration");
+                                if (SUPERTAG_REGISTRY.length === 0) return;
+                                const { dispatchScopeEvents } = await import("../core/supertag-trigger");
+                                for (const blockId of createdBlockIds) {
+                                    await dispatchScopeEvents(blockId, "block_created");
+                                }
+                            } catch (err) {
+                                console.error("[FetchInterceptor] 分发新建块事件异常:", err);
+                            }
+                        })();
+                    }
+                    return response;
                 }
             }
         } catch (err) {

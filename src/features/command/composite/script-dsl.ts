@@ -84,7 +84,9 @@ export function generateMultiEventRuleScript(
     eventCommandsMap: Record<string, { commandRef: string; params: Record<string, unknown> }[]>,
     eventConfigsMap?: Record<string, EventScopeFilter>
 ): string {
-    const events = Object.keys(eventCommandsMap);
+    const events = Object.entries(eventCommandsMap)
+        .filter(([_, cmds]) => cmds && cmds.length > 0)
+        .map(([ev]) => ev);
     if (events.length === 0) return "";
 
     const head: string[] = [];

@@ -24,7 +24,7 @@
     // 绑定子面板数据用于徽标展示与同步
     let manualEntries: ManualConfig = parseManualConfig(currentManualVal || "");
     const parsedAuto = parseMultiEventRuleScript(currentAutoVal || "");
-    let autoSelectedEvents: string[] = (parsedAuto && parsedAuto.events && parsedAuto.events.length > 0) ? parsedAuto.events : ["tag_created"];
+    let autoSelectedEvents: string[] = (parsedAuto && parsedAuto.events && parsedAuto.events.length > 0) ? parsedAuto.events : [];
 
     async function handleSave() {
         error = "";

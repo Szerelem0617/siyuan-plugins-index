@@ -43,7 +43,7 @@ export class SupertagMonitor {
                 }
             }
 
-            if (cmd === "databaseIndexCommit" || cmd === "transactions" || cmd === "updateBlock" || cmd === "doOperations" || cmd === "setBlockAttrs" || cmd === "insertBlock") {
+            if (cmd === "transactions" || cmd === "updateBlock" || cmd === "doOperations" || cmd === "setBlockAttrs" || cmd === "insertBlock") {
                 const txList = Array.isArray(detail?.data) ? detail.data : [detail?.data];
                 for (const tx of txList) {
                     const ops = tx?.doOperations || (Array.isArray(tx) ? tx : []);
@@ -164,6 +164,7 @@ export class SupertagMonitor {
                 newTagsSet = new Set(parseSupertags(rawTags));
             }
 
+            const hasKnownHistory = tagCache.has(blockId) || globalSupertagsCache.has(blockId);
             let oldTagsSet = tagCache.get(blockId);
             if (!oldTagsSet) {
                 if (globalSupertagsCache.has(blockId)) {
@@ -180,6 +181,12 @@ export class SupertagMonitor {
                 globalSupertagsCache.set(blockId, Array.from(newTagsSet));
             } else {
                 globalSupertagsCache.delete(blockId);
+            }
+
+            // 首次见到该块且非显式属性更新动作时，仅冷启动同步缓存，不误报为 tag_created
+            const isAttrAction = action === "setAttrs" || action === "updateAttrs" || action === "setBlockAttrs";
+            if (!hasKnownHistory && !isAttrAction) {
+                return;
             }
 
             if (added.length === 0 && removed.length === 0) {

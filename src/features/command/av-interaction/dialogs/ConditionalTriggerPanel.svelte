@@ -41,9 +41,9 @@
         { id: "av", label: "属性视图", icon: "📊" }
     ];
 
-    export let selectedEvents: string[] = ["tag_created"];
-    let activeEventTab: string = "tag_created";
-    export let eventCommandsMap: Record<string, RuleCommand[]> = { "tag_created": [] };
+    export let selectedEvents: string[] = [];
+    let activeEventTab: string = "";
+    export let eventCommandsMap: Record<string, RuleCommand[]> = {};
     export let eventConfigsMap: Record<string, EventScopeFilter> = {};
     let showScopeFilterPanel = false;
     let showAddEventPicker = false;
@@ -55,7 +55,7 @@
     const parsed = parseMultiEventRuleScript(currentVal || "");
     if (parsed && parsed.events && parsed.events.length > 0) {
         selectedEvents = parsed.events;
-        activeEventTab = selectedEvents[0] || "tag_created";
+        activeEventTab = selectedEvents[0] || "";
         eventCommandsMap = { ...parsed.eventCommandsMap };
         if (parsed.eventConfigsMap) {
             eventConfigsMap = { ...parsed.eventConfigsMap };
@@ -67,13 +67,6 @@
         for (const ev of selectedEvents) {
             if (!eventCommandsMap[ev]) eventCommandsMap[ev] = [];
             if (!eventConfigsMap[ev]) eventConfigsMap[ev] = { scope: "self", filter: "all" };
-        }
-    }
-
-    if (currentVal && (!eventCommandsMap[activeEventTab] || eventCommandsMap[activeEventTab].length === 0)) {
-        const fallbackCmds = extractCommandsFromScript(currentVal);
-        if (fallbackCmds.length > 0) {
-            eventCommandsMap[activeEventTab] = fallbackCmds;
         }
     }
 
@@ -145,24 +138,27 @@
 
     function removeEventTab(eventId: string, e?: Event) {
         if (e) e.stopPropagation();
-        if (selectedEvents.length <= 1) {
-            showMessage("请至少保留一个触发事件", 3000, "info");
-            return;
-        }
         selectedEvents = selectedEvents.filter(id => id !== eventId);
-        delete eventCommandsMap[eventId];
-        delete eventConfigsMap[eventId];
+        const nextCmds = { ...eventCommandsMap };
+        delete nextCmds[eventId];
+        eventCommandsMap = nextCmds;
+
+        const nextCfgs = { ...eventConfigsMap };
+        delete nextCfgs[eventId];
+        eventConfigsMap = nextCfgs;
+
         if (activeEventTab === eventId) {
             activeEventTab = selectedEvents[0] || "";
+            showScopeFilterPanel = false;
         }
     }
 
-    function handleActiveScriptChange(scriptText: string) {
-        if (!activeEventTab) return;
+    function handleScriptChangeForEvent(eventId: string, scriptText: string) {
+        if (!eventId) return;
         const newCmds = extractCommandsFromScript(scriptText);
         eventCommandsMap = {
             ...eventCommandsMap,
-            [activeEventTab]: newCmds
+            [eventId]: newCmds
         };
     }
 
@@ -240,16 +236,14 @@
                         >⚙️</span>
                     {/if}
 
-                    {#if selectedEvents.length > 1}
-                        <span
-                            role="button"
-                            tabindex="0"
-                            style="opacity: 0.5; font-weight: bold; margin-left: 2px; line-height: 1; cursor: pointer;"
-                            title="关闭并删除该事件配置"
-                            on:click={(e) => removeEventTab(evId, e)}
-                            on:keydown={e => (e.key === 'Enter' || e.key === ' ') && removeEventTab(evId, e)}
-                        >&times;</span>
-                    {/if}
+                    <span
+                        role="button"
+                        tabindex="0"
+                        style="opacity: 0.5; font-weight: bold; margin-left: 2px; line-height: 1; cursor: pointer;"
+                        title="关闭并删除该事件配置"
+                        on:click={(e) => removeEventTab(evId, e)}
+                        on:keydown={e => (e.key === 'Enter' || e.key === ' ') && removeEventTab(evId, e)}
+                    >&times;</span>
                 </div>
             {/if}
         {/each}
@@ -394,14 +388,25 @@
     {/if}
 
     <!-- 当前事件 Tab 的专属命令序列编辑器 -->
-    {#key activeEventTab}
-        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0;">
-            <CommandSequenceEditor
-                initialScript={buildScriptForActiveTab(activeEventTab)}
-                showName={false}
-                allowedCommands={null}
-                onScriptChange={handleActiveScriptChange}
-            />
+    {#if activeEventTab && selectedEvents.includes(activeEventTab)}
+        {@const tabId = activeEventTab}
+        {#key tabId}
+            <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 0;">
+                <CommandSequenceEditor
+                    initialScript={buildScriptForActiveTab(tabId)}
+                    showName={false}
+                    allowedCommands={null}
+                    onScriptChange={(scriptText) => handleScriptChangeForEvent(tabId, scriptText)}
+                />
+            </div>
+        {/key}
+    {:else}
+        <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--indexos-text-muted); border: 1px dashed var(--indexos-border-light); border-radius: 6px; padding: 24px; text-align: center;">
+            <div style="font-size: 24px;">⚡</div>
+            <div style="font-size: 13px; font-weight: 600; color: var(--indexos-text-main);">暂未配置自动触发条件</div>
+            <div style="font-size: 11px; max-width: 320px; line-height: 1.5;">
+                点击上方 <b>[➕ 新事件]</b> 按需添加触发时机（如“新内容创建时”、“添加标签时”等），并为其绑定执行命令。
+            </div>
         </div>
-    {/key}
+    {/if}
 </div>

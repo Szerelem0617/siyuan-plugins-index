@@ -15,6 +15,25 @@ import { querySupertagRuleScript } from "./rule-query";
 import { triggerConditionalCommands } from "./executor";
 import { HostCandidate, TriggerEventName, TargetBlockInfo } from "./types";
 
+// 模块级 2000ms 防重锁：防止同一事务被 HTTP 拦截与 WebSocket 广播双重触达时重复执行
+const TRIGGER_LOCK_TTL_MS = 2000;
+const recentTriggerLocks = new Map<string, number>();
+
+function acquireTriggerLock(triggerKey: string): boolean {
+    const now = Date.now();
+    const expireAt = recentTriggerLocks.get(triggerKey);
+    if (expireAt && now < expireAt) {
+        return false;
+    }
+    if (recentTriggerLocks.size > 200) {
+        for (const [k, exp] of recentTriggerLocks.entries()) {
+            if (now >= exp) recentTriggerLocks.delete(k);
+        }
+    }
+    recentTriggerLocks.set(triggerKey, now + TRIGGER_LOCK_TTL_MS);
+    return true;
+}
+
 export async function dispatchScopeEvents(
     targetBlockId: string, 
     eventName: "block_created" | "block_content_changed" | "block_attribute_changed" | "task_completed",
@@ -144,6 +163,29 @@ export async function dispatchScopeEvents(
             }
         }
 
+        // 扫描当前编辑器 DOM 中所有带超级标签的同文档块 (零网络往返，支持块级 full_scope 升维感知)
+        if (targetInfo.domEl) {
+            const wysiwygEl = targetInfo.domEl.closest(".protyle-wysiwyg");
+            if (wysiwygEl) {
+                const taggedEls = wysiwygEl.querySelectorAll<HTMLElement>("[data-node-id][custom-supertags]");
+                for (const el of Array.from(taggedEls)) {
+                    const bId = el.getAttribute("data-node-id");
+                    if (!bId || hostCandidates.some(h => h.id === bId)) continue;
+                    const bTags = parseSupertags(el.getAttribute("custom-supertags") || "");
+                    if (bTags.length > 0) {
+                        hostCandidates.push({
+                            id: bId,
+                            root_id: targetInfo.root_id,
+                            parent_id: "",
+                            path: targetInfo.path,
+                            tags: bTags
+                        });
+                        globalSupertagsCache.set(bId, bTags);
+                    }
+                }
+            }
+        }
+
         // 仅在离屏 (后台任务) 且内存缓存未命中时，才向思源 attributes 数据库发起查询补充
         if (!targetInfo.domEl && hostCandidates.length === 0) {
             try {
@@ -177,9 +219,13 @@ export async function dispatchScopeEvents(
             }
         }
 
-        // C. 补充内存全局缓存 globalSupertagsCache
+        // C. 补充内存全局缓存 globalSupertagsCache (仅限与目标有拓扑关联的候选，避免全库遍历消耗 CPU)
         globalSupertagsCache.forEach((tags, id) => {
-            if (!hostCandidates.some(h => h.id === id) && tags && tags.length > 0) {
+            const isRelated = id === targetInfo.id
+                || id === targetInfo.parent_id
+                || id === targetInfo.root_id
+                || (Boolean(targetInfo.path) && targetInfo.path.includes(id));
+            if (isRelated && !hostCandidates.some(h => h.id === id) && tags && tags.length > 0) {
                 hostCandidates.push({
                     id,
                     root_id: id,
@@ -322,7 +368,7 @@ export async function dispatchScopeEvents(
                         }
 
                         const triggerKey = `${host.id}:${cleanTag}:${eventName}:${actualTargetId}`;
-                        if (!triggeredKeys.has(triggerKey)) {
+                        if (!triggeredKeys.has(triggerKey) && acquireTriggerLock(triggerKey)) {
                             triggeredKeys.add(triggerKey);
                             await triggerConditionalCommands(host.id, cleanTag, eventName as TriggerEventName, {
                                 targetBlockId: actualTargetId,

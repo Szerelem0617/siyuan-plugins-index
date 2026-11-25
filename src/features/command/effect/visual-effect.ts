@@ -19,6 +19,10 @@ export async function triggerVisualEffect(
 ) {
     const effectType = String(params?.type || "fireworks").toLowerCase().trim();
 
+    if (document.hidden) {
+        return { success: true, method: "skipped", detail: `Visual effect [${effectType}] skipped while window hidden.` };
+    }
+
     // 1. 直接读取调度器预计算的标准空间几何对象 (0 样板代码)
     const geo = context.geometry || {
         x: Math.round(window.innerWidth / 2 - 80),
@@ -888,6 +892,10 @@ export async function triggerVisualEffect(
     }
 
     const animateFireworks = () => {
+        if (document.hidden || !canvas.isConnected) {
+            cleanup();
+            return;
+        }
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         let alive = false;
 
