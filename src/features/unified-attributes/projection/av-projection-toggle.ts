@@ -15,7 +15,7 @@
 import { supertagAVProjector } from "./supertag-av-projector";
 import { supertagBinder } from "../core/supertag-binder";
 import { post } from "../../../shared/api-client/request";
-import { getTypeAvId, getCommandAvId, isDevInitSysEnabled } from "../../command/registration";
+import { isDevInitSysEnabled } from "../../command/registration";
 
 export class AVProjectionToggleManager {
     private static instance: AVProjectionToggleManager | null = null;
@@ -114,17 +114,6 @@ export class AVProjectionToggleManager {
             const viewId = viewTab?.getAttribute("data-id");
             if (!viewId) return;
         }
-
-        // 排除系统内部数据库 (supertag-db / command-db 等)
-        try {
-            const typeAvId = getTypeAvId();
-            const cmdAvId = getCommandAvId();
-            if (avId && (avId === typeAvId || avId === cmdAvId)) {
-                const existingBtn = headerEl.querySelector(".indexos-av-mode-toggle");
-                if (existingBtn) existingBtn.remove();
-                return;
-            }
-        } catch (_) {}
 
         if (avRootNode?.getAttribute("custom-index-supertag-db") || 
             avRootNode?.getAttribute("custom-index-command-db") ||

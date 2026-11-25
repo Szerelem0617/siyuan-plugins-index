@@ -46,11 +46,6 @@ export function getSupertagRegistry(): SupertagCommand[] {
     return SUPERTAG_REGISTRY;
 }
 
-export let commandAvId: string = "";
-export let typeAvId: string = "";
-export let commandDocId: string = "";
-export let typeDocId: string = "";
-
 // State modifiers (setters)
 export function setSupertagRegistry(val: SupertagCommand[]) {
     SUPERTAG_REGISTRY.length = 0;
@@ -67,30 +62,6 @@ export function setCommandBindings(val: Record<string, CommandBinding>) {
         Object.assign(COMMAND_BINDINGS, val);
     }
 }
-
-export function setCommandAvId(val: string) {
-    commandAvId = val;
-    if (val) registerFriendlyTableName("command-db", val);
-}
-
-export function setTypeAvId(val: string) {
-    typeAvId = val;
-    if (val) registerFriendlyTableName("supertag-db", val);
-}
-
-export function setCommandDocId(val: string) { 
-    commandDocId = val; 
-}
-
-export function setTypeDocId(val: string) { 
-    typeDocId = val; 
-}
-
-// Getters
-export function getCommandAvId() { return commandAvId; }
-export function getTypeAvId() { return typeAvId; }
-export function getCommandDocId() { return commandDocId; }
-export function getTypeDocId() { return typeDocId; }
 
 /**
  * 获取当前所有已在 Layer 2 (Command-DB / 种子数据) 注册的可用命令

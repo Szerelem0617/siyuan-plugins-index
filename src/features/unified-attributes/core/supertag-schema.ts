@@ -15,7 +15,6 @@ import { post } from "../../../shared/api-client/request";
 import { getSupertagDbRecords, SYSTEM_EXCLUDED_SUPERTAGS, isIdLike } from "./supertag-entity";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
-import { getTypeAvId } from "../../command/registration";
 import { getAVSchema, executeWritableSql, runQuery, avIdToTableName, registerFriendlyTableName } from "../../sqlite/sqlite-manager";
 
 export interface SupertagFieldOption {

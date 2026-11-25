@@ -5,7 +5,7 @@
  */
 
 import { post } from "../../../shared/api-client/request";
-import { SUPERTAG_REGISTRY, globalSupertagsCache, getTypeAvId } from "../../command/registration";
+import { SUPERTAG_REGISTRY, globalSupertagsCache } from "../../command/registration";
 import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
 import { parseSupertags, diffSupertags, cleanTagString, tagCache } from "./supertag-diff";

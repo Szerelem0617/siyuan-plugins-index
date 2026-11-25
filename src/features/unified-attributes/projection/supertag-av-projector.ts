@@ -26,20 +26,11 @@ import {
 import { installFetchInterceptor, uninstallFetchInterceptor } from "./fetch-interceptor";
 import { isDevInitSysEnabled } from "../../command/registration";
 
-import { getTypeAvId, getCommandAvId } from "../../command/registration";
-
 export { type VirtualAVBinding };
 
 const SYSTEM_EXCLUDED_TAGS = new Set(["commanddb", "command-db", "supertagdb", "supertag-db", "command", "supertag", "db", "datadbs", "data-dbs"]);
 
 function isSystemDatabase(avId: string, tagName?: string): boolean {
-    const cleanId = (avId || "").trim();
-    if (!cleanId) return false;
-    try {
-        const typeAvId = getTypeAvId();
-        const cmdAvId = getCommandAvId();
-        if (cleanId === typeAvId || cleanId === cmdAvId) return true;
-    } catch (_) {}
     if (tagName && SYSTEM_EXCLUDED_TAGS.has(tagName.toLowerCase().trim().replace(/^#+/, ""))) return true;
     return false;
 }

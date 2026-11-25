@@ -59,182 +59,113 @@ export async function dispatchScopeEvents(
             return false;
         };
 
-        // 1. 检索可能作为宿主 (Host) 的所有候选块 (自身、同文档块、祖先文档块)
+        // 1. 检索可能作为宿主 (Host) 的合法候选
+        // 核心原则：子页面只由其直接父文档管理；正文块只由当前页面文档根或其直系祖先块管理。
+        // 彻底杜绝全页 querySelectorAll 扫描与祖先递归模糊匹配。
         const hostCandidates: HostCandidate[] = [];
 
-        // 优先利用内存高速缓存 globalSupertagsCache 查找当前目标关联的宿主候选 (零网络往返)
-        if (targetInfo.id && globalSupertagsCache.has(targetInfo.id)) {
-            hostCandidates.push({
-                id: targetInfo.id,
-                root_id: targetInfo.root_id,
-                parent_id: targetInfo.parent_id,
-                path: targetInfo.path,
-                tags: globalSupertagsCache.get(targetInfo.id) || []
-            });
-        }
-
-        // 检索父级宿主 (如父文档/父块)
-        if (targetInfo.parent_id) {
-            if (globalSupertagsCache.has(targetInfo.parent_id)) {
-                if (!hostCandidates.some(h => h.id === targetInfo.parent_id)) {
-                    hostCandidates.push({
-                        id: targetInfo.parent_id,
-                        root_id: targetInfo.parent_id,
-                        parent_id: "",
-                        path: targetInfo.path,
-                        tags: globalSupertagsCache.get(targetInfo.parent_id) || []
-                    });
+        if (targetInfo.isDoc) {
+            // A. 目标是子文档：唯一可能作为宿主的是它的直接父文档 (parent_id)
+            if (targetInfo.parent_id) {
+                let parentTags: string[] = globalSupertagsCache.get(targetInfo.parent_id) || [];
+                if (parentTags.length === 0) {
+                    const parentTitleEl = document.querySelector(`.protyle-title[data-node-id="${targetInfo.parent_id}"]`);
+                    parentTags = parentTitleEl ? parseSupertags(parentTitleEl.getAttribute("custom-supertags") || "") : [];
                 }
-            } else {
-                // 尝试从当前打开的编辑器 DOM 中读取父文档标签
-                const parentTitleEl = document.querySelector(`.protyle-title[data-node-id="${targetInfo.parent_id}"]`);
-                const domParentTags = parentTitleEl ? parseSupertags(parentTitleEl.getAttribute("custom-supertags") || "") : [];
-                if (domParentTags.length > 0) {
-                    hostCandidates.push({
-                        id: targetInfo.parent_id,
-                        root_id: targetInfo.parent_id,
-                        parent_id: "",
-                        path: targetInfo.path,
-                        tags: domParentTags
-                    });
-                    globalSupertagsCache.set(targetInfo.parent_id, domParentTags);
-                } else {
-                    // 通过 API 异步查询父文档的属性
+                if (parentTags.length === 0) {
                     try {
                         const parentAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.parent_id });
                         const attrs = parentAttrsRes?.data || parentAttrsRes || {};
-                        const parentTags = parseSupertags(attrs["custom-supertags"] || "");
-                        if (parentTags.length > 0) {
-                            hostCandidates.push({
-                                id: targetInfo.parent_id,
-                                root_id: targetInfo.parent_id,
-                                parent_id: "",
-                                path: targetInfo.path,
-                                tags: parentTags
-                            });
-                            globalSupertagsCache.set(targetInfo.parent_id, parentTags);
-                        }
+                        parentTags = parseSupertags(attrs["custom-supertags"] || "");
                     } catch (_) {}
                 }
+                if (parentTags.length > 0) {
+                    hostCandidates.push({
+                        id: targetInfo.parent_id,
+                        root_id: targetInfo.parent_id,
+                        parent_id: "",
+                        path: targetInfo.path,
+                        tags: parentTags
+                    });
+                    globalSupertagsCache.set(targetInfo.parent_id, parentTags);
+                }
             }
-        }
+        } else {
+            // B. 目标是正文块：
+            // 1) 检索直系祖先块 (从自身向上一级级回溯直至正文根，绝不跨出直系分支，耗时 < 0.05ms)
+            if (targetInfo.domEl) {
+                let currEl = targetInfo.domEl.parentElement;
+                while (currEl && !currEl.classList.contains("protyle-wysiwyg")) {
+                    const ancestorId = currEl.getAttribute("data-node-id");
+                    if (ancestorId && ancestorId !== targetInfo.root_id) {
+                        const ancestorTags = parseSupertags(currEl.getAttribute("custom-supertags") || "");
+                        if (ancestorTags.length > 0 && !hostCandidates.some(h => h.id === ancestorId)) {
+                            hostCandidates.push({
+                                id: ancestorId,
+                                root_id: targetInfo.root_id,
+                                parent_id: "",
+                                path: targetInfo.path,
+                                tags: ancestorTags
+                            });
+                            globalSupertagsCache.set(ancestorId, ancestorTags);
+                        }
+                    }
+                    currEl = currEl.parentElement;
+                }
+            } else if (targetInfo.parent_id && targetInfo.parent_id !== targetInfo.root_id) {
+                // 后台无 DOM 场景：通过直接父块缓存提取
+                const pTags = globalSupertagsCache.get(targetInfo.parent_id);
+                if (pTags && pTags.length > 0) {
+                    hostCandidates.push({
+                        id: targetInfo.parent_id,
+                        root_id: targetInfo.root_id,
+                        parent_id: "",
+                        path: targetInfo.path,
+                        tags: pTags
+                    });
+                }
+            }
 
-        // 检索文档根宿主 (root_id)
-        if (targetInfo.root_id && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
-            if (globalSupertagsCache.has(targetInfo.root_id)) {
-                hostCandidates.push({
-                    id: targetInfo.root_id,
-                    root_id: targetInfo.root_id,
-                    parent_id: "",
-                    path: targetInfo.path,
-                    tags: globalSupertagsCache.get(targetInfo.root_id) || []
-                });
-            } else {
-                // 严禁写盲目 fallback：仅当标题元素的 data-node-id 与 root_id 完全一致时才采用
-                const titleEl = document.querySelector(`.protyle-title[data-node-id="${targetInfo.root_id}"]`);
-                const domDocTags = titleEl ? parseSupertags(titleEl.getAttribute("custom-supertags") || "") : [];
-                if (domDocTags.length > 0) {
+            // 2) 检索当前页面的文档根宿主 (root_id)
+            if (targetInfo.root_id && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
+                let docTags: string[] = globalSupertagsCache.get(targetInfo.root_id) || [];
+                if (docTags.length === 0) {
+                    const titleEl = document.querySelector(`.protyle-title[data-node-id="${targetInfo.root_id}"]`);
+                    docTags = titleEl ? parseSupertags(titleEl.getAttribute("custom-supertags") || "") : [];
+                }
+                if (docTags.length === 0) {
+                    try {
+                        const docAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.root_id });
+                        const attrs = docAttrsRes?.data || docAttrsRes || {};
+                        docTags = parseSupertags(attrs["custom-supertags"] || "");
+                    } catch (_) {}
+                }
+                if (docTags.length > 0) {
                     hostCandidates.push({
                         id: targetInfo.root_id,
                         root_id: targetInfo.root_id,
                         parent_id: "",
                         path: targetInfo.path,
-                        tags: domDocTags
+                        tags: docTags
                     });
-                    globalSupertagsCache.set(targetInfo.root_id, domDocTags);
-                } else {
-                    // 后台/API 异步校验当前文档 root_id
-                    try {
-                        const docAttrsRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.root_id });
-                        const attrs = docAttrsRes?.data || docAttrsRes || {};
-                        const docTags = parseSupertags(attrs["custom-supertags"] || "");
-                        if (docTags.length > 0) {
-                            hostCandidates.push({
-                                id: targetInfo.root_id,
-                                root_id: targetInfo.root_id,
-                                parent_id: "",
-                                path: targetInfo.path,
-                                tags: docTags
-                            });
-                            globalSupertagsCache.set(targetInfo.root_id, docTags);
-                        }
-                    } catch (_) {}
+                    globalSupertagsCache.set(targetInfo.root_id, docTags);
                 }
             }
         }
 
-        // 扫描当前编辑器 DOM 中所有带超级标签的同文档块 (零网络往返，支持块级 full_scope 升维感知)
-        if (targetInfo.domEl) {
-            const wysiwygEl = targetInfo.domEl.closest(".protyle-wysiwyg");
-            if (wysiwygEl) {
-                const taggedEls = wysiwygEl.querySelectorAll<HTMLElement>("[data-node-id][custom-supertags]");
-                for (const el of Array.from(taggedEls)) {
-                    const bId = el.getAttribute("data-node-id");
-                    if (!bId || hostCandidates.some(h => h.id === bId)) continue;
-                    const bTags = parseSupertags(el.getAttribute("custom-supertags") || "");
-                    if (bTags.length > 0) {
-                        hostCandidates.push({
-                            id: bId,
-                            root_id: targetInfo.root_id,
-                            parent_id: "",
-                            path: targetInfo.path,
-                            tags: bTags
-                        });
-                        globalSupertagsCache.set(bId, bTags);
-                    }
-                }
-            }
-        }
-
-        // 仅在离屏 (后台任务) 且内存缓存未命中时，才向思源 attributes 数据库发起查询补充
-        if (!targetInfo.domEl && hostCandidates.length === 0) {
-            try {
-                // A. 从思源 attributes 持久化属性表中查询宿主
-                const attrSql = `
-                    SELECT a.block_id, a.value, b.root_id, b.parent_id, b.path 
-                    FROM attributes a 
-                    LEFT JOIN blocks b ON a.block_id = b.id 
-                    WHERE a.name = 'custom-supertags' 
-                      AND (a.block_id = '${targetInfo.id}' 
-                           OR b.root_id = '${targetInfo.root_id}' 
-                           OR a.block_id = '${targetInfo.root_id}' 
-                           OR '${targetInfo.path}' LIKE '%' || a.block_id || '%')
-                `;
-                const attrSqlRes = await post("/api/query/sql", { stmt: attrSql });
-                const attrRows = Array.isArray(attrSqlRes) ? attrSqlRes : (attrSqlRes?.data || []);
-                if (attrRows.length > 0) {
-                    for (const r of attrRows) {
-                        const hostId = String(r.block_id || r.id);
-                        const hostRootId = String(r.root_id || "");
-                        const hostParentId = String(r.parent_id || "");
-                        const hostPath = String(r.path || "");
-                        const hostTags = parseSupertags(String(r.value || ""));
-                        if (hostTags.length > 0 && !hostCandidates.some(h => h.id === hostId)) {
-                            hostCandidates.push({ id: hostId, root_id: hostRootId, parent_id: hostParentId, path: hostPath, tags: hostTags });
-                        }
-                    }
-                }
-            } catch (e) {
-                console.warn("[Supertag-Scope] Query attributes table failed:", e);
-            }
-        }
-
-        // C. 补充内存全局缓存 globalSupertagsCache (仅限与目标有拓扑关联的候选，避免全库遍历消耗 CPU)
-        globalSupertagsCache.forEach((tags, id) => {
-            const isRelated = id === targetInfo.id
-                || id === targetInfo.parent_id
-                || id === targetInfo.root_id
-                || (Boolean(targetInfo.path) && targetInfo.path.includes(id));
-            if (isRelated && !hostCandidates.some(h => h.id === id) && tags && tags.length > 0) {
+        // 针对自身变动事件 (内容改变、打标签、属性变动、任务完成)，补充自身为宿主
+        if (eventName !== "block_created" && targetInfo.id) {
+            const selfTags = targetInfo.tags || globalSupertagsCache.get(targetInfo.id) || [];
+            if (selfTags.length > 0 && !hostCandidates.some(h => h.id === targetInfo.id)) {
                 hostCandidates.push({
-                    id,
-                    root_id: id,
-                    parent_id: "",
-                    path: targetInfo?.path || "",
-                    tags
+                    id: targetInfo.id,
+                    root_id: targetInfo.root_id,
+                    parent_id: targetInfo.parent_id,
+                    path: targetInfo.path,
+                    tags: selfTags
                 });
             }
-        });
+        }
 
         // 2. 对每个宿主拥有的 Supertag 规则进行作用域与过滤器核验
         const triggeredKeys = new Set<string>();
@@ -250,55 +181,44 @@ export async function dispatchScopeEvents(
                 const parsed = parseMultiEventRuleScript(script);
                 if (!parsed || !parsed.events.includes(eventName)) continue;
 
-                const cfg = parsed.eventConfigsMap?.[eventName] || { scope: "self", filter: "all" };
-                const scope = cfg.scope || "self";
+                const cfg = parsed.eventConfigsMap?.[eventName] || { scope: "children", filter: "all" };
+                const scope = cfg.scope || "children";
                 const filter = cfg.filter || "all";
                 const filterMatched = matchesFilter(filter);
 
-                // 作用域匹配检查
+                // 作用域匹配检查 (严格按照正交物理边界判定)
                 let scopeMatched = false;
-                if (scope === "self") {
-                    scopeMatched = (host.id === targetInfo.id);
-                } else {
-                    // 排除宿主自身
-                    if (host.id === targetInfo.id || host.id === targetInfo.actualTargetId) {
-                        scopeMatched = false;
-                    } else {
-                        const hostIsDoc = (host.id === host.root_id) 
-                            || (Boolean(host.id) && Boolean(targetInfo.root_id) && host.id === targetInfo.root_id)
-                            || (targetInfo.isDoc && targetInfo.parent_id === host.id)
-                            || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
+                if (eventName === "block_created") {
+                    const hostIsDoc = (host.id === host.root_id) 
+                        || (targetInfo.isDoc && targetInfo.parent_id === host.id)
+                        || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
 
-                        if (scope === "children" || scope === "inner_blocks") {
-                            // 🌱 同维子级 (Children): 严格保持在同一维度内的下级派生
-                            if (hostIsDoc) {
-                                // 宿主是页面 -> 同维子级只能是【子页面/子文档】(正文输入不触发)
-                                scopeMatched = Boolean(targetInfo.isDoc) && (
-                                    targetInfo.parent_id === host.id || 
-                                    (Boolean(targetInfo.path) && targetInfo.path.includes(host.id))
-                                );
-                            } else {
-                                // 宿主是块 -> 同维子级只能是【子块】(非文档)
-                                scopeMatched = !targetInfo.isDoc && (targetInfo.parent_id === host.id);
-                            }
-                        } else if (scope === "full_scope" || scope === "current_doc") {
-                            // 🌐 全域空间 (Full Scope): 广域联动生态
-                            if (hostIsDoc) {
-                                // 宿主是页面 -> 页面正文内容变动 + 下级子页面创建，统统触发
-                                scopeMatched = (
-                                    targetInfo.root_id === host.id ||
-                                    targetInfo.parent_id === host.id ||
-                                    (Boolean(targetInfo.path) && targetInfo.path.includes(host.id))
-                                );
-                            } else {
-                                // 宿主是块 -> 块升维到所在整篇文档空间，同文档内任意内容变动即时感知
-                                scopeMatched = (
-                                    targetInfo.root_id === host.root_id ||
-                                    (Boolean(host.root_id) && targetInfo.id === host.root_id)
-                                );
-                            }
+                    const isSubtree = (scope === "subtree" || scope === "full_scope" || scope === "current_doc");
+
+                    if (hostIsDoc) {
+                        if (!isSubtree) {
+                            // 弱档 (children: 直接子级): 仅直属一级子文档 (正文敲字绝不触发)
+                            scopeMatched = Boolean(targetInfo.isDoc) && (targetInfo.parent_id === host.id);
+                        } else {
+                            // 强档 (subtree: 内部全域): 仅本页正文内部的新增内容 (新建子文档绝不触发，彻底消除 Side Effect)
+                            scopeMatched = !targetInfo.isDoc && (targetInfo.root_id === host.id);
+                        }
+                    } else {
+                        // 宿主是普通块
+                        if (!isSubtree) {
+                            // 弱档 (children: 直接子级): 仅该块的直接一级子块
+                            scopeMatched = !targetInfo.isDoc && (targetInfo.parent_id === host.id);
+                        } else {
+                            // 强档 (subtree: 内部全域): 仅该块内部嵌套的所有子孙块 (严禁越出该块)
+                            const isInsideHost = targetInfo.domEl 
+                                ? Boolean(targetInfo.domEl.closest(`[data-node-id="${host.id}"]`)) && targetInfo.id !== host.id
+                                : (targetInfo.parent_id === host.id);
+                            scopeMatched = !targetInfo.isDoc && isInsideHost;
                         }
                     }
+                } else {
+                    // 已有块的事件 (内容修改/属性改变/任务完成/打标签等): 严格限定在打标实体自身
+                    scopeMatched = (host.id === targetInfo.id);
                 }
 
                 // 3. 前置断言检查 (Condition Predicate)

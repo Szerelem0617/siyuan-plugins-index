@@ -13,9 +13,7 @@
 
 import { Plugin } from "siyuan";
 import { plugin } from "../../../shared/utils";
-import { post } from "../../../shared/api-client/request";
 import { dispatchCommand, type CommandContext } from "../command-dispatcher";
-import { getCommandAvId } from "../registration";
 
 export interface ScheduledTask {
     id: string;
@@ -146,82 +144,16 @@ class BackgroundScheduler {
         }
     }
 
-    public async resolveTargetCommandDbBlockId(): Promise<string> {
-        let blockId = "";
-        const commandAvId = getCommandAvId();
-
-        if (commandAvId) {
-            const avEl = document.querySelector(`[data-av-id="${commandAvId}"]`);
-            if (avEl) {
-                const nodeId = avEl.getAttribute("data-node-id") || avEl.getAttribute("data-id");
-                if (nodeId && nodeId !== commandAvId) {
-                    blockId = nodeId;
-                }
-            }
-        }
-
-        if (!blockId && commandAvId) {
-            try {
-                const res = await post("/api/query/sql", {
-                    stmt: `SELECT id FROM blocks WHERE type = 'av' AND (markdown LIKE '%${commandAvId}%' OR ial LIKE '%${commandAvId}%') LIMIT 1`
-                });
-                const rows: any[] = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-                if (rows.length > 0) {
-                    const blockIdCandidate = String(rows[0].id || "");
-                    if (blockIdCandidate && blockIdCandidate !== commandAvId) {
-                        blockId = blockIdCandidate;
-                    }
-                }
-            } catch (_) {}
-        }
-
-        if (!blockId) {
-            try {
-                const res = await post("/api/query/sql", {
-                    stmt: `SELECT block_id FROM attributes WHERE name = 'custom-index-command-db' LIMIT 1`
-                });
-                const rows: any[] = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-                if (rows.length > 0) {
-                    const targetBlockId = String(rows[0].block_id || "");
-                    if (targetBlockId && targetBlockId !== commandAvId) {
-                        blockId = targetBlockId;
-                    }
-                }
-            } catch (_) {}
-        }
-
-        return blockId;
-    }
-
     public async reloadTasks() {
-        const blockId = await this.resolveTargetCommandDbBlockId();
-
         let scriptText = "";
         const LOCAL_BG_FILE = "background-engine.json";
 
-        try {
-            if (plugin) {
-                const localData = await plugin.loadData(LOCAL_BG_FILE);
-                if (typeof localData === "string") {
-                    scriptText = localData;
-                } else if (localData && typeof localData === "object" && localData.rules) {
-                    scriptText = String(localData.rules);
-                }
-            }
-        } catch (_) {}
-
-        if (blockId) {
-            try {
-                const res = await post("/api/attr/getBlockAttrs", { id: blockId });
-                const dbAttrText = res?.["custom-indexos-background-rules"];
-                if (dbAttrText) {
-                    scriptText = dbAttrText;
-                    if (plugin) {
-                        plugin.saveData(LOCAL_BG_FILE, { rules: scriptText });
-                    }
-                }
-            } catch (e) {
-                console.warn("[BackgroundScheduler] 读取块属性规则失败，走本地规则 fallback:", e);
+        if (plugin) {
+            const localData = await plugin.loadData(LOCAL_BG_FILE);
+            if (typeof localData === "string") {
+                scriptText = localData;
+            } else if (localData && typeof localData === "object" && localData.rules) {
+                scriptText = String(localData.rules);
             }
         }
 
@@ -230,7 +162,6 @@ class BackgroundScheduler {
             const activeTaskIds = new Set<string>();
             const now = Date.now();
 
-            // TODO: [Cleanup in v1.11.0+] 自动清理 v1.10.x 测试版本残留的默认空定时规则 (新建 Cron 任务/占位空规则)
             if (scriptText.trim() && tasks.length === 0) {
                 this.saveRules("").catch(() => {});
             }
@@ -434,19 +365,6 @@ class BackgroundScheduler {
         if (plugin) {
             await plugin.saveData("background-engine.json", { rules: scriptText });
         }
-
-        const blockId = await this.resolveTargetCommandDbBlockId();
-        if (blockId) {
-            try {
-                await post("/api/attr/setBlockAttrs", {
-                    id: blockId,
-                    attrs: { "custom-indexos-background-rules": scriptText }
-                });
-            } catch (e) {
-                console.error("[BackgroundScheduler] 双写规则至 Command-DB 失败:", e);
-            }
-        }
-
         await this.reloadTasks();
     }
 }

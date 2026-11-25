@@ -13,15 +13,12 @@ import {
     unregisterFriendlyTableName
 } from "../sqlite-manager";
 import { cleanIdentifier } from "./tokenizer";
-import { getTypeAvId, getCommandAvId } from "../../command/registration";
 
 function assertNotSystemTable(tableName: string, avID?: string) {
-    const typeAvId = getTypeAvId();
-    const commandAvId = getCommandAvId();
     const cleanLower = tableName.toLowerCase().replace(/_/g, "-");
     const isSys = cleanLower === "command-db" || cleanLower === "supertag-db" ||
                   cleanLower === "commanddb" || cleanLower === "supertagdb" ||
-                  (typeAvId && avID === typeAvId) || (commandAvId && avID === commandAvId);
+                  cleanLower === "sys-registry-db" || cleanLower === "sys_registry_db";
     if (isSys) {
         throw new Error(`系统表 "${tableName}" 为受保护的核心系统表，禁止执行 DDL 操作。`);
     }

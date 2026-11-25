@@ -2,7 +2,6 @@ import { post } from "../../shared/api-client/request";
 import { plugin } from "../../shared/utils";
 import { executeDML } from "./run-query/dml";
 import { executeDDL, type DDLOptions } from "./run-query/ddl";
-import { getTypeAvId, getCommandAvId } from "../command/registration";
 
 let dbInstance: any = null;
 let SQL_ENGINE: any = null;
@@ -57,16 +56,6 @@ export function unregisterFriendlyTableName(tableName: string, avId?: string): v
 }
 
 export function resolveTableAvId(tableName: string): string | null {
-    const cleanName = tableName.replace(/["'\`]/g, "").trim().toLowerCase();
-    if (cleanName === "supertag-db" || cleanName === "supertagdb" || cleanName === "supertag_db") {
-        const tId = getTypeAvId();
-        if (tId) return tId;
-    }
-    if (cleanName === "command-db" || cleanName === "commanddb" || cleanName === "command_db") {
-        const cId = getCommandAvId();
-        if (cId) return cId;
-    }
-
     const rawName = tableName.replace(/["'\`]/g, "").trim();
     if (friendlyTableNameMap.has(rawName)) {
         const list = friendlyTableNameMap.get(rawName)!;
@@ -586,19 +575,15 @@ export function preprocessSql(sql: string): string {
         const regex = new RegExp(`(?<![a-zA-Z0-9_])(["\`]?)${escapedName}\\1(?![a-zA-Z0-9_])`, 'g');
 
         if (regex.test(processed)) {
-            let targetAvId = "";
             const lowerName = friendlyName.toLowerCase();
-            if (lowerName === "supertag-db" || lowerName === "supertagdb" || lowerName === "supertag_db") {
-                targetAvId = getTypeAvId() || "";
-            } else if (lowerName === "command-db" || lowerName === "commanddb" || lowerName === "command_db") {
-                targetAvId = getCommandAvId() || "";
+            // 系统表以原生 SQLite 表形式常驻内存，无需替换为 av_xxxx
+            if (lowerName === "supertag-db" || lowerName === "command-db" || lowerName === "sys_registry_db") {
+                continue;
             }
-            if (!targetAvId) {
-                if (avIds.length > 1) {
-                    throw new Error(`Table name '${friendlyName}' is ambiguous because multiple databases share this name: ${avIds.join(", ")}. Please use the exact SQLite table name (e.g. av_xxxx_xxxx) instead.`);
-                }
-                targetAvId = avIds[0];
+            if (avIds.length > 1) {
+                throw new Error(`Table name '${friendlyName}' is ambiguous because multiple databases share this name: ${avIds.join(", ")}. Please use the exact SQLite table name (e.g. av_xxxx_xxxx) instead.`);
             }
+            const targetAvId = avIds[0];
             const targetTableName = avIdToTableName(targetAvId);
             regex.lastIndex = 0;
             processed = processed.replace(regex, `"${targetTableName}"`);

@@ -25,10 +25,9 @@
         { id: "task_completed", label: "任务完成时", icon: "☑" }
     ];
 
-    const SCOPE_OPTIONS = [
-        { id: "self", label: "仅自身 (Self)", desc: "仅当打上此标签的实体自身（块或页面）变动时触发 (默认)" },
-        { id: "children", label: "同维子级 (Children)", desc: "同维度向下派生：块对应子块（如列表缩进项）；页面对应子文档（页面正文输入不触发）" },
-        { id: "full_scope", label: "全域空间 (Full Scope)", desc: "广域联动：挂在页面上监听正文变动与子页面创建；挂在块上监听所在页面全域变动" }
+    const CREATED_SCOPE_OPTIONS = [
+        { id: "children", label: "直接子级 (弱)", desc: "仅同维度直接下属：块的一级直接子块 ｜ 页面的一级直接子文档 (页面正文打字绝不误触发)" },
+        { id: "subtree", label: "内部全域 (强)", desc: "仅容器内部从属：块的全部嵌套从属块 ｜ 页面的本页正文全部内容 (新建子文档绝不误触发，零副作用)" }
     ];
 
     const FILTER_OPTIONS = [
@@ -61,12 +60,15 @@
             eventConfigsMap = { ...parsed.eventConfigsMap };
             for (const [k, v] of Object.entries(eventConfigsMap)) {
                 if (v.scope === "inner_blocks") v.scope = "children";
-                if (v.scope === "current_doc") v.scope = "full_scope";
+                if (v.scope === "full_scope" || v.scope === "current_doc") v.scope = "subtree";
+                if (k === "block_created" && (!v.scope || v.scope === "self")) v.scope = "children";
             }
         }
         for (const ev of selectedEvents) {
             if (!eventCommandsMap[ev]) eventCommandsMap[ev] = [];
-            if (!eventConfigsMap[ev]) eventConfigsMap[ev] = { scope: "self", filter: "all" };
+            if (!eventConfigsMap[ev]) {
+                eventConfigsMap[ev] = { scope: ev === "block_created" ? "children" : "self", filter: "all" };
+            }
         }
     }
 
@@ -75,7 +77,10 @@
     function isScopeFilterCustomized(evId: string): boolean {
         const cfg = eventConfigsMap[evId];
         if (!cfg) return false;
-        return (cfg.scope !== undefined && cfg.scope !== "self") || 
+        const scopeCustom = evId === "block_created" 
+            ? (cfg.scope === "subtree")
+            : (cfg.scope !== undefined && cfg.scope !== "self");
+        return scopeCustom || 
                (cfg.filter !== undefined && cfg.filter !== "all") ||
                (cfg.condition !== undefined && cfg.condition.trim().length > 0);
     }
@@ -129,7 +134,7 @@
                 eventCommandsMap = { ...eventCommandsMap, [eventId]: [] };
             }
             if (!eventConfigsMap[eventId]) {
-                eventConfigsMap = { ...eventConfigsMap, [eventId]: { scope: "self", filter: "all" } };
+                eventConfigsMap = { ...eventConfigsMap, [eventId]: { scope: eventId === "block_created" ? "children" : "self", filter: "all" } };
             }
         }
         activeEventTab = eventId;
@@ -302,28 +307,31 @@
             </div>
 
             <!-- 1. 作用域 Scope 选择 -->
-            <div style="display: flex; flex-direction: column; gap: 4px;">
-                <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);">
-                    1. 监听作用域 (Scope):
+            {#if activeEventTab === "block_created"}
+                {@const curCreatedScope = (rawScope === "subtree" || rawScope === "full_scope" || rawScope === "current_doc") ? "subtree" : "children"}
+                <div style="display: flex; flex-direction: column; gap: 4px;">
+                    <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);">
+                        1. 监听作用域 (Scope):
+                    </div>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                        {#each CREATED_SCOPE_OPTIONS as opt}
+                            {@const isSelected = curCreatedScope === opt.id}
+                            <button
+                                type="button"
+                                class="b3-button {isSelected ? 'b3-button--primary' : 'b3-button--outline'}"
+                                style="font-size: 11px; padding: 3px 10px; height: 26px; {isSelected && opt.id === 'subtree' ? 'background: var(--indexos-detached-gold, #D9A74A) !important; border-color: var(--indexos-detached-gold, #D9A74A) !important; color: #fff !important;' : ''}"
+                                title={opt.desc}
+                                on:click={() => setScope(activeEventTab, opt.id)}
+                            >
+                                {opt.label}
+                            </button>
+                        {/each}
+                    </div>
+                    <div style="font-size: 10px; color: var(--indexos-text-muted); line-height: 1.3;">
+                        ℹ️ {CREATED_SCOPE_OPTIONS.find(x => x.id === curCreatedScope)?.desc}
+                    </div>
                 </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                    {#each SCOPE_OPTIONS as opt}
-                        {@const isSelected = curScope === opt.id}
-                        <button
-                            type="button"
-                            class="b3-button {isSelected ? 'b3-button--primary' : 'b3-button--outline'}"
-                            style="font-size: 11px; padding: 3px 10px; height: 26px; {isSelected && opt.id !== 'self' ? 'background: var(--indexos-detached-gold, #D9A74A) !important; border-color: var(--indexos-detached-gold, #D9A74A) !important; color: #fff !important;' : ''}"
-                            title={opt.desc}
-                            on:click={() => setScope(activeEventTab, opt.id)}
-                        >
-                            {opt.label}
-                        </button>
-                    {/each}
-                </div>
-                <div style="font-size: 10px; color: var(--indexos-text-muted); line-height: 1.3;">
-                    ℹ️ {SCOPE_OPTIONS.find(x => x.id === curScope)?.desc}
-                </div>
-            </div>
+            {/if}
 
             <!-- 2. 目标类型 Target Filter 选择 -->
             <div style="display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-top: 6px; border-top: 1px dashed var(--indexos-border-divider);">

@@ -7,12 +7,7 @@
  * 块菜单条目支持 types 过滤（空 = 所有块类型）。
  */
 
-import { post } from "../../shared/api-client/request";
 import { plugin } from "../../shared/utils";
-import { getCommandAvId } from "./registration";
-
-/** 存 Command-DB 数据库块 custom attributes 的属性名 */
-export const ENTRY_CONFIG_KEY = "custom-indexos-entry-config";
 
 export interface BlockMenuEntry {
     id: string;
@@ -65,48 +60,6 @@ function cloneDefault(): EntryConfig {
     return JSON.parse(JSON.stringify(DEFAULT_ENTRY_CONFIG)) as EntryConfig;
 }
 
-/** 解析 Command-DB 数据库块的物理 Block ID（与后台规则同一宿主块） */
-export async function resolveEntryConfigBlockId(): Promise<string> {
-    const commandAvId = getCommandAvId();
-
-    // 1. 直接从 DOM 抓取 NodeAttributeView 的物理 data-node-id
-    if (commandAvId) {
-        const avEl = document.querySelector(`[data-av-id="${commandAvId}"]`);
-        if (avEl) {
-            const nodeId = avEl.getAttribute("data-node-id") || avEl.getAttribute("data-id");
-            if (nodeId && nodeId !== commandAvId) return nodeId;
-        }
-    }
-
-    // 2. 从 blocks 表反查 type = 'av' 的物理块
-    if (commandAvId) {
-        try {
-            const res = await post("/api/query/sql", {
-                stmt: `SELECT id FROM blocks WHERE type = 'av' AND (markdown LIKE '%${commandAvId}%' OR ial LIKE '%${commandAvId}%') LIMIT 1`
-            });
-            const rows: any[] = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-            if (rows.length > 0) {
-                const blockId = String(rows[0].id || "");
-                if (blockId && blockId !== commandAvId) return blockId;
-            }
-        } catch (_) {}
-    }
-
-    // 3. 从 attributes 表反查 custom-index-command-db 记录的 block_id
-    try {
-        const res = await post("/api/query/sql", {
-            stmt: `SELECT block_id FROM attributes WHERE name = 'custom-index-command-db' LIMIT 1`
-        });
-        const rows: any[] = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
-        if (rows.length > 0) {
-            const blockId = String(rows[0].block_id || "");
-            if (blockId) return blockId;
-        }
-    } catch (_) {}
-
-    return "";
-}
-
 const LOCAL_FILE_NAME = "entry-config.json";
 let g_entryConfigCache: EntryConfig = cloneDefault();
 
@@ -115,59 +68,24 @@ export function getEntryConfigSync(): EntryConfig {
 }
 
 export async function loadEntryConfig(): Promise<EntryConfig> {
-    let localCfg: EntryConfig | null = null;
     try {
         if (plugin) {
             const data = await plugin.loadData(LOCAL_FILE_NAME);
             if (data && typeof data === "object" && data.positions) {
-                localCfg = data as EntryConfig;
+                g_entryConfigCache = data as EntryConfig;
+                return g_entryConfigCache;
             }
         }
     } catch (_) {}
 
-    const blockId = await resolveEntryConfigBlockId();
-    if (blockId) {
-        try {
-            const res = await post("/api/attr/getBlockAttrs", { id: blockId });
-            const raw = res?.[ENTRY_CONFIG_KEY];
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === "object" && parsed.positions) {
-                    g_entryConfigCache = parsed as EntryConfig;
-                    if (plugin) {
-                        plugin.saveData(LOCAL_FILE_NAME, g_entryConfigCache);
-                    }
-                    return g_entryConfigCache;
-                }
-            }
-        } catch (e) {
-            console.error("[EntryConfig] 读取数据库块属性失败:", e);
-        }
-    }
-
-    g_entryConfigCache = localCfg || cloneDefault();
+    g_entryConfigCache = cloneDefault();
     return g_entryConfigCache;
 }
 
 export async function saveEntryConfig(cfg: EntryConfig): Promise<void> {
-    // 1. 独立写文件数据层 (插件 json 配置文件)，未实例化同样允许保存
     if (plugin) {
         await plugin.saveData(LOCAL_FILE_NAME, cfg);
     }
-
-    // 2. 若已实例化，双写至 Command-DB 属性中
-    const blockId = await resolveEntryConfigBlockId();
-    if (blockId) {
-        try {
-            await post("/api/attr/setBlockAttrs", {
-                id: blockId,
-                attrs: { [ENTRY_CONFIG_KEY]: JSON.stringify(cfg) }
-            });
-        } catch (e) {
-            console.error("[EntryConfig] 双写保存至数据库块属性失败:", e);
-        }
-    }
-
     g_entryConfigCache = cfg;
 }
 

@@ -1,5 +1,5 @@
 import { Dialog, showMessage } from "siyuan";
-import { getCommandAvId, getTypeAvId, COMMAND_BINDINGS } from "../registration";
+import { COMMAND_BINDINGS } from "../registration";
 import { commandRegistry } from "../registry/command-registry";
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import RegistryCommandSelectorDialog from "./dialogs/RegistryCommandSelectorDialog.svelte";
@@ -89,11 +89,7 @@ export async function handleAvFooterClick(event: MouseEvent) {
     if (!avContainer) return;
 
     const avId = avContainer.getAttribute("data-av-id") || "";
-    const commandAvId = getCommandAvId();
-    const typeAvId = getTypeAvId();
     const txt = target.textContent?.trim() || "";
-
-    if (avId !== commandAvId) return;
 
     // 1. 匹配“添加字段”按钮 (精准限定为按钮本身，防止滚动条误触)
     const addColBtn = target.closest('[data-type="av-header-add"]') || 
@@ -131,7 +127,6 @@ export async function handleAvFooterClick(event: MouseEvent) {
 }
 
 export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd: any) => void) {
-    const avId = getCommandAvId() || "";
     let commands = commandRegistry.getAllCommands().map(c => ({
         id: c.id,
         name: c.name,
@@ -159,7 +154,7 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
             commands,
             onSelect: async (cmd: any) => {
                 dialog.destroy();
-                await insertCommandIntoAv(avId, cmd);
+                await insertCommandIntoAv("", cmd);
                 if (onSelectCallback) onSelectCallback(cmd);
             },
             onPipelineCreated: () => {

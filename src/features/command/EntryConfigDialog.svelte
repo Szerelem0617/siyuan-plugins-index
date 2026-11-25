@@ -4,7 +4,7 @@
     import { commandRegistry } from "./registry/command-registry";
     import type { ContextNeed, TargetScope } from "./registry/command-registry";
     import {
-        loadEntryConfig, saveEntryConfig, resolveEntryConfigBlockId, suitableForPosition, ENTRY_POSITIONS, BLOCK_TYPES, POSITION_HINTS,
+        loadEntryConfig, saveEntryConfig, suitableForPosition, ENTRY_POSITIONS, BLOCK_TYPES, POSITION_HINTS,
         type EntryConfig, type BlockMenuEntry
     } from "./entry-config";
     import { refreshEntryRegistrations } from "./global-registration/entry-registration";
@@ -13,7 +13,6 @@
 
     let cfg: EntryConfig | null = null;
     let loading = true;
-    let isInstantiated = false;
     let activePos = "顶栏右";
     let searchQuery = "";
     let editingTypes: string | null = null; // 块菜单：正在配类型的命令 id
@@ -21,10 +20,9 @@
     let showAll = false;
 
     onMount(async () => {
-        isInstantiated = !!(await resolveEntryConfigBlockId());
         cfg = await loadEntryConfig();
         loading = false;
-        console.log(`[EntryConfig] 已加载（实例化=${isInstantiated}）`, cfg);
+        console.log(`[EntryConfig] 已加载`, cfg);
     });
 
     $: commands = commandRegistry

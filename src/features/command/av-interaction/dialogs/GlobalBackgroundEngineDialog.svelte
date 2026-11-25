@@ -1,7 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { showMessage } from "siyuan";
-    import { post } from "../../../../shared/api-client/request";
     import { plugin } from "../../../../shared/utils";
     import { backgroundScheduler, calculateNextCronTimestamp } from "../../background/background-scheduler";
     import CommandSequenceEditor from "../../composite/CommandSequenceEditor.svelte";
@@ -264,17 +263,6 @@
                 else if (localData?.rules) storedVal = String(localData.rules);
             }
 
-            const blockId = await backgroundScheduler.resolveTargetCommandDbBlockId();
-            if (blockId) {
-                try {
-                    const res = await post("/api/attr/getBlockAttrs", { id: blockId });
-                    if (res?.["custom-indexos-background-rules"]) {
-                        storedVal = res["custom-indexos-background-rules"];
-                    }
-                } catch {}
-            }
-
-            // TODO: [Cleanup in v1.11.0+] 过滤并自动丢弃之前版本残留的无命令空规则/占位规则
             rules = parseTsScriptToRules(storedVal).filter(r => r.commandIds && r.commandIds.length > 0);
             if (rules.length > 0 && !selectedRuleId) {
                 selectedRuleId = rules[0].id;

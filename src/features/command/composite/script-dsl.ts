@@ -9,7 +9,7 @@ export interface RuleCommand {
 }
 
 export interface EventScopeFilter {
-    scope?: "self" | "children" | "full_scope" | "inner_blocks" | "current_doc";
+    scope?: "children" | "subtree" | "self";
     filter?: "all" | "todo" | "list" | "doc" | "heading" | "paragraph" | "av";
     condition?: string;
 }
@@ -19,7 +19,7 @@ export interface RuleScript {
     commands: RuleCommand[];
     /** Conditional 用：触发事件列表（空 = 不限） */
     events?: string[];
-    scope?: "self" | "children" | "full_scope" | "inner_blocks" | "current_doc";
+    scope?: "children" | "subtree" | "self";
     filter?: "all" | "todo" | "list" | "doc" | "heading" | "paragraph" | "av";
     condition?: string;
 }
@@ -242,16 +242,24 @@ export function parseMultiEventRuleScript(text: string): MultiEventRuleScript | 
 
         const metaMatch = blockText.match(/\/\/\s*\[Scope:\s*([a-zA-Z_]+)(?:,\s*Filter:\s*([a-zA-Z_]+))?(?:,\s*Condition:\s*([^\]]+))?\]/i);
         if (metaMatch) {
+            let rawScope = (metaMatch[1] as any) || "children";
+            if (rawScope === "full_scope" || rawScope === "current_doc" || rawScope === "inner_blocks") {
+                rawScope = "subtree";
+            }
             eventConfigsMap[ev] = {
-                scope: (metaMatch[1] as any) || "self",
+                scope: rawScope,
                 filter: (metaMatch[2] as any) || "all",
                 condition: metaMatch[3] ? metaMatch[3].trim() : undefined
             };
         } else if (events.length === 1) {
             const globalMatch = text.match(/\/\/\s*\[Scope:\s*([a-zA-Z_]+)(?:,\s*Filter:\s*([a-zA-Z_]+))?(?:,\s*Condition:\s*([^\]]+))?\]/i);
             if (globalMatch) {
+                let rawScope = (globalMatch[1] as any) || "children";
+                if (rawScope === "full_scope" || rawScope === "current_doc" || rawScope === "inner_blocks") {
+                    rawScope = "subtree";
+                }
                 eventConfigsMap[ev] = {
-                    scope: (globalMatch[1] as any) || "self",
+                    scope: rawScope,
                     filter: (globalMatch[2] as any) || "all",
                     condition: globalMatch[3] ? globalMatch[3].trim() : undefined
                 };
