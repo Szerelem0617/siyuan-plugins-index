@@ -25,12 +25,6 @@ export async function triggerConditionalCommands(
         const hostId = extraContext?.hostBlockId || blockId;
         const targetId = extraContext?.targetBlockId || blockId;
 
-        // 🛡️ 底层执行防护：若规则明确声明为非 self 级联作用域 (如 children / subtree / full_scope)，宿主自身绝不能作为执行目标
-        const isCascadeScope = /Scope:\s*(children|subtree|inner_blocks|current_doc|full_scope)/i.test(conditionalVal);
-        if (isCascadeScope && hostId === targetId) {
-            return;
-        }
-
         const doc = document;
         const targetEl = doc.querySelector(`[data-node-id="${targetId}"]`) as HTMLElement || null;
         const hostEl = doc.querySelector(`[data-node-id="${hostId}"]`) as HTMLElement || null;

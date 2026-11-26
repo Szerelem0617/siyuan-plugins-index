@@ -17,6 +17,22 @@ import { encodeBtnHref } from "../../command/global-registration/inline-button";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { SYSTEM_EXCLUDED_SUPERTAGS, isIdLike } from "./supertag-entity";
 
+// 模块级 1500ms 防重锁：防止 WebSocket 广播重入导致重复触发 tag_created
+const recentTagActionLocks = new Map<string, number>();
+
+function acquireTagActionLock(key: string): boolean {
+    const now = Date.now();
+    const exp = recentTagActionLocks.get(key);
+    if (exp && now < exp) return false;
+    if (recentTagActionLocks.size > 200) {
+        for (const [k, v] of recentTagActionLocks.entries()) {
+            if (now >= v) recentTagActionLocks.delete(k);
+        }
+    }
+    recentTagActionLocks.set(key, now + 1500);
+    return true;
+}
+
 export class SupertagMonitor {
     private dataRegistry: TypeConfig[] = [];
     private eventQueue: Map<string, any> = new Map();
@@ -351,18 +367,19 @@ export class SupertagMonitor {
     public async processNewTag(blockId: string, tag: string) {
         try {
             const cleanTag = cleanTagString(tag);
+            if (!cleanTag) return;
 
-            // 维护 processed 集合，防止 WebSocket 事件重入导致重复触发 tag_created
-            let processedTags = tagCache.get(blockId);
-            if (!processedTags) {
-                processedTags = new Set<string>();
-                tagCache.set(blockId, processedTags);
-            }
-            if (processedTags.has(cleanTag)) {
+            // 1500ms 原子防重锁，防止 WebSocket 事务重入导致同一打标动作重复触发
+            const lockKey = `${blockId}:${cleanTag}:created`;
+            if (!acquireTagActionLock(lockKey)) {
                 return;
             }
-            processedTags.add(cleanTag);
-            globalSupertagsCache.set(blockId, Array.from(processedTags));
+
+            // 更新缓存
+            let curTags = tagCache.get(blockId) || new Set<string>();
+            curTags.add(cleanTag);
+            tagCache.set(blockId, curTags);
+            globalSupertagsCache.set(blockId, Array.from(curTags));
 
             this.dataRegistry = await getGlobalTypeConfigs();
 
