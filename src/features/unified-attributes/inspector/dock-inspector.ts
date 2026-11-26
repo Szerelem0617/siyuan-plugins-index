@@ -102,7 +102,4 @@ export function initDockInspector(plugin: Plugin) {
     });
 
     updateDockDom(plugin);
-    setTimeout(() => updateDockDom(plugin), 150);
-    setTimeout(() => updateDockDom(plugin), 600);
-    setTimeout(() => updateDockDom(plugin), 1500);
 }

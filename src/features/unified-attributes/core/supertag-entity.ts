@@ -8,17 +8,13 @@
  * 2. Commands (命令能力)：生命周期条件触发器 (tag_created 等)、虚拟悬浮按钮、交互命令。
  */
 
-import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
-import { type TypeConfig } from "../../av/av-setting/types";
-import { SUPERTAG_REGISTRY, type SupertagCommand } from "../../command/registration";
+import { type SupertagCommand } from "../../command/registration";
 import { BUILTIN_SUPERTAGS, getSeedSupertagRows } from "../../command/indexos/seed-data";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseConditionalString } from "./supertag-trigger";
-import { post } from "../../../shared/api-client/request";
 import { fetchAllAVBlocks } from "../../sqlite/sqlite-data-fetcher";
 import { getAttrFromIAL } from "../../../shared/utils";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 
 export interface SupertagColumnInfo {
     id: string;

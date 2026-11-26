@@ -366,14 +366,7 @@ export class SupertagMonitor {
             let targetConfig: TypeConfig | null = null;
             let prefAvId = supertagBinder.getPref(cleanTag);
 
-            if (!prefAvId || prefAvId === "disabled" || prefAvId === "enabled") {
-                try {
-                    const { ensureSupertagDatabase } = await import("./supertag-schema");
-                    prefAvId = await ensureSupertagDatabase(cleanTag);
-                } catch (_) {}
-            }
-
-            if (prefAvId) {
+            if (prefAvId && prefAvId !== "disabled" && prefAvId !== "enabled") {
                 targetConfig = this.dataRegistry.find(c => c.avId === prefAvId) || ({
                     typeName: cleanTag,
                     avId: prefAvId,

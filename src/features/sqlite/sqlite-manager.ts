@@ -315,46 +315,38 @@ function _extractSelectOptions(kv: any): string | null {
 
 export async function instantiateAV(avID: string, force: boolean = false): Promise<SyncResult> {
     const { db } = await getSqliteEngine();
-    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-    let res: any;
-    let av: any;
-    let keyValues: any[] = [];
+    // 1. 获取 AttributeView 元数据与列
+    let res = await post("/api/av/getAttributeView", { id: avID });
+    let av = res?.av || res;
+    let keyValues = av?.keyValues || [];
 
-    for (let attempt = 1; attempt <= 6; attempt++) {
+    // 若当前未就绪，调用一次渲染预热唤醒
+    if (keyValues.length === 0) {
+        await post("/api/av/renderAttributeView", { id: avID });
         res = await post("/api/av/getAttributeView", { id: avID });
-        if (res && (!res.code || res.code === 0)) {
-            av = res.av || res;
-            if (av && av.name && av.name !== "Unnamed" && av.name !== "Unnamed Database") {
-                registerFriendlyTableName(av.name, avID);
-            }
-            keyValues = av?.keyValues || [];
-            
-            if (keyValues.length === 0) {
-                const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: avID });
-                const currentKeys = Array.isArray(keysRes) ? keysRes : (keysRes.keys || []);
-                if (currentKeys.length > 0) {
-                    keyValues = currentKeys.map((k: any) => ({
-                        key: k,
-                        values: []
-                    }));
-                }
-            }
-        }
+        av = res?.av || res;
+        keyValues = av?.keyValues || [];
+    }
 
-        if (keyValues.length > 0) {
-            break;
-        }
+    if (av?.name && av.name !== "Unnamed" && av.name !== "Unnamed Database") {
+        registerFriendlyTableName(av.name, avID);
+    }
 
-        if (attempt < 6) {
-            console.warn(`[SQLiteManager] instantiateAV: keyValues empty/inactive for ${avID} (attempt ${attempt}/6). Waking up view via renderAttributeView and retrying in 800ms...`);
-            await post("/api/av/renderAttributeView", { id: avID });
-            await sleep(800);
+    // 若 keyValues 仍未拉取到，通过 getAttributeViewKeysByAvID 尝试单次提取
+    if (keyValues.length === 0) {
+        const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID });
+        const currentKeys = Array.isArray(keysRes) ? keysRes : (keysRes?.keys || []);
+        if (currentKeys.length > 0) {
+            keyValues = currentKeys.map((k: any) => ({
+                key: k,
+                values: []
+            }));
         }
     }
 
     if (keyValues.length === 0) {
-        console.warn(`[SQLiteManager] instantiateAV warning: No columns/keyValues for ${avID} after 6 attempts. Res:`, JSON.stringify(res));
+        console.warn(`[SQLiteManager] instantiateAV: AV ${avID} columns not ready`);
         return { success: false, message: "Empty/No columns" };
     }
 

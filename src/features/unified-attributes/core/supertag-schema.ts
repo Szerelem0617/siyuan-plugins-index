@@ -2,20 +2,20 @@
  * supertag-schema.ts
  *
  * Supertag 元数据 Schema 字典与 Label ↔ Slug 确定性双向翻译网关
- * 负责解决 AV 数据库富类型/任意列名与底层思源块自定义属性 (custom-*) 之间的不对称阻抗。
+ * 负责解决 AV 数据库富类型/列名与底层思源块自定义属性 (custom-*) 之间的阻抗映射。
  * 
- * 核心架构规则：
- * 1. 100% 1:1 实体强绑定模型：每个 Supertag 必然对应一个在 /data-dbs 中的同名 AV 数据库；
- * 2. 自动建库（Zero-Config）：新建 Supertag 时自动在 /data-dbs 创建同名 AV；
- * 3. 预判断（Pre-flight JIT Schema Evolution）：属性写入前检查 AV 列结构，不存在则自动扩列，并生成合规 slug；
- * 4. 0 冗余 Schema 存储：以原生 AV 数据库结构作为唯一真理源。
+ * 核心架构规则（SQL-First）：
+ * 1. Supertag 实体独立：Supertag 为独立逻辑元数据，存储于 supertag-db 核心系统表；
+ * 2. 虚拟投影解耦：AV 数据库仅作为可选的可视化与编辑呈现视图（Virtual Projection），不做隐式自动建库；
+ * 3. 预判断（Pre-flight JIT Schema Evolution）：属性写入优先沉淀在 supertag-db 的 Schema 列中；
+ * 4. 0 冗余契约：以内存 SQLite + 块属性 IAL 为单一真理源。
  */
 
 import { post } from "../../../shared/api-client/request";
 import { getSupertagDbRecords, SYSTEM_EXCLUDED_SUPERTAGS, isIdLike } from "./supertag-entity";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
-import { getAVSchema, executeWritableSql, runQuery, avIdToTableName, registerFriendlyTableName } from "../../sqlite/sqlite-manager";
+import { getAVSchema, resolveTableAvId, registerFriendlyTableName } from "../../sqlite/sqlite-manager";
 
 export interface SupertagFieldOption {
     id: string;
@@ -32,7 +32,7 @@ export interface SupertagFieldSchema {
 }
 
 /** 常用词汇快速语义映射表 */
-const COMMON_LABEL_SLUGS: Record<string, string> = {
+export const COMMON_LABEL_SLUGS: Record<string, string> = {
     "状态": "status",
     "任务状态": "status",
     "优先级": "priority",
@@ -265,7 +265,7 @@ export async function syncSupertagDatabaseName(cleanTag: string, avId: string): 
 }
 
 /**
- * 确保 Supertag 对应的 AV 数据库存在（Zero-Config 自动建库网关）
+ * 确定性解析 Supertag 所显式绑定的 AV 数据库 ID（若未绑定则返回空，绝不隐式自动创建）
  */
 export async function ensureSupertagDatabase(tagName: string): Promise<string> {
     const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
@@ -280,7 +280,6 @@ export async function ensureSupertagDatabase(tagName: string): Promise<string> {
     const checkAvExists = async (id: string): Promise<boolean> => {
         if (!id) return false;
         try {
-            // 真实物理存在性校验：确保在活跃的 blocks 表中能查到该 AV 块，避免死链/幽灵ID
             const sql = `SELECT id FROM blocks WHERE (type = 'av' AND (markdown LIKE '%${id}%' OR ial LIKE '%${id}%' OR content LIKE '%${id}%')) OR id = '${id}' LIMIT 1`;
             const res = await post("/api/query/sql", { stmt: sql });
             return Boolean(res && res.length > 0);
@@ -291,9 +290,9 @@ export async function ensureSupertagDatabase(tagName: string): Promise<string> {
 
     const task = (async () => {
         try {
-            // 1. 检查当前是否已绑定有效且真实存在的 AV 数据库
+            // 1. 检查当前是否已显式绑定有效且真实存在的 AV 数据库
             const prefAvId = supertagBinder.getPref(cleanTag);
-            if (prefAvId && await checkAvExists(prefAvId)) {
+            if (prefAvId && prefAvId !== "disabled" && prefAvId !== "enabled" && await checkAvExists(prefAvId)) {
                 return prefAvId;
             }
 
@@ -305,7 +304,7 @@ export async function ensureSupertagDatabase(tagName: string): Promise<string> {
                 return existingRec.relatedAv;
             }
 
-            // 检查友好表名映射中是否已有可用的 AV ID
+            // 检查友好表名映射中是否已有显式命名的 AV ID
             try {
                 const mappedId = resolveTableAvId(cleanTag);
                 if (mappedId && await checkAvExists(mappedId)) {
@@ -322,7 +321,6 @@ export async function ensureSupertagDatabase(tagName: string): Promise<string> {
         } finally {
             inFlightCreations.delete(cleanTag);
         }
-        return "";
     })();
 
     inFlightCreations.set(cleanTag, task);
@@ -396,7 +394,7 @@ export async function preflightSupertagProperty(
     }
 
     // 动态类型推断
-    let colType = "text";
+    let colType: "select" | "mSelect" | "date" | "checkbox" | "number" | "text" = "text";
     if (typeof sampleValue === "number" || (!isNaN(Number(sampleValue)) && sampleValue !== "" && sampleValue !== null && typeof sampleValue !== "boolean")) {
         colType = "number";
     } else if (typeof sampleValue === "boolean") {

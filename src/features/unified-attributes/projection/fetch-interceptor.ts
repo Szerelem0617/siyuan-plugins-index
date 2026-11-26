@@ -39,12 +39,6 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 if (avId && isVirtual) {
                     const virtualData = await handler.generateVirtualIAVFromSQLite(avId, page, pageSize);
                     if (virtualData) {
-                        setTimeout(async () => {
-                            try {
-                                const { avProjectionToggle } = await import("./av-projection-toggle");
-                                avProjectionToggle.scanAndMountToggles();
-                            } catch (_) {}
-                        }, 40);
                         return new Response(JSON.stringify({
                             code: 0,
                             msg: "",

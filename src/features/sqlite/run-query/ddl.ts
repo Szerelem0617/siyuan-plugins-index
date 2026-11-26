@@ -8,13 +8,11 @@ import {
     instantiateAV, 
     avIdToBlockIdMap, 
     tableSyncTimes, 
-    instantiatedAvIdsCache,
-    friendlyTableNameMap,
     unregisterFriendlyTableName
 } from "../sqlite-manager";
 import { cleanIdentifier } from "./tokenizer";
 
-function assertNotSystemTable(tableName: string, avID?: string) {
+function assertNotSystemTable(tableName: string, _avID?: string) {
     const cleanLower = tableName.toLowerCase().replace(/_/g, "-");
     const isSys = cleanLower === "command-db" || cleanLower === "supertag-db" ||
                   cleanLower === "commanddb" || cleanLower === "supertagdb" ||
@@ -193,31 +191,17 @@ export async function executeDDL(processedSql: string, db: any, options?: DDLOpt
         
         // Fallback: If avId was not in operation data, query the block DOM
         if (!avId) {
-            console.log(`[SQLiteManager] avId not found in operations data. Querying block DOM for AV block ${avBlockId}...`);
             const domRes = await client.getBlockDOM({ id: avBlockId });
             const html = domRes.data?.dom || "";
             const match = html.match(/data-av-id=["']([^"']+)["']/);
             if (match && match[1]) {
                 avId = match[1];
-                console.log(`[SQLiteManager] Extracted avId from initial DOM: ${avId}`);
-            }
-        }
-        
-        // Fallback 2: Trigger render and poll DOM
-        if (!avId) {
-            console.log(`[SQLiteManager] data-av-id not found in initial DOM. Triggering initialization with renderAttributeView on block ${avBlockId}...`);
-            await post("/api/av/renderAttributeView", { id: avBlockId });
-            
-            for (let attempt = 1; attempt <= 10; attempt++) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                console.log(`[SQLiteManager] Re-fetching block DOM to extract data-av-id (attempt ${attempt})...`);
-                const domRes = await client.getBlockDOM({ id: avBlockId });
-                const html = domRes.data?.dom || "";
-                const match = html.match(/data-av-id=["']([^"']+)["']/);
-                if (match && match[1]) {
-                    avId = match[1];
-                    console.log(`[SQLiteManager] Successfully extracted generated avID: ${avId} on attempt ${attempt}`);
-                    break;
+            } else {
+                // 确定性唤醒渲染一次，直接获取
+                const renderRes = await post("/api/av/renderAttributeView", { id: avBlockId });
+                const renderAvId = renderRes?.data?.id || renderRes?.id || renderRes?.data?.view?.id;
+                if (renderAvId) {
+                    avId = renderAvId;
                 }
             }
         }
@@ -227,14 +211,11 @@ export async function executeDDL(processedSql: string, db: any, options?: DDLOpt
         }
         
         // Ensure it's fully rendered and initialized using the final avId
-        console.log(`[SQLiteManager] Final rendering and initializing of Attribute View with avID: ${avId}`);
-        const initData = await post("/api/av/renderAttributeView", {
+        await post("/api/av/renderAttributeView", {
             id: avId,
             page: 1,
             pageSize: 20
         });
-        console.log(`[SQLiteManager] renderAttributeView response:`, initData);
-        await new Promise(resolve => setTimeout(resolve, 300));
         
         // 6. Parse and create columns (ignoring commas inside parentheses)
         const colDefs: string[] = [];
