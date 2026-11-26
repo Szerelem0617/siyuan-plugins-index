@@ -19,11 +19,18 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
 
     window.fetch = async function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
         if (!originalFetch) return fetch(input, init);
-        try {
-            const url = typeof input === "string" ? input : (input instanceof Request ? input.url : input.toString());
+        const url = typeof input === "string" ? input : (input instanceof Request ? input.url : input.toString());
 
-            // 1. 拦截 AV 渲染请求 -> 直接从热 SQLite 表合成虚拟 IAV 返回前端 (带真分页支持)
-            if (url.includes("/api/av/renderAttributeView")) {
+        // Fast Pass-Through: 99.9% 的常规请求零开销直通
+        const isRenderAv = url.includes("/api/av/renderAttributeView");
+        const isTx = !isRenderAv && url.includes("/api/transactions");
+        if (!isRenderAv && !isTx) {
+            return originalFetch.apply(this, arguments as any);
+        }
+
+        try {
+            // 1. 拦截虚拟 AV 渲染请求 -> 从热 SQLite 表合成虚拟 IAV (异常时透明降级走原生)
+            if (isRenderAv) {
                 let reqBody: any = null;
                 if (typeof init?.body === "string") {
                     try { reqBody = JSON.parse(init.body); } catch (_) {}
@@ -32,11 +39,9 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 }
 
                 const avId = reqBody?.id || reqBody?.avID;
-                const page = typeof reqBody?.page === "number" ? reqBody.page : 1;
-                const pageSize = typeof reqBody?.pageSize === "number" ? reqBody.pageSize : 50;
-                const isVirtual = avId ? handler.isVirtualProjection(avId) : false;
-
-                if (avId && isVirtual) {
+                if (avId && handler.isVirtualProjection(avId)) {
+                    const page = typeof reqBody?.page === "number" ? reqBody.page : 1;
+                    const pageSize = typeof reqBody?.pageSize === "number" ? reqBody.pageSize : 50;
                     const virtualData = await handler.generateVirtualIAVFromSQLite(avId, page, pageSize);
                     if (virtualData) {
                         return new Response(JSON.stringify({
@@ -51,8 +56,8 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 }
             }
 
-            // 2. 拦截虚拟 AV 的操作事务 (单元格编辑写回 + 实体强绑定防穿透保护)
-            if (url.includes("/api/transactions")) {
+            // 2. 拦截虚拟 AV 的操作事务 (单元格编辑写回 + 列结构透传 + 行操作保护)
+            if (isTx) {
                 let reqBody: any = null;
                 if (typeof init?.body === "string") {
                     reqBody = JSON.parse(init.body);
@@ -62,6 +67,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
 
                 const txs = reqBody?.transactions || [];
                 let hasVirtualAvOp = false;
+                const colModifiedAvIds = new Set<string>();
                 const createdBlockIds: string[] = [];
 
                 for (const tx of txs) {
@@ -70,23 +76,13 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
 
                     for (const op of ops) {
                         if (op.avID && handler.isVirtualProjection(op.avID)) {
-                            // 单元格值编辑：拦截并写回块属性 custom-tag--*
                             if (op.action === "updateAttrViewCell" || op.action === "updateAttrViewCells" || op.action === "setAttrViewCell") {
                                 hasVirtualAvOp = true;
                                 await handler.handleAVCellUpdate(op);
-                            } 
-                            // 列结构操作 (改列名、改类型、新增列、排序列、调列宽等)：放行给真实数据库落盘！
-                            else if (op.action?.includes("Col")) {
-                                // 不拦截，直接透传给 SiYuan 原生落盘，之后通知刷新
-                                setTimeout(async () => {
-                                    try {
-                                        const { supertagAVProjector } = await import("./supertag-av-projector");
-                                        supertagAVProjector.notifyFrontendToRerender(op.avID);
-                                    } catch (_) {}
-                                }, 150);
-                            } 
-                            // 行/块结构操作：阻止物理穿透
-                            else if (op.action?.includes("Item") || op.action?.includes("Block") || op.action?.includes("Row")) {
+                            } else if (op.action?.includes("Col")) {
+                                // 列结构变更透传给原生落盘，记录 avID 在响应后因果重绘
+                                colModifiedAvIds.add(op.avID);
+                            } else if (op.action?.includes("Item") || op.action?.includes("Block") || op.action?.includes("Row")) {
                                 hasVirtualAvOp = true;
                                 showMessage("🏷️ 当前为 Supertag 虚拟投影视图，为笔记块打上标签即可自动呈现在此；如需管理物理结构，请切换至原生物理数据视图", 4000, "info");
                             }
@@ -107,27 +103,35 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                     });
                 }
 
-                if (createdBlockIds.length > 0) {
+                if (colModifiedAvIds.size > 0 || createdBlockIds.length > 0) {
                     const response = await originalFetch.apply(this, arguments as any);
                     if (response.ok) {
-                        void (async () => {
-                            try {
-                                const { SUPERTAG_REGISTRY } = await import("../../command/registration");
-                                if (SUPERTAG_REGISTRY.length === 0) return;
-                                const { dispatchScopeEvents } = await import("../core/supertag-trigger");
-                                for (const blockId of createdBlockIds) {
-                                    await dispatchScopeEvents(blockId, "block_created");
-                                }
-                            } catch (err) {
-                                console.error("[FetchInterceptor] 分发新建块事件异常:", err);
+                        if (colModifiedAvIds.size > 0) {
+                            const { supertagAVProjector } = await import("./supertag-av-projector");
+                            for (const avId of colModifiedAvIds) {
+                                supertagAVProjector.notifyFrontendToRerender(avId);
                             }
-                        })();
+                        }
+                        if (createdBlockIds.length > 0) {
+                            void (async () => {
+                                try {
+                                    const { SUPERTAG_REGISTRY } = await import("../../command/registration");
+                                    if (SUPERTAG_REGISTRY.length === 0) return;
+                                    const { dispatchScopeEvents } = await import("../core/supertag-trigger");
+                                    for (const blockId of createdBlockIds) {
+                                        await dispatchScopeEvents(blockId, "block_created");
+                                    }
+                                } catch (err) {
+                                    console.error("[FetchInterceptor] 分发新建块事件异常:", err);
+                                }
+                            })();
+                        }
                     }
                     return response;
                 }
             }
         } catch (err) {
-            console.error(`[FetchInterceptor] 拦截请求处理异常:`, err);
+            console.error(`[FetchInterceptor] 虚拟投影网关异常，降级为原生请求:`, err);
         }
 
         return originalFetch.apply(this, arguments as any);

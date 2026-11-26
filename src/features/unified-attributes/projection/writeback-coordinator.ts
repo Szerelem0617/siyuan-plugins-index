@@ -1,11 +1,11 @@
 /**
  * writeback-coordinator.ts
  *
- * Supertag 虚拟投影高效防抖批量写回管道 (Batch Writeback Pipeline)
+ * Supertag 虚拟投影批量写回管道 (Batch Writeback Pipeline)
  * 核心特性：
  * 1. 100ms 防抖聚合池：将密集的单格/多行编辑合并为单次 /api/attr/batchSetBlockAttrs 批量提交；
  * 2. 确定性 Slug 翻译：通过 getPhysicalAttrKey(tag, slug) 生成合法的 custom-${tag}-${slug}；
- * 3. 事务防回环互锁 (Anti-Loop Tx Lock)：记录最近写回的 token，拦截随后广播的重复事件。
+ * 3. 因果确定性重绘：在内核落盘返回成功后再通知前端视图重绘，0 猜测定时器。
  */
 
 import { post } from "../../../shared/api-client/request";
@@ -16,7 +16,6 @@ class WritebackCoordinator {
     private static instance: WritebackCoordinator | null = null;
     private queue: Map<string, Map<string, string>> = new Map(); // blockId -> (attrKey -> value)
     private timer: any = null;
-    private antiLoopTokens = new Set<string>(); // "blockId:attrKey:value"
 
     public static getInstance(): WritebackCoordinator {
         if (!WritebackCoordinator.instance) {
@@ -37,25 +36,12 @@ class WritebackCoordinator {
         }
         this.queue.get(blockId)!.set(attrKey, value);
 
-        // 注册防回环 token (有效期 3000ms)
-        const token = `${blockId}:${attrKey}:${value}`;
-        this.antiLoopTokens.add(token);
-        setTimeout(() => this.antiLoopTokens.delete(token), 3000);
-
         if (this.timer) {
             clearTimeout(this.timer);
         }
         this.timer = setTimeout(() => {
             this.flush(avId);
         }, 100);
-    }
-
-    /**
-     * 判断某个外部变更事件是否由本协调器自身写回产生 (防回环)
-     */
-    public isSelfUpdate(blockId: string, attrKey: string, value: string): boolean {
-        const token = `${blockId}:${attrKey}:${value}`;
-        return this.antiLoopTokens.has(token);
     }
 
     /**
@@ -88,9 +74,7 @@ class WritebackCoordinator {
             });
 
             if (avId) {
-                setTimeout(() => {
-                    notifyFrontendToRerender(avId);
-                }, 80);
+                notifyFrontendToRerender(avId);
             }
         } catch (err) {
             console.error("[WritebackCoordinator] 批量写回块属性失败:", err);

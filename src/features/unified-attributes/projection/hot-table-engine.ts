@@ -10,7 +10,6 @@ import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey, getPhysicalAttrKey } from "../core/supertag-schema";
 import { type VirtualAVBinding } from "./types";
-import { notifyFrontendToRerender } from "./rerender-dispatcher";
 
 export function parseIALString(ial: string): Record<string, string> {
     const result: Record<string, string> = {};
@@ -45,7 +44,7 @@ export function extractCleanValue(data: any): string {
  */
 export async function projectSupertagToSQLite(
     tagName: string,
-    avId: string,
+    _avId: string,
     binding: VirtualAVBinding
 ): Promise<{ success: boolean; rowCount: number; attrNames: string[]; message?: string }> {
     const cleanTag = tagName.replace(/^#/, "").trim();

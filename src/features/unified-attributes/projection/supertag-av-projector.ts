@@ -30,7 +30,7 @@ export { type VirtualAVBinding };
 
 const SYSTEM_EXCLUDED_TAGS = new Set(["commanddb", "command-db", "supertagdb", "supertag-db", "command", "supertag", "db", "datadbs", "data-dbs"]);
 
-function isSystemDatabase(avId: string, tagName?: string): boolean {
+function isSystemDatabase(_avId: string, tagName?: string): boolean {
     if (tagName && SYSTEM_EXCLUDED_TAGS.has(tagName.toLowerCase().trim().replace(/^#+/, ""))) return true;
     return false;
 }
