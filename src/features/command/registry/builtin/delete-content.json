@@ -1,0 +1,33 @@
+{
+    "id": "index.deleteContent",
+    "name": "删除内容",
+    "description": "多态删除目标内容：若目标是普通块则物理删除该块；若目标是页面则安全删除该文档。",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "待删除的目标块 ID 或文档 ID。缺省时使用当前上下文块。"
+        }
+    ],
+    "outputs": [],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "多态支持块与页面删除"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "edit",
+        "source": "builtin"
+    },
+    "seed": {
+        "rowID": "20260822000000-del0001",
+        "label": "🗑️ 删除内容",
+        "paramMapping": "{}"
+    }
+}

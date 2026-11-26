@@ -24,15 +24,17 @@ export function getBlockId(context: CommandContext): string {
 
     // 2. 从 DOM 节点 data-node-id / data-id 提取
     if (context.blockEl) {
+        // 如果触发元素是标题行或在标题行内，直接读取标题行的 data-node-id，严禁向下选择普通子块
+        const titleEl = context.blockEl.classList?.contains("protyle-title")
+            ? context.blockEl
+            : (context.blockEl.closest?.(".protyle-title") as HTMLElement | null);
+        if (titleEl) {
+            const titleId = titleEl.getAttribute("data-node-id") || titleEl.getAttribute("data-id");
+            if (titleId) return titleId;
+        }
+
         const nodeId = context.blockEl.getAttribute("data-node-id") || context.blockEl.getAttribute("data-id");
         if (nodeId) return nodeId;
-
-        // 若是页面 Title (.protyle-title) 向上追溯页面节点的 ID
-        const parentWysiwyg = context.blockEl.closest(".protyle-content, .protyle-wysiwyg");
-        if (parentWysiwyg) {
-            const pageId = parentWysiwyg.querySelector("[data-node-id]")?.getAttribute("data-node-id");
-            if (pageId) return pageId;
-        }
     }
 
     // 3. 从全局活动编辑器 Protyle 实例降级提取

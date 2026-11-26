@@ -33,12 +33,14 @@ export const DEFAULT_ENTRY_CONFIG: EntryConfig = {
         "侧栏右": [],
         ";;菜单": [
             "index.openTarget",
-            "index.duplicateContent",
-            "index.insertBlockBelow",
+            "index.deleteContent",
+            "index.insertContentBelow",
             "index.safeUpdateBlock",
             "index.visualEffect",
             "index.showToast",
             "index.setBlockAttribute",
+            "index.addSupertag",
+            "index.removeSupertag",
             "index.moveContent"
         ],
         "快捷键": [],
@@ -72,7 +74,21 @@ export async function loadEntryConfig(): Promise<EntryConfig> {
         if (plugin) {
             const data = await plugin.loadData(LOCAL_FILE_NAME);
             if (data && typeof data === "object" && data.positions) {
-                g_entryConfigCache = data as EntryConfig;
+                const cfg = data as EntryConfig;
+                // 确保 ;;菜单 拥有全量 10 大核心命令，迁移历史别名并剔除过时废弃命令
+                if (Array.isArray(cfg.positions[";;菜单"])) {
+                    cfg.positions[";;菜单"] = cfg.positions[";;菜单"]
+                        .filter(id => id !== "index.duplicateContent")
+                        .map(id => id === "index.insertBlockBelow" ? "index.insertContentBelow" : id);
+                    for (const defaultId of DEFAULT_ENTRY_CONFIG.positions[";;菜单"]) {
+                        if (!cfg.positions[";;菜单"].includes(defaultId)) {
+                            cfg.positions[";;菜单"].push(defaultId);
+                        }
+                    }
+                } else {
+                    cfg.positions[";;菜单"] = [...DEFAULT_ENTRY_CONFIG.positions[";;菜单"]];
+                }
+                g_entryConfigCache = cfg;
                 return g_entryConfigCache;
             }
         }

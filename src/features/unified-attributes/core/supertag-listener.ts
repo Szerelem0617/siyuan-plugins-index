@@ -15,7 +15,7 @@ import { SupertagRenderer } from "../renderer/SupertagRenderer";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { encodeBtnHref } from "../../command/global-registration/inline-button";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
-import { SYSTEM_EXCLUDED_SUPERTAGS, isIdLike } from "./supertag-entity";
+
 
 // 模块级 1500ms 防重锁：防止 WebSocket 广播重入导致重复触发 tag_created
 const recentTagActionLocks = new Map<string, number>();
@@ -39,18 +39,12 @@ export class SupertagMonitor {
     private queueTimer: any = null;
     private plugin: any = null;
     private wsHandler: any = null;
-    private dbSyncDebounceTimer: any = null;
 
     public init(plugin: any) {
         this.plugin = plugin;
         this.wsHandler = (event: any) => {
             const detail = event?.detail || event;
             const cmd = detail?.cmd;
-
-            if (cmd === "databaseIndexCommit") {
-                // 仅在思源数据库索引提交广播时，防抖触发 supertag-db 状态同步与自愈
-                this.triggerSupertagDbSync();
-            }
 
             // 🌟 监听新建文档 / 子文档广播 (跨越编辑器 DOM 限制，感知文档树上的子文档生成)
             if (["create", "heading2doc", "li2doc", "createdailynote"].includes(cmd)) {
@@ -88,25 +82,7 @@ export class SupertagMonitor {
         }
     }
 
-    private triggerSupertagDbSync() {
-        if (this.dbSyncDebounceTimer) {
-            clearTimeout(this.dbSyncDebounceTimer);
-        }
-        this.dbSyncDebounceTimer = setTimeout(async () => {
-            try {
-                const { refreshSupertagRegistry } = await import("../../command/utils/sync-service");
-                await refreshSupertagRegistry();
-            } catch (err) {
-                console.error("[SupertagListener] refreshSupertagRegistry 异常:", err);
-            }
-        }, 400);
-    }
-
     public destroy() {
-        if (this.dbSyncDebounceTimer) {
-            clearTimeout(this.dbSyncDebounceTimer);
-            this.dbSyncDebounceTimer = null;
-        }
         if (this.plugin?.eventBus && this.wsHandler) {
             this.plugin.eventBus.off("ws-main", this.wsHandler);
             this.wsHandler = null;
@@ -322,7 +298,7 @@ export class SupertagMonitor {
         }
     }
 
-    private extractTagsFromPayload(payload: any, action?: string, opId?: string): Set<string> | null {
+    private extractTagsFromPayload(payload: any, action?: string, _opId?: string): Set<string> | null {
         if (!payload) return null;
         if (action === "setAttrViewCell" || action === "updateAttrViewCell") {
             return null;
@@ -398,12 +374,13 @@ export class SupertagMonitor {
             }
 
             if (prefAvId) {
-                targetConfig = this.dataRegistry.find(c => c.avId === prefAvId) || {
+                targetConfig = this.dataRegistry.find(c => c.avId === prefAvId) || ({
                     typeName: cleanTag,
                     avId: prefAvId,
                     avName: cleanTag,
-                    typeFieldId: ""
-                };
+                    typeFieldId: "",
+                    blockId: ""
+                } as TypeConfig);
             } else if (dataMatches.length > 0) {
                 targetConfig = dataMatches[0];
             }

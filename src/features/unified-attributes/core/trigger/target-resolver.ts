@@ -90,7 +90,28 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
             console.warn("[Supertag-Scope] 离屏目标块 /api/query/sql 失败:", queryErr);
         }
 
-        // 若 SQL 尚未建立索引，从 getBlockDOM 及 getBlockInfo 获取第一手实时数据
+        // 若 SQL 尚未建立索引，先探针是否为文档，若不是再安全从 getBlockDOM 及 getBlockInfo 获取第一手实时数据
+        if (!rawInfo) {
+            try {
+                const hpathRes = await post("/api/filetree/getHPathByID", { id: targetBlockId });
+                const hpath = typeof hpathRes === "string" ? hpathRes : (hpathRes?.data || "");
+                if (hpath) {
+                    const attrRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
+                    const ial = attrRes?.["custom-supertags"] || "";
+                    rawInfo = {
+                        id: targetBlockId,
+                        root_id: targetBlockId,
+                        parent_id: "",
+                        path: hpath,
+                        type: "d",
+                        subType: "doc",
+                        markdown: hpath.split("/").pop() || "",
+                        tags: parseSupertags(ial)
+                    };
+                }
+            } catch (_) {}
+        }
+
         if (!rawInfo) {
             try {
                 let liveType = domType;
@@ -128,7 +149,7 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
                     tags: parseSupertags(ial)
                 };
             } catch (err) {
-                console.error("[Supertag-Scope] 实时解析目标块失败:", err);
+                console.warn("[Supertag-Scope] 实时解析目标块提示:", err);
                 return null;
             }
         }

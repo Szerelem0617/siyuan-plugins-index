@@ -1,0 +1,47 @@
+{
+    "id": "index.removeSupertag",
+    "name": "移除超级标签",
+    "description": "为指定的块或页面移除某个超级标签，更新 custom-supertags 属性并触发 tag_removed 事件。",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "目标块 ID 或文档 ID。缺省时自动使用当前上下文块。"
+        },
+        {
+            "key": "tag",
+            "type": "string",
+            "paramMode": "template",
+            "default": "{{prompt:请输入要移除的标签名}}",
+            "description": "待移除的超级标签名称（无需带 # 号）。"
+        }
+    ],
+    "outputs": [
+        {
+            "key": "supertags",
+            "type": "string",
+            "default": "var.supertags",
+            "description": "移除后的完整超级标签数组 JSON 字符串"
+        }
+    ],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "支持前台交互与后台静默调度"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "edit",
+        "source": "builtin"
+    },
+    "seed": {
+        "rowID": "20260526204558-remtag1",
+        "label": "🏷️ 移除超级标签",
+        "paramMapping": "{\"tag\":\"{{prompt:请输入要移除的标签名}}\"}"
+    }
+}

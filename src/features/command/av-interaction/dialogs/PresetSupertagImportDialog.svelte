@@ -19,8 +19,8 @@
             icon: "📖",
             tag: "read_note",
             desc: "用于书籍、论文与知识卡片管理，预置关系图与摘要指示。",
-            defaultCommands: "index.duplicateContent",
-            defaultConditional: "// [打上标签时] -> 克隆内容"
+            defaultCommands: "index.setBlockAttribute",
+            defaultConditional: "// [打上标签时] -> 设置块属性"
         },
         {
             title: "📅 每日复盘 (Daily Review)",

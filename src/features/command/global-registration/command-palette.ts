@@ -96,7 +96,7 @@ function ensurePaletteEl() {
 function onEditorInput(e: Event) {
     const target = e.target as HTMLElement;
     if (!target.getAttribute || !target.getAttribute("contenteditable")) return;
-    if (!target.closest(".protyle-wysiwyg")) return;
+    if (!target.closest(".protyle-wysiwyg, .protyle-title, .protyle-top")) return;
 
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
@@ -309,15 +309,34 @@ function executeCommand(cmdId: string | null) {
     const cmd = registeredCommands.find(c => c.id === cmdId);
     if (!cmd) return;
 
-    // 先捕获真实块上下文（触发 ";;" 所在块的 data-node-id），再删除触发文本。
-    // 不能继续用 document.body：会让 {{block_id}} 解析为空，插入类命令会因缺少目标触发思源整页重载。
-    const blockEl = triggerTextNode
-        ? (triggerTextNode.parentElement?.closest("[data-node-id]") as HTMLElement | null)
-        : null;
+    // 先捕获真实块上下文（触发 ";;" 所在块或页面标题的 data-node-id），再删除触发文本
+    const titleEl = triggerTextNode?.parentElement?.closest(".protyle-title") as HTMLElement | null;
+    let blockEl = titleEl
+        || (triggerTextNode ? (triggerTextNode.parentElement?.closest("[data-node-id]") as HTMLElement | null) : null);
+
+    const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
     const protyleEl = (blockEl?.closest(".protyle-content") as HTMLElement | null)
-        || (window as any).activeProtyleInstance?.element
+        || activeProtyle?.element
         || null;
-    const context = { blockEl: blockEl || document.body, protyleEl: protyleEl as HTMLElement | null };
+
+    if (!blockEl && activeProtyle?.block?.rootID) {
+        blockEl = protyleEl?.querySelector(".protyle-title") as HTMLElement | null;
+    }
+
+    let targetId = "";
+    if (titleEl) {
+        targetId = titleEl.getAttribute("data-node-id") || activeProtyle?.block?.rootID || "";
+    } else {
+        targetId = blockEl?.getAttribute("data-node-id")
+            || activeProtyle?.block?.rootID
+            || "";
+    }
+
+    const context: any = {
+        blockEl: blockEl || null,
+        protyleEl: protyleEl as HTMLElement | null,
+        vars: targetId ? { block_id: targetId, target_id: targetId, id: targetId } : {}
+    };
 
     // Delete the ";;" trigger text before executing
     deleteTrigger();

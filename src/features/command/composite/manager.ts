@@ -14,6 +14,7 @@ import { parseRuleScript, type RuleScript } from "./script-dsl";
 import { inspectCompositeSteps } from "./composite-step-schema";
 
 const registeredComposites = new Set<string>();
+const compositeFingerprints = new Map<string, string>();
 
 /** 由 AV 行 ID 派生稳定的短哈希后缀（避免与思源 block id 格式混淆） */
 function shortHash(input: string): string {
@@ -40,14 +41,21 @@ export function unregisterAllComposites(): void {
         commandRegistry.unregisterCommand(id);
     }
     registeredComposites.clear();
+    compositeFingerprints.clear();
 }
 export const unregisterAllPipelines = unregisterAllComposites;
 
 /** 注册（或更新）一个复合命令。executor 闭包携带脚本。 */
 export function registerCompositeCommand(id: string, name: string, script: string, globalParams: string): string {
+    const fingerprint = `${name}:::${script}:::${globalParams}`;
+    if (compositeFingerprints.get(id) === fingerprint && commandRegistry.hasCommand(id)) {
+        return id; // 指纹未变且命令存在，静默跳过重复注销/注册，避免控制台刷屏
+    }
+
     if (commandRegistry.getCommand(id)) {
         commandRegistry.unregisterCommand(id);
     }
+    compositeFingerprints.set(id, fingerprint);
     commandRegistry.registerCommand({
         id,
         name,
@@ -223,7 +231,6 @@ export const updatePipelineRow = updateCompositeRow;
 /** 从 Command-DB 同步所有复合命令脚本并注册 */
 export async function syncCompositesFromCommandDb(): Promise<void> {
     try {
-        unregisterAllComposites();
         const { db } = await getSqliteEngine();
         const tblCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='command-db';`);
         if (tblCheck.length === 0 || tblCheck[0].values.length === 0) return;
@@ -234,6 +241,8 @@ export async function syncCompositesFromCommandDb(): Promise<void> {
 
         const rows = db.exec(`SELECT rowID, "主键", "Composite", "Input", "Command ID" FROM "command-db" WHERE "Composite" IS NOT NULL AND "Composite" != ''`);
         if (rows.length === 0 || rows[0].values.length === 0) return;
+
+        const validIds = new Set<string>();
 
         for (const row of rows[0].values) {
             const rowId = String(row[0] || "");
@@ -251,6 +260,16 @@ export async function syncCompositesFromCommandDb(): Promise<void> {
                 ? storedCmdId
                 : compositeCommandId(rowId);
             registerCompositeCommand(commandId, rule.name || label || rowId, script, globalParams);
+            validIds.add(commandId);
+        }
+
+        // 仅移除数据库中已物理删除的复合命令，杜绝每次全量清空导致的控制台刷屏
+        for (const registeredId of Array.from(registeredComposites)) {
+            if (!validIds.has(registeredId)) {
+                commandRegistry.unregisterCommand(registeredId);
+                registeredComposites.delete(registeredId);
+                compositeFingerprints.delete(registeredId);
+            }
         }
     } catch (e) {
         console.error("[Composite] syncCompositesFromCommandDb failed:", e);

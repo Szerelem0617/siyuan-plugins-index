@@ -46,10 +46,11 @@ import { triggerVisualEffect } from "./features/command/effect/visual-effect";
 import { triggerShowMessage } from "./features/command/effect/show-message";
 import { triggerSafeUpdateBlock } from "./features/command/effect/safe-update-block";
 import { triggerAddSupertag } from "./features/command/effect/add-supertag";
+import { triggerRemoveSupertag } from "./features/command/effect/remove-supertag";
 import { triggerInsertBlockBelow } from "./features/command/effect/insert-block-below";
 import { handleOpenTargetCommand } from "./features/command/effect/open-target";
 import { triggerMoveContent } from "./features/command/effect/move-content";
-import { triggerDuplicateContent } from "./features/command/effect/duplicate-content";
+import { triggerDeleteContent } from "./features/command/effect/delete-content";
 import { registerAllAgentCapabilities } from "./features/agentic";
 
 export default class IndexPlugin extends Plugin {
@@ -131,9 +132,14 @@ export default class IndexPlugin extends Plugin {
             moveContentCmd.dispatch.executor = triggerMoveContent;
         }
 
-        const duplicateContentCmd = commandRegistry.getCommand("index.duplicateContent");
-        if (duplicateContentCmd) {
-            duplicateContentCmd.dispatch.executor = triggerDuplicateContent;
+        const deleteContentCmd = commandRegistry.getCommand("index.deleteContent");
+        if (deleteContentCmd) {
+            deleteContentCmd.dispatch.executor = triggerDeleteContent;
+        }
+
+        const removeSupertagCmd = commandRegistry.getCommand("index.removeSupertag");
+        if (removeSupertagCmd) {
+            removeSupertagCmd.dispatch.executor = triggerRemoveSupertag;
         }
 
         // 注册 IndexOS Agentic Capabilities 到思源原生 Agent

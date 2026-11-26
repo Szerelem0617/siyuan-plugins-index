@@ -1,6 +1,6 @@
 /**
  * open-target.ts
- * 多态 "打开中枢" 命令执行器 (index.openTarget)
+ * 多态 "打开目标" 命令执行器 (index.openTarget)
  *
  * 功能：
  * 1. 系统视图分流：
@@ -12,45 +12,38 @@
 
 import { openTab, globalCommand } from "siyuan";
 import { plugin } from "../../../shared/utils";
-import type { CommandContext, DispatchResult } from "../command-dispatcher";
+import type { CommandContext, DispatchResult } from "../dispatcher";
+import { resolveTargetId, dispatchSuccess, dispatchFailure } from "../utils/command-helpers";
 
 export async function handleOpenTargetCommand(
     params: Record<string, unknown>,
     context?: CommandContext
 ): Promise<DispatchResult> {
-    // 兼容 target 与 id 两个参数 key
-    let target = String(params.target || params.id || "").trim();
-
-    // 自动捕获：未传 target 参数时，从当前上下文 DOM 节点抓取 ID
-    if (!target && context?.blockEl) {
-        target = context.blockEl.getAttribute("data-node-id")
-            || context.blockEl.getAttribute("data-id")
-            || "";
-    }
+    const rawTarget = String(params?.target ?? params?.id ?? "").trim();
 
     // 1. 系统全局视图分流
-    if (target === "graph" || target === "graphView") {
+    if (rawTarget.toLowerCase() === "graph" || rawTarget.toLowerCase() === "graphview") {
         try {
             (globalCommand as any)("graphView", plugin?.app);
-            return { success: true, method: "custom", detail: "Opened graphView" };
+            return dispatchSuccess("Opened graphView");
         } catch (e: any) {
-            return { success: false, method: "custom", detail: e.message };
+            return dispatchFailure("打开关系图失败", e);
         }
     }
 
-    if (target === "inbox") {
+    if (rawTarget.toLowerCase() === "inbox") {
         try {
             (globalCommand as any)("inbox", plugin?.app);
-            return { success: true, method: "custom", detail: "Opened inbox" };
+            return dispatchSuccess("Opened inbox");
         } catch (e: any) {
-            return { success: false, method: "custom", detail: e.message };
+            return dispatchFailure("打开收集箱失败", e);
         }
     }
 
     // 2. 普通块 / 页面实体导航
-    if (!target) {
-        console.warn("[Command:OpenTarget] 未能从参数或上下文获取有效的目标 ID");
-        return { success: false, method: "custom", detail: "Missing target ID" };
+    const targetId = resolveTargetId(params, context);
+    if (!targetId) {
+        return dispatchFailure("[OpenTarget] 未能从参数或上下文获取有效的目标 ID");
     }
 
     const shouldHl = params.highlight !== false && params.highlight !== "false" && params.highlight !== 0;
@@ -61,14 +54,14 @@ export async function handleOpenTargetCommand(
         openTab({
             app: plugin.app,
             doc: {
-                id: target,
+                id: targetId,
                 action: shouldHl ? ["cb-get-focus", "cb-get-hl"] : ["cb-get-focus"]
             },
             position
         });
-        return { success: true, method: "custom", detail: `Opened target ${target}`, id: target };
+        return dispatchSuccess(`Opened target ${targetId}`, { id: targetId });
     } catch (err: any) {
         console.error("[Command:OpenTarget] 唤起 openTab 失败:", err);
-        return { success: false, method: "custom", detail: String(err) };
+        return dispatchFailure(`[OpenTarget] 打开目标失败 (${targetId})`, err);
     }
 }

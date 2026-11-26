@@ -162,7 +162,15 @@ export async function refreshEntryRegistrations() {
     const seenPaletteCmdIds = new Set<string>();
     for (const id of positionCommands(cfg, ";;菜单")) {
         const meta = commandMeta(id);
-        newPaletteCmds.push({ id, label: meta.label, commandId: id, commandParam: meta.commandParam, requiresParams: meta.requiresParams });
+        const def = commandRegistry.getCommand(id);
+        newPaletteCmds.push({
+            id,
+            label: meta.label,
+            description: def?.description || "",
+            commandId: id,
+            commandParam: meta.commandParam,
+            requiresParams: meta.requiresParams
+        });
         seenPaletteCmdIds.add(id);
     }
     // 注入从 Supertag Manual 配置中启用 ;; 面板的命令

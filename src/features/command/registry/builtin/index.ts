@@ -7,8 +7,9 @@
 
 import open from "./open.json";
 import uiToast from "./ui-toast.json";
-import duplicateContent from "./duplicate-content.json";
+import deleteContent from "./delete-content.json";
 import addSupertag from "./add-supertag.json";
+import removeSupertag from "./remove-supertag.json";
 import insertBlockBelow from "./insert-block-below.json";
 import visualEffect from "./visual-effect.json";
 import safeUpdateBlock from "./safe-update-block.json";
@@ -18,8 +19,9 @@ import moveContent from "./move-content.json";
 export const BUILTIN_COMMANDS = [
     open,
     uiToast,
-    duplicateContent,
+    deleteContent,
     addSupertag,
+    removeSupertag,
     insertBlockBelow,
     visualEffect,
     safeUpdateBlock,
