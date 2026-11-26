@@ -50,6 +50,7 @@ import { triggerInsertBlockBelow } from "./features/command/effect/insert-block-
 import { handleOpenTargetCommand } from "./features/command/effect/open-target";
 import { triggerMoveContent } from "./features/command/effect/move-content";
 import { triggerDuplicateContent } from "./features/command/effect/duplicate-content";
+import { registerAllAgentCapabilities } from "./features/agentic";
 
 export default class IndexPlugin extends Plugin {
     private switchHandler: any;
@@ -134,6 +135,9 @@ export default class IndexPlugin extends Plugin {
         if (duplicateContentCmd) {
             duplicateContentCmd.dispatch.executor = triggerDuplicateContent;
         }
+
+        // 注册 IndexOS Agentic Capabilities 到思源原生 Agent
+        registerAllAgentCapabilities(this);
 
         this.init();
         await settings.initData();
