@@ -48,4 +48,7 @@ export interface HostCandidate {
     parent_id: string;
     path: string;
     tags: string[];
+    isHeading?: boolean;
+    headingLevel?: number;
+    isDirectHeadingChild?: boolean;
 }

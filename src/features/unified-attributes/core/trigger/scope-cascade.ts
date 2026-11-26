@@ -34,6 +34,123 @@ function acquireTriggerLock(triggerKey: string): boolean {
     return true;
 }
 
+function getHeadingLevelFromElement(el: Element): number {
+    const subtype = el.getAttribute("data-subtype") || "";
+    return /^h[1-6]$/.test(subtype) ? Number(subtype.substring(1)) : 0;
+}
+
+/**
+ * 语义大纲祖先解析：向上检索并计算标题宿主候选及其层级从属关系
+ * 依据思源 / Markdown 大纲层级规范：
+ * - 紧随标题的同级正文内容、直属更高级子标题（如 H1 下的 H2）判定为直接一级从属 (isDirectHeadingChild = true)
+ * - 嵌套在下级标题之后的内容（如 H2 后的正文对 H1 而言）判定为子孙间接从属 (isDirectHeadingChild = false)
+ */
+async function resolveHeadingAncestors(targetInfo: TargetBlockInfo): Promise<HostCandidate[]> {
+    const candidates: HostCandidate[] = [];
+
+    // 通道 1: DOM 极速通道 (耗时 < 0.05ms)
+    if (targetInfo.domEl && targetInfo.domEl.isConnected) {
+        const wysiwygEl = targetInfo.domEl.closest(".protyle-wysiwyg");
+        const isDirectTopLevel = (!wysiwygEl || targetInfo.domEl.parentElement === wysiwygEl);
+        const topBlockEl = (wysiwygEl && !isDirectTopLevel)
+            ? (targetInfo.domEl.closest(".protyle-wysiwyg > [data-node-id]") as HTMLElement | null)
+            : targetInfo.domEl;
+
+        const targetLevel = (targetInfo.isHeading && isDirectTopLevel)
+            ? getHeadingLevelFromElement(targetInfo.domEl)
+            : 7;
+
+        let currEl = topBlockEl?.previousElementSibling as HTMLElement | null;
+        let currMaxLevel = targetLevel;
+        let isFirstHeadingFound = false;
+
+        while (currEl && !currEl.classList.contains("protyle-breadcrumb__bar")) {
+            const hLevel = getHeadingLevelFromElement(currEl);
+            if (hLevel > 0 && hLevel < currMaxLevel) {
+                const isDirectChild = isDirectTopLevel && !isFirstHeadingFound;
+                isFirstHeadingFound = true;
+
+                const headingId = currEl.getAttribute("data-node-id");
+                if (headingId) {
+                    let headingTags = globalSupertagsCache.get(headingId) || [];
+                    if (headingTags.length === 0) {
+                        headingTags = parseSupertags(currEl.getAttribute("custom-supertags") || "");
+                    }
+
+                    if (headingTags.length > 0) {
+                        candidates.push({
+                            id: headingId,
+                            root_id: targetInfo.root_id,
+                            parent_id: targetInfo.parent_id,
+                            path: targetInfo.path,
+                            tags: headingTags,
+                            isHeading: true,
+                            headingLevel: hLevel,
+                            isDirectHeadingChild: isDirectChild
+                        });
+                        globalSupertagsCache.set(headingId, headingTags);
+                    }
+                }
+                currMaxLevel = hLevel;
+                if (currMaxLevel <= 1) break;
+            }
+            currEl = currEl.previousElementSibling as HTMLElement | null;
+        }
+        return candidates;
+    }
+
+    // 通道 2: 离屏 SQL 通道 (DOM 不在视口时的兜底)
+    if (targetInfo.root_id && targetInfo.id) {
+        try {
+            const sortRes = await post("/api/query/sql", {
+                stmt: `SELECT sort FROM blocks WHERE id = '${targetInfo.id}' LIMIT 1`
+            });
+            const sortRows = Array.isArray(sortRes) ? sortRes : (sortRes?.data || []);
+            const targetSort = sortRows[0]?.sort;
+            if (targetSort !== undefined) {
+                const hRes = await post("/api/query/sql", {
+                    stmt: `SELECT id, subtype, ial, sort FROM blocks WHERE root_id = '${targetInfo.root_id}' AND parent_id = '${targetInfo.parent_id}' AND type = 'h' AND sort < ${targetSort} ORDER BY sort DESC`
+                });
+                const hRows = Array.isArray(hRes) ? hRes : (hRes?.data || []);
+                const targetLevel = (targetInfo.isHeading && targetInfo.subType)
+                    ? (Number(targetInfo.subType.replace("h", "")) || 7)
+                    : 7;
+                let currMaxLevel = targetLevel;
+                let isFirstHeadingFound = false;
+
+                for (const row of hRows) {
+                    const hLevel = Number(String(row.subtype || "").replace("h", "")) || 0;
+                    if (hLevel > 0 && hLevel < currMaxLevel) {
+                        const isDirectChild = !isFirstHeadingFound;
+                        isFirstHeadingFound = true;
+                        const hId = String(row.id || "");
+                        const tags = parseSupertags(String(row.ial || ""));
+                        if (tags.length > 0 && hId) {
+                            candidates.push({
+                                id: hId,
+                                root_id: targetInfo.root_id,
+                                parent_id: targetInfo.parent_id,
+                                path: targetInfo.path,
+                                tags,
+                                isHeading: true,
+                                headingLevel: hLevel,
+                                isDirectHeadingChild: isDirectChild
+                            });
+                            globalSupertagsCache.set(hId, tags);
+                        }
+                        currMaxLevel = hLevel;
+                        if (currMaxLevel <= 1) break;
+                    }
+                }
+            }
+        } catch (e) {
+            console.warn("[Supertag-Scope] SQL 查询大纲标题宿主失败:", e);
+        }
+    }
+
+    return candidates;
+}
+
 export async function dispatchScopeEvents(
     targetBlockId: string, 
     eventName: "block_created" | "block_content_changed" | "block_attribute_changed" | "task_completed",
@@ -126,7 +243,15 @@ export async function dispatchScopeEvents(
                 }
             }
 
-            // 2) 检索当前页面的文档根宿主 (root_id)
+            // 2) 检索大纲语义祖先标题 (Heading Ancestors: 如 H1, H2)
+            const headingAncestors = await resolveHeadingAncestors(targetInfo);
+            for (const hCandidate of headingAncestors) {
+                if (!hostCandidates.some(h => h.id === hCandidate.id)) {
+                    hostCandidates.push(hCandidate);
+                }
+            }
+
+            // 3) 检索当前页面的文档根宿主 (root_id)
             if (targetInfo.root_id && !hostCandidates.some(h => h.id === targetInfo.root_id)) {
                 let docTags: string[] = globalSupertagsCache.get(targetInfo.root_id) || [];
                 if (docTags.length === 0) {
@@ -193,7 +318,7 @@ export async function dispatchScopeEvents(
                         || (targetInfo.isDoc && targetInfo.parent_id === host.id)
                         || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
 
-                    const isSubtree = (scope === "subtree" || scope === "full_scope" || scope === "current_doc");
+                    const isSubtree = (scope === "subtree");
 
                     if (hostIsDoc) {
                         if (!isSubtree) {
@@ -202,6 +327,15 @@ export async function dispatchScopeEvents(
                         } else {
                             // 强档 (subtree: 内部全域): 仅本页正文内部的新增内容 (新建子文档绝不触发，彻底消除 Side Effect)
                             scopeMatched = !targetInfo.isDoc && (targetInfo.root_id === host.id);
+                        }
+                    } else if (host.isHeading) {
+                        // 🌟 宿主是标题块 (Heading Host)
+                        if (!isSubtree) {
+                            // 弱档 (children: 直接一级从属): 仅该标题的直接一级从属 (如直属 H2 或 H1 下的直属正文，下级标题内部不触发)
+                            scopeMatched = !targetInfo.isDoc && Boolean(host.isDirectHeadingChild);
+                        } else {
+                            // 强档 (subtree: 语义大纲全域): 命中该标题大纲作用域内的所有子孙块
+                            scopeMatched = !targetInfo.isDoc;
                         }
                     } else {
                         // 宿主是普通块
