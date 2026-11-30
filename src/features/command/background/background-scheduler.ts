@@ -1,41 +1,48 @@
 /**
  * background/background-scheduler.ts
  *
- * 全局定时与事件调度中心 (Schedule / Cron & Global Condition Scheduler)
+ * 全局定时与事件调度中心 (SQL-First Schedule & Event Scheduler)
  *
  * 架构特性：
- *   1. 精准闹钟模型 (Cron)：彻底摒弃 1s 死循环盲轮询，计算下一执行时间戳，精准休眠与唤醒 (Zero CPU Idle Cost)；
- *   2. 全局事件驱动 (Condition)：监听全局事件 (块变动、属性变动、文档打开、任务完成)，即时响应触发，0 轮询；
- *   3. 唤醒补偿机制：监听窗口聚焦与可见性切换，自动补偿笔记本休眠期间到期的周期任务；
- *   4. 集中持久化：规则以带 Comment 的标准规则脚本形式存入 Command-DB 数据库 Block custom-attributes；
- *   5. 100% 依托思源内核级 (Kernel Mode) API 执行，零 DOM 依赖。
+ *   1. SQL-First 单一真理源：直接读写 SQLite "background-tasks" 系统表，彻底摒弃正则注释脚本解析；
+ *   2. 精准闹钟模型 (Cron)：计算下一执行时间戳，精准休眠与唤醒 (Zero CPU Idle Cost)；
+ *   3. 全局事件驱动 (Event)：直接接入 doc_opened / tag_created / tag_removed / task_completed 等真实事件总线；
+ *   4. 唤醒补偿机制：监听窗口聚焦与可见性切换，自动补偿休眠期间到期的周期任务；
+ *   5. 白盒可观测性：记录每次执行的 lastRunTime、lastStatus 与 lastError，支持一键试跑。
  */
 
 import { Plugin } from "siyuan";
-import { plugin } from "../../../shared/utils";
 import { dispatchCommand, type CommandContext } from "../command-dispatcher";
+import { getSqliteEngine } from "../../sqlite/sqlite-manager";
+import { initSystemTables, saveMetaToStorage } from "../indexos/command-sqlite";
+
+export type BackgroundEventType =
+    | "cron"
+    | "app_startup"
+    | "doc_opened"
+    | "doc_created"
+    | "window_focus";
 
 export interface ScheduledTask {
     id: string;
     name: string;
-    type: "cron" | "condition";
     enabled: boolean;
-    cronExpr?: string;
-    eventType?: string;
+    triggerType: "cron" | "event";
+    cronExpr: string;
+    eventType: Exclude<BackgroundEventType, "cron">;
     boundCommands: string[];
-    commandParams: Record<string, Record<string, string>>;
-    scriptBlock: string;
-    lastRunTime?: number;
+    commandParams: Record<string, Record<string, any>>;
+    lastRunTime: number;
     nextRunTime?: number;
-    status: "idle" | "running" | "error";
-    lastError?: string;
+    status: "idle" | "running" | "success" | "error";
+    lastError: string;
 }
 
 /**
  * 极轻量标准 5 字段 Cron 时间戳计算器 (分 时 日 月 周)
  */
 export function calculateNextCronTimestamp(cronExpr: string, fromTime: number = Date.now()): number {
-    const expr = (cronExpr || "0 2 * * *").trim();
+    const expr = (cronExpr || "0 9 * * *").trim();
     const parts = expr.split(/\s+/);
     if (parts.length < 5) {
         return fromTime + 3600 * 1000;
@@ -75,15 +82,15 @@ export function calculateNextCronTimestamp(cronExpr: string, fromTime: number = 
         const hour = current.getHours();
         const day = current.getDate();
         const month = current.getMonth() + 1;
-        const week = current.getDay(); // 0 is Sunday
+        const week = current.getDay();
 
-        const matchMin = matchesField(min, minPart);
-        const matchHour = matchesField(hour, hourPart);
-        const matchDay = matchesField(day, dayPart);
-        const matchMonth = matchesField(month, monthPart);
-        const matchWeek = matchesField(week, weekPart);
-
-        if (matchMin && matchHour && matchDay && matchMonth && matchWeek) {
+        if (
+            matchesField(min, minPart) &&
+            matchesField(hour, hourPart) &&
+            matchesField(day, dayPart) &&
+            matchesField(month, monthPart) &&
+            matchesField(week, weekPart)
+        ) {
             return current.getTime();
         }
 
@@ -95,13 +102,14 @@ export function calculateNextCronTimestamp(cronExpr: string, fromTime: number = 
 
 class BackgroundScheduler {
     private wakeTimerId: any = null;
-    private activeTasks: Map<string, ScheduledTask> = new Map();
+    private tasksMap: Map<string, ScheduledTask> = new Map();
     private isExecuting = false;
     private hasBoundLifecycleListeners = false;
 
     public async init(_plugin?: Plugin) {
         this.bindLifecycleListeners();
         await this.reloadTasks();
+        void this.triggerEventTasks("app_startup");
     }
 
     public stop() {
@@ -109,170 +117,175 @@ class BackgroundScheduler {
             clearTimeout(this.wakeTimerId);
             this.wakeTimerId = null;
         }
-        this.activeTasks.clear();
+        this.tasksMap.clear();
         this.isExecuting = false;
     }
 
     private bindLifecycleListeners() {
-        if (this.hasBoundLifecycleListeners) return;
+        if (this.hasBoundLifecycleListeners || typeof window === "undefined") return;
         this.hasBoundLifecycleListeners = true;
 
-        const checkMissedTasks = () => {
-            this.evaluateAndRunDueTasks();
+        const onWindowFocus = () => {
+            void this.evaluateAndRunDueTasks();
+            void this.triggerEventTasks("window_focus");
         };
 
-        window.addEventListener("focus", checkMissedTasks);
+        window.addEventListener("focus", onWindowFocus);
         document.addEventListener("visibilitychange", () => {
             if (document.visibilityState === "visible") {
-                checkMissedTasks();
+                void this.evaluateAndRunDueTasks();
             }
         });
     }
 
-    /**
-     * 响应全局事件并即时触发符合条件的 Condition 任务 (0 轮询开销)
-     */
-    public async triggerEventTasks(eventName: string, contextVars: Record<string, any> = {}) {
-        for (const task of this.activeTasks.values()) {
-            if (!task.enabled || task.type !== "condition") continue;
-            if (task.eventType && task.eventType !== eventName && task.eventType !== "*") continue;
+    public getAllTasks(): ScheduledTask[] {
+        return Array.from(this.tasksMap.values()).map(t => ({
+            ...t,
+            boundCommands: [...t.boundCommands],
+            commandParams: { ...t.commandParams }
+        }));
+    }
 
-            console.log(`[BackgroundScheduler] ⚡ Event "${eventName}" triggered condition task "${task.name}"`);
-            this.executeTaskScript(task, contextVars).catch(e => {
-                console.error(`[BackgroundScheduler] Condition task error:`, e);
+    /**
+     * 响应全局事件并即时触发符合条件的事件型任务 (0 轮询开销)
+     */
+    public async triggerEventTasks(
+        eventName: Exclude<BackgroundEventType, "cron">,
+        contextVars: Record<string, any> = {}
+    ) {
+        const matching = Array.from(this.tasksMap.values()).filter(
+            t => t.enabled && t.triggerType === "event" && t.eventType === eventName && t.boundCommands.length > 0
+        );
+        if (matching.length === 0) return;
+
+        for (const task of matching) {
+            this.executeTask(task, contextVars).catch(e => {
+                console.error(`[BackgroundScheduler] Event task "${task.name}" failed:`, e);
             });
         }
     }
 
-    public async reloadTasks() {
-        let scriptText = "";
-        const LOCAL_BG_FILE = "background-engine.json";
-
-        if (plugin) {
-            const localData = await plugin.loadData(LOCAL_BG_FILE);
-            if (typeof localData === "string") {
-                scriptText = localData;
-            } else if (localData && typeof localData === "object" && localData.rules) {
-                scriptText = String(localData.rules);
-            }
-        }
-
+    /**
+     * 从 SQLite "background-tasks" 全量重载任务
+     */
+    public async reloadTasks(): Promise<ScheduledTask[]> {
         try {
-            const tasks = this.parseTsScriptToTasks(scriptText);
-            const activeTaskIds = new Set<string>();
+            await initSystemTables();
+            const { db } = await getSqliteEngine();
+            const res = db.exec(
+                `SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError FROM "background-tasks" ORDER BY _updated ASC;`
+            );
+
+            const nextMap = new Map<string, ScheduledTask>();
             const now = Date.now();
 
-            if (scriptText.trim() && tasks.length === 0) {
-                this.saveRules("").catch(() => {});
-            }
+            if (res.length > 0 && res[0].values.length > 0) {
+                for (const row of res[0].values) {
+                    const id = String(row[0] || "");
+                    if (!id) continue;
 
-            for (const task of tasks) {
-                if (!task.enabled) continue;
-                activeTaskIds.add(task.id);
+                    let triggerConfig: any = {};
+                    let commandIds: string[] = [];
+                    let commandParams: Record<string, Record<string, any>> = {};
+                    try { triggerConfig = JSON.parse(String(row[4] || "{}")); } catch {}
+                    try { commandIds = JSON.parse(String(row[5] || "[]")); } catch {}
+                    try { commandParams = JSON.parse(String(row[6] || "{}")); } catch {}
 
-                const existingState = this.activeTasks.get(task.id);
-                const nextTime = task.type === "cron" ? calculateNextCronTimestamp(task.cronExpr || "0 2 * * *", now) : undefined;
-                this.activeTasks.set(task.id, {
-                    ...task,
-                    lastRunTime: existingState?.lastRunTime,
-                    nextRunTime: nextTime,
-                    status: "idle"
-                });
-            }
+                    const triggerType = String(row[3]) === "event" ? "event" : "cron";
+                    const cronExpr = String(triggerConfig.cron || "0 9 * * *");
+                    const eventType = (triggerConfig.event || "doc_opened") as Exclude<BackgroundEventType, "cron">;
+                    const enabled = Number(row[2]) !== 0;
 
-            for (const existingId of Array.from(this.activeTasks.keys())) {
-                if (!activeTaskIds.has(existingId)) {
-                    this.activeTasks.delete(existingId);
+                    const prev = this.tasksMap.get(id);
+                    const isSameCron = prev?.triggerType === "cron" && prev?.cronExpr === cronExpr;
+                    const nextRunTime =
+                        triggerType === "cron" && enabled
+                            ? (isSameCron && prev?.nextRunTime && prev.nextRunTime > now
+                                ? prev.nextRunTime
+                                : calculateNextCronTimestamp(cronExpr, now))
+                            : undefined;
+
+                    nextMap.set(id, {
+                        id,
+                        name: String(row[1] || "未命名任务"),
+                        enabled,
+                        triggerType,
+                        cronExpr,
+                        eventType,
+                        boundCommands: Array.isArray(commandIds) ? commandIds : [],
+                        commandParams: commandParams || {},
+                        lastRunTime: Number(row[7] || 0),
+                        nextRunTime,
+                        status: (String(row[8] || "idle") as ScheduledTask["status"]),
+                        lastError: String(row[9] || "")
+                    });
                 }
             }
 
+            this.tasksMap = nextMap;
             this.replanNextWakeAlarm();
+            return this.getAllTasks();
         } catch (e) {
             console.error("[BackgroundScheduler] Failed to reload tasks:", e);
+            return [];
         }
     }
 
-    private parseTsScriptToTasks(script: string): ScheduledTask[] {
-        const tasks: ScheduledTask[] = [];
-        if (!script || !script.trim()) return tasks;
+    /**
+     * 新增或更新一条后台任务
+     */
+    public async upsertTask(task: ScheduledTask): Promise<void> {
+        await initSystemTables();
+        const { db } = await getSqliteEngine();
 
-        const extractDispatchCommands = (fullText: string): { ids: string[]; params: Record<string, Record<string, string>> } => {
-            const ids: string[] = [];
-            const params: Record<string, Record<string, string>> = {};
-            const re = /dispatch\s*\(\s*["']([^"']+)["']\s*(?:,\s*(\{[\s\S]*?\}))?\s*\)/g;
-            let m;
-            while ((m = re.exec(fullText)) !== null) {
-                const id = m[1];
-                ids.push(id);
-                if (m[2]) {
-                    try {
-                        const parsed = JSON.parse(m[2]) as Record<string, unknown>;
-                        const clean: Record<string, string> = {};
-                        for (const [k, v] of Object.entries(parsed)) clean[k] = String(v);
-                        params[id] = clean;
-                    } catch { /* ignore */ }
-                }
-            }
-            return { ids, params };
-        };
+        const triggerConfig = task.triggerType === "cron"
+            ? JSON.stringify({ cron: task.cronExpr || "0 9 * * *" })
+            : JSON.stringify({ event: task.eventType || "doc_opened" });
 
-        const blocks = script.split(/\/\/\s*── Rule:/i);
-        let taskIndex = 0;
+        db.run(
+            `INSERT OR REPLACE INTO "background-tasks" (rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            [
+                task.id,
+                task.name.trim() || "未命名后台任务",
+                task.enabled ? 1 : 0,
+                task.triggerType,
+                triggerConfig,
+                JSON.stringify(task.boundCommands || []),
+                JSON.stringify(task.commandParams || {}),
+                task.lastRunTime || 0,
+                task.status || "idle",
+                task.lastError || "",
+                Date.now()
+            ]
+        );
 
-        for (const rawBlock of blocks) {
-            const trimmed = rawBlock.trim();
-            if (!trimmed || trimmed.startsWith("// ─── IndexOS")) continue;
+        await saveMetaToStorage();
+        // 清除旧缓存，确保保存后强制按最新规则重算 nextRunTime 与闹钟
+        this.tasksMap.delete(task.id);
+        await this.reloadTasks();
+    }
 
-            taskIndex++;
-            const lines = trimmed.split("\n");
-            const firstLine = lines[0].trim();
-            const ruleName = firstLine || `任务 #${taskIndex}`;
-            const fullText = lines.slice(1).join("\n");
+    /**
+     * 删除一条后台任务
+     */
+    public async deleteTask(taskId: string): Promise<void> {
+        await initSystemTables();
+        const { db } = await getSqliteEngine();
+        db.run(`DELETE FROM "background-tasks" WHERE rowID = ?;`, [taskId]);
+        await saveMetaToStorage();
+        this.tasksMap.delete(taskId);
+        await this.reloadTasks();
+    }
 
-            // 1. Cron 定时规则
-            const cronMatch = /\/\/\s*\[Cron:\s*([^\]]+)\]/i.exec(fullText);
-            if (cronMatch) {
-                const cronExpr = cronMatch[1].trim();
-                const { ids: boundCommands, params: commandParams } = extractDispatchCommands(fullText);
-                // 只有当规则真实绑定了待执行的命令时才注册定时器，防止空草稿/占位注释空转
-                if (boundCommands.length === 0) continue;
-
-                tasks.push({
-                    id: `task_cron_${taskIndex}_${cronExpr}`,
-                    name: ruleName,
-                    type: "cron",
-                    enabled: true,
-                    cronExpr,
-                    boundCommands,
-                    commandParams,
-                    scriptBlock: fullText,
-                    status: "idle"
-                });
-                continue;
-            }
-
-            // 2. Condition 条件触发规则
-            const condMatch = /\/\/\s*\[Condition:\s*([^\]]*)\]/i.exec(fullText);
-            if (condMatch) {
-                const evMatch = /event:\s*([^\]\)]+)/i.exec(condMatch[1] || fullText);
-                const { ids: boundCommands, params: commandParams } = extractDispatchCommands(fullText);
-                if (boundCommands.length === 0) continue;
-
-                tasks.push({
-                    id: `task_cond_${taskIndex}`,
-                    name: ruleName,
-                    type: "condition",
-                    enabled: true,
-                    eventType: evMatch ? evMatch[1].trim() : "block_content_changed",
-                    boundCommands,
-                    commandParams,
-                    scriptBlock: fullText,
-                    status: "idle"
-                });
-            }
-        }
-
-        return tasks;
+    /**
+     * 手动立即试跑指定任务
+     */
+    public async runTaskNow(taskId: string): Promise<ScheduledTask | null> {
+        const task = this.tasksMap.get(taskId);
+        if (!task) return null;
+        await this.executeTask(task);
+        return this.tasksMap.get(taskId) || null;
     }
 
     private replanNextWakeAlarm() {
@@ -281,7 +294,9 @@ class BackgroundScheduler {
             this.wakeTimerId = null;
         }
 
-        const cronTasks = Array.from(this.activeTasks.values()).filter(t => t.type === "cron" && t.enabled);
+        const cronTasks = Array.from(this.tasksMap.values()).filter(
+            t => t.triggerType === "cron" && t.enabled && t.boundCommands.length > 0
+        );
         if (cronTasks.length === 0) return;
 
         const now = Date.now();
@@ -289,7 +304,7 @@ class BackgroundScheduler {
 
         for (const task of cronTasks) {
             if (!task.nextRunTime || task.nextRunTime <= now) {
-                task.nextRunTime = calculateNextCronTimestamp(task.cronExpr || "0 2 * * *", now);
+                task.nextRunTime = calculateNextCronTimestamp(task.cronExpr, now);
             }
             if (task.nextRunTime < earliestTimestamp) {
                 earliestTimestamp = task.nextRunTime;
@@ -298,9 +313,9 @@ class BackgroundScheduler {
 
         if (earliestTimestamp === Infinity) return;
 
-        const delayMs = Math.max(1000, earliestTimestamp - now);
+        const delayMs = Math.min(2147483647, Math.max(1000, earliestTimestamp - now));
         this.wakeTimerId = window.setTimeout(() => {
-            this.evaluateAndRunDueTasks();
+            void this.evaluateAndRunDueTasks();
         }, delayMs);
     }
 
@@ -310,14 +325,19 @@ class BackgroundScheduler {
 
         const now = Date.now();
         try {
-            for (const task of this.activeTasks.values()) {
-                if (!task.enabled || task.type !== "cron" || task.status === "running") continue;
+            for (const task of this.tasksMap.values()) {
+                if (!task.enabled || task.triggerType !== "cron" || task.status === "running" || task.boundCommands.length === 0) {
+                    continue;
+                }
 
                 if (task.nextRunTime && task.nextRunTime <= now + 2000) {
-                    console.log(`[BackgroundScheduler] 🚀 Executing scheduled task "${task.name}" (${task.cronExpr})`);
-                    await this.executeTaskScript(task);
-                    task.lastRunTime = Date.now();
-                    task.nextRunTime = calculateNextCronTimestamp(task.cronExpr || "0 2 * * *", Date.now());
+                    const prevScheduled = task.nextRunTime;
+                    const overdueMs = now - prevScheduled;
+                    if (overdueMs <= 120_000) {
+                        await this.executeTask(task);
+                    }
+                    // 从 prevScheduled + 1s 之后起算，防止提前数毫秒唤醒时重复命中同一分钟
+                    task.nextRunTime = calculateNextCronTimestamp(task.cronExpr, Math.max(now, prevScheduled + 1000));
                 }
             }
         } finally {
@@ -326,7 +346,8 @@ class BackgroundScheduler {
         }
     }
 
-    private async executeTaskScript(task: ScheduledTask, extraVars: Record<string, any> = {}) {
+    private async executeTask(task: ScheduledTask, extraVars: Record<string, any> = {}) {
+        if (task.boundCommands.length === 0) return;
         task.status = "running";
 
         try {
@@ -337,35 +358,37 @@ class BackgroundScheduler {
                 vars: { ...extraVars }
             };
 
-            if (task.boundCommands && task.boundCommands.length > 0) {
-                for (const cmdId of task.boundCommands) {
-                    const res = await dispatchCommand(cmdId, task.commandParams?.[cmdId] || {}, ctx);
-                    if (res && res.success === false) {
-                        break;
-                    }
+            for (const cmdId of task.boundCommands) {
+                const res = await dispatchCommand(cmdId, task.commandParams?.[cmdId] || {}, ctx);
+                if (res && res.success === false) {
+                    throw new Error(res.detail || `Command ${cmdId} failed`);
                 }
-            } else {
-                const asyncFn = new Function("dispatch", "state", `return (async () => { ${task.scriptBlock} })();`);
-                await asyncFn(
-                    (cmdId: string, params?: any) => dispatchCommand(cmdId, null, ctx, { manual: params || {} }),
-                    { tickCount: Math.floor(Date.now() / 1000), vars: { ...extraVars } }
-                );
             }
 
-            task.status = "idle";
-            task.lastError = undefined;
+            task.status = "success";
+            task.lastError = "";
+            task.lastRunTime = Date.now();
         } catch (err: any) {
             task.status = "error";
-            task.lastError = err.message || String(err);
-            console.error(`[BackgroundScheduler] Execution Failed for "${task.name}":`, err);
+            task.lastError = err?.message || String(err);
+            task.lastRunTime = Date.now();
+            console.error(`[BackgroundScheduler] Execution failed for "${task.name}":`, err);
         }
+
+        await this.persistTaskStatus(task);
     }
 
-    public async saveRules(scriptText: string): Promise<void> {
-        if (plugin) {
-            await plugin.saveData("background-engine.json", { rules: scriptText });
+    private async persistTaskStatus(task: ScheduledTask) {
+        try {
+            const { db } = await getSqliteEngine();
+            db.run(
+                `UPDATE "background-tasks" SET lastRunTime = ?, lastStatus = ?, lastError = ? WHERE rowID = ?;`,
+                [task.lastRunTime, task.status, task.lastError, task.id]
+            );
+            await saveMetaToStorage();
+        } catch (e) {
+            console.warn("[BackgroundScheduler] Persist status failed:", e);
         }
-        await this.reloadTasks();
     }
 }
 

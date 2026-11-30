@@ -374,6 +374,11 @@ export default class IndexPlugin extends Plugin {
                 };
                 if (this.isDevFeaturesEnabled) {
                     activeBlockTracker.forceInspectDocRoot(detail.protyle.block.rootID);
+                    void backgroundScheduler.triggerEventTasks("doc_opened", {
+                        block_id: detail.protyle.block.rootID,
+                        root_id: detail.protyle.block.rootID,
+                        id: detail.protyle.block.rootID
+                    });
                 }
             }
             if (this.isDevFeaturesEnabled) {

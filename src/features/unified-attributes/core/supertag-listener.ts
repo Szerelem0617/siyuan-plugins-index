@@ -15,6 +15,7 @@ import { SupertagRenderer } from "../renderer/SupertagRenderer";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { encodeBtnHref } from "../../command/global-registration/inline-button";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
+import { backgroundScheduler } from "../../command/background/background-scheduler";
 
 
 // 模块级 1500ms 防重锁：防止 WebSocket 广播重入导致重复触发 tag_created
@@ -522,6 +523,7 @@ export class SupertagMonitor {
             if (!docId) return;
 
             console.log("[SupertagListener] 监听到文档生成事件:", { docId, parentId, path });
+            void backgroundScheduler.triggerEventTasks("doc_created", { block_id: docId, root_id: docId, id: docId, parent_id: parentId, path });
 
             // 构造完整的文档级别目标元数据 (零网络查询，100% 准确)
             const docTargetInfo: TargetBlockInfo = {

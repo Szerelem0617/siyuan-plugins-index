@@ -1,4 +1,4 @@
-import { getSqliteEngine, saveDatabaseToDisk, registerFriendlyTableName } from "../../sqlite/sqlite-manager";
+import { getSqliteEngine, saveDatabaseToDisk } from "../../sqlite/sqlite-manager";
 import commandsData from "../registry/builtin";
 import { getSeedCommandRows, getSeedSupertagRows } from "./seed-data";
 import { plugin } from "../../../shared/utils";
@@ -6,6 +6,7 @@ import { plugin } from "../../../shared/utils";
 const TABLE_REGISTRY = "sys_registry_db";
 const TABLE_COMMANDS = "command-db";
 const TABLE_SUPERTAGS = "supertag-db";
+const TABLE_BACKGROUND = "background-tasks";
 const STORAGE_KEY = "indexos-meta.json";
 
 /**
@@ -93,6 +94,21 @@ export async function initSystemTables(): Promise<void> {
         }
     } catch (_) {}
 
+    // 3.5 Layer 4 后台自动化任务表 (background-tasks)
+    db.run(`CREATE TABLE IF NOT EXISTS "${TABLE_BACKGROUND}" (
+        rowID TEXT PRIMARY KEY,
+        name TEXT,
+        enabled INTEGER DEFAULT 1,
+        triggerType TEXT,
+        triggerConfig TEXT,
+        commandIds TEXT,
+        commandParams TEXT,
+        lastRunTime INTEGER DEFAULT 0,
+        lastStatus TEXT DEFAULT 'idle',
+        lastError TEXT DEFAULT '',
+        _updated INTEGER
+    );`);
+
     // 4. 尝试从本地插件持久化配置 (indexos-meta.json) 载入数据
     let loadedMeta: any = null;
     try {
@@ -161,6 +177,29 @@ export async function initSystemTables(): Promise<void> {
         }
     }
 
+    // 填充 background-tasks
+    const bgCountRes = db.exec(`SELECT count(*) FROM "${TABLE_BACKGROUND}"`);
+    const bgCount = bgCountRes[0]?.values[0]?.[0] || 0;
+    if (bgCount === 0 && loadedMeta?.backgroundTasks && Array.isArray(loadedMeta.backgroundTasks) && loadedMeta.backgroundTasks.length > 0) {
+        const insBg = db.prepare(`INSERT OR REPLACE INTO "${TABLE_BACKGROUND}" (rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        for (const r of loadedMeta.backgroundTasks) {
+            insBg.run([
+                r.rowID || r.id,
+                r.name || "",
+                r.enabled === false || r.enabled === 0 ? 0 : 1,
+                r.triggerType || "cron",
+                typeof r.triggerConfig === "string" ? r.triggerConfig : JSON.stringify(r.triggerConfig || {}),
+                typeof r.commandIds === "string" ? r.commandIds : JSON.stringify(r.commandIds || []),
+                typeof r.commandParams === "string" ? r.commandParams : JSON.stringify(r.commandParams || {}),
+                Number(r.lastRunTime || 0),
+                String(r.lastStatus || "idle"),
+                String(r.lastError || ""),
+                Number(r._updated || Date.now())
+            ]);
+        }
+        insBg.free();
+    }
+
     await saveDatabaseToDisk();
     })();
 
@@ -175,6 +214,7 @@ export async function saveMetaToStorage() {
         const { db } = await getSqliteEngine();
         const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", _updated FROM "${TABLE_COMMANDS}"`);
         const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", _updated FROM "${TABLE_SUPERTAGS}"`);
+        const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
 
         const commands = (cmdRes[0]?.values || []).map((v: any[]) => ({
             rowID: String(v[0] || ""),
@@ -196,8 +236,22 @@ export async function saveMetaToStorage() {
             _updated: Number(v[6] || Date.now())
         }));
 
+        const backgroundTasks = (bgRes[0]?.values || []).map((v: any[]) => ({
+            rowID: String(v[0] || ""),
+            name: String(v[1] || ""),
+            enabled: Number(v[2]) !== 0,
+            triggerType: String(v[3] || "cron"),
+            triggerConfig: String(v[4] || "{}"),
+            commandIds: String(v[5] || "[]"),
+            commandParams: String(v[6] || "{}"),
+            lastRunTime: Number(v[7] || 0),
+            lastStatus: String(v[8] || "idle"),
+            lastError: String(v[9] || ""),
+            _updated: Number(v[10] || Date.now())
+        }));
+
         if (plugin?.saveData) {
-            await plugin.saveData(STORAGE_KEY, { commands, supertags, version: "2.0.0", updatedAt: Date.now() });
+            await plugin.saveData(STORAGE_KEY, { commands, supertags, backgroundTasks, version: "2.0.0", updatedAt: Date.now() });
         }
         await saveDatabaseToDisk();
     } catch (err) {
@@ -212,6 +266,7 @@ export function getSystemTableNames() {
     return {
         registry: TABLE_REGISTRY,
         commands: TABLE_COMMANDS,
-        supertags: TABLE_SUPERTAGS
+        supertags: TABLE_SUPERTAGS,
+        backgroundTasks: TABLE_BACKGROUND
     };
 }

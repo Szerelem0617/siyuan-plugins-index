@@ -924,3 +924,74 @@ button.b3-button.av__button[data-type="av-add-bottom"].indexos-btn-bordered:hove
     pointer-events: none !important;
 }
 
+/* ─── 通用 IndexOS 模态控制台壳层 (Shared Modal Shell & Header) ─── */
+.indexos-modal-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--indexos-bg-base, var(--b3-theme-background));
+    color: var(--indexos-text-main, var(--b3-theme-on-background));
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.indexos-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    background: var(--indexos-bg-surface, var(--b3-theme-surface));
+    border-bottom: 1px solid var(--indexos-border-subtle, var(--b3-border-color));
+    flex-shrink: 0;
+}
+.indexos-modal-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.12));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+}
+.indexos-modal-title {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.indexos-modal-subtitle {
+    font-size: 11px;
+    color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+    margin-top: 2px;
+}
+.indexos-modal-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.12));
+    color: var(--indexos-accent-badge-text, var(--indexos-accent-primary));
+}
+.indexos-modal-close {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    transition: all 0.15s ease;
+}
+.indexos-modal-close:hover {
+    background: rgba(220, 38, 38, 0.1);
+    color: var(--indexos-status-error, #DC2626);
+    border-color: rgba(220, 38, 38, 0.25);
+}
+
+
