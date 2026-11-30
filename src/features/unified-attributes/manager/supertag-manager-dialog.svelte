@@ -14,7 +14,7 @@
     import CommandsPanel from "../../sqlite/commands-db/CommandsPanel.svelte";
 
     export let dialog: any;
-    export let activeTab: "supertags" | "commands" = "supertags";
+    export let activeTab: "commands" | "supertags" = "commands";
     let loading = true;
     let searchQuery = "";
     let commandSearchQuery = "";
@@ -241,20 +241,20 @@
         <!-- 左侧：双 Tab 切换 -->
         <div class="fn__flex" style="align-items: center; gap: 6px;">
             <button
+                class="indexos-tab-btn {activeTab === 'commands' ? 'active' : ''}"
+                on:click={() => activeTab = 'commands'}
+            >
+                <svg style="width: 14px; height: 14px;"><use xlink:href="#iconCode"></use></svg>
+                <span>命令管理</span>
+            </button>
+
+            <button
                 class="indexos-tab-btn {activeTab === 'supertags' ? 'active' : ''}"
                 on:click={() => activeTab = 'supertags'}
             >
                 <svg style="width: 14px; height: 14px;"><use xlink:href="#iconTags"></use></svg>
                 <span>超级标签</span>
                 <span class="tab-count-badge">{supertagList.length}</span>
-            </button>
-
-            <button
-                class="indexos-tab-btn {activeTab === 'commands' ? 'active' : ''}"
-                on:click={() => activeTab = 'commands'}
-            >
-                <svg style="width: 14px; height: 14px;"><use xlink:href="#iconCode"></use></svg>
-                <span>命令管理</span>
             </button>
         </div>
 

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { refreshSupertagRegistry } from "../../command/utils/sync-service";
-    import { showMessage } from "siyuan";
+    import { showMessage, confirm } from "siyuan";
     import { commandRegistry } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { openConfigForCommand, openRegistryCommandSelectorDialog, openCustomUserCommandDialog } from "../../command/av-interaction/command-db-handler";
@@ -19,6 +19,7 @@
         name: string;
         description: string;
         category: "atomic" | "composite";
+        isDefault: boolean;
         params?: any[];
         outputs?: any[];
         inputMapping?: string;
@@ -32,32 +33,15 @@
     async function loadData() {
         loading = true;
         try {
-            const allCmds = commandRegistry.getAllCommands();
             const seedRows = getSeedCommandRows();
             const seedMap = new Map(seedRows.map(r => [r.commandID, r]));
-
             const map = new Map<string, CmdCard>();
 
-            // 1. 从命令注册表 (Layer 1 + Layer 3) 读取
-            for (const c of allCmds) {
-                const isComposite = c.id.startsWith("composite.") || c.id.startsWith("pipeline.") || c.meta?.plugin === "composite" || (c as any).category === "composite";
-                const seed = seedMap.get(c.id);
-                const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === c.id || b.methodName === c.name);
-
-                map.set(c.id, {
-                    id: c.id,
-                    name: binding?.methodName || seed?.label || c.name || c.id,
-                    description: c.description || (isComposite ? "多步骤工作流与管道编排" : "原生原子系统操作"),
-                    category: isComposite ? "composite" : "atomic",
-                    params: c.params || [],
-                    outputs: c.outputs || [],
-                    inputMapping: binding?.inputMapping || seed?.inputMapping || "",
-                    outputMapping: binding?.outputMapping || seed?.outputMapping || ""
-                });
-            }
-
-            // 2. 从 SQLite command-db 读取持久化数据
+            // 1. 优先从 SQLite command-db 读取当前已装载/导入的命令 (单一真理源)
+            let hasDbRows = false;
             try {
+                const { initSystemTables } = await import("../../command/indexos/command-sqlite");
+                await initSystemTables();
                 const { getSqliteEngine } = await import("../sqlite-manager");
                 const { db } = await getSqliteEngine();
                 const pragma = db.exec(`PRAGMA table_info("command-db");`);
@@ -68,6 +52,7 @@
                     : `SELECT rowID, "主键", "Command ID", "Input", "Output" FROM "command-db";`;
                 const sqlRes = db.exec(selectSql);
                 if (sqlRes.length > 0 && sqlRes[0].values.length > 0) {
+                    hasDbRows = true;
                     for (const r of sqlRes[0].values) {
                         const rowID = String(r[0]);
                         const label = String(r[1] || "");
@@ -83,6 +68,7 @@
                                 name: label || def?.name || commandID,
                                 description: def?.description || (isComposite ? "多步骤工作流与管道编排" : "原生原子系统操作"),
                                 category: isComposite ? "composite" : "atomic",
+                                isDefault: seedMap.has(commandID),
                                 params: def?.params || [],
                                 outputs: def?.outputs || [],
                                 inputMapping,
@@ -95,21 +81,40 @@
                 }
             } catch (_) {}
 
-            // 3. 补充 Layer 2 种子命令
-            for (const row of seedRows) {
-                if (!map.has(row.commandID)) {
+            // 2. 若 SQLite 尚未有数据（未实例化），加载 10 大系统默认种子命令
+            if (!hasDbRows) {
+                for (const row of seedRows) {
                     const isComposite = row.commandID.startsWith("composite.") || row.commandID.startsWith("pipeline.");
                     const def = commandRegistry.getCommand(row.commandID);
+                    const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === row.commandID || b.methodName === row.label);
                     map.set(row.commandID, {
                         id: row.commandID,
-                        name: row.label || def?.name || row.commandID,
+                        name: binding?.methodName || row.label || def?.name || row.commandID,
                         description: def?.description || (isComposite ? "多步骤工作流与管道编排" : "原生原子系统操作"),
                         category: isComposite ? "composite" : "atomic",
+                        isDefault: true,
                         params: def?.params || [],
                         outputs: def?.outputs || [],
-                        inputMapping: row.inputMapping,
-                        outputMapping: row.outputMapping,
+                        inputMapping: binding?.inputMapping || row.inputMapping,
+                        outputMapping: binding?.outputMapping || row.outputMapping,
                         rowId: row.rowID
+                    });
+                }
+            }
+
+            // 3. 补充运行时注册的复合命令 / 自定义 user. 命令（如未同步进 db）
+            for (const c of commandRegistry.getAllCommands()) {
+                const isCustomRuntime = c.id.startsWith("composite.") || c.id.startsWith("pipeline.") || c.id.startsWith("user.");
+                if (isCustomRuntime && !map.has(c.id)) {
+                    const isComposite = c.id.startsWith("composite.") || c.id.startsWith("pipeline.");
+                    map.set(c.id, {
+                        id: c.id,
+                        name: c.name || c.id,
+                        description: c.description || (isComposite ? "多步骤工作流与管道编排" : "自定义用户命令"),
+                        category: isComposite ? "composite" : "atomic",
+                        isDefault: false,
+                        params: c.params || [],
+                        outputs: c.outputs || []
                     });
                 }
             }
@@ -178,6 +183,85 @@
         openCustomUserCommandDialog(() => loadData());
     }
 
+    let editingCardId: string | null = null;
+    let editingName = "";
+
+    function startRename(card: CmdCard) {
+        if (card.isDefault) return;
+        editingCardId = card.id;
+        editingName = card.name;
+    }
+
+    function cancelRename() {
+        editingCardId = null;
+        editingName = "";
+    }
+
+    async function commitRename(card: CmdCard) {
+        if (editingCardId !== card.id) return;
+        const trimmed = editingName.trim();
+        editingCardId = null;
+        if (!trimmed || trimmed === card.name) return;
+
+        try {
+            const { initSystemTables, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+            await initSystemTables();
+            const { getSqliteEngine } = await import("../sqlite-manager");
+            const { db } = await getSqliteEngine();
+
+            if (card.rowId) {
+                db.run(`UPDATE "command-db" SET "主键" = ?, _updated = ? WHERE rowID = ?;`, [trimmed, Date.now(), card.rowId]);
+            } else {
+                db.run(`UPDATE "command-db" SET "主键" = ?, _updated = ? WHERE "Command ID" = ?;`, [trimmed, Date.now(), card.id]);
+            }
+
+            const def = commandRegistry.getCommand(card.id);
+            if (def) {
+                def.name = trimmed;
+            }
+
+            await saveMetaToStorage();
+            await refreshSupertagRegistry();
+            await loadData();
+            showMessage(`✓ 已重命名为: ${trimmed}`);
+        } catch (e: any) {
+            console.error("[CommandsPanel] 重命名命令失败:", e);
+            showMessage(`重命名失败: ${e.message || e}`, 4000, "error");
+        }
+    }
+
+    function handleDeleteCommand(card: CmdCard) {
+        if (card.isDefault) return;
+        confirm(
+            "确认删除命令",
+            `确定要删除「${card.name}」(${card.id}) 吗？删除后将从命令管理与快捷入口中移除。`,
+            async () => {
+                try {
+                    const { getSqliteEngine } = await import("../sqlite-manager");
+                    const { db } = await getSqliteEngine();
+
+                    if (card.rowId) {
+                        db.run(`DELETE FROM "command-db" WHERE rowID = ?;`, [card.rowId]);
+                    }
+                    db.run(`DELETE FROM "command-db" WHERE "Command ID" = ?;`, [card.id]);
+
+                    if (card.id.startsWith("composite.") || card.id.startsWith("pipeline.") || card.id.startsWith("user.")) {
+                        commandRegistry.unregisterCommand(card.id);
+                    }
+
+                    const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+                    await saveMetaToStorage();
+                    await refreshSupertagRegistry();
+                    await loadData();
+                    showMessage(`✓ 已删除命令: ${card.name}`);
+                } catch (e: any) {
+                    console.error("[CommandsPanel] 删除命令失败:", e);
+                    showMessage(`删除失败: ${e.message || e}`, 4000, "error");
+                }
+            }
+        );
+    }
+
     $: filteredList = commandsList.filter(card => {
         if (!searchQuery.trim()) return true;
         const q = searchQuery.toLowerCase().trim();
@@ -203,13 +287,13 @@
         {:else}
             <div class="cmd-cards-grid">
                 <!-- 第一张卡片：操作卡片 (Action Card) -->
-                <div class="cmd-item-card cmd-action-card">
+                <div class="cmd-item-card cmd-action-card cmd-action-card--gold">
                     <div class="cmd-card-header">
                         <div class="fn__flex" style="align-items: center; gap: 6px;">
-                            <span class="cmd-icon-badge cmd-icon-badge--atomic">⚡</span>
+                            <span class="cmd-icon-badge cmd-icon-badge--gold">⚡</span>
                             <span class="cmd-name-label">命令管理</span>
                         </div>
-                        <span class="indexos-tag-badge" style="font-size: 10px;">操作</span>
+                        <span class="indexos-tag-badge indexos-tag-badge--gold" style="font-size: 10px;">操作</span>
                     </div>
                     <div class="cmd-card-body">
                         <div class="cmd-desc-text">
@@ -218,7 +302,7 @@
                     </div>
                     <div class="cmd-card-actions cmd-card-actions--action">
                         <button
-                            class="indexos-btn-bordered cmd-action-btn"
+                            class="indexos-btn-bordered cmd-action-btn cmd-action-btn--gold"
                             title="从系统内置注册表导入命令"
                             on:click={handleImportCommand}
                         >
@@ -226,7 +310,7 @@
                             <span>导入</span>
                         </button>
                         <button
-                            class="indexos-btn-bordered cmd-action-btn cmd-action-btn--atomic"
+                            class="indexos-btn-bordered cmd-action-btn cmd-action-btn--gold"
                             title="创建新的原子命令"
                             on:click={handleCreateAtomicCommand}
                         >
@@ -234,7 +318,7 @@
                             <span>创建</span>
                         </button>
                         <button
-                            class="indexos-btn-bordered cmd-action-btn cmd-btn-composite"
+                            class="indexos-btn-bordered cmd-action-btn cmd-action-btn--gold"
                             title="创建多步骤流式复合命令管道"
                             on:click={handleCreateComposite}
                         >
@@ -251,21 +335,64 @@
                 {/if}
 
                 {#each filteredList as card}
-                    <div class="cmd-item-card {card.category === 'composite' ? 'cmd-item-card--composite' : ''}">
-                        <!-- 卡片头部：图标 + 标题 + 分类徽标 -->
+                    <div class="cmd-item-card">
+                        <!-- 卡片头部：图标 + 标题(非系统命令支持重命名) + 分类徽标 + 删除按钮 -->
                         <div class="cmd-card-header">
-                            <div class="fn__flex" style="align-items: center; gap: 6px; overflow: hidden;">
+                            <div class="fn__flex" style="align-items: center; gap: 6px; overflow: hidden; flex: 1; min-width: 0;">
                                 <span class="cmd-icon-badge {card.category === 'composite' ? 'cmd-icon-badge--composite' : 'cmd-icon-badge--atomic'}">
                                     {card.category === 'composite' ? '🔀' : '⚡'}
                                 </span>
-                                <span class="cmd-name-label" title={card.name}>
-                                    {card.name}
-                                </span>
+                                {#if editingCardId === card.id}
+                                    <!-- svelte-ignore a11y-autofocus -->
+                                    <input
+                                        type="text"
+                                        class="cmd-rename-input"
+                                        bind:value={editingName}
+                                        autofocus
+                                        on:keydown={(e) => {
+                                            if (e.key === 'Enter') commitRename(card);
+                                            else if (e.key === 'Escape') cancelRename();
+                                        }}
+                                        on:blur={() => commitRename(card)}
+                                    />
+                                {:else}
+                                    <span
+                                        class="cmd-name-label"
+                                        title={card.isDefault ? card.name : `${card.name}（双击可重命名）`}
+                                        on:dblclick={() => startRename(card)}
+                                    >
+                                        {card.name}
+                                    </span>
+                                    {#if !card.isDefault}
+                                        <button
+                                            type="button"
+                                            class="cmd-rename-btn"
+                                            title="重命名命令"
+                                            on:click|stopPropagation={() => startRename(card)}
+                                        >
+                                            <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
+                                        </button>
+                                    {/if}
+                                {/if}
                             </div>
 
-                            <span class="indexos-tag-badge {card.category === 'composite' ? 'indexos-tag-badge--composite' : ''}" style="font-size: 10px; flex-shrink: 0;">
-                                {card.category === 'composite' ? '复合命令' : '原子命令'}
-                            </span>
+                            <div class="fn__flex" style="align-items: center; gap: 4px; flex-shrink: 0;">
+                                {#if card.category === 'composite'}
+                                    <span class="indexos-tag-badge indexos-tag-badge--composite" style="font-size: 10px;">
+                                        复合命令
+                                    </span>
+                                {/if}
+                                {#if !card.isDefault}
+                                    <button
+                                        type="button"
+                                        class="cmd-delete-btn"
+                                        title="删除此非默认命令"
+                                        on:click|stopPropagation={() => handleDeleteCommand(card)}
+                                    >
+                                        ✕
+                                    </button>
+                                {/if}
+                            </div>
                         </div>
 
                         <!-- 卡片中部：ID + 描述 -->
@@ -353,52 +480,64 @@
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
         transform: translateY(-1px);
     }
-    .cmd-item-card--composite {
-        border: 2px solid #1E40AF !important;
-        background: rgba(30, 64, 175, 0.04);
-        box-shadow: 0 0 0 1px rgba(30, 64, 175, 0.15), 0 2px 8px rgba(30, 64, 175, 0.08);
+    .cmd-action-card--gold {
+        border: 1.5px solid var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60)) !important;
+        background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important;
+        box-shadow: 0 2px 10px var(--indexos-detached-gold-glow, rgba(217, 167, 74, 0.15));
     }
-    .cmd-item-card--composite:hover {
-        border-color: #1E3A8A !important;
-        box-shadow: 0 0 0 1px #1E3A8A, 0 4px 16px rgba(30, 64, 175, 0.25);
-        transform: translateY(-1px);
+    .cmd-action-card--gold:hover {
+        border-color: var(--indexos-detached-gold, #D9A74A) !important;
+        box-shadow: 0 4px 14px var(--indexos-detached-gold-glow, rgba(217, 167, 74, 0.28));
     }
-    :global(html[data-theme-mode="dark"]) .cmd-item-card--composite,
-    :global(.theme-dark) .cmd-item-card--composite {
-        border: 2px solid #3B82F6 !important;
-        background: rgba(59, 130, 246, 0.08);
-        box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25), 0 2px 10px rgba(59, 130, 246, 0.15);
+    .cmd-icon-badge--gold {
+        background: rgba(217, 167, 74, 0.16);
+        color: var(--indexos-detached-gold, #D9A74A);
     }
-    :global(html[data-theme-mode="dark"]) .cmd-item-card--composite:hover,
-    :global(.theme-dark) .cmd-item-card--composite:hover {
-        border-color: #60A5FA !important;
-        box-shadow: 0 0 0 1px #60A5FA, 0 4px 18px rgba(59, 130, 246, 0.35);
+    .indexos-tag-badge--gold {
+        background: rgba(217, 167, 74, 0.14);
+        color: var(--indexos-detached-gold, #D9A74A);
+        border: 1px solid rgba(217, 167, 74, 0.45);
     }
-    .cmd-btn-composite {
-        color: #1E40AF;
-        border-color: rgba(30, 64, 175, 0.5);
+    .cmd-action-btn--gold {
+        color: var(--indexos-detached-gold, #D9A74A) !important;
+        border-color: var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60)) !important;
+        background: transparent !important;
     }
-    .cmd-btn-composite:hover {
-        background: rgba(30, 64, 175, 0.08);
-        border-color: #1E40AF;
+    .cmd-action-btn--gold:hover {
+        background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.12)) !important;
+        border-color: var(--indexos-detached-gold, #D9A74A) !important;
     }
-    :global(html[data-theme-mode="dark"]) .cmd-btn-composite,
-    :global(.theme-dark) .cmd-btn-composite {
-        color: #60A5FA;
-        border-color: rgba(96, 165, 250, 0.5);
+    .cmd-rename-btn {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+        padding: 2px 4px;
+        border-radius: 4px;
+        cursor: pointer;
+        opacity: 0.55;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: all 0.15s ease;
     }
-    :global(html[data-theme-mode="dark"]) .cmd-btn-composite:hover,
-    :global(.theme-dark) .cmd-btn-composite:hover {
-        background: rgba(96, 165, 250, 0.12);
-        border-color: #60A5FA;
+    .cmd-rename-btn:hover {
+        opacity: 1;
+        color: var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-bg-highlight, rgba(59, 130, 246, 0.1));
     }
-    .cmd-action-card {
-        background: var(--b3-theme-surface-lighter, var(--b3-theme-surface));
-        border: 1px dashed rgba(59, 130, 246, 0.4);
-    }
-    .cmd-action-card:hover {
-        border-color: var(--indexos-accent-primary, #3B82F6);
-        background: var(--indexos-accent-light, rgba(59, 130, 246, 0.06));
+    .cmd-rename-input {
+        flex: 1;
+        min-width: 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-bg-card, var(--b3-theme-background));
+        color: var(--indexos-text-main, var(--b3-theme-on-background));
+        outline: none;
     }
     .cmd-card-header {
         display: flex;
@@ -519,5 +658,28 @@
         fill: currentColor;
         flex-shrink: 0;
         margin-right: 2px;
+    }
+    .cmd-delete-btn {
+        appearance: none;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        line-height: 1;
+        opacity: 0.65;
+        transition: all 0.15s ease;
+    }
+    .cmd-delete-btn:hover {
+        opacity: 1;
+        color: var(--indexos-status-error, #DC2626);
+        background: rgba(220, 38, 38, 0.1);
+        border-color: rgba(220, 38, 38, 0.25);
     }
 </style>

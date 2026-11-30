@@ -24,10 +24,5 @@
         "contextNeed": "block",
         "category": "edit",
         "source": "builtin"
-    },
-    "seed": {
-        "rowID": "20260822000000-del0001",
-        "label": "🗑️ 删除内容",
-        "paramMapping": "{}"
     }
 }

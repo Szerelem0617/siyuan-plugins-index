@@ -1,5 +1,4 @@
 import { Dialog, showMessage } from "siyuan";
-import { COMMAND_BINDINGS } from "../registration";
 import { commandRegistry } from "../registry/command-registry";
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import RegistryCommandSelectorDialog from "./dialogs/RegistryCommandSelectorDialog.svelte";
@@ -142,8 +141,8 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
     const dialog = new Dialog({
         title: `选择内置命令并添加`,
         content: `<div id="registry-command-selector-dialog" style="height: 100%;"></div>`,
-        width: "480px",
-        height: "400px"
+        width: "560px",
+        height: "600px"
     });
     dialog.element.classList.add("indexos-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
@@ -152,24 +151,21 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
         target: document.getElementById("registry-command-selector-dialog")!,
         props: {
             commands,
+            onClose: () => dialog.destroy(),
             onSelect: async (cmd: any) => {
                 dialog.destroy();
                 await insertCommandIntoAv("", cmd);
                 if (onSelectCallback) onSelectCallback(cmd);
-            },
-            onPipelineCreated: () => {
-                dialog.destroy();
-                if (onSelectCallback) onSelectCallback(null);
             }
         }
     });
 }
 
-async function triggerRegistryCommandSelectorForInsert(avId: string) {
+async function triggerRegistryCommandSelectorForInsert(_avId: string) {
     await openRegistryCommandSelectorDialog();
 }
 
-async function insertCommandIntoAv(avId: string, cmd: any) {
+async function insertCommandIntoAv(_avId: string, cmd: any) {
     try {
         const { db } = await getSqliteEngine();
         

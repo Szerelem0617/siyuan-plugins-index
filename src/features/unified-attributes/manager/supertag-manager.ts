@@ -80,9 +80,9 @@ export class SupertagManager {
     }
 }
 
-export function openSupertagManagerDialog(initialTab: "supertags" | "commands" = "supertags") {
+export function openSupertagManagerDialog(initialTab: "commands" | "supertags" = "commands") {
     const dialog = new Dialog({
-        title: i18n.supertagManager?.title || "超级标签与命令",
+        title: i18n.supertagManager?.title || "命令与超级标签",
         content: `<div id="supertag-manager-container" style="height: 100%;"></div>`,
         width: "840px",
         height: "600px",

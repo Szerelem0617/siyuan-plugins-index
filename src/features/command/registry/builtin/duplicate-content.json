@@ -1,0 +1,39 @@
+{
+    "id": "index.duplicateContent",
+    "name": "克隆内容",
+    "description": "多态克隆目标内容：若目标是普通块则在下方克隆该块；若目标是页面则克隆该文档。",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "待克隆的目标块 ID 或文档 ID。缺省时使用当前上下文块。"
+        }
+    ],
+    "outputs": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "description": "新克隆生成的块或文档 ID"
+        }
+    ],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "多态支持块与页面克隆"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "edit",
+        "source": "builtin"
+    },
+    "seed": {
+        "rowID": "20260822000000-dup0001",
+        "label": "📋 克隆内容",
+        "paramMapping": "{}"
+    }
+}
