@@ -290,10 +290,11 @@
                 <div class="cmd-item-card cmd-action-card cmd-action-card--gold">
                     <div class="cmd-card-header">
                         <div class="fn__flex" style="align-items: center; gap: 6px;">
-                            <span class="cmd-icon-badge cmd-icon-badge--gold">⚡</span>
+                            <span class="cmd-icon-badge cmd-icon-badge--gold" title="命令管理控制台">
+                                <svg style="width: 13px; height: 13px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
+                            </span>
                             <span class="cmd-name-label">命令管理</span>
                         </div>
-                        <span class="indexos-tag-badge indexos-tag-badge--gold" style="font-size: 10px;">操作</span>
                     </div>
                     <div class="cmd-card-body">
                         <div class="cmd-desc-text">
@@ -339,8 +340,20 @@
                         <!-- 卡片头部：图标 + 标题(非系统命令支持重命名) + 分类徽标 + 删除按钮 -->
                         <div class="cmd-card-header">
                             <div class="fn__flex" style="align-items: center; gap: 6px; overflow: hidden; flex: 1; min-width: 0;">
-                                <span class="cmd-icon-badge {card.category === 'composite' ? 'cmd-icon-badge--composite' : 'cmd-icon-badge--atomic'}">
-                                    {card.category === 'composite' ? '🔀' : '⚡'}
+                                <span
+                                    class="cmd-icon-badge {card.category === 'composite' ? 'cmd-icon-badge--composite' : 'cmd-icon-badge--atomic'}"
+                                    title={card.category === 'composite' ? '复合命令管道' : '原子命令'}
+                                >
+                                    {#if card.category === 'composite'}
+                                        <svg viewBox="0 0 24 24" style="width: 14px; height: 14px;" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                            <circle cx="6" cy="6" r="2.5"></circle>
+                                            <circle cx="6" cy="18" r="2.5"></circle>
+                                            <circle cx="18" cy="12" r="2.5"></circle>
+                                            <path d="M8.5 7.2L15.5 10.8M8.5 16.8L15.5 13.2"></path>
+                                        </svg>
+                                    {:else}
+                                        ⚡
+                                    {/if}
                                 </span>
                                 {#if editingCardId === card.id}
                                     <!-- svelte-ignore a11y-autofocus -->
@@ -376,13 +389,8 @@
                                 {/if}
                             </div>
 
-                            <div class="fn__flex" style="align-items: center; gap: 4px; flex-shrink: 0;">
-                                {#if card.category === 'composite'}
-                                    <span class="indexos-tag-badge indexos-tag-badge--composite" style="font-size: 10px;">
-                                        复合命令
-                                    </span>
-                                {/if}
-                                {#if !card.isDefault}
+                            {#if !card.isDefault}
+                                <div class="fn__flex" style="align-items: center; gap: 4px; flex-shrink: 0;">
                                     <button
                                         type="button"
                                         class="cmd-delete-btn"
@@ -391,8 +399,8 @@
                                     >
                                         ✕
                                     </button>
-                                {/if}
-                            </div>
+                                </div>
+                            {/if}
                         </div>
 
                         <!-- 卡片中部：ID + 描述 -->
@@ -560,13 +568,17 @@
         color: var(--indexos-accent-primary, #3B82F6);
     }
     .cmd-icon-badge--composite {
-        background: rgba(30, 64, 175, 0.12);
-        color: #1E40AF;
+        background: rgba(124, 58, 237, 0.14);
+        color: #6D28D9;
+        border: 1.5px solid rgba(124, 58, 237, 0.65);
+        box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.12);
     }
     :global(html[data-theme-mode="dark"]) .cmd-icon-badge--composite,
     :global(.theme-dark) .cmd-icon-badge--composite {
-        background: rgba(59, 130, 246, 0.2);
-        color: #93C5FD;
+        background: rgba(139, 92, 246, 0.22);
+        color: #C4B5FD;
+        border: 1.5px solid rgba(167, 139, 250, 0.75);
+        box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.2);
     }
     .indexos-tag-badge--composite {
         background: rgba(30, 64, 175, 0.1) !important;
