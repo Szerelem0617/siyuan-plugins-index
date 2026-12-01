@@ -10,6 +10,9 @@
  */
 
 import { dispatchCommand } from "../command-dispatcher";
+import { SUPERTAG_REGISTRY, globalSupertagsCache, getLayer2CommandDisplayName } from "../registration";
+import { commandRegistry } from "../registry/command-registry";
+import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
 
 export interface PaletteCommand {
     id: string;
@@ -18,12 +21,16 @@ export interface PaletteCommand {
     commandId: string;
     commandParam: string;
     requiresParams: string;
+    section?: "block" | "page" | "general";
+    supertag?: string;
+    targetId?: string;
+    targetEl?: HTMLElement | null;
 }
 
 // ─── State ────────────────────────────────────────────────────────────────────
 let paletteEl: HTMLElement | null = null;
 let registeredCommands: PaletteCommand[] = [];
-let filteredCommands: PaletteCommand[] = [];
+let displayedCommands: PaletteCommand[] = [];
 let triggerTextNode: Text | null = null; // The text node that contains ";;"
 let isOpen = false;
 let inputListenerAttached = false;
@@ -221,18 +228,100 @@ function closePalette() {
     triggerTextNode = null;
 }
 
+function resolveContextualSupertagCommands(): { blockCmds: PaletteCommand[]; pageCmds: PaletteCommand[] } {
+    const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
+    const titleEl = (triggerTextNode?.parentElement?.closest(".protyle-title") as HTMLElement | null)
+        || (activeProtyle?.element?.querySelector(".protyle-title") as HTMLElement | null);
+    let blockEl = triggerTextNode
+        ? (triggerTextNode.parentElement?.closest("[data-node-id]") as HTMLElement | null)
+        : null;
+    if (blockEl) {
+        const parentLi = blockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
+        if (parentLi && parentLi !== blockEl) blockEl = parentLi;
+    }
+
+    const blockId = blockEl && !blockEl.classList.contains("protyle-title")
+        ? (blockEl.getAttribute("data-node-id") || "")
+        : "";
+    const docId = titleEl?.getAttribute("data-node-id")
+        || activeProtyle?.block?.rootID
+        || activeProtyle?.block?.id
+        || "";
+
+    const readTags = (id: string, el: HTMLElement | null): string[] => {
+        if (!id && !el) return [];
+        const cached = id ? (globalSupertagsCache.get(id) || []) : [];
+        const domTags = el ? parseSupertags(el.getAttribute("custom-supertags") || "") : [];
+        return Array.from(new Set([...cached, ...domTags].map(t => t.replace(/^#+/, "").trim().toLowerCase()).filter(Boolean)));
+    };
+
+    const buildTagCmds = (tags: string[], section: "block" | "page", targetId: string, targetEl: HTMLElement | null): PaletteCommand[] => {
+        if (tags.length === 0 || !targetId) return [];
+        const list: PaletteCommand[] = [];
+        const seen = new Set<string>();
+        for (const tag of tags) {
+            for (const stCmd of SUPERTAG_REGISTRY) {
+                const stTag = stCmd.typeTag.replace(/^#+/, "").trim().toLowerCase();
+                if (stTag !== tag || !stCmd.commandRef) continue;
+                if (stCmd.uiLocation !== "Slash" && stCmd.uiLocation !== "IconMenu") continue;
+                const dedupKey = `${section}:${stTag}:${stCmd.commandRef}:${stCmd.buttonLabel || ""}`;
+                if (seen.has(dedupKey)) continue;
+                seen.add(dedupKey);
+
+                const def = commandRegistry.getCommand(stCmd.commandRef);
+                const displayLabel = stCmd.buttonLabel || stCmd.methodName || getLayer2CommandDisplayName(stCmd.commandRef, def?.name);
+                list.push({
+                    id: dedupKey,
+                    label: displayLabel,
+                    description: `#${stCmd.typeTag}`,
+                    commandId: stCmd.commandRef,
+                    commandParam: stCmd.inputMapping || "",
+                    requiresParams: def && def.params && def.params.length > 0 ? "true" : "false",
+                    section,
+                    supertag: stCmd.typeTag,
+                    targetId,
+                    targetEl
+                });
+            }
+        }
+        return list;
+    };
+
+    const blockTags = readTags(blockId, blockEl);
+    const pageTags = readTags(docId, titleEl);
+
+    return {
+        blockCmds: buildTagCmds(blockTags, "block", blockId, blockEl),
+        pageCmds: buildTagCmds(pageTags, "page", docId, titleEl)
+    };
+}
+
 function renderList(query: string) {
     if (!paletteEl) return;
 
-    filteredCommands = query
-        ? registeredCommands.filter(cmd =>
-            cmd.label.toLowerCase().includes(query.toLowerCase()) ||
-            cmd.commandId.toLowerCase().includes(query.toLowerCase()) ||
-            (cmd.description || "").toLowerCase().includes(query.toLowerCase())
-        )
-        : registeredCommands;
+    const { blockCmds, pageCmds } = resolveContextualSupertagCommands();
+    const generalCmds: PaletteCommand[] = registeredCommands.map((c, idx) => ({
+        ...c,
+        id: `general:${idx}:${c.id}`,
+        section: "general"
+    }));
 
-    if (filteredCommands.length === 0) {
+    const q = query.trim().toLowerCase();
+    const filterFn = (cmd: PaletteCommand) => !q
+        || cmd.label.toLowerCase().includes(q)
+        || cmd.commandId.toLowerCase().includes(q)
+        || (cmd.description || "").toLowerCase().includes(q)
+        || (cmd.supertag || "").toLowerCase().includes(q);
+
+    const sections = [
+        { title: "🧱 块绑定命令", cmds: blockCmds.filter(filterFn), badge: "当前块" },
+        { title: "📄 页面绑定命令", cmds: pageCmds.filter(filterFn), badge: "当前页面" },
+        { title: "⚡ 普通命令", cmds: generalCmds.filter(filterFn), badge: ";;菜单" }
+    ].filter(sec => sec.cmds.length > 0);
+
+    displayedCommands = sections.flatMap(s => s.cmds);
+
+    if (displayedCommands.length === 0) {
         paletteEl.innerHTML = `<div style="padding: 12px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--indexos-text-muted); text-align: center;">没有匹配的快捷命令</div>`;
         paletteEl.classList.remove("fn__none");
         return;
@@ -243,21 +332,34 @@ function renderList(query: string) {
         <span style="font-size: 10px; opacity: 0.7; font-weight: normal;">↑↓←→ 导航  Enter 执行  Esc 关闭</span>
     </div>`;
 
-    const itemsHtml = filteredCommands.map((cmd, idx) => `
-        <button class="indexos-palette-card${idx === 0 ? " b3-list-item--focus" : ""}"
-                data-cmd-id="${cmd.id}"
-                title="${escapeHtml(cmd.label)}">
-            <svg class="card-icon"><use xlink:href="#iconPlay"></use></svg>
-            <div class="card-body">
-                <div class="card-title">${escapeHtml(cmd.label)}</div>
-                ${cmd.description ? `<div class="card-desc">${escapeHtml(cmd.description)}</div>` : `<div class="card-desc" style="opacity:0.4;">;;菜单</div>`}
+    let globalIdx = 0;
+    const sectionsHtml = sections.map(sec => {
+        const cardsHtml = sec.cmds.map(cmd => {
+            const isFirst = globalIdx === 0;
+            globalIdx++;
+            const sourceText = cmd.supertag ? `#${cmd.supertag} · ${sec.badge}` : (cmd.description || ";;菜单");
+            return `
+                <button class="indexos-palette-card${isFirst ? " b3-list-item--focus" : ""}"
+                        data-cmd-id="${escapeHtml(cmd.id)}"
+                        title="${escapeHtml(cmd.label)}">
+                    <svg class="card-icon"><use xlink:href="#iconPlay"></use></svg>
+                    <div class="card-body">
+                        <div class="card-title">${escapeHtml(cmd.label)}</div>
+                        <div class="card-desc">${escapeHtml(sourceText)}</div>
+                    </div>
+                </button>
+            `;
+        }).join("");
+        return `
+            <div style="padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); display: flex; align-items: center; justify-content: space-between;">
+                <span>${sec.title}</span>
+                <span style="font-size: 10px; opacity: 0.7;">${sec.cmds.length}</span>
             </div>
-        </button>
-    `).join("");
+            <div class="indexos-palette-grid">${cardsHtml}</div>
+        `;
+    }).join("");
 
-    const gridWrapper = `<div class="indexos-palette-grid">${itemsHtml}</div>`;
-
-    paletteEl.innerHTML = header + gridWrapper;
+    paletteEl.innerHTML = header + sectionsHtml;
     paletteEl.classList.remove("fn__none");
 }
 
@@ -306,13 +408,14 @@ function repositionPalette(range: Range) {
 
 function executeCommand(cmdId: string | null) {
     if (!cmdId) return;
-    const cmd = registeredCommands.find(c => c.id === cmdId);
+    const cmd = displayedCommands.find(c => c.id === cmdId) || registeredCommands.find(c => c.id === cmdId);
     if (!cmd) return;
 
     // 先捕获真实块上下文（触发 ";;" 所在块或页面标题的 data-node-id），再删除触发文本
     const titleEl = triggerTextNode?.parentElement?.closest(".protyle-title") as HTMLElement | null;
-    let blockEl = titleEl
-        || (triggerTextNode ? (triggerTextNode.parentElement?.closest("[data-node-id]") as HTMLElement | null) : null);
+    let blockEl = cmd.targetEl !== undefined
+        ? cmd.targetEl
+        : (titleEl || (triggerTextNode ? (triggerTextNode.parentElement?.closest("[data-node-id]") as HTMLElement | null) : null));
 
     const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
     const protyleEl = (blockEl?.closest(".protyle-content") as HTMLElement | null)
@@ -323,18 +426,21 @@ function executeCommand(cmdId: string | null) {
         blockEl = protyleEl?.querySelector(".protyle-title") as HTMLElement | null;
     }
 
-    let targetId = "";
-    if (titleEl) {
-        targetId = titleEl.getAttribute("data-node-id") || activeProtyle?.block?.rootID || "";
-    } else {
-        targetId = blockEl?.getAttribute("data-node-id")
-            || activeProtyle?.block?.rootID
-            || "";
+    let targetId = cmd.targetId || "";
+    if (!targetId) {
+        if (titleEl) {
+            targetId = titleEl.getAttribute("data-node-id") || activeProtyle?.block?.rootID || "";
+        } else {
+            targetId = blockEl?.getAttribute("data-node-id")
+                || activeProtyle?.block?.rootID
+                || "";
+        }
     }
 
     const context: any = {
         blockEl: blockEl || null,
         protyleEl: protyleEl as HTMLElement | null,
+        supertag: cmd.supertag,
         vars: targetId ? { block_id: targetId, target_id: targetId, id: targetId } : {}
     };
 

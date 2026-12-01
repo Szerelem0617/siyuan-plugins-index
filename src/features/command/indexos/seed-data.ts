@@ -81,12 +81,22 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultProjectConditional = `// 名称: #project 级联任务标记
+const defaultProjectConditional = `// 名称: #project 级联任务标记与复盘子文档
 // 事件: tag_created, block_created
 
-async ({ dispatch, state, eventName }) => {
+async ({ dispatch, state, eventName, context }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "status: Active" });
+        const isPage = Boolean(
+            context?.blockEl?.classList?.contains("protyle-title") ||
+            window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
+        );
+        if (isPage) {
+            await dispatch("index.insertContentBelow", {
+                pageInsertMode: "child_doc",
+                data: "📊 项目复盘与资料"
+            });
+        }
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "block_created") {
@@ -172,6 +182,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20260821113000-project",
             supertag: "project",
             manual: JSON.stringify([
+                { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),

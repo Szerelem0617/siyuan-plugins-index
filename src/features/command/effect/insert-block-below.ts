@@ -12,6 +12,7 @@
  * 4. 自动暴露 createdblock / id 出参供复合命令流水线使用。
  */
 
+import { showMessage } from "siyuan";
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher, markdownToBlockDOM, extractBlockDomIds } from "../dispatcher/tx-batcher";
@@ -84,6 +85,21 @@ export async function triggerInsertBlockBelow(
             if (context?.txBatcher?.hasPending()) {
                 await context.txBatcher.flush();
             }
+            let resolvedBox = notebookBox;
+            if (!resolvedBox) {
+                const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
+                resolvedBox = activeProtyle?.notebookId || "";
+            }
+            if (!resolvedBox) {
+                try {
+                    const infoRes = await post("/api/block/getBlockInfo", { id: targetId });
+                    resolvedBox = infoRes?.box || infoRes?.data?.box || "";
+                } catch (_) {}
+            }
+            if (!resolvedBox) {
+                return dispatchFailure(`[InsertBlockBelow] 无法获取目标文档所属笔记本 ID (${targetId})`);
+            }
+
             let parentHPath = "";
             try {
                 const hpathRes = await post("/api/filetree/getHPathByID", { id: targetId });
@@ -94,13 +110,15 @@ export async function triggerInsertBlockBelow(
 
             const docTitle = dataContent || `新页面-${formatDate(new Date())}`;
             const childHPath = parentHPath ? `${parentHPath}/${docTitle}` : `/${docTitle}`;
+            console.log("[InsertBlockBelow][child_doc] Creating:", { targetId, resolvedBox, parentHPath, childHPath });
 
             const docRes = await post("/api/filetree/createDocWithMd", {
-                notebook: notebookBox,
+                notebook: resolvedBox,
                 path: childHPath,
                 parentID: targetId,
                 markdown: "\u200B"
             });
+            console.log("[InsertBlockBelow][child_doc] Response:", docRes);
             createdId = typeof docRes === "string" ? docRes : (docRes?.data || docRes?.id || "");
             lastCreatedId = createdId;
         } else {
@@ -158,6 +176,9 @@ export async function triggerInsertBlockBelow(
         });
     } catch (error: any) {
         console.error("💥 [InsertBlockBelow] 运行时异常捕获:", error);
+        if (pageInsertMode === "child_doc") {
+            showMessage(`❌ 新建子页面失败: ${error?.message || error}`, 5000, "error");
+        }
         return dispatchFailure(`[InsertBlockBelow] 插入失败 (${targetId})`, error);
     }
 }
