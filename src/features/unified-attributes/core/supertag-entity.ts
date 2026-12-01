@@ -151,7 +151,7 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
 export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinition[]> {
     const SYSTEM_EXCLUDED = SYSTEM_EXCLUDED_SUPERTAGS;
 
-    // 1. 读取第一源：supertag-db 系统表 (未实例化时读取 seed-data.ts 常量)
+    // 1. 读取第一源：supertag-db 系统表（SQLite 未就绪时回退读取 seed-data.ts 常量）
     const supertagDbRecords = await getSupertagDbRecords();
     const recordsByTag = new Map<string, SupertagDbRecord>();
     const recordsByRowId = new Map<string, SupertagDbRecord>();

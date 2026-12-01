@@ -12,15 +12,18 @@
  */
 
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
+import { post } from "../../../shared/api-client/request";
 import { showMessage } from "siyuan";
 import { type VirtualAVBinding } from "./types";
 import { buildVirtualIAVFromSQL, buildEmptyIAV } from "./iav-builder";
+import { applyAvFilters, applyAvSorts, buildKeyToColMap } from "./view-query-helper";
 import { notifyFrontendToRerender } from "./rerender-dispatcher";
 import {
     projectSupertagToSQLite,
     syncBlockToSQLite,
     removeBlockFromSQLite,
     handleCellUpdateInSQLite,
+    renameColumnInSQLiteAndBlocks,
     dropHotTable
 } from "./hot-table-engine";
 import { installFetchInterceptor, uninstallFetchInterceptor } from "./fetch-interceptor";
@@ -45,6 +48,10 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     private tagToAvMap = new Map<string, string>();
     /** 记录用户切换的投影视图模式: avId -> boolean (true: 投影视图, false: 物理数据视图) */
     private projectionModes = new Map<string, boolean>();
+    /** 记录真实 AV 的 keyID -> 属性 slug 映射: avId -> (keyId -> attrSlug) */
+    private avKeyToAttrMap = new Map<string, Map<string, string>>();
+    /** 防止同一缺失列重复向真实 AV 发送 addAttributeViewKey */
+    private syncingCols = new Set<string>();
     /** 防回环互锁 */
     private isSyncing = false;
 
@@ -63,7 +70,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
         if (!isDevInitSysEnabled()) return;
         installFetchInterceptor({
             isVirtualProjection: (avId) => this.isVirtualProjection(avId),
-            generateVirtualIAVFromSQLite: (avId, page, pageSize) => this.generateVirtualIAVFromSQLite(avId, page, pageSize),
+            generateVirtualIAVFromSQLite: (avId, page, pageSize, nativeAvData) => this.generateVirtualIAVFromSQLite(avId, page, pageSize, nativeAvData),
             handleAVCellUpdate: (op) => this.handleAVCellUpdate(op)
         });
     }
@@ -246,9 +253,9 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     }
 
     /**
-     * 从热 SQLite 表组装 IAV 协议 (支持真·流式分页，含冷启动自愈能力)
+     * 从热 SQLite 表组装 IAV 协议 (支持真·流式分页，优先透传真实 AV 骨架与 keyID)
      */
-    public async generateVirtualIAVFromSQLite(avId: string, page = 1, pageSize = 50): Promise<any | null> {
+    public async generateVirtualIAVFromSQLite(avId: string, page = 1, pageSize = 50, nativeAvData?: any): Promise<any | null> {
         const binding = this.bindings.get(avId);
         if (!binding) return null;
 
@@ -261,6 +268,8 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 await this.projectSupertagToAV(binding.tagName, avId);
             }
 
+            const keyToAttrMap = new Map<string, string>();
+
             // 1. 查询总行数
             let totalCount = 0;
             const countRes = db.exec(`SELECT count(*) FROM "${binding.tableName}";`);
@@ -269,38 +278,150 @@ export class SupertagAVProjector implements IVirtualAvDriver {
             }
 
             if (totalCount === 0) {
-                return buildEmptyIAV(avId, binding.tagName, binding.attrNames, page, pageSize);
+                const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, page, pageSize, nativeAvData, keyToAttrMap);
+                this.avKeyToAttrMap.set(avId, keyToAttrMap);
+                return emptyIav;
             }
 
-            // 2. 基于 SQL LIMIT / OFFSET 执行真·服务端分页
+            // 2. 加载 schema 并执行筛选/排序/分页
+            const { getSupertagSchema } = await import("../core/supertag-schema");
+            const schema = await getSupertagSchema(binding.tagName);
+
             const safePage = Math.max(1, page);
             const safePageSize = Math.max(1, Math.min(200, pageSize));
             const offset = (safePage - 1) * safePageSize;
 
-            const res = db.exec(`SELECT * FROM "${binding.tableName}" ORDER BY _updated DESC LIMIT ${safePageSize} OFFSET ${offset};`);
-            if (!res || res.length === 0 || res[0].values.length === 0) {
-                return buildEmptyIAV(avId, binding.tagName, binding.attrNames, safePage, safePageSize);
+            const filters = nativeAvData?.view?.filters;
+            const sorts = nativeAvData?.view?.sorts;
+            const hasViewQuery = (Array.isArray(filters) && filters.length > 0) || (Array.isArray(sorts) && sorts.length > 0);
+
+            let queryCols: string[] = [];
+            let queryRows: any[][] = [];
+
+            if (hasViewQuery) {
+                const fullRes = db.exec(`SELECT * FROM "${binding.tableName}" ORDER BY _updated DESC;`);
+                if (!fullRes || fullRes.length === 0 || fullRes[0].values.length === 0) {
+                    const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, safePage, safePageSize, nativeAvData, keyToAttrMap);
+                    this.avKeyToAttrMap.set(avId, keyToAttrMap);
+                    return emptyIav;
+                }
+                queryCols = fullRes[0].columns;
+                const nativeCols: any[] = Array.isArray(nativeAvData?.view?.columns) ? nativeAvData.view.columns : [];
+                const keyToColMap = buildKeyToColMap(nativeCols, queryCols, schema);
+
+                const filtered = applyAvFilters(queryCols, fullRes[0].values, filters, keyToColMap);
+                const sorted = applyAvSorts(queryCols, filtered, sorts, keyToColMap);
+                totalCount = sorted.length;
+                queryRows = sorted.slice(offset, offset + safePageSize);
+            } else {
+                const res = db.exec(`SELECT * FROM "${binding.tableName}" ORDER BY _updated DESC LIMIT ${safePageSize} OFFSET ${offset};`);
+                if (!res || res.length === 0 || res[0].values.length === 0) {
+                    const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, safePage, safePageSize, nativeAvData, keyToAttrMap);
+                    this.avKeyToAttrMap.set(avId, keyToAttrMap);
+                    return emptyIav;
+                }
+                queryCols = res[0].columns;
+                queryRows = res[0].values;
             }
 
-            const { getSupertagSchema } = await import("../core/supertag-schema");
-            const schema = await getSupertagSchema(binding.tagName);
+            const missingNativeCols: Array<{ attr: string; name: string; type: string }> = [];
 
-            return buildVirtualIAVFromSQL(
+            const iavData = buildVirtualIAVFromSQL(
                 avId,
                 binding.tagName,
                 binding.tableName,
-                res[0].columns,
-                res[0].values,
+                queryCols,
+                queryRows,
                 db,
                 schema,
                 totalCount,
                 safePage,
-                safePageSize
+                safePageSize,
+                nativeAvData,
+                keyToAttrMap,
+                missingNativeCols
             );
+            this.avKeyToAttrMap.set(avId, keyToAttrMap);
+
+            if (nativeAvData?.view && missingNativeCols.length > 0) {
+                void this.syncMissingColumnsToRealAV(avId, nativeAvData, missingNativeCols);
+            }
+
+            return iavData;
         } catch (err) {
             console.error(`[SupertagAVProjector] generateVirtualIAVFromSQLite 异常:`, err);
             return null;
         }
+    }
+
+    /**
+     * 将虚拟投影检测到的新增专属列自动补齐到真实 AV，使其获得真实 keyID 并支持持久化视图配置
+     */
+    private async syncMissingColumnsToRealAV(
+        avId: string,
+        nativeAvData: any,
+        missingCols: Array<{ attr: string; name: string; type: string }>
+    ): Promise<void> {
+        const pending = missingCols.filter(col => !this.syncingCols.has(`${avId}:${col.attr.toLowerCase()}`));
+        if (pending.length === 0) return;
+
+        for (const col of pending) {
+            this.syncingCols.add(`${avId}:${col.attr.toLowerCase()}`);
+        }
+
+        try {
+            const nativeCols: any[] = Array.isArray(nativeAvData?.view?.columns) ? nativeAvData.view.columns : [];
+            let lastKeyID = nativeCols.length > 0 ? (nativeCols[nativeCols.length - 1]?.id || "") : "";
+            let addedAny = false;
+
+            for (const col of pending) {
+                const keyType = ["select", "mSelect", "number", "date", "checkbox", "text"].includes(col.type)
+                    ? col.type
+                    : "text";
+                const newKeyID = (window as any).Lute?.NewNodeID?.() || `key_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                await post("/api/av/addAttributeViewKey", {
+                    avID: avId,
+                    keyID: newKeyID,
+                    keyName: col.name,
+                    keyType,
+                    keyIcon: "",
+                    previousKeyID: lastKeyID
+                });
+                lastKeyID = newKeyID;
+                addedAny = true;
+            }
+
+            if (addedAny) {
+                this.notifyFrontendToRerender(avId);
+            }
+        } catch (err) {
+            console.warn("[SupertagAVProjector] 自动同步缺失列到真实 AV 失败:", err);
+        }
+    }
+
+    /**
+     * AV 列改名后，同步迁移历史块属性与 SQLite 热表列名
+     */
+    public async handleAVColRename(avId: string, keyId: string, newName: string, oldNameHint?: string): Promise<void> {
+        const cleanAvId = (avId || "").trim();
+        const binding = this.bindings.get(cleanAvId);
+        if (!binding) return;
+
+        const keyMap = this.avKeyToAttrMap.get(cleanAvId);
+        const oldName = (keyMap?.get(keyId) || oldNameHint || "").trim();
+        const cleanNew = (newName || "").trim();
+        if (!oldName || !cleanNew || oldName === cleanNew || oldName === "__block__") return;
+
+        const migratedCount = await renameColumnInSQLiteAndBlocks(binding, oldName, cleanNew);
+        if (keyMap) {
+            keyMap.set(keyId, cleanNew);
+        }
+        this.persistBindings();
+
+        if (migratedCount > 0) {
+            showMessage(`✓ 列「${oldName}」已改名为「${cleanNew}」，并同步迁移 ${migratedCount} 个历史块属性`, 3000, "info");
+        }
+        this.notifyFrontendToRerender(cleanAvId);
     }
 
     /**
@@ -314,7 +435,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
 
         try {
             this.isSyncing = true;
-            await handleCellUpdateInSQLite(binding, operation);
+            await handleCellUpdateInSQLite(binding, operation, this.avKeyToAttrMap.get(avId));
         } finally {
             this.isSyncing = false;
         }

@@ -122,10 +122,10 @@ export async function projectSupertagToSQLite(
         try {
             const { getSupertagSchema } = await import("../core/supertag-schema");
             const schema = await getSupertagSchema(cleanTag);
-            schema.forEach(f => attrKeysSet.add(f.slug.toLowerCase()));
+            schema.forEach(f => attrKeysSet.add(f.slug));
         } catch (_) {}
 
-        if (attrKeysSet.size === 0) attrKeysSet.add("status");
+        if (attrKeysSet.size === 0) attrKeysSet.add("状态");
         const attrNames = Array.from(attrKeysSet);
         binding.attrNames = attrNames;
 
@@ -291,7 +291,8 @@ export async function removeBlockFromSQLite(binding: VirtualAVBinding, blockId: 
  */
 export async function handleCellUpdateInSQLite(
     binding: VirtualAVBinding,
-    operation: any
+    operation: any,
+    keyToAttrMap?: Map<string, string>
 ): Promise<void> {
     if (!operation) return;
     const avId = operation.avID || operation.avId;
@@ -302,11 +303,21 @@ export async function handleCellUpdateInSQLite(
     if (!keyId || !blockId) return;
 
     try {
-        const cleanAttrName = keyId.replace(/^col_/, "");
-        if (cleanAttrName === "primary_block") return;
+        const cleanAttrName = keyToAttrMap?.get(keyId) || keyId.replace(/^col_/, "");
+        if (!cleanAttrName || cleanAttrName === "__block__" || cleanAttrName === "primary_block") return;
 
         const cleanValue = extractCleanValue(rawData);
         const { db } = await getSqliteEngine();
+
+        // 若是真实 AV 新增列首次在虚拟视图中编辑，自动补充 SQLite 热表列
+        const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
+        const existingCols = colInfoRes?.[0]?.values?.map((r: any) => String(r[1])) || [];
+        if (!existingCols.includes(cleanAttrName)) {
+            db.exec(`ALTER TABLE "${binding.tableName}" ADD COLUMN "${cleanAttrName}" TEXT;`);
+            if (!binding.attrNames.includes(cleanAttrName)) {
+                binding.attrNames.push(cleanAttrName);
+            }
+        }
 
         // 1. 在 SQLite 热表中执行 SQL UPDATE (0 延迟即刻呈现，置 _dirty = 1)
         const updateSql = `UPDATE "${binding.tableName}" SET "${cleanAttrName}" = ?, _updated = ?, _dirty = 1 WHERE id = ?;`;
@@ -318,6 +329,78 @@ export async function handleCellUpdateInSQLite(
     } catch (e) {
         console.error(`[HotTableEngine] handleCellUpdateInSQLite 异常:`, e);
     }
+}
+
+/**
+ * AV 列改名后，批量迁移历史块上的 custom-* 属性并同步更新 SQLite 热表列名
+ */
+export async function renameColumnInSQLiteAndBlocks(
+    binding: VirtualAVBinding,
+    oldName: string,
+    newName: string
+): Promise<number> {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew || cleanOld === "__block__") return 0;
+
+    const oldKey = getPhysicalAttrKey(binding.tagName, cleanOld);
+    const newKey = getPhysicalAttrKey(binding.tagName, cleanNew);
+    let migratedCount = 0;
+
+    if (oldKey !== newKey) {
+        try {
+            const blocksRes = await post("/api/query/sql", {
+                stmt: `SELECT id, ial FROM blocks WHERE ial LIKE '%${oldKey}%' LIMIT 500`
+            });
+            const rows: any[] = Array.isArray(blocksRes) ? blocksRes : (blocksRes?.data || []);
+            const blockAttrs: Array<{ id: string; attrs: Record<string, string> }> = [];
+
+            for (const row of rows) {
+                const attrs = parseIALString(row.ial || "");
+                if (Object.prototype.hasOwnProperty.call(attrs, oldKey)) {
+                    const val = attrs[oldKey] ?? "";
+                    const nextAttrs: Record<string, string> = { [oldKey]: "" };
+                    if (!Object.prototype.hasOwnProperty.call(attrs, newKey) || !attrs[newKey]) {
+                        nextAttrs[newKey] = val;
+                    }
+                    blockAttrs.push({ id: row.id, attrs: nextAttrs });
+                }
+            }
+
+            if (blockAttrs.length > 0) {
+                await post("/api/attr/batchSetBlockAttrs", { blockAttrs });
+                migratedCount = blockAttrs.length;
+            }
+        } catch (err) {
+            console.warn("[HotTableEngine] 批量迁移块属性失败:", err);
+        }
+    }
+
+    try {
+        const { db } = await getSqliteEngine();
+        const tableCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${binding.tableName}';`);
+        if (tableCheck && tableCheck.length > 0 && tableCheck[0].values.length > 0) {
+            const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
+            const existingCols = colInfoRes?.[0]?.values?.map((r: any) => String(r[1])) || [];
+
+            if (existingCols.includes(cleanOld) && !existingCols.includes(cleanNew)) {
+                db.exec(`ALTER TABLE "${binding.tableName}" RENAME COLUMN "${cleanOld}" TO "${cleanNew}";`);
+            } else if (existingCols.includes(cleanOld) && existingCols.includes(cleanNew)) {
+                db.exec(`UPDATE "${binding.tableName}" SET "${cleanNew}" = "${cleanOld}" WHERE "${cleanNew}" IS NULL OR "${cleanNew}" = '';`);
+            }
+        }
+    } catch (err) {
+        console.warn("[HotTableEngine] SQLite 热表列改名失败:", err);
+    }
+
+    const idx = binding.attrNames.indexOf(cleanOld);
+    if (idx !== -1) {
+        binding.attrNames[idx] = cleanNew;
+    } else if (!binding.attrNames.includes(cleanNew)) {
+        binding.attrNames.push(cleanNew);
+    }
+
+    return migratedCount;
 }
 
 /**

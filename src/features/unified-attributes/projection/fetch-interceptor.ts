@@ -2,12 +2,24 @@ import { showMessage } from "siyuan";
 
 export interface FetchInterceptorHandler {
     isVirtualProjection: (avId: string) => boolean;
-    generateVirtualIAVFromSQLite: (avId: string, page?: number, pageSize?: number) => Promise<any | null>;
+    generateVirtualIAVFromSQLite: (avId: string, page?: number, pageSize?: number, nativeAvData?: any) => Promise<any | null>;
     handleAVCellUpdate: (operation: any) => Promise<void>;
 }
 
 let isHookInstalled = false;
 let originalFetch: typeof window.fetch | null = null;
+
+/** 仅拦截物理行增删/移动操作；视图切换 (setAttrViewBlockView) 与筛选排序等配置操作直接透传 */
+const PHYSICAL_ROW_ACTIONS = new Set([
+    "insertAttrViewBlock",
+    "removeAttrViewBlock",
+    "duplicateAttrViewRow",
+    "duplicateAttrViewSubtree",
+    "sortAttrViewRow",
+    "replaceAttrViewBlock",
+    "reparentAttrViewItems",
+    "promoteAttrViewItems"
+]);
 
 /**
  * 安装 window.fetch 拦截器网关
@@ -42,13 +54,34 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 if (avId && handler.isVirtualProjection(avId)) {
                     const page = typeof reqBody?.page === "number" ? reqBody.page : 1;
                     const pageSize = typeof reqBody?.pageSize === "number" ? reqBody.pageSize : 50;
-                    const virtualData = await handler.generateVirtualIAVFromSQLite(avId, page, pageSize);
+
+                    // 透传请求真实 AV 获取原生 Schema & View 骨架（保留真实 keyID、views、filters、sorts、groups 等）
+                    let nativeAvData: any = null;
+                    let nativeJson: any = null;
+                    try {
+                        const nativeResp = await originalFetch.apply(this, arguments as any);
+                        if (nativeResp.ok) {
+                            nativeJson = await nativeResp.json();
+                            if (nativeJson?.code === 0 && nativeJson?.data) {
+                                nativeAvData = nativeJson.data;
+                            }
+                        }
+                    } catch (_) {}
+
+                    const virtualData = await handler.generateVirtualIAVFromSQLite(avId, page, pageSize, nativeAvData);
                     if (virtualData) {
                         return new Response(JSON.stringify({
                             code: 0,
                             msg: "",
                             data: virtualData
                         }), {
+                            status: 200,
+                            headers: { "Content-Type": "application/json" }
+                        });
+                    }
+
+                    if (nativeJson) {
+                        return new Response(JSON.stringify(nativeJson), {
                             status: 200,
                             headers: { "Content-Type": "application/json" }
                         });
@@ -68,13 +101,24 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 const txs = reqBody?.transactions || [];
                 let hasVirtualAvOp = false;
                 const colModifiedAvIds = new Set<string>();
+                const colRenames: Array<{ avId: string; keyId: string; newName: string; oldName?: string }> = [];
                 const createdBlockIds: string[] = [];
 
                 for (const tx of txs) {
                     const ops = tx?.doOperations || [];
+                    const undoOps = tx?.undoOperations || [];
                     const isFoldTx = ops.some((o: any) => o.action === "foldHeading" || o.action === "unfoldHeading");
 
                     for (const op of ops) {
+                        if (op.action === "updateAttrViewCol" && op.avID && op.id && op.name) {
+                            const undoOp = undoOps.find((u: any) => u.action === "updateAttrViewCol" && u.id === op.id);
+                            colRenames.push({
+                                avId: op.avID,
+                                keyId: op.id,
+                                newName: op.name,
+                                oldName: undoOp?.name
+                            });
+                        }
                         if (op.avID && handler.isVirtualProjection(op.avID)) {
                             if (op.action === "updateAttrViewCell" || op.action === "updateAttrViewCells" || op.action === "setAttrViewCell") {
                                 hasVirtualAvOp = true;
@@ -82,7 +126,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                             } else if (op.action?.includes("Col")) {
                                 // 列结构变更透传给原生落盘，记录 avID 在响应后因果重绘
                                 colModifiedAvIds.add(op.avID);
-                            } else if (op.action?.includes("Item") || op.action?.includes("Block") || op.action?.includes("Row")) {
+                            } else if (PHYSICAL_ROW_ACTIONS.has(op.action)) {
                                 hasVirtualAvOp = true;
                                 showMessage("🏷️ 当前为 Supertag 虚拟投影视图，为笔记块打上标签即可自动呈现在此；如需管理物理结构，请切换至原生物理数据视图", 4000, "info");
                             }
@@ -117,9 +161,15 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                     });
                 }
 
-                if (colModifiedAvIds.size > 0 || createdBlockIds.length > 0) {
+                if (colModifiedAvIds.size > 0 || colRenames.length > 0 || createdBlockIds.length > 0) {
                     const response = await originalFetch.apply(this, arguments as any);
                     if (response.ok) {
+                        if (colRenames.length > 0) {
+                            const { supertagAVProjector } = await import("./supertag-av-projector");
+                            for (const r of colRenames) {
+                                await supertagAVProjector.handleAVColRename(r.avId, r.keyId, r.newName, r.oldName);
+                            }
+                        }
                         if (colModifiedAvIds.size > 0) {
                             const { supertagAVProjector } = await import("./supertag-av-projector");
                             for (const avId of colModifiedAvIds) {

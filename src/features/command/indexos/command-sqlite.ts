@@ -44,8 +44,7 @@ function hashSupertagRow(r: { supertag: string; manual: string; auto: string; sc
  * 2. command-db: Layer 2 命令绑定表，直接在 SQLite 内存就绪，并与插件 storage 保持双向持久化。
  * 3. supertag-db: Layer 3 超级标签绑定表，直接在 SQLite 内存就绪，并与插件 storage 保持双向持久化。
  *
- * 核心特性：无论用户是否在思源中执行“将数据存到思源”，内存 SQLite 始终具备完整可用状态，
- * 所有通过界面进行的增删改均可直接生效并持久化。
+ * 核心特性：内存 SQLite 启动即具备完整可用状态，所有通过界面进行的增删改均可直接生效并持久化。
  */
 let initSystemTablesPromise: Promise<void> | null = null;
 

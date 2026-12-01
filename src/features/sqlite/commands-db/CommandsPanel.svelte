@@ -81,7 +81,7 @@
                 }
             } catch (_) {}
 
-            // 2. 若 SQLite 尚未有数据（未实例化），加载 10 大系统默认种子命令
+            // 2. 若 SQLite 尚未有数据，加载系统默认种子命令
             if (!hasDbRows) {
                 for (const row of seedRows) {
                     const isComposite = row.commandID.startsWith("composite.") || row.commandID.startsWith("pipeline.");

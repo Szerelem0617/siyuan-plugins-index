@@ -102,24 +102,6 @@ export interface BlockAttributeData {
     };
 }
 
-const KNOWN_SCHEMA_DEFS: Record<string, { label: string; type: "select" | "mSelect" | "date" | "checkbox" | "number" | "text"; defaultOptions?: string[] }> = {
-    "status": { label: "状态", type: "select", defaultOptions: ["Todo", "Doing", "Done", "Hold", "Canceled"] },
-    "priority": { label: "优先级", type: "select", defaultOptions: ["P0 紧急", "P1 重要", "P2 普通", "P3 低"] },
-    "due": { label: "截止时间", type: "date" },
-    "due_date": { label: "截止日期", type: "date" },
-    "date": { label: "日期", type: "date" },
-    "rating": { label: "评分", type: "number" },
-    "progress": { label: "进度", type: "number" },
-    "completed": { label: "是否完成", type: "checkbox" },
-    "health": { label: "生命值", type: "number" },
-    "armor": { label: "护甲", type: "number" },
-    "type": { label: "分类", type: "select" },
-    "category": { label: "类别", type: "select" },
-    "tags": { label: "标签", type: "mSelect" },
-    "memo": { label: "备注", type: "text" },
-    "url": { label: "链接", type: "text" }
-};
-
 export async function loadBlockAttributeData(blockId: string): Promise<BlockAttributeData> {
     const cleanId = blockId.trim();
 
@@ -285,36 +267,12 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
             } else {
                 const parsedStandalone = parsePhysicalAttrKey(k);
                 const rawClean = parsedStandalone?.originalName || parsedStandalone?.slug || k.replace(/^custom-/, "");
-                // 检查是否为全局通用 schema 字段 (如 custom-status, custom-priority)
-                const schema = KNOWN_SCHEMA_DEFS[rawClean];
-                if (schema && supertags.length > 0) {
-                    // 全局共享属性：挂载到所有 tag 下（如果没有独占属性覆盖的话）
-                    for (const tag of supertags) {
-                        const existingFields = supertagGroupsMap.get(tag) || [];
-                        if (!existingFields.some(f => f.key === rawClean)) {
-                            const options = buildFieldOptions(rawClean, schema, v);
-                            existingFields.push({
-                                key: rawClean,
-                                fullKey: `${tag}.${rawClean} (共享)`,
-                                rawKey: k,
-                                label: schema.label || rawClean,
-                                type: schema.type,
-                                value: v,
-                                options,
-                                isScoped: false,
-                                tag
-                            });
-                        }
-                    }
-                    processedKeys.add(k);
-                } else {
-                    rawCustomFields.push({
-                        key: rawClean,
-                        rawKey: k,
-                        value: v
-                    });
-                    processedKeys.add(k);
-                }
+                rawCustomFields.push({
+                    key: rawClean,
+                    rawKey: k,
+                    value: v
+                });
+                processedKeys.add(k);
             }
         }
     }
@@ -629,29 +587,6 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
         avGroups,
         projectionInfo
     };
-}
-
-function buildFieldOptions(key: string, schema: any, curVal: string): TypedFieldOption[] {
-    const options: TypedFieldOption[] = [];
-    const defaults = schema.defaultOptions || [];
-    
-    defaults.forEach((optName: string, idx: number) => {
-        options.push({
-            id: `opt_${idx}`,
-            name: optName,
-            color: String((idx % 8) + 1)
-        });
-    });
-
-    if (curVal && !defaults.includes(curVal)) {
-        options.push({
-            id: `opt_custom`,
-            name: curVal,
-            color: "1"
-        });
-    }
-
-    return options;
 }
 
 /**

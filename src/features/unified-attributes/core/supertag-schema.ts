@@ -24,50 +24,12 @@ export interface SupertagFieldOption {
 }
 
 export interface SupertagFieldSchema {
-    slug: string;        // 物理存储键标识符，如 "status", "due-date" (必须满足 ^[a-z][a-z0-9-]*$)
-    label: string;       // 前端友好展示名，如 "任务状态 🎯", "截止日期", "Price ($)"
+    slug: string;        // 统一字段名（单名制，与 label 一致，底层存储由 getPhysicalAttrKey 自动编解码）
+    label: string;       // 统一字段名（与 slug 一致）
     type: "select" | "mSelect" | "date" | "checkbox" | "number" | "text";
     options?: SupertagFieldOption[];
     description?: string;
 }
-
-/** 常用词汇快速语义映射表 */
-export const COMMON_LABEL_SLUGS: Record<string, string> = {
-    "状态": "status",
-    "任务状态": "status",
-    "优先级": "priority",
-    "截止": "due",
-    "截止日期": "due",
-    "截止时间": "due",
-    "日期": "date",
-    "创建时间": "created",
-    "更新时间": "updated",
-    "进度": "progress",
-    "备注": "memo",
-    "负责人": "lead",
-    "执行人": "assignee",
-    "类型": "type",
-    "分类": "category",
-    "标签": "tags",
-    "金额": "amount",
-    "价格": "price",
-    "成本": "cost",
-    "评分": "rating",
-    "标题": "title",
-    "描述": "desc",
-    "内容": "content",
-    "难度": "difficulty",
-    "耗时": "duration",
-    "权重": "weight",
-    "血量": "hp",
-    "生命值": "hp",
-    "魔法值": "mp",
-    "攻击力": "atk",
-    "防御力": "def",
-    "作者": "author",
-    "来源": "source",
-    "链接": "url"
-};
 
 const B32_CHARS = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -448,13 +410,16 @@ export async function getSupertagCommandSchema(tagName: string): Promise<Superta
             const rawJson = String(res[0].values[0][0] || "[]");
             const parsed = JSON.parse(rawJson);
             if (Array.isArray(parsed)) {
-                return parsed.map((item: any) => ({
-                    slug: slugify(item.name || item.slug || item.label || ""),
-                    label: item.label || item.name || item.slug || "",
-                    type: item.type || "text",
-                    options: item.options,
-                    description: item.description || ""
-                })).filter(f => f.slug);
+                return parsed.map((item: any) => {
+                    const unifiedName = slugify(item.name || item.label || item.slug || "");
+                    return {
+                        slug: unifiedName,
+                        label: unifiedName,
+                        type: item.type || "text",
+                        options: item.options,
+                        description: item.description || ""
+                    };
+                }).filter(f => f.slug);
             }
         }
     } catch (e) {

@@ -1,7 +1,7 @@
 {
     "id": "index.setBlockAttribute",
     "name": "设置块属性",
-    "description": "统一设置/更新块属性 (Upsert 模式)。支持一次性设置多个属性键值对（多行 key: value 形式或 JSON 格式）；在 Supertag 下执行时默认自动打上前缀 (如 custom-task-status)；支持使用 {{supertag}} 动态注入；支持使用 global. 声明全局共享属性 (如 global.status)。",
+    "description": "统一设置/更新块属性 (Upsert 模式)。支持一次性设置多个属性键值对（多行 key: value 形式或 JSON 格式）；在 Supertag 下执行时默认自动归入该标签命名空间；支持使用 global. 声明全局共享属性 (如 global.task)。",
     "dispatch": {
         "method": "custom"
     },
@@ -17,8 +17,8 @@
             "key": "attrs",
             "type": "attributes",
             "paramMode": "template",
-            "default": "status: pending",
-            "description": "属性键值对。支持多行 key: value 形式 (如 status: pending\\npriority: high) 或 JSON 格式；支持 {{time}} / {{cycle:Todo,Doing,Done}}。"
+            "default": "状态: Todo",
+            "description": "属性键值对。支持多行 key: value 形式 (如 状态: Todo\\n优先级: P1) 或 JSON 格式；支持 {{time}} / {{cycle:Todo,Doing,Done}}。"
         }
     ],
     "constraints": {
@@ -37,7 +37,7 @@
             "rowID": "20260813180000-setattr0001",
             "label": "🏷️ 设置块属性",
             "commandID": "index.setBlockAttribute",
-            "paramMapping": "{\"attrs\":\"status: pending\"}"
+            "paramMapping": "{\"attrs\":\"状态: Todo\"}"
         },
         {
             "rowID": "20260526204558-cvttsk9",

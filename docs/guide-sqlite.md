@@ -37,9 +37,8 @@
   SELECT * FROM "av_20260721140000_5z3to31";
   ```
 - **系统内置表**：
-  - `sys_registry_db`：Layer 1 已注册的命令库（commands.json 的查询镜像）
-  - Layer 2/3 数据在“将数据存到思源”后存储于思源属性视图（command-db / supertag-db），
-    通过对应的 `av_*` 表查询；未存储时系统直接读取插件内置种子数据，无 SQLite 表。
+  - `sys_registry_db`：Layer 1 已注册的命令库（内置命令定义的查询镜像）
+  - `command-db` / `supertag-db`：Layer 2/3 系统配置表，直接在 SQLite 内存就绪并持久化至插件存储（`indexos-meta.json`），可直接通过 SQL 查询。
 
 ### 2. 常用查询示例
 ```sql

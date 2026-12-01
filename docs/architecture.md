@@ -110,6 +110,16 @@ stateDiagram-v2
 | **Layer 3: Supertag 绑定** | `SupertagCommand`（Supertag-DB 行，定义标签关联的菜单按钮 `Manual` 与自动化规则 `Auto`） | 插件存储 `indexos-meta.json` | 内存 SQLite `supertag-db` 系统表 |
 | **Layer 4: 业务数据流** | 具有超级标签的实际笔记块及其业务字段（如 Task, Project, Book 属性） | 笔记物理块属性 (IAL) | `proj_${tag}` 虚拟投影表（流式真分页） |
 
+### 3.1 Supertag 与真实 AV 的同步模型（Schema & View 容器）
+
+- **1 对 1 容器定位**：1 个 Supertag 可按需绑定 1 个真实 AV。真实 AV 作为 **Schema（列定义、类型、选项色板）与 View（表格/看板/画廊、多视图 Tab、筛选、排序、分组、列宽、隐藏列）的持久化容器**；业务数据行仅存于块属性（`custom-*` IAL）与内存 SQLite `proj_xxx` 热表，不向 `.av/*.json` 写入物理行。
+- **骨架透传 + 数据注入（`fetch-interceptor.ts` + `iav-builder.ts`）**：
+  - 渲染 `/api/av/renderAttributeView` 时，优先透传请求真实 AV 获取原生视图骨架（真实 `keyID`、`views`、`viewID`、`viewType`、`filters`、`sorts`、`groups`），再用 SQLite 热表行数据替换注入 `view.rows` / 看板卡片。
+- **双向同步闭环**：
+  - **Schema / View 操作**：虚拟视图中的增删改列、切换/新建视图、筛选排序分组等事务，携带真实 `keyID` / `viewID` 直接透传至思源原生后端持久化；列变更后同步刷新热表结构与 `supertag-db` Schema。
+  - **单元格值编辑**：拦截 `updateAttrViewCell` 等写操作，将真实 `keyID` 映射回属性 `slug`，即时更新 SQLite 热表并异步回写块 IAL 属性。
+  - **命令/面板扩列**：`preflightSupertagProperty` 新增字段时，若已绑定真实 AV，同步调用 `/api/av/addAttributeViewKey` 保持列结构一致。
+
 ---
 
 ## 4. 命令调度与参数流转规范 (Dataflow & Context)

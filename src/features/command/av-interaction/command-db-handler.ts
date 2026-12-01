@@ -2,45 +2,7 @@ import { Dialog, showMessage } from "siyuan";
 import { commandRegistry } from "../registry/command-registry";
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import RegistryCommandSelectorDialog from "./dialogs/RegistryCommandSelectorDialog.svelte";
-import { openCompositeEditor } from "../composite/manager";
 import GlobalBackgroundEngineDialog from "./dialogs/GlobalBackgroundEngineDialog.svelte";
-
-/** 检测当前 command-db 视图是否处于“复合命令”View 切页 */
-function isPipelineViewActive(avContainer: HTMLElement): boolean {
-    try {
-        const viewsContainer = avContainer.querySelector(".av__views");
-        if (viewsContainer) {
-            const activeViewItem = Array.from(viewsContainer.querySelectorAll("div, span, button")).find(el => 
-                el.classList.contains("item--focus") || 
-                el.classList.contains("item--active") || 
-                el.classList.contains("active") || 
-                el.getAttribute("data-active") === "true" ||
-                el.getAttribute("aria-selected") === "true"
-            );
-            
-            if (activeViewItem) {
-                const text = activeViewItem.textContent?.trim() || "";
-                if (text.includes("复合命令") || text.includes("Pipeline")) {
-                    return true;
-                }
-                if (text.includes("普通命令")) {
-                    return false;
-                }
-            }
-        }
-
-        // 双重兜底：校验表头列名是否包含 Pipeline 定义列
-        const headerCells = Array.from(avContainer.querySelectorAll(".av__row--header .av__cell"));
-        const hasPipelineCol = headerCells.some(cell => {
-            const text = cell.textContent?.trim() || "";
-            return text.includes("Pipeline") || text.includes("复合");
-        });
-        if (hasPipelineCol) return true;
-    } catch (e) {
-        console.warn("[CommandDB-ViewCheck] Error checking view:", e);
-    }
-    return false;
-}
 
 export function openGlobalAutomationDialog() {
     const dialog = new Dialog({
@@ -81,50 +43,6 @@ export function openCustomUserCommandDialog(onCreatedCallback?: (newCmdId: strin
     });
 }
 
-export async function handleAvFooterClick(event: MouseEvent) {
-    const target = event.target as HTMLElement;
-
-    const avContainer = target.closest("[data-av-id]") || target.closest('[data-type="NodeAttributeView"]') || target.closest(".av__container") || target.closest(".av");
-    if (!avContainer) return;
-
-    const avId = avContainer.getAttribute("data-av-id") || "";
-    const txt = target.textContent?.trim() || "";
-
-    // 1. 匹配“添加字段”按钮 (精准限定为按钮本身，防止滚动条误触)
-    const addColBtn = target.closest('[data-type="av-header-add"]') || 
-                      target.closest('[data-type="av-add-column"]') || 
-                      target.closest('.av__col-add') || 
-                      target.closest('.av__header-add');
-    if (addColBtn || (target.classList.contains("b3-button") && (txt.includes("添加列") || txt.includes("添加字段")))) {
-        event.preventDefault();
-        event.stopPropagation();
-        const { openEntryConfigDialog } = await import("../entry-config-ui");
-        openEntryConfigDialog();
-        return;
-    }
-
-    // 2. 匹配“添加条目”按钮（收紧范围至按钮本身，排除整行空白与 Scroller 滚动条）
-    const addRowBtn = target.closest('[data-type="av-add-bottom"]') || 
-                      target.closest('.av__row--util .b3-button') || 
-                      target.closest('.av__row--util button') || 
-                      (target.classList.contains("b3-button") && txt.includes("添加条目"));
-
-    if (addRowBtn) {
-        event.preventDefault();
-        event.stopPropagation();
-
-        // 若在“复合命令”View 切页下点击“+ 添加条目”，直接调起复合命令配置 Dialog
-        if (isPipelineViewActive(avContainer as HTMLElement)) {
-            openCompositeEditor();
-            return;
-        }
-
-        // 普通命令视图 ➔ 调起内置命令选择器
-        await triggerRegistryCommandSelectorForInsert(avId);
-        return;
-    }
-}
-
 export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd: any) => void) {
     let commands = commandRegistry.getAllCommands().map(c => ({
         id: c.id,
@@ -160,10 +78,6 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
             }
         }
     });
-}
-
-async function triggerRegistryCommandSelectorForInsert(_avId: string) {
-    await openRegistryCommandSelectorDialog();
 }
 
 async function insertCommandIntoAv(_avId: string, cmd: any) {

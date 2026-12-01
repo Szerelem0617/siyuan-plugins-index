@@ -76,7 +76,7 @@
             });
         }
 
-        // 兜底（未实例化或 bindings 尚未就绪）：从 seed-data.ts 常量读取 Layer 2 种子命令
+        // 若 bindings 尚未就绪，回退从 seed-data.ts 常量读取 Layer 2 种子命令
         return getSeedCommandRows().map(row => {
             const def = commandRegistry.getCommand(row.commandID) || commandRegistry.findByNameOrId(row.label);
             return {
