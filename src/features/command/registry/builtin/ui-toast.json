@@ -47,7 +47,8 @@
     "meta": {
         "contextNeed": "none",
         "category": "view",
-        "source": "builtin"
+        "source": "builtin",
+        "tier": "core"
     },
     "seed": {
         "rowID": "20260526204558-toast001",

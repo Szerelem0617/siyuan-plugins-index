@@ -130,7 +130,8 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
         id: c.id,
         name: c.name,
         description: c.description || "",
-        params: c.params || []
+        params: c.params || [],
+        tier: c.meta?.tier || "library"
     }));
 
     if (commands.length === 0) {

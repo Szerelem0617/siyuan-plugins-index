@@ -12,7 +12,7 @@ import type { AgentCapabilityDefinition } from "../types";
 export const executeCommandCapability: AgentCapabilityDefinition = {
     name: "execute_command",
     title: "Execute IndexOS Command",
-    description: "Execute an IndexOS built-in command or custom composite command on a target block in SiYuan. Supported commands include 'index.visualEffect' (fireworks effect), 'index.setBlockAttribute' (set custom block attributes), 'index.insertContentBelow' (insert content below), 'index.showToast' (display toast message), 'index.duplicateContent' (duplicate block/doc), 'index.deleteContent' (delete block/doc), 'index.moveContent' (move block/doc), 'index.addSupertag' (attach supertag), 'index.removeSupertag' (remove supertag), 'index.openTarget' (open linked doc), and user-defined composite commands.",
+    description: "Execute an IndexOS built-in command or custom composite command on a target block in SiYuan. Supported commands include 'index.visualEffect' (fireworks effect), 'index.setBlockAttribute' (set custom block attributes), 'index.insertContentBelow' (insert content below), 'index.showToast' (display toast message), 'index.toggleFlashcard' (add/remove SiYuan Riff flashcard), 'index.duplicateContent' (duplicate block/doc), 'index.deleteContent' (delete block/doc), 'index.moveContent' (move block/doc), 'index.addSupertag' (attach supertag), 'index.removeSupertag' (remove supertag), 'index.openTarget' (open linked doc), and user-defined composite commands.",
     inputSchema: {
         type: "object",
         properties: {

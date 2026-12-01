@@ -23,6 +23,7 @@
     "meta": {
         "contextNeed": "block",
         "category": "edit",
-        "source": "builtin"
+        "source": "builtin",
+        "tier": "library"
     }
 }

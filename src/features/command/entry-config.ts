@@ -8,6 +8,7 @@
  */
 
 import { plugin } from "../../shared/utils";
+import { getDefaultCoreCommandIds } from "./registry/builtin";
 
 export interface BlockMenuEntry {
     id: string;
@@ -31,18 +32,7 @@ export const DEFAULT_ENTRY_CONFIG: EntryConfig = {
         "底栏左": [],
         "侧栏左": [],
         "侧栏右": [],
-        ";;菜单": [
-            "index.openTarget",
-            "index.duplicateContent",
-            "index.insertContentBelow",
-            "index.safeUpdateBlock",
-            "index.visualEffect",
-            "index.showToast",
-            "index.setBlockAttribute",
-            "index.addSupertag",
-            "index.removeSupertag",
-            "index.moveContent"
-        ],
+        ";;菜单": getDefaultCoreCommandIds(),
         "快捷键": [],
         "/菜单": [],
         "块菜单": [],
@@ -75,16 +65,7 @@ export async function loadEntryConfig(): Promise<EntryConfig> {
             const data = await plugin.loadData(LOCAL_FILE_NAME);
             if (data && typeof data === "object" && data.positions) {
                 const cfg = data as EntryConfig;
-                // 确保 ;;菜单 拥有全量 10 大核心命令，并迁移历史别名
-                if (Array.isArray(cfg.positions[";;菜单"])) {
-                    cfg.positions[";;菜单"] = cfg.positions[";;菜单"]
-                        .map(id => id === "index.insertBlockBelow" ? "index.insertContentBelow" : id);
-                    for (const defaultId of DEFAULT_ENTRY_CONFIG.positions[";;菜单"]) {
-                        if (!cfg.positions[";;菜单"].includes(defaultId)) {
-                            cfg.positions[";;菜单"].push(defaultId);
-                        }
-                    }
-                } else {
+                if (!Array.isArray(cfg.positions[";;菜单"]) || cfg.positions[";;菜单"].length === 0) {
                     cfg.positions[";;菜单"] = [...DEFAULT_ENTRY_CONFIG.positions[";;菜单"]];
                 }
                 g_entryConfigCache = cfg;

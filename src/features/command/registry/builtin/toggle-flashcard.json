@@ -1,0 +1,70 @@
+{
+    "id": "index.toggleFlashcard",
+    "name": "制卡 / 闪卡管理",
+    "description": "将当前块或文档加入思源原生间隔重复闪卡（Riff）卡包，或从卡包中移出。",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "目标块或页面 ID，默认指向当前块或页面。"
+        },
+        {
+            "key": "action",
+            "type": "select",
+            "values": ["toggle", "add", "remove"],
+            "default": "toggle",
+            "description": "操作类型：toggle（切换状态：点一次制卡、再点移出）、add（加入闪卡）、remove（移出闪卡）。"
+        },
+        {
+            "key": "deck",
+            "type": "string",
+            "paramMode": "template",
+            "default": "",
+            "description": "目标卡包名称或 ID，留空则自动使用默认卡包。"
+        }
+    ],
+    "outputs": [
+        {
+            "key": "deckId",
+            "type": "string",
+            "default": "var.deckId",
+            "description": "操作关联的卡包 ID"
+        },
+        {
+            "key": "isCard",
+            "type": "string",
+            "default": "var.isCard",
+            "description": "当前是否处于闪卡状态 (true / false)"
+        }
+    ],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "支持块与页面根文档多态制卡，前台与后台无界面均可调用"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "edit",
+        "source": "builtin",
+        "tier": "core"
+    },
+    "seeds": [
+        {
+            "rowID": "20261201000001-riffadd",
+            "commandID": "index.toggleFlashcard",
+            "label": "🃏 制卡 / 切换闪卡",
+            "inputMapping": "{\"action\":\"toggle\"}"
+        },
+        {
+            "rowID": "20261201000002-riffrm",
+            "commandID": "index.toggleFlashcard-1",
+            "label": "🗑️ 移出思源闪卡",
+            "inputMapping": "{\"action\":\"remove\"}"
+        }
+    ]
+}

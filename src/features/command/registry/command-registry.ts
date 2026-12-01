@@ -118,6 +118,7 @@ export interface CommandConstraints {
 }
 
 export type CommandSourceType = "builtin" | "composite" | "user" | "plugin";
+export type CommandTier = "core" | "library";
 export type CommandDomainType = "block" | "attribute" | "interaction" | "document" | "data_flow" | "composite" | "other";
 export type CommandScopeType = "focused_block" | "document" | "global";
 
@@ -129,6 +130,8 @@ export interface CommandMeta {
     category?: CommandCategory | string;
     /** 1. 命令来源维度 */
     source: CommandSourceType | "builtin" | "plugin" | "user";
+    /** 命令分层：core = 默认核心命令（自动进入 command-db 与默认 ;; 菜单）；library = 扩展库命令（按需导入/脚本调用） */
+    tier?: CommandTier;
     /** 2. 功能领域维度 */
     domain?: CommandDomainType;
     /** 3. 目标作用域维度 */

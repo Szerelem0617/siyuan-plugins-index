@@ -9,6 +9,34 @@ const TABLE_SUPERTAGS = "supertag-db";
 const TABLE_BACKGROUND = "background-tasks";
 const STORAGE_KEY = "indexos-meta.json";
 
+/** 轻量确定性 FNV-1a 哈希，用于判断内置种子是否被用户定制过 */
+function computeSeedHash(payload: string): string {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < payload.length; i++) {
+        hash ^= payload.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function hashCommandRow(r: { label: string; commandID: string; inputMapping: string; outputMapping: string }): string {
+    return computeSeedHash(JSON.stringify({
+        label: r.label || "",
+        commandID: r.commandID || "",
+        inputMapping: r.inputMapping || "{}",
+        outputMapping: r.outputMapping || "{}"
+    }));
+}
+
+function hashSupertagRow(r: { supertag: string; manual: string; auto: string; schema: string }): string {
+    return computeSeedHash(JSON.stringify({
+        supertag: r.supertag || "",
+        manual: r.manual || "",
+        auto: r.auto || "",
+        schema: r.schema || "[]"
+    }));
+}
+
 /**
  * ⚡ IndexOS SQL-First 统一元数据底座
  *
@@ -64,6 +92,7 @@ export async function initSystemTables(): Promise<void> {
         "Input" TEXT,
         "Output" TEXT,
         "Composite" TEXT DEFAULT '',
+        _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
 
@@ -72,6 +101,9 @@ export async function initSystemTables(): Promise<void> {
         const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
         if (!cols.includes("Composite")) {
             db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Composite" TEXT DEFAULT '';`);
+        }
+        if (!cols.includes("_seedHash")) {
+            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
         }
     } catch (_) {}
 
@@ -83,6 +115,7 @@ export async function initSystemTables(): Promise<void> {
         "Auto" TEXT,
         "Related av" TEXT,
         "Schema" TEXT DEFAULT '[]',
+        _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
 
@@ -91,6 +124,9 @@ export async function initSystemTables(): Promise<void> {
         const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
         if (!cols.includes("Schema")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Schema" TEXT DEFAULT '[]';`);
+        }
+        if (!cols.includes("_seedHash")) {
+            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
         }
     } catch (_) {}
 
@@ -119,62 +155,195 @@ export async function initSystemTables(): Promise<void> {
         console.warn("[SystemTables] Failed to load meta from plugin storage:", e);
     }
 
-    // 填充 command-db
+    let metaNeedsPersist = false;
+
+    // 填充 command-db (支持 seedHash 静默合并)
     const cmdCountRes = db.exec(`SELECT count(*) FROM "${TABLE_COMMANDS}"`);
     const cmdCount = cmdCountRes[0]?.values[0]?.[0] || 0;
     if (cmdCount === 0) {
+        const seedCmdMap = new Map(getSeedCommandRows().map(s => [s.rowID, s]));
+        const mergedCmds: any[] = [];
+
         if (loadedMeta?.commands && Array.isArray(loadedMeta.commands) && loadedMeta.commands.length > 0) {
-            const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", _updated) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-            for (const r of loadedMeta.commands) {
-                insCmd.run([
-                    r.rowID,
-                    r.label || r["主键"] || "",
-                    r.commandID || r["Command ID"] || "",
-                    r.inputMapping || r["Input"] || "{}",
-                    r.outputMapping || r["Output"] || "{}",
-                    r.composite || r["Composite"] || "",
-                    r._updated || Date.now()
-                ]);
+            for (const raw of loadedMeta.commands) {
+                const normalized = {
+                    rowID: String(raw.rowID || ""),
+                    label: String(raw.label || raw["主键"] || ""),
+                    commandID: String(raw.commandID || raw["Command ID"] || ""),
+                    inputMapping: String(raw.inputMapping || raw["Input"] || "{}"),
+                    outputMapping: String(raw.outputMapping || raw["Output"] || "{}"),
+                    composite: String(raw.composite || raw["Composite"] || ""),
+                    seedHash: String(raw.seedHash || ""),
+                    _updated: Number(raw._updated || Date.now())
+                };
+                const currentHash = hashCommandRow(normalized);
+                const seed = seedCmdMap.get(normalized.rowID);
+
+                if (seed) {
+                    const seedNorm = {
+                        rowID: seed.rowID,
+                        label: seed.label,
+                        commandID: seed.commandID,
+                        inputMapping: seed.inputMapping || "{}",
+                        outputMapping: seed.outputMapping || "{}",
+                        composite: (seed as any).composite || "",
+                        seedHash: "",
+                        _updated: Date.now()
+                    };
+                    const latestHash = hashCommandRow(seedNorm);
+                    seedNorm.seedHash = latestHash;
+                    seedCmdMap.delete(normalized.rowID);
+
+                    if (normalized.seedHash && normalized.seedHash === currentHash && latestHash !== currentHash) {
+                        mergedCmds.push(seedNorm);
+                        metaNeedsPersist = true;
+                        continue;
+                    }
+                    if (!normalized.seedHash && latestHash === currentHash) {
+                        normalized.seedHash = latestHash;
+                        metaNeedsPersist = true;
+                    }
+                    mergedCmds.push(normalized);
+                } else {
+                    // 若是未定制过的旧版官方种子被移出 core，则静默清理；用户自建或已定制的保留
+                    if (normalized.seedHash && normalized.seedHash === currentHash) {
+                        metaNeedsPersist = true;
+                        continue;
+                    }
+                    mergedCmds.push(normalized);
+                }
             }
-            insCmd.free();
+            for (const seed of seedCmdMap.values()) {
+                const seedNorm = {
+                    rowID: seed.rowID,
+                    label: seed.label,
+                    commandID: seed.commandID,
+                    inputMapping: seed.inputMapping || "{}",
+                    outputMapping: seed.outputMapping || "{}",
+                    composite: (seed as any).composite || "",
+                    seedHash: "",
+                    _updated: Date.now()
+                };
+                seedNorm.seedHash = hashCommandRow(seedNorm);
+                mergedCmds.push(seedNorm);
+                metaNeedsPersist = true;
+            }
         } else {
-            // 用 seed-data 初始化
-            const seedCmds = getSeedCommandRows();
-            const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", _updated) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-            for (const r of seedCmds) {
-                insCmd.run([r.rowID, r.label, r.commandID, r.inputMapping || "{}", r.outputMapping || "{}", (r as any).composite || "", Date.now()]);
+            for (const seed of seedCmdMap.values()) {
+                const seedNorm = {
+                    rowID: seed.rowID,
+                    label: seed.label,
+                    commandID: seed.commandID,
+                    inputMapping: seed.inputMapping || "{}",
+                    outputMapping: seed.outputMapping || "{}",
+                    composite: (seed as any).composite || "",
+                    seedHash: "",
+                    _updated: Date.now()
+                };
+                seedNorm.seedHash = hashCommandRow(seedNorm);
+                mergedCmds.push(seedNorm);
             }
-            insCmd.free();
         }
+
+        const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+        for (const r of mergedCmds) {
+            insCmd.run([r.rowID, r.label, r.commandID, r.inputMapping, r.outputMapping, r.composite, r.seedHash, r._updated]);
+        }
+        insCmd.free();
     }
 
-    // 填充 supertag-db
+    // 填充 supertag-db (支持 seedHash 静默合并，保留用户 relatedAv 与定制内容)
     const tagCountRes = db.exec(`SELECT count(*) FROM "${TABLE_SUPERTAGS}"`);
     const tagCount = tagCountRes[0]?.values[0]?.[0] || 0;
     if (tagCount === 0) {
+        const seedTagMap = new Map(getSeedSupertagRows().map(s => [s.rowID, s]));
+        const mergedTags: any[] = [];
+
         if (loadedMeta?.supertags && Array.isArray(loadedMeta.supertags) && loadedMeta.supertags.length > 0) {
-            const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", _updated) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-            for (const r of loadedMeta.supertags) {
-                insTag.run([
-                    r.rowID,
-                    r.supertag || r["主键"] || "",
-                    r.manual || r["Manual"] || "",
-                    r.auto || r["Auto"] || "",
-                    r.relatedAv || r["Related av"] || "",
-                    r.schema || r["Schema"] || "[]",
-                    r._updated || Date.now()
-                ]);
+            for (const raw of loadedMeta.supertags) {
+                const normalized = {
+                    rowID: String(raw.rowID || ""),
+                    supertag: String(raw.supertag || raw["主键"] || ""),
+                    manual: String(raw.manual || raw["Manual"] || ""),
+                    auto: String(raw.auto || raw["Auto"] || ""),
+                    relatedAv: String(raw.relatedAv || raw["Related av"] || ""),
+                    schema: String(raw.schema || raw["Schema"] || "[]"),
+                    seedHash: String(raw.seedHash || ""),
+                    _updated: Number(raw._updated || Date.now())
+                };
+                const currentHash = hashSupertagRow(normalized);
+                const seed = seedTagMap.get(normalized.rowID);
+
+                if (seed) {
+                    const seedNorm = {
+                        rowID: seed.rowID,
+                        supertag: seed.supertag,
+                        manual: seed.manual || "",
+                        auto: seed.auto || seed.conditional || "",
+                        relatedAv: normalized.relatedAv,
+                        schema: seed.schema || "[]",
+                        seedHash: "",
+                        _updated: Date.now()
+                    };
+                    const latestHash = hashSupertagRow(seedNorm);
+                    seedNorm.seedHash = latestHash;
+                    seedTagMap.delete(normalized.rowID);
+
+                    if (normalized.seedHash && normalized.seedHash === currentHash && latestHash !== currentHash) {
+                        mergedTags.push(seedNorm);
+                        metaNeedsPersist = true;
+                        continue;
+                    }
+                    if (!normalized.seedHash && latestHash === currentHash) {
+                        normalized.seedHash = latestHash;
+                        metaNeedsPersist = true;
+                    }
+                    mergedTags.push(normalized);
+                } else {
+                    if (normalized.seedHash && normalized.seedHash === currentHash) {
+                        metaNeedsPersist = true;
+                        continue;
+                    }
+                    mergedTags.push(normalized);
+                }
             }
-            insTag.free();
+            for (const seed of seedTagMap.values()) {
+                const seedNorm = {
+                    rowID: seed.rowID,
+                    supertag: seed.supertag,
+                    manual: seed.manual || "",
+                    auto: seed.auto || seed.conditional || "",
+                    relatedAv: "",
+                    schema: seed.schema || "[]",
+                    seedHash: "",
+                    _updated: Date.now()
+                };
+                seedNorm.seedHash = hashSupertagRow(seedNorm);
+                mergedTags.push(seedNorm);
+                metaNeedsPersist = true;
+            }
         } else {
-            // 用 seed-data 初始化
-            const seedTags = getSeedSupertagRows();
-            const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", _updated) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-            for (const r of seedTags) {
-                insTag.run([r.rowID, r.supertag, r.manual || "", r.auto || r.conditional || "", "", r.schema || "[]", Date.now()]);
+            for (const seed of seedTagMap.values()) {
+                const seedNorm = {
+                    rowID: seed.rowID,
+                    supertag: seed.supertag,
+                    manual: seed.manual || "",
+                    auto: seed.auto || seed.conditional || "",
+                    relatedAv: "",
+                    schema: seed.schema || "[]",
+                    seedHash: "",
+                    _updated: Date.now()
+                };
+                seedNorm.seedHash = hashSupertagRow(seedNorm);
+                mergedTags.push(seedNorm);
             }
-            insTag.free();
         }
+
+        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+        for (const r of mergedTags) {
+            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.seedHash, r._updated]);
+        }
+        insTag.free();
     }
 
     // 填充 background-tasks
@@ -200,7 +369,11 @@ export async function initSystemTables(): Promise<void> {
         insBg.free();
     }
 
-    await saveDatabaseToDisk();
+    if (metaNeedsPersist) {
+        await saveMetaToStorage();
+    } else {
+        await saveDatabaseToDisk();
+    }
     })();
 
     return initSystemTablesPromise;
@@ -212,8 +385,8 @@ export async function initSystemTables(): Promise<void> {
 export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
-        const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", _updated FROM "${TABLE_COMMANDS}"`);
-        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", _updated FROM "${TABLE_SUPERTAGS}"`);
+        const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
+        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
 
         const commands = (cmdRes[0]?.values || []).map((v: any[]) => ({
@@ -223,7 +396,8 @@ export async function saveMetaToStorage() {
             inputMapping: String(v[3] || "{}"),
             outputMapping: String(v[4] || "{}"),
             composite: String(v[5] || ""),
-            _updated: Number(v[6] || Date.now())
+            seedHash: String(v[6] || ""),
+            _updated: Number(v[7] || Date.now())
         }));
 
         const supertags = (tagRes[0]?.values || []).map((v: any[]) => ({
@@ -233,7 +407,8 @@ export async function saveMetaToStorage() {
             auto: String(v[3] || ""),
             relatedAv: String(v[4] || ""),
             schema: String(v[5] || "[]"),
-            _updated: Number(v[6] || Date.now())
+            seedHash: String(v[6] || ""),
+            _updated: Number(v[7] || Date.now())
         }));
 
         const backgroundTasks = (bgRes[0]?.values || []).map((v: any[]) => ({

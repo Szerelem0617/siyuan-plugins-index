@@ -22,7 +22,8 @@
     "meta": {
         "contextNeed": "none",
         "category": "view",
-        "source": "builtin"
+        "source": "builtin",
+        "tier": "core"
     },
     "seeds": [
         {

@@ -29,7 +29,8 @@
     "meta": {
         "contextNeed": "block",
         "category": "manipulation",
-        "source": "builtin"
+        "source": "builtin",
+        "tier": "core"
     },
     "seeds": [
         {

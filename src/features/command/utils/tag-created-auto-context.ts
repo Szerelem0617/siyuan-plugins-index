@@ -20,6 +20,8 @@ export interface TagOutputEndpoint {
     type: string;
     sourceCommand: string;
     sourceCommandId: string;
+    /** 在 tag_created 脚本中被产出的次数（>1 表示存在多步覆盖歧义） */
+    occurrences?: number;
 }
 
 export interface TagAutoContextMatch {
@@ -60,32 +62,36 @@ export function getTagCreatedOutputs(supertagLabel: string): TagOutputEndpoint[]
     const endpoints: TagOutputEndpoint[] = [];
     if (!script) return endpoints;
 
-    const commandRefs: string[] = [];
+    const commandCounts = new Map<string, number>();
 
-    // 1. 正则匹配 dispatch("commandId", ...) 提取调用的命令
+    // 1. 正则匹配 dispatch("commandId", ...) 提取调用的命令及其出现次数
     const dispatchRegex = /dispatch\s*\(\s*["'\s]*([a-zA-Z0-9._-]+)/g;
     let match: RegExpExecArray | null;
     while ((match = dispatchRegex.exec(script)) !== null) {
         const cmdId = match[1]?.trim();
-        if (cmdId && !commandRefs.includes(cmdId)) {
-            commandRefs.push(cmdId);
+        if (cmdId) {
+            commandCounts.set(cmdId, (commandCounts.get(cmdId) || 0) + 1);
         }
     }
 
     // 2. 提取这些命令的官方出参定义
-    for (const ref of commandRefs) {
+    for (const [ref, count] of commandCounts.entries()) {
         const cmdDef = commandRegistry.findByNameOrId(ref) || commandRegistry.getCommand(ref);
         if (cmdDef && cmdDef.outputs && Array.isArray(cmdDef.outputs)) {
             for (const out of cmdDef.outputs) {
                 const token = getCompositeOutputToken(cmdDef.id, out.key, out.default);
-                if (!endpoints.some(e => e.token === token)) {
+                const existing = endpoints.find(e => e.token === token);
+                if (existing) {
+                    existing.occurrences = (existing.occurrences || 1) + count;
+                } else {
                     endpoints.push({
                         key: out.key,
                         token,
                         label: `${cmdDef.name}: ${out.key}`,
                         type: out.type || "string",
                         sourceCommand: cmdDef.name,
-                        sourceCommandId: cmdDef.id
+                        sourceCommandId: cmdDef.id,
+                        occurrences: count
                     });
                 }
             }
@@ -117,43 +123,43 @@ export function suggestTagCreatedBinding(
         if (outs.length === 0) return { matched: false };
     }
 
-    const isBlockId = paramKey === "id" || paramType === "blockid";
-
-    // 1. 优先寻找 blockid / id 匹配
-    if (isBlockId) {
-        const match = outs.find(o => o.type === "blockid" || o.key.includes("block") || o.key.includes("id") || o.key.includes("card"));
-        if (match) {
-            return {
-                matched: true,
-                token: match.token,
-                label: match.label,
-                sourceCommand: match.sourceCommand
-            };
-        }
-    }
-
-    // 2. 寻找完全同名匹配 (如 status === status)
-    const exactNameMatch = outs.find(o => o.key.toLowerCase() === paramKey.toLowerCase());
-    if (exactNameMatch) {
+    const pickUniqueMatch = (candidates: TagOutputEndpoint[]): TagAutoContextMatch | null => {
+        if (candidates.length !== 1) return null;
+        const only = candidates[0];
+        if ((only.occurrences || 1) > 1) return null;
         return {
             matched: true,
-            token: exactNameMatch.token,
-            label: exactNameMatch.label,
-            sourceCommand: exactNameMatch.sourceCommand
+            token: only.token,
+            label: only.label,
+            sourceCommand: only.sourceCommand
         };
+    };
+
+    const isBlockId = paramKey === "id" || paramType === "blockid";
+
+    // 1. 优先寻找 blockid / id 唯一匹配（存在多个歧义时不自动猜）
+    if (isBlockId) {
+        const matches = outs.filter(o => o.type === "blockid" || o.key.includes("block") || o.key.includes("id") || o.key.includes("card"));
+        if (matches.length > 1 || (matches.length === 1 && (matches[0].occurrences || 1) > 1)) {
+            return { matched: false };
+        }
+        const unique = pickUniqueMatch(matches);
+        if (unique) return unique;
     }
 
-    // 3. 寻找类型兼容匹配
+    // 2. 寻找完全同名唯一匹配 (如 status === status)
+    const exactMatches = outs.filter(o => o.key.toLowerCase() === paramKey.toLowerCase());
+    if (exactMatches.length > 1 || (exactMatches.length === 1 && (exactMatches[0].occurrences || 1) > 1)) {
+        return { matched: false };
+    }
+    const uniqueExact = pickUniqueMatch(exactMatches);
+    if (uniqueExact) return uniqueExact;
+
+    // 3. 寻找类型兼容唯一匹配
     if (paramType) {
-        const typeMatch = outs.find(o => o.type === paramType);
-        if (typeMatch) {
-            return {
-                matched: true,
-                token: typeMatch.token,
-                label: typeMatch.label,
-                sourceCommand: typeMatch.sourceCommand
-            };
-        }
+        const typeMatches = outs.filter(o => o.type === paramType);
+        const uniqueType = pickUniqueMatch(typeMatches);
+        if (uniqueType) return uniqueType;
     }
 
     return { matched: false };

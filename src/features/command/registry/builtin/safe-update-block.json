@@ -35,7 +35,8 @@
     "meta": {
         "contextNeed": "block",
         "category": "edit",
-        "source": "builtin"
+        "source": "builtin",
+        "tier": "core"
     },
     "seed": {
         "rowID": "20260526204558-safeupd",

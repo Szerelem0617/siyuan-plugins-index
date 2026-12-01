@@ -49,13 +49,17 @@
         {#each filteredCommands as cmd}
             {@const isComposite = cmd.id?.startsWith("composite.") || cmd.id?.startsWith("pipeline.")}
             {@const isUser = cmd.id?.startsWith("user.")}
+            {@const isLibrary = !isComposite && !isUser && cmd.tier === "library"}
             <button type="button" class="selector-card" on:click={() => onSelect(cmd)}>
                 <div class="selector-card-top">
                     <div class="fn__flex" style="align-items: center; gap: 8px; min-width: 0;">
                         <span class="selector-card-icon {isComposite ? 'is-composite' : ''}">
-                            {isComposite ? "🔀" : isUser ? "🤖" : "⚡"}
+                            {isComposite ? "🔀" : isUser ? "🤖" : isLibrary ? "🧩" : "⚡"}
                         </span>
                         <span class="selector-card-name">{cmd.name || cmd.id}</span>
+                        {#if isLibrary}
+                            <span class="selector-card-tier">扩展库</span>
+                        {/if}
                     </div>
                     <code class="selector-card-id">{cmd.id}</code>
                 </div>
@@ -89,6 +93,7 @@
     .selector-search-input { flex: 1; border: none; outline: none; background: transparent; color: var(--indexos-text-main); font-size: 12.5px; padding: 8px 0; min-width: 0; }
     .selector-clear { appearance: none; border: none; background: transparent; color: var(--indexos-text-muted); cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
     .selector-clear:hover { color: var(--indexos-text-main); background: var(--indexos-bg-highlight); }
+    .selector-card-tier { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--indexos-bg-highlight); color: var(--indexos-text-muted); flex-shrink: 0; }
     .selector-list { flex: 1; overflow-y: auto; padding: 6px 18px 14px; display: flex; flex-direction: column; gap: 8px; }
     .selector-card {
         appearance: none; text-align: left; width: 100%;

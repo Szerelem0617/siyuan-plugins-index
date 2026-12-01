@@ -26,10 +26,11 @@ export interface SeedSupertagRow {
     conditional?: string;
 }
 
-/** Layer 2 种子行：从 commands.json 的 seed/seeds 字段派生 */
+/** Layer 2 种子行：仅从 tier === "core" 的核心内置命令派生 */
 export function getSeedCommandRows(): SeedCommandRow[] {
     const rows: SeedCommandRow[] = [];
     for (const cmd of (commandsData as any).commands) {
+        if (cmd?.meta?.tier !== "core") continue;
         const seeds = Array.isArray(cmd.seeds) ? cmd.seeds : (cmd.seed ? [cmd.seed] : []);
         if (seeds.length === 0) continue;
         const hasParams = cmd.params && Array.isArray(cmd.params) && cmd.params.length > 0;
@@ -63,31 +64,6 @@ export function getSeedCommandRows(): SeedCommandRow[] {
     return rows;
 }
 
-const defaultPipelineConditional = `// [打上标签时] -> ➕ 在下方新建内容, 📝 更新块内容
-
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        const step1 = await dispatch("index.insertContentBelow", { insertType: "p", data: "[Pipeline Step 1] Time: {{time}}", id: "{{block_id}}" });
-        const createdId = step1?.id || state.vars?.createdblock;
-        if (createdId) {
-            await dispatch("index.safeUpdateBlock", { id: createdId, dataType: "markdown", data: "[Pipeline Step 2] Updated newly created block at {{time}}" });
-        }
-    }
-}`;
-
-const defaultPermanentConditional = `// [打上标签时] -> ➕ 在下方新建内容
-
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        await dispatch("index.insertContentBelow", {
-            insertType: "p",
-            data: "[Permanent Init] Inserted at {{time}}",
-            id: "{{block_id}}",
-            _saveOutputs: ["createdblock"]
-        });
-    }
-}`;
-
 const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务
 // [移除标签时] -> ☑ 清空任务状态
 // [任务完成时] -> 🎆 视觉特效 (烟花)
@@ -105,13 +81,17 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultProjectConditional = `// 名称: #project 级联任务标记
+const defaultProjectConditional = `// 名称: #project 级联任务标记与里程碑锚点
 // 事件: tag_created, block_created
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "status: Active" });
-        await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
+        await dispatch("index.insertContentBelow", {
+            data: "### 🚩 项目里程碑\\n- ",
+            id: "{{block_id}}"
+        });
+        await dispatch("index.showToast", { message: "📁 项目已激活：里程碑锚点已就绪，大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]
@@ -122,17 +102,28 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板初始化
+const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板与行动项联动
 // 事件: tag_created
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "date: {{date}}" });
-        await dispatch("index.insertContentBelow", {
-            data: "## 🎯 会议目标\\n- \\n\\n## 💬 讨论要点\\n- \\n\\n## ✅ 决策与行动项\\n- ",
+        const step1 = await dispatch("index.insertContentBelow", {
+            data: "## 🎯 会议目标\\n- \\n\\n## 💬 讨论要点\\n- \\n\\n## ✅ 决策与行动项",
             id: "{{block_id}}"
         });
-        await dispatch("index.showToast", { message: "📅 会议纪要模板已就绪" });
+        const outlineId = step1?.id || state.vars?.createdblock;
+        if (outlineId) {
+            const step2 = await dispatch("index.insertContentBelow", {
+                id: outlineId,
+                data: "- 跟进本次会议行动项"
+            });
+            const actionId = step2?.id || state.vars?.createdblock;
+            if (actionId) {
+                await dispatch("index.addSupertag", { id: actionId, tag: "task" });
+            }
+        }
+        await dispatch("index.showToast", { message: "📅 会议纪要与行动项已就绪" });
     }
 }`;
 
@@ -150,13 +141,17 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultCardConditional = `// 名称: #card 常青知识卡片初始化
-// 事件: tag_created
+const defaultCardConditional = `// 名称: #card 常青知识卡片与思源闪卡联动
+// 事件: tag_created, tag_removed
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "maturity: Seedling\\ncreated: {{date}}" });
+        await dispatch("index.toggleFlashcard", { action: "add" });
         await dispatch("index.visualEffect", { type: "neon_scan" });
+    }
+    if (eventName === "tag_removed") {
+        await dispatch("index.toggleFlashcard", { action: "remove" });
     }
 }`;
 
@@ -181,6 +176,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20260821113000-project",
             supertag: "project",
             manual: JSON.stringify([
+                { id: "index.insertContentBelow", buttonLabel: "🚩 记录新里程碑", params: { id: "{{var.createdblock}}", data: "- " }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.addSupertag", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
@@ -225,6 +221,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20261130000003-card",
             supertag: "card",
             manual: JSON.stringify([
+                { id: "index.toggleFlashcard", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
@@ -234,23 +231,6 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { name: "domain", label: "所属领域", type: "text" },
                 { name: "created", label: "创建日期", type: "date" }
             ])
-        },
-        {
-            rowID: "20260721140000-composite",
-            supertag: "composite",
-            manual: JSON.stringify([
-                { id: "index.insertContentBelow", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.safeUpdateBlock", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: defaultPipelineConditional
-        },
-        {
-            rowID: "20260721140000-permanent",
-            supertag: "permanent",
-            manual: JSON.stringify([
-                { id: "index.safeUpdateBlock", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: defaultPermanentConditional
         }
     ];
 }
@@ -262,4 +242,4 @@ export function getSeedConditionalScript(cleanTag: string): string {
     return row?.auto || row?.conditional || "";
 }
 
-export const BUILTIN_SUPERTAGS = new Set(["task", "project", "meeting", "source", "card", "composite", "permanent"]);
+export const BUILTIN_SUPERTAGS = new Set(["task", "project", "meeting", "source", "card"]);

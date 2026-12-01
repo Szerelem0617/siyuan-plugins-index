@@ -52,6 +52,7 @@ import { handleOpenTargetCommand } from "./features/command/effect/open-target";
 import { triggerMoveContent } from "./features/command/effect/move-content";
 import { triggerDeleteContent } from "./features/command/effect/delete-content";
 import { triggerDuplicateContent } from "./features/command/effect/duplicate-content";
+import { triggerToggleFlashcard } from "./features/command/effect/toggle-flashcard";
 import { registerAllAgentCapabilities } from "./features/agentic";
 
 export default class IndexPlugin extends Plugin {
@@ -136,6 +137,11 @@ export default class IndexPlugin extends Plugin {
         const deleteContentCmd = commandRegistry.getCommand("index.deleteContent");
         if (deleteContentCmd) {
             deleteContentCmd.dispatch.executor = triggerDeleteContent;
+        }
+
+        const toggleFlashcardCmd = commandRegistry.getCommand("index.toggleFlashcard");
+        if (toggleFlashcardCmd) {
+            toggleFlashcardCmd.dispatch.executor = triggerToggleFlashcard;
         }
 
         const duplicateContentCmd = commandRegistry.getCommand("index.duplicateContent");

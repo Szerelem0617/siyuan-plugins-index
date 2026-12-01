@@ -38,7 +38,8 @@
     "meta": {
         "contextNeed": "block",
         "category": "block",
-        "source": "builtin"
+        "source": "builtin",
+        "tier": "core"
     },
     "seed": {
         "rowID": "20260821153000-move0001",
