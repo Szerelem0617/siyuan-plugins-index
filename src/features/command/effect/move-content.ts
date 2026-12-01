@@ -12,6 +12,7 @@ import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveEntityMetadata,
     dispatchSuccess,
     dispatchFailure
@@ -22,7 +23,7 @@ export async function triggerMoveContent(
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const sourceId = resolveTargetId(resolvedParams, ctx);
+    const sourceId = normalizeListItemTarget(resolveTargetId(resolvedParams, ctx), ctx);
     const targetId = String(resolvedParams?.target ?? "").trim();
     const position = String(resolvedParams?.position || "bottom").toLowerCase().trim();
 

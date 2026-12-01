@@ -67,6 +67,21 @@ export function resolveTargetId(
 }
 
 /**
+ * 将列表项内部段落块归一化到宿主 NodeListItem（i 块）
+ */
+export function normalizeListItemTarget(targetId: string, context?: CommandContext): string {
+    if (!targetId) return "";
+    const targetEl = resolveTargetElement(targetId, context);
+    if (!targetEl || targetEl.classList.contains("protyle-title")) return targetId;
+    if (targetEl.getAttribute("data-type") === "NodeParagraph") {
+        const parentLi = targetEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
+        const liId = parentLi?.getAttribute("data-node-id");
+        if (liId) return liId;
+    }
+    return targetId;
+}
+
+/**
  * 解析并定位目标 DOM 元素 (O(1) 极速匹配)
  */
 export function resolveTargetElement(

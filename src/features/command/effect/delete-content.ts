@@ -12,6 +12,7 @@ import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveTargetElement,
     isDocEntity,
     dispatchSuccess,
@@ -23,7 +24,7 @@ export async function triggerDeleteContent(
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const targetId = resolveTargetId(resolvedParams, ctx);
+    const targetId = normalizeListItemTarget(resolveTargetId(resolvedParams, ctx), ctx);
 
     if (!targetId) {
         return dispatchFailure("[DeleteContent] 缺失目标 ID");

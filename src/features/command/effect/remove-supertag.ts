@@ -18,6 +18,7 @@ import { globalSupertagsCache } from "../registration";
 import { SupertagRenderer } from "../../unified-attributes/renderer/SupertagRenderer";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveTargetElement,
     dispatchSuccess,
     dispatchFailure
@@ -28,7 +29,7 @@ export async function triggerRemoveSupertag(
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const targetBlockId = resolveTargetId(resolvedParams, ctx);
+    const targetBlockId = normalizeListItemTarget(resolveTargetId(resolvedParams, ctx), ctx);
 
     const tagRaw = String(resolvedParams?.tag ?? "").trim();
     const cleanTag = tagRaw.replace(/^#/, "").trim();

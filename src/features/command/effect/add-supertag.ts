@@ -18,6 +18,7 @@ import { globalSupertagsCache } from "../registration";
 import { SupertagRenderer } from "../../unified-attributes/renderer/SupertagRenderer";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveTargetElement,
     dispatchSuccess,
     dispatchFailure
@@ -27,7 +28,7 @@ export async function triggerAddSupertag(
     resolvedParams: Record<string, unknown>,
     context: CommandContext
 ): Promise<DispatchResult> {
-    const targetBlockId = resolveTargetId(resolvedParams, context);
+    const targetBlockId = normalizeListItemTarget(resolveTargetId(resolvedParams, context), context);
     const tagRaw = String(resolvedParams?.tag ?? "").trim();
     const cleanTag = tagRaw.replace(/^#/, "").trim();
 
@@ -61,7 +62,6 @@ export async function triggerAddSupertag(
         if (updated) {
             // A. 前端 DOM 属性更新与即时渲染
             const targetEl = resolveTargetElement(targetBlockId, context);
-            let siblingId: string | null = null;
 
             if (targetEl) {
                 targetEl.setAttribute("custom-supertags", newRawCustomTags);
@@ -71,21 +71,6 @@ export async function triggerAddSupertag(
                     await SupertagRenderer.renderDocumentTags(targetBlockId, editorEl);
                 } else {
                     SupertagRenderer.renderSingleBlockElement(targetEl);
-
-                    // 若是列表项容器，将属性同时同步给其内部段落
-                    const childPara = targetEl.querySelector('.p[data-node-id]') as HTMLElement | null;
-                    if (childPara) {
-                        childPara.setAttribute("custom-supertags", newRawCustomTags);
-                        SupertagRenderer.renderSingleBlockElement(childPara);
-                        siblingId = childPara.getAttribute("data-node-id");
-                    }
-                    // 若是内部段落，同步给其外层列表项容器
-                    const parentLi = targetEl.closest('.li[data-node-id]') as HTMLElement | null;
-                    if (parentLi) {
-                        parentLi.setAttribute("custom-supertags", newRawCustomTags);
-                        SupertagRenderer.renderSingleBlockElement(parentLi);
-                        siblingId = parentLi.getAttribute("data-node-id");
-                    }
                 }
             } else if (typeof document !== "undefined") {
                 const docTitleEl = document.querySelector(".protyle-title") as HTMLElement | null;
@@ -100,13 +85,9 @@ export async function triggerAddSupertag(
             // B. 全局 Supertag 内存缓存同步
             globalSupertagsCache.set(targetBlockId, currentSupertags);
 
-            // C. 写入思源后端自定义属性 custom-supertags（合并双节点入同一事务，避免重复写盘）
+            // C. 写入思源后端自定义属性 custom-supertags
             await withTransactionBatcher(context, async (batcher) => {
                 batcher.addSetAttrs(targetBlockId, { "custom-supertags": newRawCustomTags });
-                if (siblingId && siblingId !== targetBlockId) {
-                    globalSupertagsCache.set(siblingId, currentSupertags);
-                    batcher.addSetAttrs(siblingId, { "custom-supertags": newRawCustomTags });
-                }
             });
 
             // D. 内存虚拟投影联动：若相关 Supertag 已建立虚拟投影，通知前端即时重绘

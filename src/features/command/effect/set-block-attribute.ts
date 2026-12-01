@@ -16,6 +16,7 @@ import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveTargetElement,
     dispatchSuccess,
     dispatchFailure
@@ -152,7 +153,7 @@ export async function setBlockAttribute(
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const rawId = resolveTargetId(params, ctx);
+    const rawId = normalizeListItemTarget(resolveTargetId(params, ctx), ctx);
 
     if (!rawId) {
         return dispatchFailure("[SetBlockAttribute] 缺少必要的目标块 ID (id)");
@@ -192,22 +193,6 @@ export async function setBlockAttribute(
                 }
             }
 
-            // 双向同步列表项及其内部段落
-            const childPara = liveBlockEl.querySelector('.p[data-node-id]') as HTMLElement | null;
-            if (childPara) {
-                for (const [cleanAttrName, rawVal] of Object.entries(finalAttrs)) {
-                    if (rawVal) childPara.setAttribute(cleanAttrName, rawVal);
-                    else childPara.removeAttribute(cleanAttrName);
-                }
-            }
-            const parentLi = liveBlockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
-            if (parentLi && parentLi !== liveBlockEl) {
-                for (const [cleanAttrName, rawVal] of Object.entries(finalAttrs)) {
-                    if (rawVal) parentLi.setAttribute(cleanAttrName, rawVal);
-                    else parentLi.removeAttribute(cleanAttrName);
-                }
-            }
-
             try {
                 const { SupertagRenderer } = await import("../../unified-attributes/renderer/SupertagRenderer");
                 if (liveBlockEl.classList.contains("protyle-title") || liveBlockEl.closest(".protyle-title")) {
@@ -215,9 +200,6 @@ export async function setBlockAttribute(
                     await SupertagRenderer.renderDocumentTags(rawId, editorEl);
                 } else {
                     SupertagRenderer.renderSingleBlockElement(liveBlockEl);
-                    if (parentLi && parentLi !== liveBlockEl) {
-                        SupertagRenderer.renderSingleBlockElement(parentLi);
-                    }
                 }
             } catch (_) {}
         }

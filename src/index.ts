@@ -43,6 +43,7 @@ import { getSqliteEngine, runQuery, executeWritableSql, instantiateAV, registerF
 import { version } from "../plugin.json";
 import { initSystemTables } from "./features/command/indexos/command-sqlite";
 import { triggerVisualEffect } from "./features/command/effect/visual-effect";
+import { initAvVaultTreeHider, destroyAvVaultTreeHider } from "./features/unified-attributes/projection/av-vault";
 import { triggerShowMessage } from "./features/command/effect/show-message";
 import { triggerSafeUpdateBlock } from "./features/command/effect/safe-update-block";
 import { triggerAddSupertag } from "./features/command/effect/add-supertag";
@@ -260,6 +261,7 @@ export default class IndexPlugin extends Plugin {
         supertagAVProjector.installFetchHook();
         avProjectionToggle.init();
         avEventHandler.init();
+        void initAvVaultTreeHider();
 
         // 3. 命令系统与 SQLite
         refreshSupertagRegistry();
@@ -324,6 +326,7 @@ export default class IndexPlugin extends Plugin {
         backgroundScheduler.stop();
 
         // 3. 数据库与投影系统清理
+        destroyAvVaultTreeHider();
         avProjectionToggle.destroy();
         supertagAVProjector.uninstallFetchHook();
         avEventHandler.destroy();

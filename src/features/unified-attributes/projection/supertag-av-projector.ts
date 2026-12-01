@@ -172,6 +172,9 @@ export class SupertagAVProjector implements IVirtualAvDriver {
             });
             this.tagToAvMap.set(cleanTag, cleanAvId);
             this.persistBindings();
+            void import("./av-vault").then(({ ensureHostedAvSubdoc }) =>
+                ensureHostedAvSubdoc(cleanAvId, cleanTag)
+            );
         }
     }
 

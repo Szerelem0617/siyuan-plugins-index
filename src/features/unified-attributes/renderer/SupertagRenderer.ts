@@ -195,28 +195,12 @@ export class SupertagRenderer {
         const editorEl = (isDocTitle
             ? (blockEl.closest(".protyle") as HTMLElement)
             : (blockEl.closest(".protyle-wysiwyg") as HTMLElement)) || document.body;
-        let rawTags = blockEl.getAttribute("custom-supertags") || "";
+        const rawTags = blockEl.getAttribute("custom-supertags") || "";
         let taskStatus = blockEl.getAttribute("custom-task") || blockEl.getAttribute("custom-index-task") || blockEl.getAttribute("custom-task-status") || "";
-
-        // 🌟 列表项双向属性穿透：若列表项与其子段落属性存在分离，双向聚合
-        const parentLi = blockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
-        if (parentLi && parentLi !== blockEl) {
-            if (!rawTags) rawTags = parentLi.getAttribute("custom-supertags") || "";
-            if (!taskStatus) taskStatus = parentLi.getAttribute("custom-task") || parentLi.getAttribute("custom-index-task") || parentLi.getAttribute("custom-task-status") || "";
-        }
-        const childPara = blockEl.querySelector('.p[data-node-id]') as HTMLElement | null;
-        if (childPara) {
-            if (!rawTags) rawTags = childPara.getAttribute("custom-supertags") || "";
-            if (!taskStatus) taskStatus = childPara.getAttribute("custom-task") || childPara.getAttribute("custom-index-task") || childPara.getAttribute("custom-task-status") || "";
-        }
 
         const tags = parseSupertags(rawTags);
         const cleanTagList = tags.map(t => t.replace(/^#/, "").trim().toLowerCase());
-
-        // 🌟 列表项规范化：若当前是 NodeListItem 内部的直属段落且父级 NodeListItem 挂载了标签/任务，统一以父级 NodeListItem 作为交互操作目标 ID
-        const canonicalBlockId = (parentLi && parentLi !== blockEl && (parentLi.getAttribute("custom-supertags") || parentLi.getAttribute("custom-task")))
-            ? (parentLi.getAttribute("data-node-id") || blockId)
-            : blockId;
+        const canonicalBlockId = blockId;
 
         // 🌟 核心状态机自愈：拥有 task 超级标签时，若尚未被显式赋值，默认就绪为 pending
         if (cleanTagList.includes("task") && !taskStatus) {

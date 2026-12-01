@@ -25,8 +25,17 @@
 
     let locateIndices: Record<string, number> = {};
 
-    function locateAv(group: UnifiedSupertagDefinition) {
+    async function locateAv(group: UnifiedSupertagDefinition) {
         if (!group) return;
+
+        if (group.selectedAvId) {
+            const { openHostedAvSubdoc } = await import("../projection/av-vault");
+            const opened = await openHostedAvSubdoc(group.selectedAvId, group.typeName);
+            if (opened) {
+                showMessage(`📂 已打开 #${group.typeName} 独立数据库视图`);
+                return;
+            }
+        }
         
         const rawBlocks = group.matchedAvBlocks || [];
         const blockList: string[] = [];
@@ -51,9 +60,17 @@
 
         post("/api/query/sql", {
             stmt: `SELECT id FROM blocks WHERE id = '${targetId}' OR (type = 'av' AND (markdown LIKE '%${targetId}%' OR ial LIKE '%${targetId}%' OR content LIKE '%${targetId}%')) LIMIT 1`
-        }).then((res) => {
+        }).then(async (res) => {
             const targetBlockId = (res && res.length > 0) ? res[0].id : "";
             if (!targetBlockId) {
+                if (group.selectedAvId) {
+                    const { openHostedAvSubdoc } = await import("../projection/av-vault");
+                    const opened = await openHostedAvSubdoc(group.selectedAvId, group.typeName);
+                    if (opened) {
+                        showMessage(`📂 已从隐藏托管库打开 #${group.typeName} 数据库`);
+                        return;
+                    }
+                }
                 showMessage(`未在当前文档树中找到该数据库块，可能已被删除`, 4000, "error");
                 return;
             }
@@ -132,23 +149,23 @@
     async function handleCreateDatabase(group: UnifiedSupertagDefinition) {
         try {
             const tagName = group.typeName;
-            showMessage(`正在为 #${tagName} 插入多维表格...`, 2000, "info");
-            const { executeWritableSql } = await import("../../sqlite/sqlite-manager");
-            const ddlRes = await executeWritableSql(`CREATE TABLE "${tagName}" ( "主键" BLOCK );`);
-            const avId = ddlRes?.avId;
+            showMessage(`正在托管库中为 #${tagName} 创建多维表格...`, 2000, "info");
+            const { createHostedAvForTag } = await import("../projection/av-vault");
+            const created = await createHostedAvForTag(tagName);
+            const avId = created?.avId;
             if (avId) {
                 await supertagBinder.setPref(tagName, avId);
                 const { SupertagAVProjector } = await import("../projection/supertag-av-projector");
-                SupertagAVProjector.getInstance().bindTagToAV(tagName, avId);
+                await SupertagAVProjector.getInstance().projectSupertagToAV(tagName, avId);
                 group.selectedAvId = avId;
                 group.selectedAvName = tagName;
                 group.hasDataSchema = true;
                 group.isReady = true;
                 supertagList = [...supertagList];
                 await loadData();
-                showMessage(`✓ 成功为 #${tagName} 创建并关联多维表格！`, 3000);
+                showMessage(`✓ 已在隐藏托管库为 #${tagName} 创建并关联数据库！`, 3000);
             } else {
-                showMessage("未能在当前文档插入多维表格，请确认编辑器状态", 4000, "warn");
+                showMessage("创建托管数据库失败，请确认至少有一个已打开的笔记本", 4000, "warn");
             }
         } catch (e: any) {
             console.error("Failed to create database for supertag:", e);

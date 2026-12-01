@@ -1,0 +1,249 @@
+import { openTab } from "siyuan";
+import { post } from "../../../shared/api-client/request";
+import { plugin } from "../../../shared/utils";
+
+const VAULT_ROOT_ATTR = "custom-index-av-vault";
+const VAULT_AV_ATTR = "custom-index-av-vault-av";
+const VAULT_STYLE_ID = "indexos-av-vault-hide-style";
+
+let cachedVaultRoot: { docId: string; box: string; hpath: string } | null = null;
+const inFlightSubdocs = new Map<string, Promise<{ docId: string; blockId: string } | null>>();
+
+/**
+ * 更新左侧文档树隐藏样式：隐藏系统托管根文档及其子文档树节点
+ */
+function applyVaultHideStyle(rootDocId: string) {
+    if (typeof document === "undefined" || !rootDocId) return;
+    let styleEl = document.getElementById(VAULT_STYLE_ID) as HTMLStyleElement | null;
+    if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = VAULT_STYLE_ID;
+        document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `
+        .b3-list-item[data-node-id="${rootDocId}"],
+        .b3-list-item[data-node-id="${rootDocId}"] + ul {
+            display: none !important;
+        }
+    `;
+}
+
+/**
+ * 初始化隐藏托管根文档的文档树隐藏样式
+ */
+export async function initAvVaultTreeHider(): Promise<void> {
+    try {
+        const res = await post("/api/query/sql", {
+            stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
+        });
+        const rows = Array.isArray(res) ? res : (res?.data || []);
+        if (rows.length > 0 && rows[0]?.id) {
+            cachedVaultRoot = {
+                docId: rows[0].id,
+                box: rows[0].box,
+                hpath: rows[0].hpath
+            };
+            applyVaultHideStyle(rows[0].id);
+        }
+    } catch (_) {}
+}
+
+export function destroyAvVaultTreeHider(): void {
+    if (typeof document === "undefined") return;
+    document.getElementById(VAULT_STYLE_ID)?.remove();
+}
+
+/**
+ * 确保隐藏的系统托管根文档存在（位于笔记本顶层，深度为 1）
+ */
+async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath: string } | null> {
+    if (cachedVaultRoot) {
+        applyVaultHideStyle(cachedVaultRoot.docId);
+        return cachedVaultRoot;
+    }
+
+    const res = await post("/api/query/sql", {
+        stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
+    });
+    const rows = Array.isArray(res) ? res : (res?.data || []);
+    if (rows.length > 0 && rows[0]?.id) {
+        cachedVaultRoot = {
+            docId: rows[0].id,
+            box: rows[0].box,
+            hpath: rows[0].hpath
+        };
+        applyVaultHideStyle(cachedVaultRoot.docId);
+        return cachedVaultRoot;
+    }
+
+    const lsRes = await post("/api/notebook/lsNotebooks", {});
+    const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
+    const targetBox = notebooks.find(n => !n.closed)?.id;
+    if (!targetBox) return null;
+
+    const hpath = "/IndexOS_AV_Vault";
+    const createdId = await post("/api/filetree/createDocWithMd", {
+        notebook: targetBox,
+        path: hpath,
+        markdown: ""
+    });
+    const docId = typeof createdId === "string" ? createdId : (createdId?.data || "");
+    if (!docId) return null;
+
+    await post("/api/attr/setBlockAttrs", {
+        id: docId,
+        attrs: { [VAULT_ROOT_ATTR]: "root" }
+    });
+
+    cachedVaultRoot = { docId, box: targetBox, hpath };
+    applyVaultHideStyle(docId);
+    return cachedVaultRoot;
+}
+
+/**
+ * 为指定 avId 在隐藏系统根文档下确保存在一个独立的托管子文档（1 库 1 子文档，防误删 + 独立展示）
+ */
+export async function ensureHostedAvSubdoc(
+    avId: string,
+    title?: string
+): Promise<{ docId: string; blockId: string } | null> {
+    const cleanAvId = (avId || "").trim();
+    if (!cleanAvId) return null;
+
+    if (inFlightSubdocs.has(cleanAvId)) {
+        return inFlightSubdocs.get(cleanAvId)!;
+    }
+
+    const task = (async () => {
+        try {
+            // 1. 检查是否已有该 AV 的托管子文档
+            const docRes = await post("/api/query/sql", {
+                stmt: `SELECT id FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_AV_ATTR}="${cleanAvId}"%' LIMIT 1`
+            });
+            const docRows = Array.isArray(docRes) ? docRes : (docRes?.data || []);
+            let subdocId = docRows.length > 0 ? docRows[0].id : "";
+
+            if (subdocId) {
+                const avBlockRes = await post("/api/query/sql", {
+                    stmt: `SELECT id FROM blocks WHERE root_id = '${subdocId}' AND type = 'av' LIMIT 1`
+                });
+                const avBlockRows = Array.isArray(avBlockRes) ? avBlockRes : (avBlockRes?.data || []);
+                if (avBlockRows.length > 0) {
+                    return { docId: subdocId, blockId: avBlockRows[0].id };
+                }
+            }
+
+            // 2. 创建托管子文档
+            const root = await ensureVaultRootDoc();
+            if (!root) return null;
+
+            if (!subdocId) {
+                const cleanTitle = (title || cleanAvId).replace(/[\/\\:*?"<>|]/g, "_").trim();
+                const subPath = `${root.hpath}/${cleanTitle}`;
+                const createdId = await post("/api/filetree/createDocWithMd", {
+                    notebook: root.box,
+                    path: subPath,
+                    markdown: ""
+                });
+                subdocId = typeof createdId === "string" ? createdId : (createdId?.data || "");
+                if (!subdocId) return null;
+
+                await post("/api/attr/setBlockAttrs", {
+                    id: subdocId,
+                    attrs: { [VAULT_AV_ATTR]: cleanAvId }
+                });
+            }
+
+            // 3. 在托管子文档中插入引用该 avId 的唯一 AV 块
+            const insertRes = await post("/api/block/appendBlock", {
+                parentID: subdocId,
+                dataType: "dom",
+                data: `<div data-type="NodeAttributeView" data-av-id="${cleanAvId}" data-av-type="table"></div>`
+            });
+            const tx = Array.isArray(insertRes) ? insertRes : (insertRes?.data || insertRes);
+            const blockId = Array.isArray(tx) ? (tx[0]?.doOperations?.[0]?.id || "") : "";
+
+            return { docId: subdocId, blockId: blockId || subdocId };
+        } catch (e) {
+            console.warn("[AVVault] 创建或获取托管子文档失败:", e);
+            return null;
+        } finally {
+            inFlightSubdocs.delete(cleanAvId);
+        }
+    })();
+
+    inFlightSubdocs.set(cleanAvId, task);
+    return task;
+}
+
+/**
+ * 打开指定 AV 的独立托管子文档（页面内仅展示该数据库）
+ */
+export async function openHostedAvSubdoc(avId: string, title?: string): Promise<boolean> {
+    const hosted = await ensureHostedAvSubdoc(avId, title);
+    if (!hosted || !plugin?.app) return false;
+
+    openTab({
+        app: plugin.app,
+        doc: {
+            id: hosted.docId
+        }
+    });
+    return true;
+}
+
+/**
+ * 在隐藏托管库中直接为 Supertag 创建独立子文档与全新真实 AV（无需当前打开编辑器）
+ */
+export async function createHostedAvForTag(tagName: string): Promise<{ avId: string; docId: string; blockId: string } | null> {
+    const cleanTag = (tagName || "").replace(/^#+/, "").trim();
+    if (!cleanTag) return null;
+
+    try {
+        const root = await ensureVaultRootDoc();
+        if (!root) return null;
+
+        const cleanTitle = cleanTag.replace(/[\/\\:*?"<>|]/g, "_");
+        const subPath = `${root.hpath}/${cleanTitle}`;
+        const createdId = await post("/api/filetree/createDocWithMd", {
+            notebook: root.box,
+            path: subPath,
+            markdown: ""
+        });
+        const subdocId = typeof createdId === "string" ? createdId : (createdId?.data || "");
+        if (!subdocId) return null;
+
+        const newAvId = (window as any).Lute?.NewNodeID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        const insertRes = await post("/api/block/appendBlock", {
+            parentID: subdocId,
+            dataType: "dom",
+            data: `<div data-type="NodeAttributeView" data-av-id="${newAvId}" data-av-type="table"></div>`
+        });
+        const tx = Array.isArray(insertRes) ? insertRes : (insertRes?.data || insertRes);
+        const blockId = Array.isArray(tx) ? (tx[0]?.doOperations?.[0]?.id || "") : "";
+
+        // 触发内核初始化该 AV 并命名为标签名
+        await post("/api/av/renderAttributeView", { id: newAvId, page: 1, pageSize: 20 });
+        await post("/api/transactions", {
+            app: "plugin-index",
+            reqId: Date.now(),
+            transactions: [{
+                doOperations: [{
+                    action: "setAttrViewName",
+                    id: newAvId,
+                    data: cleanTag
+                }]
+            }]
+        });
+
+        await post("/api/attr/setBlockAttrs", {
+            id: subdocId,
+            attrs: { [VAULT_AV_ATTR]: newAvId }
+        });
+
+        return { avId: newAvId, docId: subdocId, blockId: blockId || subdocId };
+    } catch (e) {
+        console.warn("[AVVault] 在隐藏托管库创建 AV 失败:", e);
+        return null;
+    }
+}
