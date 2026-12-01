@@ -192,7 +192,10 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
 
             if (matchedTag && !isIdLike(matchedTag) && !SYSTEM_EXCLUDED.has(matchedTag)) {
                 if (!avBlocksByTag.has(matchedTag)) avBlocksByTag.set(matchedTag, []);
-                avBlocksByTag.get(matchedTag)!.push({ id: targetAvId, name: b.name, blockId: b.blockId });
+                const list = avBlocksByTag.get(matchedTag)!;
+                if (!list.some(item => item.id === targetAvId)) {
+                    list.push({ id: targetAvId, name: b.name, blockId: b.blockId });
+                }
             }
         }
     } catch (_) {}

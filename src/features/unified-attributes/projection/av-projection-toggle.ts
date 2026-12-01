@@ -16,6 +16,7 @@ import { supertagAVProjector } from "./supertag-av-projector";
 import { supertagBinder } from "../core/supertag-binder";
 import { post } from "../../../shared/api-client/request";
 import { isDevInitSysEnabled } from "../../command/registration";
+import { isHostedAvContext } from "./av-vault";
 
 export class AVProjectionToggleManager {
     private static instance: AVProjectionToggleManager | null = null;
@@ -127,6 +128,14 @@ export class AVProjectionToggleManager {
             return;
         }
 
+        const avBlockId = avRootNode?.getAttribute("data-node-id") || headerEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
+        const docId = headerEl.closest(".protyle")?.querySelector(".protyle-title")?.getAttribute("data-node-id") || "";
+        if (!isHostedAvContext(avBlockId, docId)) {
+            const existingBtn = headerEl.querySelector(".indexos-av-mode-toggle");
+            if (existingBtn) existingBtn.remove();
+            return;
+        }
+
         // 2. 多渠道解析绑定的 Supertag
         let boundTag = this.resolveBoundTag(avId, avRootNode, headerEl);
 
@@ -146,7 +155,7 @@ export class AVProjectionToggleManager {
         const viewsContainer = headerEl.querySelector(".av__views") as HTMLElement || headerEl;
         if (!viewsContainer) return;
 
-        const currentIsVirtual = supertagAVProjector.isVirtualProjection(avId);
+        const currentIsVirtual = supertagAVProjector.isVirtualProjection(avId, avBlockId);
 
         let toggleBtn = headerEl.querySelector(".indexos-av-mode-toggle") as HTMLButtonElement | null;
         if (!toggleBtn) {
@@ -165,7 +174,7 @@ export class AVProjectionToggleManager {
                 e.stopPropagation();
                 toggleBtn!.style.opacity = "0.5";
                 try {
-                    const nextState = await supertagAVProjector.toggleProjectionMode(avId, boundTag);
+                    const nextState = await supertagAVProjector.toggleProjectionMode(avId, boundTag, avBlockId);
                     this.updateToggleState(toggleBtn!, nextState, boundTag);
                 } catch (err) {
                     console.error(`[AVProjectionToggle] 点击切换模式异常:`, err);
@@ -318,12 +327,12 @@ export class AVProjectionToggleManager {
         const cleanTag = tag.replace(/^#/, "").trim();
         btn.className = `indexos-av-mode-toggle ${isVirtual ? "indexos-av-mode-toggle--virtual" : "indexos-av-mode-toggle--physical"}`;
         btn.title = isVirtual
-            ? `当前正在查看 #${cleanTag} 标签虚拟投影视图，点击切换回原生物理数据`
-            : `当前正在查看原生物理数据视图，点击切换为 #${cleanTag} 标签虚拟投影`;
+            ? `当前正在查看 #${cleanTag} 虚拟投影视图，点击切换回原始数据库`
+            : `当前正在查看原始数据库，点击切换为 #${cleanTag} 虚拟投影视图`;
 
         btn.innerHTML = `
             <span class="toggle-icon">${isVirtual ? "⚡" : "📁"}</span>
-            <span class="toggle-label">${isVirtual ? `#${cleanTag} (投影)` : "物理数据"}</span>
+            <span class="toggle-label">${isVirtual ? `#${cleanTag} (投影)` : "原始数据库"}</span>
         `;
     }
 }

@@ -1,7 +1,7 @@
 import { showMessage } from "siyuan";
 
 export interface FetchInterceptorHandler {
-    isVirtualProjection: (avId: string) => boolean;
+    isVirtualProjection: (avId: string, blockId?: string) => boolean;
     generateVirtualIAVFromSQLite: (avId: string, page?: number, pageSize?: number, nativeAvData?: any) => Promise<any | null>;
     handleAVCellUpdate: (operation: any) => Promise<void>;
 }
@@ -51,7 +51,8 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 }
 
                 const avId = reqBody?.id || reqBody?.avID;
-                if (avId && handler.isVirtualProjection(avId)) {
+                const reqBlockId = reqBody?.blockID;
+                if (avId && handler.isVirtualProjection(avId, reqBlockId)) {
                     const page = typeof reqBody?.page === "number" ? reqBody.page : 1;
                     const pageSize = typeof reqBody?.pageSize === "number" ? reqBody.pageSize : 50;
 
@@ -119,7 +120,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                 oldName: undoOp?.name
                             });
                         }
-                        if (op.avID && handler.isVirtualProjection(op.avID)) {
+                        if (op.avID && handler.isVirtualProjection(op.avID, op.blockID)) {
                             if (op.action === "updateAttrViewCell" || op.action === "updateAttrViewCells" || op.action === "setAttrViewCell") {
                                 hasVirtualAvOp = true;
                                 await handler.handleAVCellUpdate(op);
@@ -128,7 +129,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                 colModifiedAvIds.add(op.avID);
                             } else if (PHYSICAL_ROW_ACTIONS.has(op.action)) {
                                 hasVirtualAvOp = true;
-                                showMessage("🏷️ 当前为 Supertag 虚拟投影视图，为笔记块打上标签即可自动呈现在此；如需管理物理结构，请切换至原生物理数据视图", 4000, "info");
+                                showMessage("🏷️ 当前为 Supertag 虚拟投影视图，为笔记块打上标签即可自动呈现在此；如需管理行结构，请切换至原始数据库", 4000, "info");
                             }
                         } else if (!isFoldTx && op.action === "insert" && op.id && typeof op.id === "string" && !op.avID) {
                             createdBlockIds.push(op.id);

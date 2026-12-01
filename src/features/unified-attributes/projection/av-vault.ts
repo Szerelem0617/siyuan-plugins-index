@@ -8,6 +8,14 @@ const VAULT_STYLE_ID = "indexos-av-vault-hide-style";
 
 let cachedVaultRoot: { docId: string; box: string; hpath: string } | null = null;
 const inFlightSubdocs = new Map<string, Promise<{ docId: string; blockId: string } | null>>();
+const hostedDocIds = new Set<string>();
+const hostedBlockIds = new Set<string>();
+
+export function isHostedAvContext(blockId?: string, docId?: string): boolean {
+    if (blockId && hostedBlockIds.has(blockId)) return true;
+    if (docId && hostedDocIds.has(docId)) return true;
+    return false;
+}
 
 /**
  * 更新左侧文档树隐藏样式：隐藏系统托管根文档及其子文档树节点
@@ -44,6 +52,22 @@ export async function initAvVaultTreeHider(): Promise<void> {
                 hpath: rows[0].hpath
             };
             applyVaultHideStyle(rows[0].id);
+
+            const subRes = await post("/api/query/sql", {
+                stmt: `SELECT id FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_AV_ATTR}=%'`
+            });
+            const subRows = Array.isArray(subRes) ? subRes : (subRes?.data || []);
+            for (const r of subRows) {
+                if (r?.id) hostedDocIds.add(r.id);
+            }
+            const avRes = await post("/api/query/sql", {
+                stmt: `SELECT id, root_id FROM blocks WHERE type = 'av' AND root_id IN (SELECT id FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_AV_ATTR}=%')`
+            });
+            const avRows = Array.isArray(avRes) ? avRes : (avRes?.data || []);
+            for (const r of avRows) {
+                if (r?.id) hostedBlockIds.add(r.id);
+                if (r?.root_id) hostedDocIds.add(r.root_id);
+            }
         }
     } catch (_) {}
 }
@@ -124,11 +148,13 @@ export async function ensureHostedAvSubdoc(
             let subdocId = docRows.length > 0 ? docRows[0].id : "";
 
             if (subdocId) {
+                hostedDocIds.add(subdocId);
                 const avBlockRes = await post("/api/query/sql", {
                     stmt: `SELECT id FROM blocks WHERE root_id = '${subdocId}' AND type = 'av' LIMIT 1`
                 });
                 const avBlockRows = Array.isArray(avBlockRes) ? avBlockRes : (avBlockRes?.data || []);
                 if (avBlockRows.length > 0) {
+                    hostedBlockIds.add(avBlockRows[0].id);
                     return { docId: subdocId, blockId: avBlockRows[0].id };
                 }
             }
@@ -162,6 +188,8 @@ export async function ensureHostedAvSubdoc(
             });
             const tx = Array.isArray(insertRes) ? insertRes : (insertRes?.data || insertRes);
             const blockId = Array.isArray(tx) ? (tx[0]?.doOperations?.[0]?.id || "") : "";
+            hostedDocIds.add(subdocId);
+            if (blockId) hostedBlockIds.add(blockId);
 
             return { docId: subdocId, blockId: blockId || subdocId };
         } catch (e) {
@@ -240,6 +268,9 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
             id: subdocId,
             attrs: { [VAULT_AV_ATTR]: newAvId }
         });
+
+        hostedDocIds.add(subdocId);
+        if (blockId) hostedBlockIds.add(blockId);
 
         return { avId: newAvId, docId: subdocId, blockId: blockId || subdocId };
     } catch (e) {

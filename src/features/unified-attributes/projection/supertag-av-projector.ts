@@ -28,6 +28,7 @@ import {
 } from "./hot-table-engine";
 import { installFetchInterceptor, uninstallFetchInterceptor } from "./fetch-interceptor";
 import { isDevInitSysEnabled } from "../../command/registration";
+import { isHostedAvContext } from "./av-vault";
 
 export { type VirtualAVBinding };
 
@@ -69,7 +70,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     public installFetchHook() {
         if (!isDevInitSysEnabled()) return;
         installFetchInterceptor({
-            isVirtualProjection: (avId) => this.isVirtualProjection(avId),
+            isVirtualProjection: (avId, blockId) => this.isVirtualProjection(avId, blockId),
             generateVirtualIAVFromSQLite: (avId, page, pageSize, nativeAvData) => this.generateVirtualIAVFromSQLite(avId, page, pageSize, nativeAvData),
             handleAVCellUpdate: (op) => this.handleAVCellUpdate(op)
         });
@@ -82,18 +83,28 @@ export class SupertagAVProjector implements IVirtualAvDriver {
         uninstallFetchInterceptor();
     }
 
-    public isVirtualProjection(avId: string): boolean {
+    public isVirtualProjection(avId: string, blockId?: string): boolean {
         if (!isDevInitSysEnabled()) return false;
         const cleanId = (avId || "").trim();
         if (!cleanId || isSystemDatabase(cleanId)) return false;
         if (!this.bindings.has(cleanId)) return false;
         const boundTag = this.bindings.get(cleanId)?.tagName;
         if (isSystemDatabase(cleanId, boundTag)) return false;
-        // 如果用户显式设置了该数据库的投影视图模式
+
+        // 仅在隐藏托管库子文档中启用虚拟投影；原生文档里的 AV 保持 100% 原生体验
+        const activeDocId = (typeof window !== "undefined")
+            ? ((window as any).activeProtyleInstance?.block?.rootID || (window as any).siyuan?.ws?.protyle?.block?.rootID)
+            : undefined;
+        const inHostedVault = blockId
+            ? isHostedAvContext(blockId)
+            : isHostedAvContext(undefined, activeDocId);
+        if (!inHostedVault) return false;
+
+        // 托管库默认直接开启虚拟投影，若用户显式切回“原始数据库”则按用户偏好
         if (this.projectionModes.has(cleanId)) {
             return Boolean(this.projectionModes.get(cleanId));
         }
-        return false; // 默认展示原生物理数据，避免未经确认越权篡改无关数据库
+        return true;
     }
 
     /** IVirtualAvDriver: isVirtual */
@@ -116,15 +127,15 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     }
 
     /**
-     * 切换 AV 模式：物理数据 ⇄ 虚拟投影
+     * 切换 AV 模式：原始数据库 ⇄ 虚拟投影
      */
-    public async toggleProjectionMode(avId: string, customTag?: string): Promise<boolean> {
+    public async toggleProjectionMode(avId: string, customTag?: string, blockId?: string): Promise<boolean> {
         const cleanId = (avId || "").trim();
         if (isSystemDatabase(cleanId, customTag)) {
             showMessage("⚠️ 系统内部数据库严禁开启虚拟投影", 3000, "error");
             return false;
         }
-        const currentActive = this.isVirtualProjection(cleanId);
+        const currentActive = this.isVirtualProjection(cleanId, blockId);
         const nextState = !currentActive;
 
         const boundTag = customTag || this.getBoundTag(cleanId) || "";
@@ -137,10 +148,10 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 await this.projectSupertagToAV(boundTag, cleanId);
             }
             this.notifyFrontendToRerender(cleanId);
-            showMessage(`⚡ 已切换至 #${boundTag || "Supertag"} 标签虚拟投影视图`);
+            showMessage(`⚡ 已切换至 #${boundTag || "Supertag"} 虚拟投影视图`);
         } else {
             this.notifyFrontendToRerender(cleanId);
-            showMessage(`📁 已切换至原生物理数据视图`);
+            showMessage(`📁 已切换回原始数据库`);
         }
 
         return nextState;
