@@ -13,6 +13,7 @@
 import { post } from "../../../shared/api-client/request";
 import { getPhysicalAttrKey } from "../../unified-attributes/core/supertag-schema";
 import type { CommandContext, DispatchResult } from "../dispatcher";
+import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import {
     resolveTargetId,
     resolveTargetElement,
@@ -176,9 +177,8 @@ export async function setBlockAttribute(
             }
         }
 
-        await post("/api/attr/setBlockAttrs", {
-            id: rawId,
-            attrs: finalAttrs
+        await withTransactionBatcher(ctx, async (batcher) => {
+            batcher.addSetAttrs(rawId, finalAttrs);
         });
 
         // 即时 DOM 同步与通用组件渲染触发

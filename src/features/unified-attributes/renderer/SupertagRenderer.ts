@@ -10,6 +10,7 @@ import { commandRegistry } from "../../command/registry/command-registry";
 export class SupertagRenderer {
     private static isObserverInit = false;
     private static observer: MutationObserver | null = null;
+    private static txFlushedHandler: (() => void) | null = null;
 
     /**
      * 初始化前端 MutationObserver 监听器。
@@ -44,6 +45,16 @@ export class SupertagRenderer {
                     }
                 } else if (m.type === "childList" && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
                     hasCustomChange = true;
+                    m.addedNodes.forEach((node) => {
+                        if (node instanceof HTMLElement) {
+                            if (node.hasAttribute("custom-supertags") || node.hasAttribute("custom-task") || node.hasAttribute("custom-index-task")) {
+                                pendingBlocks.add(node);
+                            }
+                            node.querySelectorAll?.("[custom-supertags], [custom-task], [custom-index-task]").forEach((child) => {
+                                pendingBlocks.add(child as HTMLElement);
+                            });
+                        }
+                    });
                 }
             }
 
@@ -53,7 +64,15 @@ export class SupertagRenderer {
             timer = setTimeout(() => {
                 if (pendingBlocks.size > 0) {
                     pendingBlocks.forEach(block => {
-                        this.renderSingleBlockElement(block);
+                        if (block.classList.contains("protyle-title")) {
+                            const docId = block.getAttribute("data-node-id");
+                            const editorEl = block.closest(".protyle") as HTMLElement | null;
+                            if (docId && editorEl) {
+                                void this.renderDocumentTags(docId, editorEl);
+                            }
+                        } else {
+                            this.renderSingleBlockElement(block);
+                        }
                     });
                     pendingBlocks.clear();
                 } else {
@@ -71,6 +90,18 @@ export class SupertagRenderer {
             subtree: true,
             attributes: true
         });
+
+        // 订阅事务落盘事件，在 Protyle 完成异步 DOM 补丁后做一次轻量兜底渲染
+        this.txFlushedHandler = () => {
+            setTimeout(() => {
+                const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
+                const editorEl = activeProtyle?.element || document.querySelector(".protyle:not(.fn__none) .protyle-wysiwyg");
+                if (editorEl) {
+                    this.renderBlockTags(editorEl as HTMLElement);
+                }
+            }, 120);
+        };
+        window.addEventListener("indexos:tx-flushed", this.txFlushedHandler);
     }
 
     /**
@@ -80,6 +111,10 @@ export class SupertagRenderer {
         if (this.observer) {
             this.observer.disconnect();
             this.observer = null;
+        }
+        if (this.txFlushedHandler) {
+            window.removeEventListener("indexos:tx-flushed", this.txFlushedHandler);
+            this.txFlushedHandler = null;
         }
         this.isObserverInit = false;
         this.clearAllPills();

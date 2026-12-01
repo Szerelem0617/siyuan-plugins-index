@@ -11,6 +11,7 @@
 
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
+import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import { triggerConditionalCommands, dispatchScopeEvents } from "../../unified-attributes/core/supertag-trigger";
 import { parseSupertags, serializeSupertags } from "../../unified-attributes/core/supertag-diff";
 import { globalSupertagsCache } from "../registration";
@@ -71,10 +72,9 @@ export async function triggerRemoveSupertag(
                 }
             }
 
-            // B. 持久化存储至思源底层数据库
-            await post("/api/attr/setBlockAttrs", {
-                id: targetBlockId,
-                attrs: { "custom-supertags": newRawCustomTags }
+            // B. 持久化存储至思源底层数据库（支持批处理事务）
+            await withTransactionBatcher(ctx, async (batcher) => {
+                batcher.addSetAttrs(targetBlockId, { "custom-supertags": newRawCustomTags });
             });
 
             // C. 同步更新内存全局缓存
@@ -83,7 +83,8 @@ export async function triggerRemoveSupertag(
             // D. 触发标签移除事件 (tag_removed) 与属性变动事件
             await triggerConditionalCommands(targetBlockId, cleanTag, "tag_removed", {
                 targetBlockId,
-                hostBlockId: targetBlockId
+                hostBlockId: targetBlockId,
+                txBatcher: ctx.txBatcher
             });
 
             await dispatchScopeEvents(targetBlockId, "block_attribute_changed");

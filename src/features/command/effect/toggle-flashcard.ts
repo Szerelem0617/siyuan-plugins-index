@@ -7,6 +7,7 @@
 
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
+import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import {
     resolveTargetId,
     resolveTargetElement,
@@ -75,21 +76,13 @@ export async function triggerToggleFlashcard(
                 return dispatchFailure("[ToggleFlashcard] 未找到可用的思源闪卡卡包，请先在思源中创建卡包");
             }
 
-            try {
-                const addRes = await post("/api/riff/addRiffCards", {
+            await withTransactionBatcher(context, async (batcher) => {
+                batcher.addOperation({
+                    action: "addFlashcards",
                     deckID: deckId,
                     blockIDs: [targetId]
-                });
-                console.log("[ToggleFlashcard] addRiffCards response:", addRes);
-            } catch (addErr: any) {
-                console.warn("[ToggleFlashcard] addRiffCards failed, warming BlockTree via getBlockInfo and retrying:", addErr);
-                await post("/api/block/getBlockInfo", { id: targetId });
-                const retryRes = await post("/api/riff/addRiffCards", {
-                    deckID: deckId,
-                    blockIDs: [targetId]
-                });
-                console.log("[ToggleFlashcard] addRiffCards retry response:", retryRes);
-            }
+                }, targetId);
+            });
 
             const targetEl = resolveTargetElement(targetId, context);
             if (targetEl) {
@@ -97,8 +90,6 @@ export async function triggerToggleFlashcard(
                     ? (currentRiffDecks.includes(deckId) ? currentRiffDecks : `${currentRiffDecks},${deckId}`)
                     : deckId;
                 targetEl.setAttribute("custom-riff-decks", nextDecks);
-            } else {
-                console.log("[ToggleFlashcard] targetEl not found in active DOM for:", targetId);
             }
 
             return dispatchSuccess(`已将 ${targetId} 加入闪卡卡包 (${deckId})`, {
@@ -107,11 +98,13 @@ export async function triggerToggleFlashcard(
             });
         } else {
             const deckId = deckParam ? await resolveDeckId(deckParam) : "";
-            const rmRes = await post("/api/riff/removeRiffCards", {
-                deckID: deckId,
-                blockIDs: [targetId]
+            await withTransactionBatcher(context, async (batcher) => {
+                batcher.addOperation({
+                    action: "removeFlashcards",
+                    deckID: deckId,
+                    blockIDs: [targetId]
+                }, targetId);
             });
-            console.log("[ToggleFlashcard] removeRiffCards response:", rmRes);
 
             const targetEl = resolveTargetElement(targetId, context);
             if (targetEl && !deckId) {

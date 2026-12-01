@@ -11,6 +11,7 @@
  */
 
 import { dispatchCommand, type CommandContext, type DispatchResult } from "../command-dispatcher";
+import { TransactionBatcher } from "../dispatcher/tx-batcher";
 import { COMMAND_BINDINGS } from "../registration";
 
 /** 按 commandRef 在 COMMAND_BINDINGS 中反查 inputMapping（Command-DB 配置） */
@@ -74,6 +75,8 @@ export async function runRuleScript(
     context: CommandContext,
     eventName = ""
 ): Promise<RuleRunResult> {
+    const ownedBatcher = context.txBatcher ? null : new TransactionBatcher({ suppressEcho: true });
+    const txBatcher = context.txBatcher || ownedBatcher!;
     try {
         const vars: Record<string, any> = { ...(context.vars || {}) };
 
@@ -85,8 +88,11 @@ export async function runRuleScript(
                     await delay(ms);
                 }
             }
+            if ((commandId === "index.visualEffect" || commandId === "index.openTarget") && txBatcher.hasPending()) {
+                await txBatcher.flush();
+            }
             const commandDb = findCommandDbInputMapping(commandId);
-            const res = await dispatchCommand(commandId, null, { ...context, vars }, {
+            const res = await dispatchCommand(commandId, null, { ...context, vars, txBatcher }, {
                 manual: params || {},
                 commandDb
             });
@@ -133,6 +139,9 @@ export async function runRuleScript(
         };
         console.log("[RuleEngine] 🚀 开始执行规则脚本, 携带 context:", { blockId: context.blockId, geometry: context.geometry });
         await fn(env);
+        if (ownedBatcher) {
+            await ownedBatcher.flush();
+        }
 
         context.vars = { ...context.vars, ...vars };
         return { success: true, vars };

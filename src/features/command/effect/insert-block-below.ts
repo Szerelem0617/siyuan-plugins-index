@@ -14,6 +14,7 @@
 
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
+import { withTransactionBatcher, markdownToBlockDOM, extractBlockDomIds } from "../dispatcher/tx-batcher";
 import { formatDate } from "../utils/template-engine";
 import {
     resolveTargetId,
@@ -42,76 +43,108 @@ export async function triggerInsertBlockBelow(
         const isDoc = meta ? meta.isDoc : false;
         const notebookBox = meta?.box || "";
 
-        // 2. 格式化 Markdown 内容 (防空)
-        const safeMarkdown = formatMarkdownContent(dataContent, insertType);
+        // 2. 判断是否为 .md 模板文件引用 (例如 template-example.md 或 meeting/daily.md)
+        const trimmedData = (dataContent || "").trim();
+        const isTemplateFile = /^[^\r\n]+\.md$/i.test(trimmedData) && !trimmedData.includes(" ");
+
+        let domHtml = "";
+        let domRootId = "";
         let createdId = "";
+        let lastCreatedId = "";
 
-        // 3. 多态派发写入
-        if (isDoc) {
-            // ─── 目标为页面 (Doc Page) ───
-            if (pageInsertMode === "child_doc") {
-                // 策略 A: 创建子页面
-                let parentHPath = "";
-                try {
-                    const hpathRes = await post("/api/filetree/getHPathByID", { id: targetId });
-                    parentHPath = typeof hpathRes === "string" ? hpathRes : (hpathRes?.data || "");
-                } catch (e) {
-                    console.warn("[InsertBlockBelow] 获取父页面 HPath 警告", e);
-                }
-
-                const docTitle = dataContent || `新页面-${formatDate(new Date())}`;
-                const childHPath = parentHPath ? `${parentHPath}/${docTitle}` : `/${docTitle}`;
-
-                const docRes = await post("/api/filetree/createDocWithMd", {
-                    notebook: notebookBox,
-                    path: childHPath,
-                    parentID: targetId,
-                    markdown: "\u200B"
-                });
-                createdId = typeof docRes === "string" ? docRes : (docRes?.data || docRes?.id || "");
-            } else if (pageInsertMode === "top") {
-                // 策略 B: 页面头部插入 prependBlock
-                const prepRes = await post("/api/block/prependBlock", {
-                    parentID: targetId,
-                    dataType: "markdown",
-                    data: safeMarkdown
-                });
-                createdId = extractIdFromInsertRes(prepRes);
-            } else {
-                // 策略 C (默认): 在页面底部追加块 (安全挂载机制，防护内核 Panic)
-                const lastBlockRes = await post("/api/query/sql", {
-                    stmt: `SELECT id FROM blocks WHERE root_id = '${targetId}' AND parent_id = '${targetId}' AND type != 'd' ORDER BY sort DESC, created DESC LIMIT 1`
-                });
-
-                const lastRows: any[] = Array.isArray(lastBlockRes)
-                    ? lastBlockRes
-                    : (Array.isArray(lastBlockRes?.data) ? lastBlockRes.data : []);
-                const lastBlockId = lastRows.length > 0 ? lastRows[0].id : "";
-
-                let appRes: any;
-                if (lastBlockId && lastBlockId !== targetId) {
-                    appRes = await post("/api/block/insertBlock", {
-                        previousID: lastBlockId,
-                        dataType: "markdown",
-                        data: safeMarkdown
-                    });
-                } else {
-                    appRes = await post("/api/block/insertBlock", {
-                        parentID: targetId,
-                        dataType: "markdown",
-                        data: safeMarkdown
-                    });
-                }
-                createdId = extractIdFromInsertRes(appRes);
-            }
-        } else {
-            // ─── 目标为普通内容块 ───
-            const insRes = await post("/api/block/insertBlock", {
-                previousID: targetId,
-                dataType: "markdown",
-                data: safeMarkdown
+        if (isTemplateFile && pageInsertMode !== "child_doc") {
+            const dataDir = (window as any).siyuan?.config?.system?.dataDir || "";
+            const templatePath = trimmedData.startsWith("/")
+                ? trimmedData
+                : (dataDir ? `${dataDir}/templates/${trimmedData}` : trimmedData);
+            const renderRes = await post("/api/template/render", {
+                id: targetId,
+                path: templatePath
             });
-            createdId = extractIdFromInsertRes(insRes);
+            const renderedContent = renderRes?.content || renderRes?.data?.content || "";
+            if (!renderedContent) {
+                return dispatchFailure(`[InsertBlockBelow] 模板渲染为空或未找到模板: ${trimmedData}`);
+            }
+            const parsed = extractBlockDomIds(renderedContent);
+            domHtml = parsed.dom;
+            domRootId = parsed.domRootId;
+            createdId = parsed.firstId;
+            lastCreatedId = parsed.lastId;
+        } else {
+            const safeMarkdown = formatMarkdownContent(dataContent, insertType);
+            const parsed = markdownToBlockDOM(safeMarkdown);
+            domHtml = parsed.dom;
+            domRootId = parsed.domRootId;
+            createdId = parsed.firstId;
+            lastCreatedId = parsed.lastId;
+        }
+
+        // 3. 多态派发写入（优先复用外层 txBatcher 合并进单次 /api/transactions）
+        if (isDoc && pageInsertMode === "child_doc") {
+            if (context?.txBatcher?.hasPending()) {
+                await context.txBatcher.flush();
+            }
+            let parentHPath = "";
+            try {
+                const hpathRes = await post("/api/filetree/getHPathByID", { id: targetId });
+                parentHPath = typeof hpathRes === "string" ? hpathRes : (hpathRes?.data || "");
+            } catch (e) {
+                console.warn("[InsertBlockBelow] 获取父页面 HPath 警告", e);
+            }
+
+            const docTitle = dataContent || `新页面-${formatDate(new Date())}`;
+            const childHPath = parentHPath ? `${parentHPath}/${docTitle}` : `/${docTitle}`;
+
+            const docRes = await post("/api/filetree/createDocWithMd", {
+                notebook: notebookBox,
+                path: childHPath,
+                parentID: targetId,
+                markdown: "\u200B"
+            });
+            createdId = typeof docRes === "string" ? docRes : (docRes?.data || docRes?.id || "");
+            lastCreatedId = createdId;
+        } else {
+            await withTransactionBatcher(context, async (batcher) => {
+                if (isDoc && pageInsertMode === "top") {
+                    batcher.addOperation({
+                        action: "insert",
+                        id: domRootId,
+                        data: domHtml,
+                        parentID: targetId
+                    }, targetId);
+                } else if (isDoc) {
+                    const lastBlockRes = await post("/api/query/sql", {
+                        stmt: `SELECT id FROM blocks WHERE root_id = '${targetId}' AND parent_id = '${targetId}' AND type != 'd' ORDER BY sort DESC, created DESC LIMIT 1`
+                    });
+                    const lastRows: any[] = Array.isArray(lastBlockRes)
+                        ? lastBlockRes
+                        : (Array.isArray(lastBlockRes?.data) ? lastBlockRes.data : []);
+                    const lastBlockId = lastRows.length > 0 ? lastRows[0].id : "";
+
+                    if (lastBlockId && lastBlockId !== targetId) {
+                        batcher.addOperation({
+                            action: "insert",
+                            id: domRootId,
+                            data: domHtml,
+                            previousID: lastBlockId
+                        }, lastBlockId);
+                    } else {
+                        batcher.addOperation({
+                            action: "insert",
+                            id: domRootId,
+                            data: domHtml,
+                            parentID: targetId
+                        }, targetId);
+                    }
+                } else {
+                    batcher.addOperation({
+                        action: "insert",
+                        id: domRootId,
+                        data: domHtml,
+                        previousID: targetId
+                    }, targetId);
+                }
+            });
         }
 
         return dispatchSuccess(`Successfully inserted below ${targetId}`, {
@@ -119,6 +152,7 @@ export async function triggerInsertBlockBelow(
             id: createdId,
             outputs: {
                 createdblock: createdId,
+                lastCreatedBlock: lastCreatedId,
                 id: createdId
             }
         });

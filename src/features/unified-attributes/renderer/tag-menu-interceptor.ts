@@ -1,4 +1,5 @@
 import { post } from "../../../shared/api-client/request";
+import { TransactionBatcher } from "../../command/dispatcher/tx-batcher";
 import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
 import { globalSupertagsCache, isDevInitSysEnabled } from "../../command/registration";
@@ -57,12 +58,11 @@ async function toggleDocumentSupertag(docId: string, tag: string, context?: DocC
 
         const updatedCustomJSON = serializeSupertags(updatedCustom);
 
-        await post("/api/attr/setBlockAttrs", {
-            id: docId,
-            attrs: {
-                "custom-supertags": updatedCustomJSON
-            }
+        const batcher = new TransactionBatcher();
+        batcher.addSetAttrs(docId, {
+            "custom-supertags": updatedCustomJSON
         });
+        await batcher.flush();
 
         globalSupertagsCache.set(docId, updatedCustom);
 

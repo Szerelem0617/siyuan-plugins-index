@@ -127,16 +127,20 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                             }
                         }
                         if (createdBlockIds.length > 0) {
-                            console.log("[FetchInterceptor] block_created candidates:", createdBlockIds);
                             void (async () => {
                                 try {
+                                    const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
+                                    const externalIds = createdBlockIds.filter(id => !isSuppressedBlockId(id));
+                                    if (externalIds.length === 0) return;
+
+                                    console.log("[FetchInterceptor] block_created candidates:", externalIds);
                                     const { SUPERTAG_REGISTRY } = await import("../../command/registration");
                                     if (SUPERTAG_REGISTRY.length === 0) {
                                         console.log("[FetchInterceptor] SUPERTAG_REGISTRY is empty, skipping block_created");
                                         return;
                                     }
                                     const { dispatchScopeEvents } = await import("../core/supertag-trigger");
-                                    for (const blockId of createdBlockIds) {
+                                    for (const blockId of externalIds) {
                                         await dispatchScopeEvents(blockId, "block_created");
                                     }
                                 } catch (err) {

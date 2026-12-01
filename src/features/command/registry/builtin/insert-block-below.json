@@ -18,7 +18,7 @@
             "type": "string",
             "paramMode": "template",
             "default": "",
-            "description": "新块的内容或子页面标题 (支持 {{prompt}} / {{time}} 占位符)"
+            "description": "新块 Markdown 内容、子页面标题，或 .md 模板文件名（如 template-example.md，自动调用思源模板引擎渲染）"
         },
         {
             "key": "insertType",

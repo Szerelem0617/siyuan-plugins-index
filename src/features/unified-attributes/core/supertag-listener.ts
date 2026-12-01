@@ -135,7 +135,10 @@ export class SupertagMonitor {
                              eventData.action === "append";
 
             if (isInsert) {
-                await this.processBlockCreated(blockId);
+                const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
+                if (!isSuppressedBlockId(blockId)) {
+                    await this.processBlockCreated(blockId);
+                }
             } else {
                 await this.processBlockContentChanged(blockId);
             }

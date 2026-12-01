@@ -7,6 +7,7 @@
 import { post } from "../../../../shared/api-client/request";
 import { COMMAND_BINDINGS } from "../../../command/registration";
 import { dispatchCommand, type CommandContext } from "../../../command/command-dispatcher";
+import type { TransactionBatcher } from "../../../command/dispatcher/tx-batcher";
 import { resolveTargetElement } from "../../../command/utils/command-helpers";
 import { executeTsScript } from "../supertag-sandbox";
 import { parseConditionalString } from "./parser";
@@ -17,7 +18,7 @@ export async function triggerConditionalCommands(
     blockId: string, 
     cleanTag: string, 
     eventName: TriggerEventName,
-    extraContext?: { targetBlockId?: string; hostBlockId?: string }
+    extraContext?: { targetBlockId?: string; hostBlockId?: string; txBatcher?: TransactionBatcher }
 ): Promise<void> {
     try {
         const conditionalVal = await querySupertagRuleScript(cleanTag);
@@ -73,7 +74,8 @@ export async function triggerConditionalCommands(
             protyleEl: protyle?.element || null,
             supertag: cleanTag,
             vars: pipelineVars,
-            executionMode: "background"
+            executionMode: "background",
+            txBatcher: extraContext?.txBatcher
         };
 
         // 2. 判定是否为原生 TS/JS 动态脚本模式

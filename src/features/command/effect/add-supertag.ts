@@ -11,6 +11,7 @@
 
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
+import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import { triggerConditionalCommands } from "../../unified-attributes/core/supertag-trigger";
 import { parseSupertags, serializeSupertags } from "../../unified-attributes/core/supertag-diff";
 import { globalSupertagsCache } from "../registration";
@@ -39,10 +40,13 @@ export async function triggerAddSupertag(
     }
 
     try {
-        // 1. 读取目标块的块属性中的 custom-supertags
-        const attrsRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
-        const attrs = attrsRes?.data || attrsRes || {};
-        const rawCustomTags = attrs["custom-supertags"] || "";
+        // 1. 读取目标块的块属性中的 custom-supertags（优先合并批处理器挂起属性）
+        let rawCustomTags = context?.txBatcher?.getPendingAttrs(targetBlockId)?.["custom-supertags"] || "";
+        if (!rawCustomTags) {
+            const attrsRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
+            const attrs = attrsRes?.data || attrsRes || {};
+            rawCustomTags = attrs["custom-supertags"] || "";
+        }
         const currentSupertags = parseSupertags(rawCustomTags);
 
         // 2. 追加新 Supertag（忽略大小写去重）
@@ -96,40 +100,14 @@ export async function triggerAddSupertag(
             // B. 全局 Supertag 内存缓存同步
             globalSupertagsCache.set(targetBlockId, currentSupertags);
 
-            // C. 写入思源后端自定义属性 custom-supertags (若内核缓存未就绪则预热后再写)
-            try {
-                await post("/api/attr/setBlockAttrs", {
-                    id: targetBlockId,
-                    attrs: {
-                        "custom-supertags": newRawCustomTags
-                    }
-                });
-            } catch (setErr: any) {
-                if (String(setErr?.message || setErr).includes("tree not found")) {
-                    // 内核缓存冷启动探针：先拉取一次块信息预热索引，再执行重试
-                    try {
-                        await post("/api/block/getBlockInfo", { id: targetBlockId });
-                        await post("/api/attr/setBlockAttrs", {
-                            id: targetBlockId,
-                            attrs: { "custom-supertags": newRawCustomTags }
-                        });
-                    } catch (_) {
-                        throw setErr;
-                    }
-                } else {
-                    throw setErr;
+            // C. 写入思源后端自定义属性 custom-supertags（合并双节点入同一事务，避免重复写盘）
+            await withTransactionBatcher(context, async (batcher) => {
+                batcher.addSetAttrs(targetBlockId, { "custom-supertags": newRawCustomTags });
+                if (siblingId && siblingId !== targetBlockId) {
+                    globalSupertagsCache.set(siblingId, currentSupertags);
+                    batcher.addSetAttrs(siblingId, { "custom-supertags": newRawCustomTags });
                 }
-            }
-
-            if (siblingId && siblingId !== targetBlockId) {
-                globalSupertagsCache.set(siblingId, currentSupertags);
-                try {
-                    await post("/api/attr/setBlockAttrs", {
-                        id: siblingId,
-                        attrs: { "custom-supertags": newRawCustomTags }
-                    });
-                } catch (_) {}
-            }
+            });
 
             // D. 内存虚拟投影联动：若相关 Supertag 已建立虚拟投影，通知前端即时重绘
             try {
@@ -138,12 +116,13 @@ export async function triggerAddSupertag(
                 if (boundAvId) {
                     supertagAVProjector.notifyFrontendToRerender(boundAvId, targetBlockId);
                 }
-            } catch (_) {}
+            } catch (_) { }
 
-            // E. 广播触发 tag_created 自动化条件钩子
+            // E. 广播触发 tag_created 自动化条件钩子（透传外层 txBatcher，实现嵌套级联零冲突）
             await triggerConditionalCommands(targetBlockId, cleanTag, "tag_created", {
                 targetBlockId,
-                hostBlockId: targetBlockId
+                hostBlockId: targetBlockId,
+                txBatcher: context?.txBatcher
             });
         }
 

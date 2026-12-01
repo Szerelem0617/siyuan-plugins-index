@@ -395,6 +395,9 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
         try {
             blockAttrs = await getBlockAttrs(blockId) || {};
         } catch (_) {}
+        if (context.txBatcher) {
+            blockAttrs = { ...blockAttrs, ...context.txBatcher.getPendingAttrs(blockId) };
+        }
     }
 
     // 🌟 核心智能变量解析：扫描模板中所有 {{xxx}}，通过 resolveVarExpression 进行多态优先级决议

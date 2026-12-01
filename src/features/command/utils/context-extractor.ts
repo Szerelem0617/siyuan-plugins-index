@@ -55,6 +55,11 @@ export function findActiveBlock(protyle: any): HTMLElement | null {
     if (!range) return null;
 
     let node: Node | null = range.startContainer;
+    const titleEl = (node instanceof Element ? node : node.parentElement)?.closest?.(".protyle-title") as HTMLElement | null;
+    if (titleEl && titleEl.getAttribute("data-node-id")) {
+        return titleEl;
+    }
+
     while (node && node !== protyle.wysiwyg?.element) {
         if (node.nodeType === 1) {
             const el = node as HTMLElement;

@@ -1,5 +1,5 @@
 import { Plugin } from "siyuan";
-import { post } from "../../../shared/api-client/request";
+import { TransactionBatcher } from "../../command/dispatcher/tx-batcher";
 import { supertagMonitor } from "../core/supertag-listener";
 import { getSupertagRegistry, SUPERTAG_REGISTRY, globalSupertagsCache } from "../../command/registration";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
@@ -477,14 +477,12 @@ async function applySupertag(tag: string) {
     const protyle = activeProtyle || (window as any).activeProtyleInstance;
     let blockEl = protyle ? findActiveBlock(protyle) : null;
 
-    let oldHTML = "";
     if (blockEl) {
         // 🌟 列表项层级提权：如果当前所在块是 NodeListItem 内部的段落，自动提权将 Supertag 绑定给宿主 NodeListItem
         const parentLi = blockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
         if (parentLi && parentLi !== blockEl) {
             blockEl = parentLi;
         }
-        oldHTML = blockEl.outerHTML;
     }
 
     const sel = window.getSelection();
@@ -505,19 +503,25 @@ async function applySupertag(tag: string) {
     blockEl.setAttribute("custom-supertags", updatedCustomJSON);
     globalSupertagsCache.set(blockId, updatedCustom);
 
-    // 触发局部 input 事件通知 Protyle 文本已修改，不触发整块重建
-    const editEl = blockEl.querySelector('[contenteditable="true"]') || blockEl;
-    editEl.dispatchEvent(new Event("input", { bubbles: true }));
-
+    // 取消派发会唤醒 Protyle 异步防抖定时的 input 事件，改用单次原子事务直接落盘正文 + 属性
     try {
-        await post("/api/attr/setBlockAttrs", {
-            id: blockId,
-            attrs: {
-                "custom-supertags": updatedCustomJSON
-            }
+        const batcher = new TransactionBatcher();
+        const isContentBlock = !blockEl.classList.contains("protyle-title") && Boolean(blockEl.closest(".protyle-wysiwyg"));
+        if (isContentBlock) {
+            const cleanClone = blockEl.cloneNode(true) as HTMLElement;
+            cleanClone.querySelectorAll(".index-block-meta-container").forEach(el => el.remove());
+            batcher.addOperation({
+                action: "update",
+                id: blockId,
+                data: cleanClone.outerHTML
+            }, blockId);
+        }
+        batcher.addSetAttrs(blockId, {
+            "custom-supertags": updatedCustomJSON
         });
+        await batcher.flush();
     } catch (e) {
-        console.error("[SupertagPalette] setBlockAttrs failed:", e);
+        console.error("[SupertagPalette] transaction failed:", e);
     }
 
     await supertagMonitor.processNewTag(blockId, tag);

@@ -81,17 +81,13 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultProjectConditional = `// 名称: #project 级联任务标记与里程碑锚点
+const defaultProjectConditional = `// 名称: #project 级联任务标记
 // 事件: tag_created, block_created
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "status: Active" });
-        await dispatch("index.insertContentBelow", {
-            data: "### 🚩 项目里程碑\\n- ",
-            id: "{{block_id}}"
-        });
-        await dispatch("index.showToast", { message: "📁 项目已激活：里程碑锚点已就绪，大纲内新建列表项将自动转为 #task" });
+        await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]
@@ -109,13 +105,13 @@ async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "date: {{date}}" });
         const step1 = await dispatch("index.insertContentBelow", {
-            data: "## 🎯 会议目标\\n- \\n\\n## 💬 讨论要点\\n- \\n\\n## ✅ 决策与行动项",
+            data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项",
             id: "{{block_id}}"
         });
-        const outlineId = step1?.id || state.vars?.createdblock;
-        if (outlineId) {
+        const outlineEndId = step1?.outputs?.lastCreatedBlock || step1?.id || state.vars?.createdblock;
+        if (outlineEndId) {
             const step2 = await dispatch("index.insertContentBelow", {
-                id: outlineId,
+                id: outlineEndId,
                 data: "- 跟进本次会议行动项"
             });
             const actionId = step2?.id || state.vars?.createdblock;
@@ -134,7 +130,7 @@ async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.setBlockAttribute", { attrs: "status: 在看\\ncaptured: {{date}}" });
         await dispatch("index.insertContentBelow", {
-            data: "📌 **核心摘要**\\n- \\n\\n💬 **精彩摘录 / 时间戳**\\n- \\n\\n💡 **启发与思考**\\n- ",
+            data: "📌 **核心摘要**\\n- \\u200B\\n\\n💬 **精彩摘录 / 时间戳**\\n- \\u200B\\n\\n💡 **启发与思考**\\n- \\u200B",
             id: "{{block_id}}"
         });
         await dispatch("index.showToast", { message: "📚 已收录至外部资料库" });
@@ -176,9 +172,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20260821113000-project",
             supertag: "project",
             manual: JSON.stringify([
-                { id: "index.insertContentBelow", buttonLabel: "🚩 记录新里程碑", params: { id: "{{var.createdblock}}", data: "- " }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.addSupertag", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+                { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
+                { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
             schema: JSON.stringify([

@@ -5,6 +5,7 @@
  */
 
 import type { ExecutionMode } from "../utils/constraint-checker";
+import type { TransactionBatcher } from "./tx-batcher";
 export type { ExecutionMode };
 
 /** 空间物理几何尺寸与中心坐标 */
@@ -57,6 +58,8 @@ export interface CommandContext {
     actualCommandId?: string;
     /** 当前解析的目标属性名（用于状态轮转等上下文） */
     _currentAttrName?: string;
+    /** 事务批处理器（存在时，写命令自动收集进单次 /api/transactions） */
+    txBatcher?: TransactionBatcher;
     
     [key: string]: unknown;
 }

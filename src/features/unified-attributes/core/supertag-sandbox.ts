@@ -6,8 +6,14 @@
 
 import { showMessage } from "siyuan";
 import { dispatchCommand, getBlockId, updateContextVar, type CommandContext } from "../../command/command-dispatcher";
+import { TransactionBatcher } from "../../command/dispatcher/tx-batcher";
 
 export async function executeTsScript(scriptText: string, context: CommandContext, eventName?: string): Promise<boolean> {
+    const ownedBatcher = context.txBatcher ? null : new TransactionBatcher({ suppressEcho: true });
+    if (ownedBatcher) {
+        context.txBatcher = ownedBatcher;
+    }
+
     try {
         const delay = (ms: number | string) => {
             let numMs = typeof ms === "number" ? ms : 0;
@@ -20,6 +26,10 @@ export async function executeTsScript(scriptText: string, context: CommandContex
         };
 
         const dispatch = async (commandId: string, params?: any) => {
+            // Auto-Flush Barrier：执行视觉特效/跳转等 UI 命令前先落盘挂起事务
+            if ((commandId === "index.visualEffect" || commandId === "index.openTarget") && context.txBatcher?.hasPending()) {
+                await context.txBatcher.flush();
+            }
             // TS 脚本参数 = #1 Pipeline 人为规划（最高优先级）
             const res = await dispatchCommand(commandId, null, context, { manual: params || {} });
 
@@ -80,10 +90,17 @@ export async function executeTsScript(scriptText: string, context: CommandContex
         };
 
         await fn(env);
+        if (ownedBatcher) {
+            await ownedBatcher.flush();
+        }
         return true;
     } catch (err) {
         console.error(`[Supertag-TS] Error executing dynamic TS/JS script:`, err);
         showMessage(`❌ TS 动态脚本执行报错: ${err}`, 5000, "error");
         return false;
+    } finally {
+        if (ownedBatcher) {
+            delete context.txBatcher;
+        }
     }
 }
