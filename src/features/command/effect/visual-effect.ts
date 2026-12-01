@@ -12,9 +12,10 @@
  */
 
 import type { CommandContext } from "../dispatcher";
+import { resolveTargetId, resolveTargetElement } from "../utils/command-helpers";
 
 export async function triggerVisualEffect(
-    params: { type?: string },
+    params: { id?: string; targetId?: string; type?: string },
     context: CommandContext
 ) {
     const effectType = String(params?.type || "fireworks").toLowerCase().trim();
@@ -23,15 +24,34 @@ export async function triggerVisualEffect(
         return { success: true, method: "skipped", detail: `Visual effect [${effectType}] skipped while window hidden.` };
     }
 
-    // 1. 直接读取调度器预计算的标准空间几何对象 (0 样板代码)
-    const geo = context.geometry || {
-        x: Math.round(window.innerWidth / 2 - 80),
-        y: Math.round(window.innerHeight / 2 - 20),
-        width: 160,
-        height: 40,
-        centerX: Math.round(window.innerWidth / 2),
-        centerY: Math.round(window.innerHeight / 2)
-    };
+    // 1. 优先实时解析活跃编辑器中的目标块坐标，避免多页签/离屏元素导致的 0x0 或屏幕中央错位
+    let geo = context.geometry;
+    const targetId = resolveTargetId(params as Record<string, unknown>, context);
+    const liveEl = targetId ? resolveTargetElement(targetId, context) : null;
+    if (liveEl && liveEl !== document.body && typeof liveEl.getBoundingClientRect === "function") {
+        const rect = liveEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+            geo = {
+                x: Math.round(rect.left),
+                y: Math.round(rect.top),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+                centerX: Math.round(rect.left + rect.width / 2),
+                centerY: Math.round(rect.top + rect.height / 2)
+            };
+        }
+    }
+
+    if (!geo) {
+        geo = {
+            x: Math.round(window.innerWidth / 2 - 80),
+            y: Math.round(window.innerHeight / 2 - 20),
+            width: 160,
+            height: 40,
+            centerX: Math.round(window.innerWidth / 2),
+            centerY: Math.round(window.innerHeight / 2)
+        };
+    }
 
     const startX = geo.centerX;
     const startY = geo.centerY;

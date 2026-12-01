@@ -75,16 +75,22 @@ export function resolveTargetElement(
 ): HTMLElement | null {
     if (!targetId || typeof document === "undefined") return null;
 
-    // 1. 上下文命中（当前触发块即为目标块，排除 document.body）
-    if (context?.blockEl && context.blockEl !== document.body && context.blockEl.getAttribute("data-node-id") === targetId) {
+    // 1. 上下文命中（当前触发块即为目标块，且必须是已挂载到真实编辑区的 DOM 节点，排除 document.body / 离屏占位 div / 面包屑）
+    if (
+        context?.blockEl &&
+        context.blockEl !== document.body &&
+        context.blockEl.isConnected &&
+        context.blockEl.getAttribute("data-node-id") === targetId &&
+        (context.blockEl.closest(".protyle-wysiwyg") || context.blockEl.classList.contains("protyle-title"))
+    ) {
         return context.blockEl;
     }
 
-    // 2. 当前活动 Protyle 编辑器内检索
+    // 2. 当前活动 Protyle 编辑器内检索（严格限定在 .protyle-wysiwyg 正文区与 .protyle-title，避开同样带 data-node-id 的面包屑 .protyle-breadcrumb）
     const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
     if (activeProtyle?.element) {
-        const found = activeProtyle.element.querySelector(`[data-node-id="${targetId}"]`) as HTMLElement | null;
-        if (found) return found;
+        const foundInWysiwyg = activeProtyle.element.querySelector(`.protyle-wysiwyg [data-node-id="${targetId}"]`) as HTMLElement | null;
+        if (foundInWysiwyg) return foundInWysiwyg;
 
         // 若是文档根节点，匹配标题元素
         const titleEl = activeProtyle.element.querySelector(".protyle-title") as HTMLElement | null;
@@ -93,8 +99,11 @@ export function resolveTargetElement(
         }
     }
 
-    // 3. 全局 document 检索
-    return document.querySelector(`[data-node-id="${targetId}"]`) as HTMLElement | null;
+    // 3. 全局可见编辑区检索（严禁命中左侧文档树、大纲或隐藏页签中的同名 data-node-id）
+    return (
+        document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${targetId}"]`) ||
+        document.querySelector(`.protyle:not(.fn__none) .protyle-title[data-node-id="${targetId}"]`)
+    ) as HTMLElement | null;
 }
 
 /**

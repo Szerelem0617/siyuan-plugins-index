@@ -7,6 +7,7 @@
 import { post } from "../../../../shared/api-client/request";
 import { COMMAND_BINDINGS } from "../../../command/registration";
 import { dispatchCommand, type CommandContext } from "../../../command/command-dispatcher";
+import { resolveTargetElement } from "../../../command/utils/command-helpers";
 import { executeTsScript } from "../supertag-sandbox";
 import { parseConditionalString } from "./parser";
 import { querySupertagRuleScript } from "./rule-query";
@@ -26,8 +27,8 @@ export async function triggerConditionalCommands(
         const targetId = extraContext?.targetBlockId || blockId;
 
         const doc = document;
-        const targetEl = doc.querySelector(`[data-node-id="${targetId}"]`) as HTMLElement || null;
-        const hostEl = doc.querySelector(`[data-node-id="${hostId}"]`) as HTMLElement || null;
+        const targetEl = resolveTargetElement(targetId);
+        const hostEl = hostId !== targetId ? resolveTargetElement(hostId) : targetEl;
         const blockEl = targetEl || hostEl || doc.createElement("div");
         if (blockEl && !blockEl.getAttribute("data-node-id")) {
             blockEl.setAttribute("data-node-id", targetId);
