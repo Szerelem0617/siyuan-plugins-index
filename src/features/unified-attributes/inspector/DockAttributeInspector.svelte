@@ -218,6 +218,11 @@
                     onReload={reloadData}
                 />
             {/if}
+        {:else}
+            <div class="empty-state">
+                <span style="font-size: 20px; opacity: 0.5;">⚠️</span>
+                <span>属性加载失败，请点击右上角刷新重试</span>
+            </div>
         {/if}
     </div>
 

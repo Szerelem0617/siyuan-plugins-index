@@ -9,7 +9,9 @@
  *    - 所属原生 AV 数据库属性 (支持 <dbName>.<colName> 解析与双向回写)
  */
 
+import { post } from "../../../shared/api-client/request";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
+import { supertagBinder } from "../core/supertag-binder";
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { getColIDMap } from "../../../shared/utils/av-utils";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
@@ -233,6 +235,7 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
         } catch (_) {}
     }
 
+    const rawCustomFields: RawCustomField[] = [];
     for (const [k, v] of Object.entries(rawAttrs)) {
         if (
             processedKeys.has(k) || 
