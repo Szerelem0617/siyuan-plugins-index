@@ -163,7 +163,12 @@ export async function dispatchScopeEvents(
 
     try {
         const targetInfo = predefinedTargetInfo || await resolveTargetBlockInfo(targetBlockId);
-        if (!targetInfo) return;
+        if (!targetInfo) {
+            if (eventName === "block_created") {
+                console.log("[Supertag-Scope] block_created resolveTargetBlockInfo returned null:", targetBlockId);
+            }
+            return;
+        }
 
         const matchesFilter = (filter?: string): boolean => {
             if (!filter || filter === "all") return true;
@@ -293,6 +298,19 @@ export async function dispatchScopeEvents(
         }
 
         // 2. 对每个宿主拥有的 Supertag 规则进行作用域与过滤器核验
+        if (eventName === "block_created") {
+            console.log("[Supertag-Scope] block_created target & hosts:", {
+                targetId: targetInfo.id,
+                actualTargetId: targetInfo.actualTargetId,
+                type: targetInfo.type,
+                isList: targetInfo.isList,
+                isDoc: targetInfo.isDoc,
+                rootId: targetInfo.root_id,
+                parentId: targetInfo.parent_id,
+                hasDom: Boolean(targetInfo.domEl),
+                hosts: hostCandidates.map(h => ({ id: h.id, tags: h.tags, isHeading: h.isHeading }))
+            });
+        }
         const triggeredKeys = new Set<string>();
 
         for (const host of hostCandidates) {
@@ -318,32 +336,32 @@ export async function dispatchScopeEvents(
                         || (targetInfo.isDoc && targetInfo.parent_id === host.id)
                         || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
 
-                    const isSubtree = (scope === "subtree");
+                    const isDescendants = (scope === "descendants");
 
                     if (hostIsDoc) {
-                        if (!isSubtree) {
+                        if (!isDescendants) {
                             // 弱档 (children: 直接子级): 仅直属一级子文档 (正文敲字绝不触发)
                             scopeMatched = Boolean(targetInfo.isDoc) && (targetInfo.parent_id === host.id);
                         } else {
-                            // 强档 (subtree: 内部全域): 仅本页正文内部的新增内容 (新建子文档绝不触发，彻底消除 Side Effect)
+                            // 强档 (descendants: 后代): 本页正文内部的新增后代内容 (新建子文档绝不触发，彻底消除 Side Effect)
                             scopeMatched = !targetInfo.isDoc && (targetInfo.root_id === host.id);
                         }
                     } else if (host.isHeading) {
                         // 🌟 宿主是标题块 (Heading Host)
-                        if (!isSubtree) {
+                        if (!isDescendants) {
                             // 弱档 (children: 直接一级从属): 仅该标题的直接一级从属 (如直属 H2 或 H1 下的直属正文，下级标题内部不触发)
                             scopeMatched = !targetInfo.isDoc && Boolean(host.isDirectHeadingChild);
                         } else {
-                            // 强档 (subtree: 语义大纲全域): 命中该标题大纲作用域内的所有子孙块
+                            // 强档 (descendants: 后代): 命中该标题大纲作用域内的所有子孙后代块
                             scopeMatched = !targetInfo.isDoc;
                         }
                     } else {
                         // 宿主是普通块
-                        if (!isSubtree) {
+                        if (!isDescendants) {
                             // 弱档 (children: 直接子级): 仅该块的直接一级子块
                             scopeMatched = !targetInfo.isDoc && (targetInfo.parent_id === host.id);
                         } else {
-                            // 强档 (subtree: 内部全域): 仅该块内部嵌套的所有子孙块 (严禁越出该块)
+                            // 强档 (descendants: 后代): 仅该块内部嵌套的所有子孙后代块 (严禁越出该块)
                             const isInsideHost = targetInfo.domEl 
                                 ? Boolean(targetInfo.domEl.closest(`[data-node-id="${host.id}"]`)) && targetInfo.id !== host.id
                                 : (targetInfo.parent_id === host.id);
@@ -372,6 +390,18 @@ export async function dispatchScopeEvents(
                         tags: targetInfo.tags,
                         type: targetInfo.type,
                         subType: targetInfo.subType
+                    });
+                }
+
+                if (eventName === "block_created") {
+                    console.log("[Supertag-Scope] block_created rule check:", {
+                        hostId: host.id,
+                        cleanTag,
+                        scope,
+                        filter,
+                        filterMatched,
+                        scopeMatched,
+                        conditionMatched
                     });
                 }
 

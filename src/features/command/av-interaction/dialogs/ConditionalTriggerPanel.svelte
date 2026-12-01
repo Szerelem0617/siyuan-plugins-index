@@ -27,7 +27,7 @@
 
     const CREATED_SCOPE_OPTIONS = [
         { id: "children", label: "直接子级 (弱)", desc: "仅同维度直接下属：标题的一级子内容/直属子标题 ｜ 容器块的一级直接子块 ｜ 页面的一级直接子文档" },
-        { id: "subtree", label: "内部全域 (强)", desc: "仅层级内部从属：标题大纲下的全部子内容与嵌套标题 ｜ 容器块的全部嵌套从属块 ｜ 页面的本页正文全部内容" }
+        { id: "descendants", label: "后代 (强)", desc: "包含所有层级后代：标题大纲下的全部子内容与嵌套标题 ｜ 容器块的全部嵌套后代块 ｜ 页面的本页正文全部内容" }
     ];
 
     const FILTER_OPTIONS = [
@@ -60,7 +60,7 @@
             eventConfigsMap = { ...parsed.eventConfigsMap };
             for (const [k, v] of Object.entries(eventConfigsMap)) {
                 if (v.scope === "inner_blocks") v.scope = "children";
-                if (v.scope === "full_scope" || v.scope === "current_doc") v.scope = "subtree";
+                if (v.scope === "subtree" || v.scope === "full_scope" || v.scope === "current_doc") v.scope = "descendants";
                 if (k === "block_created" && (!v.scope || v.scope === "self")) v.scope = "children";
             }
         }
@@ -78,7 +78,7 @@
         const cfg = eventConfigsMap[evId];
         if (!cfg) return false;
         const scopeCustom = evId === "block_created" 
-            ? (cfg.scope === "subtree")
+            ? (cfg.scope === "descendants")
             : (cfg.scope !== undefined && cfg.scope !== "self");
         return scopeCustom || 
                (cfg.filter !== undefined && cfg.filter !== "all") ||
@@ -308,7 +308,7 @@
 
             <!-- 1. 作用域 Scope 选择 -->
             {#if activeEventTab === "block_created"}
-                {@const curCreatedScope = (rawScope === "subtree" || rawScope === "full_scope" || rawScope === "current_doc") ? "subtree" : "children"}
+                {@const curCreatedScope = (rawScope === "descendants" || rawScope === "subtree" || rawScope === "full_scope" || rawScope === "current_doc") ? "descendants" : "children"}
                 <div style="display: flex; flex-direction: column; gap: 4px;">
                     <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);">
                         1. 监听作用域 (Scope):
@@ -319,7 +319,7 @@
                             <button
                                 type="button"
                                 class="b3-button {isSelected ? 'b3-button--primary' : 'b3-button--outline'}"
-                                style="font-size: 11px; padding: 3px 10px; height: 26px; {isSelected && opt.id === 'subtree' ? 'background: var(--indexos-detached-gold, #D9A74A) !important; border-color: var(--indexos-detached-gold, #D9A74A) !important; color: #fff !important;' : ''}"
+                                style="font-size: 11px; padding: 3px 10px; height: 26px; {isSelected && opt.id === 'descendants' ? 'background: var(--indexos-detached-gold, #D9A74A) !important; border-color: var(--indexos-detached-gold, #D9A74A) !important; color: #fff !important;' : ''}"
                                 title={opt.desc}
                                 on:click={() => setScope(activeEventTab, opt.id)}
                             >

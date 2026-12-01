@@ -207,6 +207,11 @@ export class SupertagRenderer {
         const tags = parseSupertags(rawTags);
         const cleanTagList = tags.map(t => t.replace(/^#/, "").trim().toLowerCase());
 
+        // 🌟 列表项规范化：若当前是 NodeListItem 内部的直属段落且父级 NodeListItem 挂载了标签/任务，统一以父级 NodeListItem 作为交互操作目标 ID
+        const canonicalBlockId = (parentLi && parentLi !== blockEl && (parentLi.getAttribute("custom-supertags") || parentLi.getAttribute("custom-task")))
+            ? (parentLi.getAttribute("data-node-id") || blockId)
+            : blockId;
+
         // 🌟 核心状态机自愈：拥有 task 超级标签时，若尚未被显式赋值，默认就绪为 pending
         if (cleanTagList.includes("task") && !taskStatus) {
             taskStatus = "pending";
@@ -254,18 +259,18 @@ export class SupertagRenderer {
         }
 
         if (isTask && taskStatus) {
-            const checkboxPill = this.createCheckboxPill(blockId, taskStatus, editorEl);
+            const checkboxPill = this.createCheckboxPill(canonicalBlockId, taskStatus, editorEl);
             container.appendChild(checkboxPill);
         }
 
         tags.forEach(tag => {
             const pill = this.createTagPill(tag, async () => {
-                await this.removeTagFromBlock(blockId, tag, "block", editorEl);
+                await this.removeTagFromBlock(canonicalBlockId, tag, "block", editorEl);
             }, true);
             container.appendChild(pill);
 
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
-            this.renderVirtualButtonsForTag(blockId, tag, blockEl, editorEl, container);
+            this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
     }
 
@@ -405,11 +410,28 @@ export class SupertagRenderer {
             try {
                 // Update DOM immediately for instant UI feedback with safe null-checks
                 const titleNode = editorEl?.querySelector?.(".protyle-title");
+                let pairedBlockId: string | null = null;
+
                 if (titleNode && titleNode.getAttribute("data-node-id") === blockId) {
                     titleNode.setAttribute("custom-task", newStatus);
                 } else {
-                    const node = editorEl?.querySelector?.(`[data-node-id="${blockId}"]`) || document.querySelector(`[data-node-id="${blockId}"]`);
-                    if (node) node.setAttribute("custom-task", newStatus);
+                    const node = (editorEl?.querySelector?.(`[data-node-id="${blockId}"]`) || document.querySelector(`[data-node-id="${blockId}"]`)) as HTMLElement | null;
+                    if (node) {
+                        node.setAttribute("custom-task", newStatus);
+                        // 列表项与直属段落双向同步 custom-task，防止 MutationObserver 用旧属性回写覆盖
+                        const childPara = node.getAttribute("data-type") === "NodeListItem"
+                            ? (node.querySelector(':scope > .p[data-node-id], .p[data-node-id]') as HTMLElement | null)
+                            : null;
+                        if (childPara && (childPara.hasAttribute("custom-task") || childPara.hasAttribute("custom-supertags"))) {
+                            childPara.setAttribute("custom-task", newStatus);
+                            pairedBlockId = childPara.getAttribute("data-node-id");
+                        }
+                        const parentLi = node.closest('[data-type="NodeListItem"]') as HTMLElement | null;
+                        if (parentLi && parentLi !== node) {
+                            parentLi.setAttribute("custom-task", newStatus);
+                            pairedBlockId = parentLi.getAttribute("data-node-id");
+                        }
+                    }
                 }
 
                 // Update backend attribute
@@ -419,6 +441,14 @@ export class SupertagRenderer {
                         "custom-task": newStatus
                     }
                 });
+                if (pairedBlockId && pairedBlockId !== blockId) {
+                    await post("/api/attr/setBlockAttrs", {
+                        id: pairedBlockId,
+                        attrs: {
+                            "custom-task": newStatus
+                        }
+                    });
+                }
 
                 // Trigger task completed event if transitioned to completed
                 if (newStatus === "completed") {

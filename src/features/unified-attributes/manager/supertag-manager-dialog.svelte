@@ -5,7 +5,7 @@
     import { supertagBinder } from "../core/supertag-binder";
     import { supertagAVProjector } from "../projection/supertag-av-projector";
     import { getSqliteEngine } from "../../sqlite/sqlite-manager";
-    import { showMessage, openTab } from "siyuan";
+    import { showMessage, openTab, confirm } from "siyuan";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
     import { post } from "../../../shared/api-client/request";
     import { openSupertagUnifiedConfigByTag, openPresetSupertagImportDialog } from "../../command/av-interaction/type-db-handler";
@@ -201,6 +201,37 @@
             console.error("Failed to create supertag:", e);
             showMessage(`创建超级标签失败: ${e.message || e}`, 5000, "error");
         }
+    }
+
+    function handleDeleteSupertag(group: UnifiedSupertagDefinition) {
+        if (group.isBuiltin) return;
+        confirm(
+            "确认删除超级标签",
+            `确定要删除 #${group.typeName} 吗？删除后将从超级标签配置与自动规则中移除（不会删除笔记中的文本与已有数据库块）。`,
+            async () => {
+                try {
+                    const clean = group.typeName.toLowerCase().trim();
+                    const { initSystemTables, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+                    await initSystemTables();
+                    const { db } = await getSqliteEngine();
+                    db.run(`DELETE FROM "supertag-db" WHERE lower("主键") = ?;`, [clean]);
+
+                    await supertagBinder.setPref(clean, "");
+                    if (group.selectedAvId && supertagAVProjector.isVirtualProjection(group.selectedAvId)) {
+                        await supertagAVProjector.unbindTagFromAV(group.selectedAvId);
+                    }
+
+                    await saveMetaToStorage();
+                    const { refreshSupertagRegistry } = await import("../../command/utils/sync-service");
+                    await refreshSupertagRegistry();
+                    await loadData();
+                    showMessage(`✓ 已删除超级标签 #${group.typeName}`);
+                } catch (e: any) {
+                    console.error("Failed to delete supertag:", e);
+                    showMessage(`删除失败: ${e.message || e}`, 4000, "error");
+                }
+            }
+        );
     }
 
     function handleOpenPresetImport() {
@@ -403,7 +434,7 @@
                         </div>
                         <div
                             class="b3-list-item__text fn__flex"
-                            style="font-weight: bold; opacity: 0.8; flex: 1.0; justify-content: flex-end; align-items: center; gap: 6px;"
+                            style="font-weight: bold; opacity: 0.8; flex: 0 0 80px; justify-content: center; align-items: center;"
                         >
                             <button
                                 class="indexos-btn-bordered"
@@ -437,23 +468,16 @@
                                 >
                                     #{group.typeName}
                                 </span>
-                                
-                                {#if group.isBuiltin}
-                                    <span
-                                        class="indexos-tag-badge indexos-tag-badge--builtin"
-                                        style="flex-shrink: 0; color: var(--indexos-text-muted) !important;"
-                                        title="系统内置 Supertag 原型"
+
+                                {#if !group.isBuiltin}
+                                    <button
+                                        type="button"
+                                        class="tag-delete-btn"
+                                        title="删除非内置超级标签"
+                                        on:click|stopPropagation={() => handleDeleteSupertag(group)}
                                     >
-                                        <span class="badge-dot" style="background-color: var(--indexos-index-blue) !important;"></span>内置
-                                    </span>
-                                {:else if !group.hasDataSchema && !group.hasBehavior}
-                                    <span
-                                        class="indexos-tag-badge"
-                                        style="flex-shrink: 0; font-size: 10px; opacity: 0.7; background: var(--indexos-bg-container); border: 1px dashed var(--indexos-border-light);"
-                                        title="纯属性状态（打标时将只挂载 custom-* 属性）"
-                                    >
-                                        纯属性
-                                    </span>
+                                        ✕
+                                    </button>
                                 {/if}
                             </div>
 
@@ -556,10 +580,10 @@
                                 </button>
                             </div>
 
-                            <!-- 4. Switch Column (1.0 flex) -->
+                            <!-- 4. Switch Column (fixed 80px centered) -->
                             <div
-                                class="b3-list-item__text fn__flex"
-                                style="flex: 1.0; justify-content: flex-end; align-items: center;"
+                                class="fn__flex"
+                                style="flex: 0 0 80px; justify-content: center; align-items: center;"
                             >
                                 <input
                                     class="b3-switch"
@@ -644,5 +668,27 @@
         background: var(--indexos-bg-base);
         display: flex;
         justify-content: flex-end;
+    }
+    .tag-delete-btn {
+        appearance: none;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--indexos-text-muted);
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        opacity: 0.65;
+        transition: all 0.15s ease;
+    }
+    .tag-delete-btn:hover {
+        opacity: 1;
+        color: var(--indexos-status-error, #DC2626);
+        background: rgba(220, 38, 38, 0.1);
+        border-color: rgba(220, 38, 38, 0.25);
     }
 </style>

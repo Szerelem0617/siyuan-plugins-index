@@ -88,6 +88,20 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                             }
                         } else if (!isFoldTx && op.action === "insert" && op.id && typeof op.id === "string" && !op.avID) {
                             createdBlockIds.push(op.id);
+                        } else if (!isFoldTx && op.action === "update" && typeof op.data === "string" && !op.avID && op.data.includes('data-type="NodeList"')) {
+                            // 仅当段落/块被转化或粘贴为 NodeList 容器时才视为新建列表，避免普通在列表内打字的 update 误触发
+                            const liMatches = op.data.matchAll(/data-type="NodeListItem"[^>]*data-node-id="([^"]+)"|data-node-id="([^"]+)"[^>]*data-type="NodeListItem"/g);
+                            let matchedAny = false;
+                            for (const m of liMatches) {
+                                const liId = m[1] || m[2];
+                                if (liId) {
+                                    createdBlockIds.push(liId);
+                                    matchedAny = true;
+                                }
+                            }
+                            if (!matchedAny && op.id && typeof op.id === "string") {
+                                createdBlockIds.push(op.id);
+                            }
                         }
                     }
                 }
@@ -113,10 +127,14 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                             }
                         }
                         if (createdBlockIds.length > 0) {
+                            console.log("[FetchInterceptor] block_created candidates:", createdBlockIds);
                             void (async () => {
                                 try {
                                     const { SUPERTAG_REGISTRY } = await import("../../command/registration");
-                                    if (SUPERTAG_REGISTRY.length === 0) return;
+                                    if (SUPERTAG_REGISTRY.length === 0) {
+                                        console.log("[FetchInterceptor] SUPERTAG_REGISTRY is empty, skipping block_created");
+                                        return;
+                                    }
                                     const { dispatchScopeEvents } = await import("../core/supertag-trigger");
                                     for (const blockId of createdBlockIds) {
                                         await dispatchScopeEvents(blockId, "block_created");

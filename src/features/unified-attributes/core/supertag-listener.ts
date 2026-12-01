@@ -100,7 +100,13 @@ export class SupertagMonitor {
     }
 
     private enqueueBlockEvent(blockId: string, payload: any, action?: string, opId?: string) {
-        this.eventQueue.set(blockId, { payload, action, opId, timestamp: Date.now() });
+        const existing = this.eventQueue.get(blockId);
+        const isExistingInsert = existing && (existing.action === "insert" || existing.action === "insertBlock" || existing.action === "append");
+        const isNewInsert = action === "insert" || action === "insertBlock" || action === "append";
+        // 防止 300ms 防抖窗口内后续的 update 覆盖掉刚发生的 insert 事件
+        const effectiveAction = (isExistingInsert && !isNewInsert) ? existing.action : action;
+
+        this.eventQueue.set(blockId, { payload, action: effectiveAction, opId, timestamp: Date.now() });
 
         if (this.queueTimer) {
             clearTimeout(this.queueTimer);

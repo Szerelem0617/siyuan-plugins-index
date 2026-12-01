@@ -11,7 +11,7 @@ export interface RuleCommand {
 }
 
 export interface EventScopeFilter {
-    scope?: "children" | "subtree" | "self";
+    scope?: "children" | "descendants" | "self";
     filter?: "all" | "todo" | "list" | "doc" | "heading" | "paragraph" | "av";
     condition?: string;
 }
@@ -21,7 +21,7 @@ export interface RuleScript {
     commands: RuleCommand[];
     /** Conditional 用：触发事件列表（空 = 不限） */
     events?: string[];
-    scope?: "children" | "subtree" | "self";
+    scope?: "children" | "descendants" | "self";
     filter?: "all" | "todo" | "list" | "doc" | "heading" | "paragraph" | "av";
     condition?: string;
 }
@@ -310,8 +310,8 @@ export function parseMultiEventRuleScript(text: string): MultiEventRuleScript | 
                 const metaMatch = c.value.match(/\[Scope:\s*([a-zA-Z_]+)(?:,\s*Filter:\s*([a-zA-Z_]+))?(?:,\s*Condition:\s*([^\]]+))?\]/i);
                 if (metaMatch) {
                     let rawScope = metaMatch[1] || "children";
-                    if (rawScope === "full_scope" || rawScope === "current_doc" || rawScope === "inner_blocks") {
-                        rawScope = "subtree";
+                    if (rawScope === "subtree" || rawScope === "full_scope" || rawScope === "current_doc" || rawScope === "inner_blocks") {
+                        rawScope = "descendants";
                     }
                     cfg = {
                         scope: rawScope as any,
@@ -337,8 +337,8 @@ export function parseMultiEventRuleScript(text: string): MultiEventRuleScript | 
             const metaMatch = c.value.match(/\[Scope:\s*([a-zA-Z_]+)(?:,\s*Filter:\s*([a-zA-Z_]+))?(?:,\s*Condition:\s*([^\]]+))?\]/i);
             if (metaMatch) {
                 let rawScope = metaMatch[1] || "children";
-                if (rawScope === "full_scope" || rawScope === "current_doc" || rawScope === "inner_blocks") {
-                    rawScope = "subtree";
+                if (rawScope === "subtree" || rawScope === "full_scope" || rawScope === "current_doc" || rawScope === "inner_blocks") {
+                    rawScope = "descendants";
                 }
                 eventConfigsMap[singleEvent] = {
                     scope: rawScope as any,
