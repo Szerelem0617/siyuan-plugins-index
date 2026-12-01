@@ -183,8 +183,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "project",
             manual: JSON.stringify([
                 { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+                { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
             schema: JSON.stringify([

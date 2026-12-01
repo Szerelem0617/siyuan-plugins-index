@@ -64,15 +64,7 @@ export class SupertagRenderer {
             timer = setTimeout(() => {
                 if (pendingBlocks.size > 0) {
                     pendingBlocks.forEach(block => {
-                        if (block.classList.contains("protyle-title")) {
-                            const docId = block.getAttribute("data-node-id");
-                            const editorEl = block.closest(".protyle") as HTMLElement | null;
-                            if (docId && editorEl) {
-                                void this.renderDocumentTags(docId, editorEl);
-                            }
-                        } else {
-                            this.renderSingleBlockElement(block);
-                        }
+                        this.renderSingleBlockElement(block);
                     });
                     pendingBlocks.clear();
                 } else {
@@ -124,7 +116,7 @@ export class SupertagRenderer {
      * 清理页面上所有 Supertag 相关的 DOM 元素
      */
     public static clearAllPills() {
-        document.querySelectorAll(".indexos-supertag-container, .indexos-supertag-pill, .indexos-supertag-wrapper").forEach(el => el.remove());
+        document.querySelectorAll(".indexos-supertag-container, .indexos-supertag-pill, .indexos-supertag-wrapper, .index-doc-supertags, .index-block-meta-container").forEach(el => el.remove());
     }
 
     /**
@@ -147,7 +139,7 @@ export class SupertagRenderer {
     }
 
     /**
-     * Query and render tags on the document level (just below the protyle-title).
+     * Sync document-level attributes onto .protyle-title and render tags at top-right via renderSingleBlockElement.
      */
     public static async renderDocumentTags(docId: string, editorEl: HTMLElement) {
         try {
@@ -156,74 +148,53 @@ export class SupertagRenderer {
                 : editorEl?.querySelector?.(".protyle-title")) as HTMLElement || document.querySelector(".protyle-title") as HTMLElement;
             if (!titleEl) return;
 
-            // Ensure targetDocId matches actual page document node ID
+            // 清理历史版本遗留的标题下方容器
+            titleEl.querySelector(".index-doc-supertags")?.remove();
+
             const pageDocId = titleEl.getAttribute("data-node-id");
             const targetDocId = pageDocId || docId;
             if (!targetDocId) return;
 
-            // Query page attributes
+            if (!pageDocId) {
+                titleEl.setAttribute("data-node-id", targetDocId);
+            }
+
             const attrsRes = await post("/api/attr/getBlockAttrs", { id: targetDocId });
             const attrs = attrsRes?.data || attrsRes || {};
-            const rawTags = attrs["custom-supertags"];
+            const rawTags = attrs["custom-supertags"] || "";
             const tags = parseSupertags(rawTags);
             globalSupertagsCache.set(targetDocId, tags);
 
-            const taskStatus = attrs["custom-task"] || attrs["custom-index-task"] || attrs["custom-task-status"];
-            const isTask = Boolean(taskStatus);
+            if (rawTags) titleEl.setAttribute("custom-supertags", rawTags);
+            else titleEl.removeAttribute("custom-supertags");
 
-            // Find or create document tags container
-            let container = titleEl.querySelector(".index-doc-supertags") as HTMLElement;
-            if (container) {
-                container.innerHTML = "";
-            } else {
-                container = document.createElement("div");
-                container.className = "index-doc-supertags";
-                container.setAttribute("contenteditable", "false");
-                container.style.cssText = "display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px; margin-top: 10px; border-bottom: 1px dashed var(--indexos-border-light); flex-shrink: 0; min-height: 24px; align-items: center;";
-                titleEl.appendChild(container);
-            }
+            const taskStatus = attrs["custom-task"] || attrs["custom-index-task"] || attrs["custom-task-status"] || "";
+            if (taskStatus) titleEl.setAttribute("custom-task", taskStatus);
+            else titleEl.removeAttribute("custom-task");
 
-            if (tags.length === 0 && !isTask) {
-                container.style.display = "none";
-                return;
-            }
-
-            container.style.display = "flex";
-
-            if (isTask) {
-                const checkboxPill = this.createCheckboxPill(targetDocId, taskStatus, editorEl);
-                container.appendChild(checkboxPill);
-            }
-
-            tags.forEach(tag => {
-                const pill = this.createTagPill(tag, async () => {
-                    await this.removeTagFromBlock(targetDocId, tag, "doc", editorEl);
-                }, false);
-                container.appendChild(pill);
-
-                // 挂载文档级 Supertag 的虚拟按钮
-                this.renderVirtualButtonsForTag(targetDocId, tag, titleEl, editorEl, container);
-            });
+            this.renderSingleBlockElement(titleEl);
         } catch (e) {
             console.error("[SupertagRenderer] Failed to render document tags:", e);
         }
     }
 
     /**
-     * Render tags on a single block DOM element.
+     * Render tags on a single block or document title DOM element (unified top-right .protyle-attr).
      */
     public static renderSingleBlockElement(blockEl: HTMLElement) {
         if (!blockEl || !blockEl.getAttribute) return;
-        
-        // 跳过页面标题节点（页面文档级别的标签与 Task 由 renderDocumentTags 统一在标题下方挂载，避免右上角重复渲染）
-        if (blockEl.classList.contains("protyle-title") || blockEl.closest(".protyle-title")) {
+
+        const isDocTitle = blockEl.classList.contains("protyle-title");
+        if (!isDocTitle && blockEl.closest(".protyle-title")) {
             return;
         }
 
         const blockId = blockEl.getAttribute("data-node-id");
         if (!blockId) return;
 
-        const editorEl = blockEl.closest(".protyle-wysiwyg") as HTMLElement || document.body;
+        const editorEl = (isDocTitle
+            ? (blockEl.closest(".protyle") as HTMLElement)
+            : (blockEl.closest(".protyle-wysiwyg") as HTMLElement)) || document.body;
         let rawTags = blockEl.getAttribute("custom-supertags") || "";
         let taskStatus = blockEl.getAttribute("custom-task") || blockEl.getAttribute("custom-index-task") || blockEl.getAttribute("custom-task-status") || "";
 
@@ -300,7 +271,7 @@ export class SupertagRenderer {
 
         tags.forEach(tag => {
             const pill = this.createTagPill(tag, async () => {
-                await this.removeTagFromBlock(canonicalBlockId, tag, "block", editorEl);
+                await this.removeTagFromBlock(canonicalBlockId, tag, isDocTitle ? "doc" : "block", editorEl);
             }, true);
             container.appendChild(pill);
 
@@ -402,7 +373,10 @@ export class SupertagRenderer {
      * Scan the DOM for blocks carrying `custom-supertags`, `custom-task` or `custom-index-task` and render inline pills.
      */
     public static renderBlockTags(editorEl: HTMLElement) {
-        const blocks = editorEl.querySelectorAll("[custom-supertags], [custom-task], [custom-index-task]");
+        const wysiwygEl = editorEl.classList?.contains("protyle-wysiwyg")
+            ? editorEl
+            : (editorEl.querySelector?.(".protyle-wysiwyg") as HTMLElement | null) || editorEl;
+        const blocks = wysiwygEl.querySelectorAll("[custom-supertags], [custom-task], [custom-index-task]");
         blocks.forEach((block: any) => {
             this.renderSingleBlockElement(block);
         });

@@ -51,13 +51,22 @@ export function getBlockId(context: CommandContext): string {
 export function findActiveBlock(protyle: any): HTMLElement | null {
     if (!protyle) return null;
     const selection = window.getSelection();
-    const range = protyle.toolbar?.range || (selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null);
+    // 优先使用实时选区，避免从正文块切到文档标题时被陈旧的 protyle.toolbar.range 误导到别的块
+    const liveRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    const range = (liveRange && protyle.element?.contains(liveRange.startContainer))
+        ? liveRange
+        : (protyle.toolbar?.range || liveRange);
     if (!range) return null;
 
     let node: Node | null = range.startContainer;
     const titleEl = (node instanceof Element ? node : node.parentElement)?.closest?.(".protyle-title") as HTMLElement | null;
-    if (titleEl && titleEl.getAttribute("data-node-id")) {
-        return titleEl;
+    if (titleEl) {
+        if (!titleEl.getAttribute("data-node-id") && (protyle.block?.rootID || protyle.block?.id)) {
+            titleEl.setAttribute("data-node-id", protyle.block.rootID || protyle.block.id);
+        }
+        if (titleEl.getAttribute("data-node-id")) {
+            return titleEl;
+        }
     }
 
     while (node && node !== protyle.wysiwyg?.element) {

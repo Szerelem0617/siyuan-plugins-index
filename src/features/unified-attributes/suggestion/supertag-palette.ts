@@ -156,7 +156,7 @@ async function onEditorInput(e: Event) {
     }
 
     const target = e.target as HTMLElement;
-    if (!target.closest || !target.closest(".protyle-wysiwyg")) return;
+    if (!target.closest || !target.closest(".protyle-wysiwyg, .protyle-title")) return;
 
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
@@ -494,7 +494,12 @@ async function applySupertag(tag: string) {
 
     if (!blockEl) return;
 
-    const blockId = blockEl.getAttribute("data-node-id")!;
+    const blockId = blockEl.getAttribute("data-node-id")
+        || (blockEl.classList.contains("protyle-title") ? (protyle?.block?.rootID || protyle?.block?.id || "") : "");
+    if (!blockId) return;
+    if (!blockEl.getAttribute("data-node-id")) {
+        blockEl.setAttribute("data-node-id", blockId);
+    }
     const raw = blockEl.getAttribute("custom-supertags");
     const currentCustom = parseSupertags(raw);
     const updatedCustom = Array.from(new Set([...currentCustom, tag]));
