@@ -16,7 +16,6 @@ import { supertagAVProjector } from "./supertag-av-projector";
 import { supertagBinder } from "../core/supertag-binder";
 import { post } from "../../../shared/api-client/request";
 import { isDevInitSysEnabled } from "../../command/registration";
-import { isHostedAvContext } from "./av-vault";
 
 export class AVProjectionToggleManager {
     private static instance: AVProjectionToggleManager | null = null;
@@ -129,12 +128,6 @@ export class AVProjectionToggleManager {
         }
 
         const avBlockId = avRootNode?.getAttribute("data-node-id") || headerEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
-        const docId = headerEl.closest(".protyle")?.querySelector(".protyle-title")?.getAttribute("data-node-id") || "";
-        if (!isHostedAvContext(avBlockId, docId)) {
-            const existingBtn = headerEl.querySelector(".indexos-av-mode-toggle");
-            if (existingBtn) existingBtn.remove();
-            return;
-        }
 
         // 2. 多渠道解析绑定的 Supertag
         let boundTag = this.resolveBoundTag(avId, avRootNode, headerEl);

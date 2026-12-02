@@ -91,20 +91,18 @@ export class SupertagAVProjector implements IVirtualAvDriver {
         const boundTag = this.bindings.get(cleanId)?.tagName;
         if (isSystemDatabase(cleanId, boundTag)) return false;
 
-        // 仅在隐藏托管库子文档中启用虚拟投影；原生文档里的 AV 保持 100% 原生体验
-        const activeDocId = (typeof window !== "undefined")
-            ? ((window as any).activeProtyleInstance?.block?.rootID || (window as any).siyuan?.ws?.protyle?.block?.rootID)
-            : undefined;
-        const inHostedVault = blockId
-            ? isHostedAvContext(blockId)
-            : isHostedAvContext(undefined, activeDocId);
-        if (!inHostedVault) return false;
-
-        // 托管库默认直接开启虚拟投影，若用户显式切回“原始数据库”则按用户偏好
+        // 若用户显式切换过模式，优先遵循用户选择（原数据库也允许切到标签数据）
         if (this.projectionModes.has(cleanId)) {
             return Boolean(this.projectionModes.get(cleanId));
         }
-        return true;
+
+        // 未显式切换时：托管库默认开启标签数据；原生文档默认保持原生数据
+        const activeDocId = (typeof window !== "undefined")
+            ? ((window as any).activeProtyleInstance?.block?.rootID || (window as any).siyuan?.ws?.protyle?.block?.rootID)
+            : undefined;
+        return blockId
+            ? isHostedAvContext(blockId)
+            : isHostedAvContext(undefined, activeDocId);
     }
 
     /** IVirtualAvDriver: isVirtual */
