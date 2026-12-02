@@ -8,11 +8,17 @@ import type { Plugin } from "siyuan";
 import { executeCommandCapability } from "./tools/execute-command";
 import { applySupertagCapability } from "./tools/apply-supertag";
 import { inspectContextCapability } from "./tools/inspect-context";
+import { listCapabilitiesCapability } from "./tools/list-capabilities";
+import { insertCommandButtonCapability } from "./tools/insert-command-button";
+import { querySupertagBlocksCapability } from "./tools/query-supertag-blocks";
 
 const CAPABILITIES = [
+    listCapabilitiesCapability,
+    inspectContextCapability,
+    querySupertagBlocksCapability,
     executeCommandCapability,
     applySupertagCapability,
-    inspectContextCapability
+    insertCommandButtonCapability
 ];
 
 export function registerAllAgentCapabilities(plugin: Plugin): void {

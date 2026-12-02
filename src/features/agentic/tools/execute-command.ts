@@ -7,42 +7,69 @@
 import { dispatchCommand } from "../../command/command-dispatcher";
 import { findActiveBlock } from "../../command/utils/context-extractor";
 import { commandRegistry } from "../../command/registry/command-registry";
+import { decodeBtnHref } from "../../command/global-registration/inline-button";
 import type { AgentCapabilityDefinition } from "../types";
 
 export const executeCommandCapability: AgentCapabilityDefinition = {
     name: "execute_command",
     title: "Execute IndexOS Command",
-    description: "Execute an IndexOS built-in command or custom composite command on a target block in SiYuan. Supported commands include 'index.visualEffect' (fireworks effect), 'index.setBlockAttribute' (set custom block attributes), 'index.insertContentBelow' (insert content below), 'index.showToast' (display toast message), 'index.toggleFlashcard' (add/remove SiYuan Riff flashcard), 'index.duplicateContent' (duplicate block/doc), 'index.deleteContent' (delete block/doc), 'index.moveContent' (move block/doc), 'index.addSupertag' (attach supertag), 'index.removeSupertag' (remove supertag), 'index.openTarget' (open linked doc), and user-defined composite commands.",
+    description: "Execute an IndexOS built-in command, user-defined composite command, or inline command button link (siyuan://plugins/siyuan-plugins-index/btn?...) on a target block in SiYuan. Call list_capabilities first to inspect available command IDs and parameters. Supported built-in commands include 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.safeUpdateBlock', 'index.showToast', 'index.toggleFlashcard', 'index.deleteContent', 'index.moveContent', 'index.addSupertag', 'index.removeSupertag', 'index.openTarget', and user-defined 'composite.*' commands.",
     inputSchema: {
         type: "object",
         properties: {
             commandId: {
                 type: "string",
-                description: "The full command identifier to run, e.g. 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.showToast', 'index.addSupertag'."
+                description: "The full command identifier to run, e.g. 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.showToast', 'index.toggleFlashcard', 'index.addSupertag', or a 'composite.*' ID. Optional if buttonHref is provided."
+            },
+            buttonHref: {
+                type: "string",
+                description: "Optional IndexOS command button URL (siyuan://plugins/siyuan-plugins-index/btn?...) extracted from a note block to trigger its exact command and parameters."
             },
             targetBlockId: {
                 type: "string",
-                description: "The SiYuan block ID (14-digit timestamp or UUID format) to target. If omitted, targets the currently active block in the editor."
+                description: "The SiYuan block ID (14-digit timestamp format) to target. If omitted, targets the currently active block in the editor."
             },
             params: {
                 type: "object",
-                description: "Execution parameters for the command. Examples: for 'index.visualEffect': { effect: 'fireworks' }; for 'index.setBlockAttribute': { attrName: 'custom-status', attrValue: 'done' }; for 'index.insertContentBelow': { markdown: 'your content' }; for 'index.showToast': { message: 'hello', timeout: 3000 }; for 'index.addSupertag': { tag: 'book' }."
+                description: "Execution parameters for the command. Examples: for 'index.visualEffect': { type: 'fireworks' }; for 'index.setBlockAttribute': { attrs: '状态: Done' }; for 'index.insertContentBelow': { data: 'your content' }; for 'index.showToast': { message: 'hello', timeout: 3000 }; for 'index.addSupertag': { tag: 'task' }."
             }
-        },
-        required: ["commandId"]
+        }
     },
     effects: {
         localWrite: true
     },
     handler: async (args: Record<string, unknown>) => {
-        const commandId = String(args.commandId || "").trim();
+        let commandId = String(args.commandId || "").trim();
+        let params: Record<string, unknown> = (typeof args.params === "object" && args.params !== null)
+            ? { ...(args.params as Record<string, unknown>) }
+            : {};
+
+        const buttonHref = String(args.buttonHref || "").trim();
+        if (buttonHref) {
+            const decoded = decodeBtnHref(buttonHref);
+            if (!decoded) {
+                return { error: `Invalid IndexOS command button href: '${buttonHref}'` };
+            }
+            commandId = decoded.command;
+            if (decoded.param) {
+                try {
+                    const parsedParam = JSON.parse(decoded.param);
+                    if (parsedParam && typeof parsedParam === "object") {
+                        params = { ...parsedParam, ...params };
+                    }
+                } catch {
+                    if (!params.param) params.param = decoded.param;
+                }
+            }
+        }
+
         if (!commandId) {
-            return { error: "Missing required parameter: commandId" };
+            return { error: "Missing required parameter: commandId (or buttonHref)" };
         }
 
         const def = commandRegistry.getCommand(commandId);
         if (!def) {
-            return { error: `Command not found: '${commandId}'. Please check registered commands.` };
+            return { error: `Command not found: '${commandId}'. Call list_capabilities to check registered commands.` };
         }
 
         let targetBlockId = String(args.targetBlockId || "").trim();
@@ -56,10 +83,6 @@ export const executeCommandCapability: AgentCapabilityDefinition = {
                 targetBlockId = blockEl.getAttribute("data-node-id") || "";
             }
         }
-
-        const params = (typeof args.params === "object" && args.params !== null) 
-            ? (args.params as Record<string, unknown>) 
-            : {};
 
         if (targetBlockId && !params.id) {
             params.id = targetBlockId;
