@@ -69,7 +69,8 @@
 
     async function loadData() {
         loading = true;
-        supertagList = await getUnifiedSupertagList();
+        const list = await getUnifiedSupertagList();
+        supertagList = list.sort((a, b) => Number(b.enabled) - Number(a.enabled));
         loading = false;
     }
 
@@ -85,13 +86,60 @@
         };
     });
 
+    async function deleteCustomSupertag(group: UnifiedSupertagDefinition) {
+        const clean = group.typeName.toLowerCase().trim();
+        const { initSystemTables, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+        await initSystemTables();
+        const { db } = await getSqliteEngine();
+        db.run(`DELETE FROM "supertag-db" WHERE lower("主键") = ?;`, [clean]);
+
+        await supertagBinder.setPref(clean, "");
+        if (group.selectedAvId) {
+            if (supertagAVProjector.isVirtualProjection(group.selectedAvId)) {
+                await supertagAVProjector.unbindTagFromAV(group.selectedAvId);
+            }
+            const { deleteHostedAvSubdoc } = await import("../projection/av-vault");
+            await deleteHostedAvSubdoc(group.selectedAvId);
+        }
+
+        await saveMetaToStorage();
+        const { refreshSupertagRegistry } = await import("../../command/utils/sync-service");
+        await refreshSupertagRegistry();
+        await loadData();
+        showMessage(`✓ 已删除超级标签 #${group.typeName}`);
+    }
+
     async function handleToggleEnable(group: UnifiedSupertagDefinition, checked: boolean) {
         try {
             await supertagBinder.setPref(group.typeName, checked ? "enabled" : "disabled");
             group.enabled = checked;
             supertagList = [...supertagList];
 
-            showMessage(checked ? `✓ 超级标签 #${group.typeName} 推荐已启用` : `✗ 超级标签 #${group.typeName} 推荐已禁用`);
+            if (checked) {
+                showMessage(`✓ 超级标签 #${group.typeName} 推荐已启用`);
+                return;
+            }
+
+            showMessage(`✗ 超级标签 #${group.typeName} 已关闭并隐藏至底部`);
+
+            if (!group.isBuiltin) {
+                const { hasExternalAvBlock } = await import("../projection/av-vault");
+                const hasExternal = group.selectedAvId ? await hasExternalAvBlock(group.selectedAvId) : false;
+                if (!hasExternal) {
+                    confirm(
+                        "是否删除该超级标签",
+                        `#${group.typeName} 在普通笔记中没有关联的外部数据库，是否直接彻底删除？（取消则仅关闭并保留在列表底部）`,
+                        async () => {
+                            try {
+                                await deleteCustomSupertag(group);
+                            } catch (e: any) {
+                                console.error("Failed to delete supertag:", e);
+                                showMessage(`删除失败: ${e.message || e}`, 4000, "error");
+                            }
+                        }
+                    );
+                }
+            }
         } catch (e: any) {
             console.error("Failed to toggle supertag state:", e);
             showMessage(`保存配置失败: ${e.message || e}`, 5000, "error");
@@ -121,33 +169,6 @@
         }
     }
 
-    async function handleCreateDatabase(group: UnifiedSupertagDefinition) {
-        try {
-            const tagName = group.typeName;
-            showMessage(`正在托管库中为 #${tagName} 创建多维表格...`, 2000, "info");
-            const { createHostedAvForTag } = await import("../projection/av-vault");
-            const created = await createHostedAvForTag(tagName);
-            const avId = created?.avId;
-            if (avId) {
-                await supertagBinder.setPref(tagName, avId);
-                const { SupertagAVProjector } = await import("../projection/supertag-av-projector");
-                await SupertagAVProjector.getInstance().projectSupertagToAV(tagName, avId);
-                group.selectedAvId = avId;
-                group.selectedAvName = tagName;
-                group.hasDataSchema = true;
-                group.isReady = true;
-                supertagList = [...supertagList];
-                await loadData();
-                showMessage(`✓ 已在隐藏托管库为 #${tagName} 创建并关联数据库！`, 3000);
-            } else {
-                showMessage("创建托管数据库失败，请确认至少有一个已打开的笔记本", 4000, "warn");
-            }
-        } catch (e: any) {
-            console.error("Failed to create database for supertag:", e);
-            showMessage(`创建多维表格失败: ${e.message || e}`, 5000, "error");
-        }
-    }
-
     async function handleCreateNewTag() {
         const clean = newTagName.replace(/^#+/, "").trim().toLowerCase();
         if (!clean) {
@@ -167,16 +188,8 @@
             showMessage(`正在创建超级标签 #${clean}...`, 1500, "info");
             await supertagBinder.setPref(clean, "enabled");
 
-            // 纯元数据创建：直接插入 SQLite supertag-db 系统表并持久化，不污染用户笔记正文
-            const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
-            const { db } = await getSqliteEngine();
-            const newRowId = `tag_${Date.now()}_${clean}`;
-            db.run(
-                `INSERT INTO "supertag-db" (rowID, "主键", "Manual", "Auto", "Related av", _updated) VALUES (?, ?, ?, ?, ?, ?);`,
-                [newRowId, clean, "", "", "", Date.now()]
-            );
-            const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-            await saveMetaToStorage();
+            const { insertOrUpdateSupertagDbRecord } = await import("../../command/av-interaction/type-db-handler");
+            await insertOrUpdateSupertagDbRecord(clean);
 
             const { refreshSupertagRegistry } = await import("../../command/utils/sync-service");
             await refreshSupertagRegistry();
@@ -186,44 +199,11 @@
             newTagName = "";
             searchQuery = "";
 
-            const { refreshSupertagManager } = await import("./supertag-manager");
-            await refreshSupertagManager();
             await loadData();
         } catch (e: any) {
             console.error("Failed to create supertag:", e);
             showMessage(`创建超级标签失败: ${e.message || e}`, 5000, "error");
         }
-    }
-
-    function handleDeleteSupertag(group: UnifiedSupertagDefinition) {
-        if (group.isBuiltin) return;
-        confirm(
-            "确认删除超级标签",
-            `确定要删除 #${group.typeName} 吗？删除后将从超级标签配置与自动规则中移除（不会删除笔记中的文本与已有数据库块）。`,
-            async () => {
-                try {
-                    const clean = group.typeName.toLowerCase().trim();
-                    const { initSystemTables, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-                    await initSystemTables();
-                    const { db } = await getSqliteEngine();
-                    db.run(`DELETE FROM "supertag-db" WHERE lower("主键") = ?;`, [clean]);
-
-                    await supertagBinder.setPref(clean, "");
-                    if (group.selectedAvId && supertagAVProjector.isVirtualProjection(group.selectedAvId)) {
-                        await supertagAVProjector.unbindTagFromAV(group.selectedAvId);
-                    }
-
-                    await saveMetaToStorage();
-                    const { refreshSupertagRegistry } = await import("../../command/utils/sync-service");
-                    await refreshSupertagRegistry();
-                    await loadData();
-                    showMessage(`✓ 已删除超级标签 #${group.typeName}`);
-                } catch (e: any) {
-                    console.error("Failed to delete supertag:", e);
-                    showMessage(`删除失败: ${e.message || e}`, 4000, "error");
-                }
-            }
-        );
     }
 
     function handleOpenPresetImport() {
@@ -439,7 +419,7 @@
                         </div>
                     </div>
 
-                    {#each filteredList as group}
+                    {#each filteredList as group (group.typeName)}
                         <div
                             class="b3-list-item {group.hasDataSchema || group.hasBehavior ? 'supertag-row--ready' : 'supertag-row--pending'}"
                             style="display: flex; align-items: center; padding: 10px 16px; min-height: 52px; box-sizing: border-box; flex-shrink: 0; {group.hasDataSchema || group.hasBehavior ? '' : 'opacity: 0.72;'}"
@@ -460,17 +440,6 @@
                                 >
                                     #{group.typeName}
                                 </span>
-
-                                {#if !group.isBuiltin}
-                                    <button
-                                        type="button"
-                                        class="tag-delete-btn"
-                                        title="删除非内置超级标签"
-                                        on:click|stopPropagation={() => handleDeleteSupertag(group)}
-                                    >
-                                        ✕
-                                    </button>
-                                {/if}
                             </div>
 
                             <!-- 2. Database Column (3.0 flex) - 统一打开数据库入口 -->

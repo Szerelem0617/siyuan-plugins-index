@@ -69,7 +69,7 @@ export async function initAvVaultTreeHider(): Promise<void> {
                 if (r?.root_id) hostedDocIds.add(r.root_id);
             }
         }
-    } catch (_) {}
+    } catch (_) { }
 }
 
 export function destroyAvVaultTreeHider(): void {
@@ -276,5 +276,52 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
     } catch (e) {
         console.warn("[AVVault] 在隐藏托管库创建 AV 失败:", e);
         return null;
+    }
+}
+
+/**
+ * 检查指定 avId 是否在用户普通笔记中存在外部实体数据库块（排除隐藏托管库自身）
+ */
+export async function hasExternalAvBlock(avId: string): Promise<boolean> {
+    const cleanAvId = (avId || "").trim();
+    if (!cleanAvId) return false;
+
+    try {
+        const res = await post("/api/query/sql", {
+            stmt: `SELECT id, root_id FROM blocks WHERE type = 'av' AND (markdown LIKE '%${cleanAvId}%' OR ial LIKE '%${cleanAvId}%') AND root_id NOT IN (SELECT id FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_AV_ATTR}=%') LIMIT 1`
+        });
+        const rows = Array.isArray(res) ? res : (res?.data || []);
+        return rows.length > 0;
+    } catch (_) {
+        return true; // 查询异常时保守视为存在外部库，避免误删
+    }
+}
+
+/**
+ * 删除隐藏托管库中指定 avId 对应的托管子文档
+ */
+export async function deleteHostedAvSubdoc(avId: string): Promise<void> {
+    const cleanAvId = (avId || "").trim();
+    if (!cleanAvId) return;
+
+    try {
+        const docRes = await post("/api/query/sql", {
+            stmt: `SELECT id FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_AV_ATTR}="${cleanAvId}"%'`
+        });
+        const docRows = Array.isArray(docRes) ? docRes : (docRes?.data || []);
+        for (const r of docRows) {
+            if (!r?.id) continue;
+            const avRes = await post("/api/query/sql", {
+                stmt: `SELECT id FROM blocks WHERE root_id = '${r.id}' AND type = 'av'`
+            });
+            const avRows = Array.isArray(avRes) ? avRes : (avRes?.data || []);
+            for (const av of avRows) {
+                if (av?.id) hostedBlockIds.delete(av.id);
+            }
+            await post("/api/filetree/removeDocByID", { id: r.id });
+            hostedDocIds.delete(r.id);
+        }
+    } catch (e) {
+        console.warn("[AVVault] 删除托管子文档失败:", e);
     }
 }
