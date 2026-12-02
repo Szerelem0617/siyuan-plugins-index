@@ -533,7 +533,6 @@ export class SupertagMonitor {
 
             if (!docId) return;
 
-            console.log("[SupertagListener] 监听到文档生成事件:", { docId, parentId, path });
             void backgroundScheduler.triggerEventTasks("doc_created", { block_id: docId, root_id: docId, id: docId, parent_id: parentId, path });
 
             // 构造完整的文档级别目标元数据 (零网络查询，100% 准确)

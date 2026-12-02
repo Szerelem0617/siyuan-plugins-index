@@ -110,7 +110,6 @@ export async function triggerInsertBlockBelow(
 
             const docTitle = dataContent || `新页面-${formatDate(new Date())}`;
             const childHPath = parentHPath ? `${parentHPath}/${docTitle}` : `/${docTitle}`;
-            console.log("[InsertBlockBelow][child_doc] Creating:", { targetId, resolvedBox, parentHPath, childHPath });
 
             const docRes = await post("/api/filetree/createDocWithMd", {
                 notebook: resolvedBox,
@@ -118,7 +117,6 @@ export async function triggerInsertBlockBelow(
                 parentID: targetId,
                 markdown: "\u200B"
             });
-            console.log("[InsertBlockBelow][child_doc] Response:", docRes);
             createdId = typeof docRes === "string" ? docRes : (docRes?.data || docRes?.id || "");
             lastCreatedId = createdId;
         } else {

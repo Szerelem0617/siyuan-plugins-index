@@ -184,10 +184,8 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                     const externalIds = createdBlockIds.filter(id => !isSuppressedBlockId(id));
                                     if (externalIds.length === 0) return;
 
-                                    console.log("[FetchInterceptor] block_created candidates:", externalIds);
                                     const { SUPERTAG_REGISTRY } = await import("../../command/registration");
                                     if (SUPERTAG_REGISTRY.length === 0) {
-                                        console.log("[FetchInterceptor] SUPERTAG_REGISTRY is empty, skipping block_created");
                                         return;
                                     }
                                     const { dispatchScopeEvents } = await import("../core/supertag-trigger");

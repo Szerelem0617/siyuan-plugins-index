@@ -164,9 +164,6 @@ export async function dispatchScopeEvents(
     try {
         const targetInfo = predefinedTargetInfo || await resolveTargetBlockInfo(targetBlockId);
         if (!targetInfo) {
-            if (eventName === "block_created") {
-                console.log("[Supertag-Scope] block_created resolveTargetBlockInfo returned null:", targetBlockId);
-            }
             return;
         }
 
@@ -298,19 +295,6 @@ export async function dispatchScopeEvents(
         }
 
         // 2. 对每个宿主拥有的 Supertag 规则进行作用域与过滤器核验
-        if (eventName === "block_created") {
-            console.log("[Supertag-Scope] block_created target & hosts:", {
-                targetId: targetInfo.id,
-                actualTargetId: targetInfo.actualTargetId,
-                type: targetInfo.type,
-                isList: targetInfo.isList,
-                isDoc: targetInfo.isDoc,
-                rootId: targetInfo.root_id,
-                parentId: targetInfo.parent_id,
-                hasDom: Boolean(targetInfo.domEl),
-                hosts: hostCandidates.map(h => ({ id: h.id, tags: h.tags, isHeading: h.isHeading }))
-            });
-        }
         const triggeredKeys = new Set<string>();
 
         for (const host of hostCandidates) {
@@ -390,18 +374,6 @@ export async function dispatchScopeEvents(
                         tags: targetInfo.tags,
                         type: targetInfo.type,
                         subType: targetInfo.subType
-                    });
-                }
-
-                if (eventName === "block_created") {
-                    console.log("[Supertag-Scope] block_created rule check:", {
-                        hostId: host.id,
-                        cleanTag,
-                        scope,
-                        filter,
-                        filterMatched,
-                        scopeMatched,
-                        conditionMatched
                     });
                 }
 

@@ -48,9 +48,9 @@
     </div>
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
-        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
-        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ 超级标签与自动反应堆</div>
-        <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> 为块或页面打标；内置 <code>#task</code>、<code>#project</code>、<code>#meeting</code>、<code>#source</code>、<code>#card</code>，支持大纲级联、任务烟花与闪卡联动。</div>
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 入口与常用操作</div>
+        <div style="font-size: 12px; color: #5A7A95;">点击顶栏图标或右键菜单进入「命令与超级标签管理」；复制命令链接后直接粘贴到正文，即可生成可点击执行的行内按钮。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
@@ -58,9 +58,9 @@
         <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">;;</code> 唤起插件命令菜单，或通过行内命令按钮与块菜单快速触发常用操作。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
-        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
-        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 入口与常用操作</div>
-        <div style="font-size: 12px; color: #5A7A95;">点击顶栏图标或右键菜单进入「命令与超级标签管理」；复制命令链接后直接粘贴到正文，即可生成可点击执行的行内按钮。</div>
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ 超级标签与自动反应堆</div>
+        <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> 为块或页面打标；内置 <code>#task</code>、<code>#project</code>、<code>#meeting</code>、<code>#source</code>、<code>#card</code>，支持大纲级联、任务烟花与闪卡联动。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>

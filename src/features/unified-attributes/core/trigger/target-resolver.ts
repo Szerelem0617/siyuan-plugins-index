@@ -148,8 +148,7 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
                     markdown: "",
                     tags: parseSupertags(ial)
                 };
-            } catch (err) {
-                console.warn("[Supertag-Scope] 实时解析目标块提示:", err);
+            } catch {
                 return null;
             }
         }
