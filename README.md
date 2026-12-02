@@ -1,34 +1,93 @@
-[中文](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/README_zh_CN.md)
-
-# Index Plugin
-
-The plugin generates an icon on the right side of the top bar.
-
-Left-click the plugin icon to insert an index list into the current document; right-click to show more operations.
-
-`CTRL + ALT + I` Insert Index
-
-`CTRL + ALT + O` Insert Current Document Outline
-
-🚀 **Experimental Features (v1.10.0+)** Requires SiYuan v3.7.3+:
-
-How to enable: Go to Plugin Settings -> Database -> Check **Developer Mode**. Once enabled, press `Alt + Click Search Icon` or shortcut `⌥⌘S` to open the console palette:
-
-- **`/Insert Command Button`**: Type `/Insert Command Button` (or `/插入命令按钮`) in the editor to quickly insert an interactive command button.
-- **Database & SQL Management**: Centrally manage Attribute View databases across the workspace, and use the [SQL Console for real-time querying & data manipulation](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/guide-sqlite.md).
-- **Commands & Supertag Binding**: Click "Save Data to SiYuan" in the console palette to bind commands with specific Supertags and unlock advanced configurations.
-- Experimental features may contain breaking changes before reaching the v2.0.0 stable release. Please use with caution in production environments.
-
-# [Changelog](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/CHANGELOG.md)
-
-# Support the Developer
-
-If you find this plugin helpful, consider supporting my work:
-
-- Give it a **Star** on [GitHub](https://github.com/Szerelem0617/siyuan-plugins-index) ⭐
-- Github Sponsors: [Sponsor Szerelem0617](https://github.com/sponsors/Szerelem0617)
-- WeChat Support:
-
-  <img src="https://raw.githubusercontent.com/Szerelem0617/siyuan-plugins-index/main/asset/qr.jpg" width="200" />
-
-# [Acknowledgments](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/acknowledgments.md)
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0F243B; line-height: 1.6;">
+  <!-- Top Navigation Pills -->
+  <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;">
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/README_zh_CN.md" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #DCEEFA; color: #28517F; border: 1px solid #A1C4E6; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      🌐 中文文档
+    </a>
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #28517F; color: #FFFFFF; border: 1px solid #28517F; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      📋 Changelog
+    </a>
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/guide-sqlite.md" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #F4F8FA; color: #28517F; border: 1px solid #A1C4E6; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      📖 SQL Guide
+    </a>
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: rgba(217, 167, 74, 0.10); color: #B47B1E; border: 1px solid rgba(217, 167, 74, 0.55); border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      ⭐ GitHub Star
+    </a>
+  </div>
+  <!-- Hero Card -->
+  <div style="background: linear-gradient(135deg, #F4F8FA 0%, #EBF2F7 100%); border: 1px solid #A1C4E6; border-left: 4px solid #28517F; border-radius: 8px; padding: 16px 20px; margin-bottom: 18px;">
+    <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
+    <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">Index Plugin &amp; IndexOS</div>
+    <div style="font-size: 13px; color: #5A7A95;">One-click index &amp; outline insertion, paired with Supertags, composite commands, tag-projected Attribute Views, and SiYuan Native Agent integration.</div>
+  </div>
+  <!-- Core Features -->
+  <div style="margin-bottom: 18px;">
+    <div style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #28517F; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 10px;">CORE · Index &amp; Outline</div>
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">📑 One-Click Index</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">Left-click the top-bar icon to insert an index list; right-click for more actions.</div>
+        <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + I</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🌲 Document Outline</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">Quickly extract and insert the heading outline of the current document.</div>
+        <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + O</div>
+      </div>
+    </div>
+  </div>
+  <!-- IndexOS Experimental Platform -->
+  <div style="margin-bottom: 18px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
+      <span style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #B47B1E; letter-spacing: 0.1em; text-transform: uppercase;">INDEXOS · Experimental Workflow Platform</span>
+      <span style="font-size: 11px; color: #5A7A95; background: rgba(217, 167, 74, 0.10); border: 1px solid rgba(217, 167, 74, 0.45); padding: 2px 8px; border-radius: 4px;">SiYuan v3.7.3+ · Settings → Database → Developer Mode</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ Supertags &amp; Reactive Rules</div>
+        <div style="font-size: 12px; color: #5A7A95;">Type <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> to tag blocks or pages. Built-in <code>#task</code>, <code>#project</code>, <code>#meeting</code>, <code>#source</code>, and <code>#card</code> support outline cascades, fireworks, and Riff flashcards.</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">⚡ Command Triggers &amp; Quick Run</div>
+        <div style="font-size: 12px; color: #5A7A95;">Type <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">;;</code> to open the plugin command menu, or trigger actions via inline command buttons and block menus.</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 Entry &amp; Common Actions</div>
+        <div style="font-size: 12px; color: #5A7A95;">Open Command &amp; Supertag Manager from the top-bar icon or context menu; copy a command link and paste it into any note to create a clickable button.</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🤖 Attribute Inspector &amp; Native Agent</div>
+        <div style="font-size: 12px; color: #5A7A95;">Manage block attributes in the right dock, and let SiYuan Native Agent query supertag blocks, apply tags, run commands, and insert buttons.</div>
+      </div>
+    </div>
+    <div style="margin-top: 8px; font-size: 11px; color: #5A7A95;">
+      ⚠️ Experimental features may change before v2.0.0 stable. <strong>Please test in a test workspace</strong> instead of important production data.
+    </div>
+  </div>
+  <!-- Support & Acknowledgments -->
+  <div style="background: #F4F8FA; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <div style="font-size: 14px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">Support &amp; Acknowledgments</div>
+      <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">If you find this plugin helpful, consider starring on GitHub, sponsoring, or scanning WeChat below.</div>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+        <a href="https://github.com/sponsors/Szerelem0617" target="_blank" rel="noopener noreferrer"
+           style="font-size: 12px; color: #28517F; font-weight: 600; text-decoration: none;">
+          GitHub Sponsors →
+        </a>
+        <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/acknowledgments.md" target="_blank" rel="noopener noreferrer"
+           style="font-size: 12px; color: #28517F; font-weight: 600; text-decoration: none;">
+          Acknowledgments →
+        </a>
+      </div>
+    </div>
+    <img src="https://raw.githubusercontent.com/Szerelem0617/siyuan-plugins-index/main/asset/qr.jpg" width="120" style="border-radius: 6px; border: 1px solid #A1C4E6;" />
+  </div>
+</div>

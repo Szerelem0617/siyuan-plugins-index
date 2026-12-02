@@ -1,34 +1,87 @@
-[English](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/README.md)
-
-# 目录插件
-
-插件会在顶栏右侧生成一个插件图标
-
-左键点击插件图标，在当前文档下插入目录列表，右键显示更多操作
-
-`CTRL + ALT + I` 插入目录 
-
-`CTRL + ALT + O` 插入当前文档大纲
-
-🚀 **实验性功能 (v1.10.0)** 需求思源v3.7.3以上：
-
-开启方式：插件设置 -> 数据库 -> 勾选 **开发者模式**。开启后可通过 `Alt + 点击搜索图标` 或快捷键 `⌥⌘S` 唤出控制台：
-- 使用@键呼出超级标签面板。
-- **`/插入命令按钮`**：在编辑器中输入 `/插入命令按钮` 可快速插入可点击交互的命令按钮。
-- **数据库与 SQL 管理**：支持统一管理工作区的属性视图数据库，并可用 [SQL 终端即时查询与修改数据](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/guide-sqlite.md)。
-- **命令与 Supertag 绑定**：在控制台点击“将数据存到思源”后，可将指令与特定超级标签关联，解锁更丰富的高级配置。
-- - **块属性管理**：在右侧边栏可以打开属性面板，管理块属性
-- 在达到v2.0.0稳定版本前，实验性质功能可能会有破坏性变更，请谨慎使用。
-# [更新日志](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/CHANGELOG.md)
-
-# 支持开发者
-
-如果您觉得这个插件对您有所帮助，欢迎通过以下方式支持我的工作：
-
-- 在 [GitHub](https://github.com/Szerelem0617/siyuan-plugins-index) 上点个 **Star** ⭐
-
-- 微信赞赏: (备注微信号)
-  
-  <img src="https://raw.githubusercontent.com/Szerelem0617/siyuan-plugins-index/main/asset/qr.jpg" width="200" />
-
-# [致谢](https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/acknowledgments.md)
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0F243B; line-height: 1.6;">
+  <!-- 顶部导航胶囊 -->
+  <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;">
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/README.md" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #DCEEFA; color: #28517F; border: 1px solid #A1C4E6; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      🌐 English
+    </a>
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #28517F; color: #FFFFFF; border: 1px solid #28517F; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      📋 更新日志
+    </a>
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/guide-sqlite.md" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #F4F8FA; color: #28517F; border: 1px solid #A1C4E6; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      📖 SQL 使用指南
+    </a>
+    <a href="https://github.com/Szerelem0617/siyuan-plugins-index" target="_blank" rel="noopener noreferrer"
+       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: rgba(217, 167, 74, 0.10); color: #B47B1E; border: 1px solid rgba(217, 167, 74, 0.55); border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
+      ⭐ GitHub Star
+    </a>
+  </div>
+  <!-- 标题主卡片 -->
+  <div style="background: linear-gradient(135deg, #F4F8FA 0%, #EBF2F7 100%); border: 1px solid #A1C4E6; border-left: 4px solid #28517F; border-radius: 8px; padding: 16px 20px; margin-bottom: 18px;">
+    <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
+    <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">目录插件 &amp; IndexOS</div>
+    <div style="font-size: 13px; color: #5A7A95;">一键生成文档目录与大纲；内置 Supertag、命令编排、标签数据库与原生 Agent 联动。</div>
+  </div>
+  <!-- 核心功能 -->
+  <div style="margin-bottom: 18px;">
+    <div style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #28517F; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 10px;">CORE · 目录与大纲</div>
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">📑 顶栏一键目录</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">左键点击顶栏图标在当前文档插入目录列表，右键查看更多操作。</div>
+        <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + I</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🌲 文档大纲插入</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">快速提取并插入当前文档大纲结构，稳定轻量。</div>
+        <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + O</div>
+      </div>
+    </div>
+  </div>
+  <!-- IndexOS 实验平台 -->
+  <div style="margin-bottom: 18px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
+      <span style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #B47B1E; letter-spacing: 0.1em; text-transform: uppercase;">INDEXOS · 实验性工作流平台</span>
+      <span style="font-size: 11px; color: #5A7A95; background: rgba(217, 167, 74, 0.10); border: 1px solid rgba(217, 167, 74, 0.45); padding: 2px 8px; border-radius: 4px;">需思源 v3.7.3+ · 设置 → 数据库 → 开启开发者模式</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ 超级标签与自动反应堆</div>
+        <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> 为块或页面打标；内置 <code>#task</code>、<code>#project</code>、<code>#meeting</code>、<code>#source</code>、<code>#card</code>，支持大纲级联、任务烟花与闪卡联动。</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">⚡ 命令触发与快捷执行</div>
+        <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">;;</code> 唤起插件命令菜单，或通过行内命令按钮与块菜单快速触发常用操作。</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 入口与常用操作</div>
+        <div style="font-size: 12px; color: #5A7A95;">点击顶栏图标或右键菜单进入「命令与超级标签管理」；复制命令链接后直接粘贴到正文，即可生成可点击执行的行内按钮。</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🤖 属性面板与原生 Agent 联动</div>
+        <div style="font-size: 12px; color: #5A7A95;">右侧边栏实时管理块属性；思源原生 Agent 可直接查询标签数据、打标、执行命令与插入命令按钮。</div>
+      </div>
+    </div>
+    <div style="margin-top: 8px; font-size: 11px; color: #5A7A95;">
+      ⚠️ 实验性功能在 v2.0.0 稳定版前仍可能调整，<strong>请在测试工作空间内进行测试</strong>，避免直接用于重要生产数据。
+    </div>
+  </div>
+  <!-- 支持与致谢 -->
+  <div style="background: #F4F8FA; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <div style="font-size: 14px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">支持开发者 &amp; 致谢</div>
+      <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">如果这个插件对你有帮助，欢迎给 GitHub 点个 Star，或微信扫码赞赏支持（可备注微信号）。</div>
+      <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/acknowledgments.md" target="_blank" rel="noopener noreferrer"
+         style="font-size: 12px; color: #28517F; font-weight: 600; text-decoration: none;">
+        查看致谢名单 →
+      </a>
+    </div>
+    <img src="https://raw.githubusercontent.com/Szerelem0617/siyuan-plugins-index/main/asset/qr.jpg" width="120" style="border-radius: 6px; border: 1px solid #A1C4E6;" />
+  </div>
+</div>
