@@ -350,7 +350,8 @@
                 </button>
             </div>
 
-            <!-- 右侧：Filter 漏斗按钮 + 搜索框 -->
+            <!-- 右侧：Filter 漏斗按钮 + 搜索框（展开右侧参数面板时自动隐藏防拥挤） -->
+            {#if !editingStepUid}
             <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; justify-content: flex-end; position: relative;">
                 <!-- 漏斗筛选按钮 (类似思源数据库 filter) -->
                 <button
@@ -455,6 +456,7 @@
                     </div>
                 {/if}
             </div>
+            {/if}
         </div>
 
         <!-- 命令列表主体 -->

@@ -20,6 +20,7 @@ export interface StepParamInfo {
 export interface StepOutputInfo {
     key: string;
     label: string;
+    type?: string;
     description?: string;
     canonicalToken: string; // 如 {{var.id}}
 }
@@ -61,6 +62,7 @@ export function inspectCompositeSteps(rule: RuleScript | null): StepSchemaItem[]
             return {
                 key: outKey,
                 label: o.label || outKey,
+                type: o.type || "string",
                 description: o.description,
                 canonicalToken
             };

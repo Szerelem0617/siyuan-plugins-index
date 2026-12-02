@@ -31,17 +31,17 @@
     $: currentRule = parseRuleScript(script);
     $: stepSchemas = inspectCompositeSteps(currentRule);
 
-    // 动态计算激活的 Input / Output 数量 Badge
-    $: activeExposedInputCount = stepSchemas.flatMap(s => s.params).filter(p => exposedInputs[p.key] === true).length;
-    $: activeExportedOutputCount = stepSchemas.flatMap(s => s.outputs).filter(o => exportedOutputs[o.key] !== false).length;
+    // 动态计算激活的 Input / Output 数量 Badge（按步骤维度独立计数）
+    $: activeExposedInputCount = stepSchemas.reduce((acc, s) => acc + s.params.filter(p => exposedInputs[`${s.stepIndex}:${p.key}`] === true).length, 0);
+    $: activeExportedOutputCount = stepSchemas.reduce((acc, s) => acc + s.outputs.filter(o => exportedOutputs[`${s.stepIndex}:${o.key}`] !== false).length, 0);
 
     onMount(async () => {
-        if (editRowId && !initialScript) {
+        if (editRowId) {
             try {
                 const row = await readCompositeRow(editRowId);
                 if (row) {
-                    initialScript = row.script;
-                    loadExistingIO(row.inputStr, row.outputStr);
+                    if (!initialScript) initialScript = row.script;
+                    loadExistingIO(row.inputStr, row.outputStr, initialScript || row.script || "");
                 }
             } catch (e) {
                 console.error("[CompositeEditor] Error reading row:", e);
@@ -49,26 +49,52 @@
         }
     });
 
-    function loadExistingIO(inputStr: string, outputStr: string) {
-        if (inputStr) {
+    function loadExistingIO(inputStr: string, outputStr: string, scriptText: string) {
+        const schemas = inspectCompositeSteps(parseRuleScript(scriptText));
+
+        if (inputStr && inputStr.trim() !== "" && inputStr.trim() !== "{}") {
             try {
                 const parsedIn = JSON.parse(inputStr);
                 if (parsedIn && typeof parsedIn === "object") {
                     for (const [k, v] of Object.entries(parsedIn)) {
-                        exposedInputs[k] = true;
-                        exposedInputDefaults[k] = String(v ?? "");
+                        if (k.includes(":")) {
+                            exposedInputs[k] = true;
+                            exposedInputDefaults[k] = String(v ?? "");
+                        } else {
+                            const matchedStep = schemas.find(s => s.params.some(p => p.key === k));
+                            if (matchedStep) {
+                                const scopedKey = `${matchedStep.stepIndex}:${k}`;
+                                exposedInputs[scopedKey] = true;
+                                exposedInputDefaults[scopedKey] = String(v ?? "");
+                            }
+                        }
                     }
                 }
             } catch (_) {}
         }
 
-        if (outputStr) {
+        if (outputStr && outputStr.trim() !== "" && outputStr.trim() !== "{}") {
             try {
                 const parsedOut = JSON.parse(outputStr);
                 if (parsedOut && typeof parsedOut === "object") {
+                    // 先将所有步骤出参标为 false，仅将已保存导出的项标为 true
+                    for (const s of schemas) {
+                        for (const o of s.outputs) {
+                            exportedOutputs[`${s.stepIndex}:${o.key}`] = false;
+                        }
+                    }
                     for (const [k, v] of Object.entries(parsedOut)) {
-                        exportedOutputs[k] = true;
-                        outputAliases[k] = String(v ?? "");
+                        if (k.includes(":")) {
+                            exportedOutputs[k] = true;
+                            outputAliases[k] = String(v ?? "");
+                        } else {
+                            const matchedStep = schemas.find(s => s.outputs.some(o => o.key === k));
+                            if (matchedStep) {
+                                const scopedKey = `${matchedStep.stepIndex}:${k}`;
+                                exportedOutputs[scopedKey] = true;
+                                outputAliases[scopedKey] = String(v ?? "");
+                            }
+                        }
                     }
                 }
             } catch (_) {}
@@ -104,8 +130,9 @@
         const finalInputObj: Record<string, string> = {};
         for (const step of stepSchemas) {
             for (const p of step.params) {
-                if (exposedInputs[p.key] === true) {
-                    const customDef = exposedInputDefaults[p.key];
+                const scopedKey = `${step.stepIndex}:${p.key}`;
+                if (exposedInputs[scopedKey] === true) {
+                    const customDef = exposedInputDefaults[scopedKey];
                     finalInputObj[p.key] = customDef !== undefined ? customDef : (p.stepConfigValue || p.defaultValue || "");
                 }
             }
@@ -116,8 +143,9 @@
         const finalOutputObj: Record<string, string> = {};
         for (const step of stepSchemas) {
             for (const o of step.outputs) {
-                if (exportedOutputs[o.key] !== false) {
-                    finalOutputObj[o.key] = (outputAliases[o.key] || o.canonicalToken).trim();
+                const scopedKey = `${step.stepIndex}:${o.key}`;
+                if (exportedOutputs[scopedKey] !== false) {
+                    finalOutputObj[o.key] = (outputAliases[scopedKey] || o.canonicalToken).trim();
                 }
             }
         }
@@ -133,7 +161,7 @@
                 rowId = await createCompositeRow(finalName, targetScript, finalInputJson, finalOutputJson);
             }
             const commandId = compositeCommandId(rowId);
-            registerCompositeCommand(commandId, finalName, targetScript, finalInputJson);
+            registerCompositeCommand(commandId, finalName, targetScript, finalInputJson, finalOutputJson);
             await refreshSupertagRegistry();
             console.log(`[CompositeEditor] saved ${commandId} (${finalName})`);
             showMessage(`✓ 复合命令已${editRowId ? "更新" : "创建"}：${finalName}`);
@@ -146,21 +174,21 @@
         }
     }
 
-    function toggleExposeInput(paramKey: string, stepConfigValue: string, defaultValue: string, e: Event) {
+    function toggleExposeInput(scopedKey: string, stepConfigValue: string, defaultValue: string, e: Event) {
         const checked = (e.target as HTMLInputElement).checked;
-        exposedInputs[paramKey] = checked;
-        if (checked && exposedInputDefaults[paramKey] === undefined) {
-            exposedInputDefaults[paramKey] = stepConfigValue || defaultValue || "";
+        exposedInputs[scopedKey] = checked;
+        if (checked && exposedInputDefaults[scopedKey] === undefined) {
+            exposedInputDefaults[scopedKey] = stepConfigValue || defaultValue || "";
         }
     }
 
-    function toggleExportOutput(outKey: string, e: Event) {
+    function toggleExportOutput(scopedKey: string, e: Event) {
         const checked = (e.target as HTMLInputElement).checked;
-        exportedOutputs[outKey] = checked;
+        exportedOutputs[scopedKey] = checked;
     }
 
-    function handleOutputAliasInput(outKey: string, e: Event) {
-        outputAliases[outKey] = (e.target as HTMLInputElement).value;
+    function handleOutputAliasInput(scopedKey: string, e: Event) {
+        outputAliases[scopedKey] = (e.target as HTMLInputElement).value;
     }
 </script>
 
@@ -176,7 +204,8 @@
         {/if}
     </div>
 
-    <!-- 顶部 Tab 切换 (规范级 Segmented TabBar) -->
+    <!-- 顶部 Tab 切换 (仅编辑/配置已有复合命令时显示 I/O Tab，新建时专注步骤编排) -->
+    {#if editRowId}
     <div class="indexos-tabbar">
         <button 
             type="button"
@@ -209,11 +238,12 @@
             {/if}
         </button>
     </div>
+    {/if}
 
     <!-- 主体视图区 -->
     <div style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
         <!-- Tab 1: 步骤编排 -->
-        <div style="height: 100%; display: {activeTab === 'steps' ? 'flex' : 'none'}; flex-direction: column;">
+        <div style="height: 100%; display: {!editRowId || activeTab === 'steps' ? 'flex' : 'none'}; flex-direction: column;">
             <CommandSequenceEditor
                 bind:this={sequenceEditorRef}
                 {initialScript}
@@ -223,7 +253,7 @@
         </div>
 
         <!-- Tab 2: 外部入参清单与按需暴露 -->
-        {#if activeTab === "input"}
+        {#if editRowId && activeTab === "input"}
             <div style="height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 4px;">
                 <div style="font-size: 12px; color: var(--b3-theme-on-surface-light); line-height: 1.5; background: var(--indexos-bg-card); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--indexos-border-light);">
                     💡 <strong>入参暴露说明</strong>：步骤内部配置的参数已默认在执行时生效。若您希望某些参数允许在外部调用时（如按钮链接传参、Supertag 绑定）传入值进行动态覆盖，请在此勾选暴露。默认无需外部传参，可全部留空。
@@ -252,28 +282,29 @@
                             {:else}
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     {#each step.params as param}
+                                        {@const scopedKey = `${step.stepIndex}:${param.key}`}
                                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--indexos-bg-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--indexos-border-subtle);">
                                             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0;">
                                                 <input 
                                                     type="checkbox" 
                                                     class="b3-switch fn__flex-center" 
-                                                    checked={exposedInputs[param.key] === true}
-                                                    on:change={(e) => toggleExposeInput(param.key, param.stepConfigValue, param.defaultValue, e)}
+                                                    checked={exposedInputs[scopedKey] === true}
+                                                    on:change={(e) => toggleExposeInput(scopedKey, param.stepConfigValue, param.defaultValue, e)}
                                                 />
-                                                <span style="font-size: 12px; font-weight: {exposedInputs[param.key] ? '600' : 'normal'}; color: {exposedInputs[param.key] ? 'var(--indexos-accent-primary)' : 'var(--b3-theme-on-surface)'};">
+                                                <span style="font-size: 12px; font-weight: {exposedInputs[scopedKey] ? '600' : 'normal'}; color: {exposedInputs[scopedKey] ? 'var(--indexos-accent-primary)' : 'var(--b3-theme-on-surface)'};">
                                                     {param.label || param.key}
                                                     <span style="font-family: monospace; font-size: 10px; opacity: 0.6;">({param.key})</span>
                                                 </span>
                                             </label>
 
-                                            {#if exposedInputs[param.key]}
+                                            {#if exposedInputs[scopedKey]}
                                                 <div style="flex: 1; max-width: 260px; display: flex; align-items: center; gap: 6px;">
                                                     <input 
                                                         type="text" 
                                                         class="b3-input fn__block" 
                                                         style="font-size: 11px; font-family: monospace; height: 26px; box-sizing: border-box; width: 100%;"
                                                         placeholder="暴露默认值 (可选)"
-                                                        bind:value={exposedInputDefaults[param.key]}
+                                                        bind:value={exposedInputDefaults[scopedKey]}
                                                     />
                                                 </div>
                                             {:else}
@@ -292,7 +323,7 @@
         {/if}
 
         <!-- Tab 3: 输出变量清单与自选过滤 (默认全量勾选) -->
-        {#if activeTab === "output"}
+        {#if editRowId && activeTab === "output"}
             <div style="height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 4px;">
                 <div style="font-size: 12px; color: var(--b3-theme-on-surface-light); line-height: 1.5; background: var(--indexos-bg-card); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--indexos-border-light);">
                     💡 <strong>出参导出说明</strong>：复合命令执行后产出的变量已<strong>默认全量导出</strong>。如某些中间步骤变量无需向外提供，可取消勾选。
@@ -321,29 +352,30 @@
                             {:else}
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     {#each step.outputs as out}
+                                        {@const scopedKey = `${step.stepIndex}:${out.key}`}
                                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--indexos-bg-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--indexos-border-subtle);">
                                             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0;">
                                                 <input 
                                                     type="checkbox" 
                                                     class="b3-switch fn__flex-center" 
-                                                    checked={exportedOutputs[out.key] !== false}
-                                                    on:change={(e) => toggleExportOutput(out.key, e)}
+                                                    checked={exportedOutputs[scopedKey] !== false}
+                                                    on:change={(e) => toggleExportOutput(scopedKey, e)}
                                                 />
-                                                <span style="font-size: 12px; font-weight: {exportedOutputs[out.key] !== false ? '600' : 'normal'}; color: {exportedOutputs[out.key] !== false ? 'var(--indexos-status-success)' : 'var(--b3-theme-on-surface-light)'};">
+                                                <span style="font-size: 12px; font-weight: {exportedOutputs[scopedKey] !== false ? '600' : 'normal'}; color: {exportedOutputs[scopedKey] !== false ? 'var(--indexos-status-success)' : 'var(--b3-theme-on-surface-light)'};">
                                                     {out.label || out.key}
                                                     <span style="font-family: monospace; font-size: 10px; opacity: 0.6;">({out.key})</span>
                                                 </span>
                                             </label>
 
-                                            {#if exportedOutputs[out.key] !== false}
+                                            {#if exportedOutputs[scopedKey] !== false}
                                                 <div style="flex: 1; max-width: 260px; display: flex; align-items: center; gap: 6px;">
                                                     <input 
                                                         type="text" 
                                                         class="b3-input fn__block" 
                                                         style="font-size: 11px; font-family: monospace; height: 26px; box-sizing: border-box; width: 100%;"
                                                         placeholder={out.canonicalToken}
-                                                        value={outputAliases[out.key] !== undefined ? outputAliases[out.key] : out.canonicalToken}
-                                                        on:input={(e) => handleOutputAliasInput(out.key, e)}
+                                                        value={outputAliases[scopedKey] !== undefined ? outputAliases[scopedKey] : out.canonicalToken}
+                                                        on:input={(e) => handleOutputAliasInput(scopedKey, e)}
                                                     />
                                                 </div>
                                             {:else}

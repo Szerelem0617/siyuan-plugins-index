@@ -10,6 +10,7 @@ export interface SeedCommandRow {
     commandID: string;
     inputMapping: string;
     outputMapping: string;
+    composite?: string;
 }
 
 export interface SeedSupertagRow {
@@ -61,6 +62,41 @@ export function getSeedCommandRows(): SeedCommandRow[] {
             });
         }
     }
+
+    // 临时测试用复合命令 1（暴露 1 个带默认值的外部入参 + 仅导出 1 个出参 createdblock）
+    rows.push({
+        rowID: "20261202000001-compotest",
+        label: "🧪 复合命令全链路测试",
+        commandID: "composite.20261202000001-compotest",
+        inputMapping: JSON.stringify({
+            data: "- 测试新建任务条目 ({{time}})"
+        }, null, 2),
+        outputMapping: JSON.stringify({
+            createdblock: "{{var.createdblock}}"
+        }, null, 2),
+        composite: `// 名称: 🧪 复合命令全链路测试
+async ({ dispatch }) => {
+    await dispatch("index.insertContentBelow", { "data": "{{data}}" });
+    await dispatch("index.addSupertag", { "id": "{{var.createdblock}}", "tag": "task" });
+    await dispatch("index.setBlockAttribute", { "id": "{{var.createdblock}}", "attrs": "优先级: P1", "supertag": "task" });
+}`
+    });
+
+    // 临时测试用复合命令 2（嵌套调用测试命令 1，验证复合命令出参自动匹配到后续步骤）
+    rows.push({
+        rowID: "20261202000002-compotest2",
+        label: "🧪 复合命令嵌套出参测试",
+        commandID: "composite.20261202000002-compotest2",
+        inputMapping: "{}",
+        outputMapping: "{}",
+        composite: `// 名称: 🧪 复合命令嵌套出参测试
+async ({ dispatch }) => {
+    await dispatch("composite.20261202000001-compotest", { "data": "- 嵌套复合命令创建的任务 ({{time}})" });
+    await dispatch("index.openTarget", { "target": "{{var.createdblock}}", "highlight": true });
+    await dispatch("index.visualEffect", { "type": "fireworks" });
+}`
+    });
+
     return rows;
 }
 

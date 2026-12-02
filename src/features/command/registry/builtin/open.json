@@ -8,7 +8,7 @@
     "params": [
         {
             "key": "target",
-            "type": "string",
+            "type": "blockid",
             "paramMode": "template",
             "default": "{{self.id}}",
             "description": "目标实体 ID（块/页面 ID）或系统面板名称（'graph' 全局关系图 / 'inbox' 收集箱）。"

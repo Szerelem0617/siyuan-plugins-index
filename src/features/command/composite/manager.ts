@@ -45,9 +45,15 @@ export function unregisterAllComposites(): void {
 }
 export const unregisterAllPipelines = unregisterAllComposites;
 
-/** 注册（或更新）一个复合命令。executor 闭包携带脚本。 */
-export function registerCompositeCommand(id: string, name: string, script: string, globalParams: string): string {
-    const fingerprint = `${name}:::${script}:::${globalParams}`;
+/** 注册（或更新）一个复合命令。executor 闭包携带脚本，并将暴露的 Input / Output 注册进 commandRegistry。 */
+export function registerCompositeCommand(
+    id: string,
+    name: string,
+    script: string,
+    globalParams: string,
+    globalOutputs: string = ""
+): string {
+    const fingerprint = `${name}:::${script}:::${globalParams}:::${globalOutputs}`;
     if (compositeFingerprints.get(id) === fingerprint && commandRegistry.hasCommand(id)) {
         return id; // 指纹未变且命令存在，静默跳过重复注销/注册，避免控制台刷屏
     }
@@ -56,6 +62,58 @@ export function registerCompositeCommand(id: string, name: string, script: strin
         commandRegistry.unregisterCommand(id);
     }
     compositeFingerprints.set(id, fingerprint);
+
+    const parsedInputs = parseGlobalParams(globalParams);
+    const parsedOutputs = parseGlobalParams(globalOutputs);
+    const rule = parseRuleScript(script);
+    const stepSchemas = rule ? inspectCompositeSteps(rule) : [];
+
+    // 从步骤 Schema 中反查暴露入参的完整类型定义
+    const paramsList: any[] = [];
+    for (const [key, val] of Object.entries(parsedInputs)) {
+        let matchedType = "string";
+        let matchedDesc = "";
+        for (const s of stepSchemas) {
+            const found = s.params.find(p => p.key === key);
+            if (found) {
+                matchedType = found.type || "string";
+                matchedDesc = found.label || "";
+                break;
+            }
+        }
+        paramsList.push({
+            key,
+            type: matchedType,
+            paramMode: "template",
+            default: val !== undefined && val !== null ? String(val) : "",
+            description: matchedDesc
+        });
+    }
+
+    // 组装导出的出参列表（若显式配置了 Output，则只导出勾选的键）
+    const outputsList: any[] = [];
+    const outputEntries = Object.entries(parsedOutputs);
+    if (outputEntries.length > 0) {
+        for (const [key, aliasVal] of outputEntries) {
+            let matchedType = "string";
+            let matchedLabel = key;
+            for (const s of stepSchemas) {
+                const found = s.outputs.find(o => o.key === key);
+                if (found) {
+                    matchedType = found.type || "string";
+                    matchedLabel = found.label || key;
+                    break;
+                }
+            }
+            outputsList.push({
+                key,
+                label: matchedLabel,
+                type: matchedType,
+                default: String(aliasVal || `{{var.${key}}}`)
+            });
+        }
+    }
+
     commandRegistry.registerCommand({
         id,
         name,
@@ -63,18 +121,19 @@ export function registerCompositeCommand(id: string, name: string, script: strin
         dispatch: {
             method: "custom",
             executor: async (params, ctx) => {
-                const merged: Record<string, unknown> = { ...parseGlobalParams(globalParams), ...(params || {}) };
+                const merged: Record<string, unknown> = { ...parsedInputs, ...(params || {}) };
                 const runCtx: CommandContext = {
                     ...ctx,
                     vars: { ...((ctx as any).vars || {}), ...merged }
                 };
                 const result = await runRuleScript(script, runCtx);
                 return result.success
-                    ? { success: true, method: "custom", detail: "composite ok", value: result.vars }
+                    ? { success: true, method: "custom", detail: "composite ok", value: result.vars, outputs: result.vars }
                     : { success: false, method: "custom", detail: result.detail || "composite failed" };
             }
         },
-        params: [],
+        params: paramsList,
+        outputs: outputsList,
         constraints: { environment: "universal", targetScope: "any" },
         meta: { contextNeed: "none", category: "custom", source: "user", plugin: "composite" }
     });
@@ -239,7 +298,7 @@ export async function syncCompositesFromCommandDb(): Promise<void> {
         const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
         if (!cols.includes("Composite")) return;
 
-        const rows = db.exec(`SELECT rowID, "主键", "Composite", "Input", "Command ID" FROM "command-db" WHERE "Composite" IS NOT NULL AND "Composite" != ''`);
+        const rows = db.exec(`SELECT rowID, "主键", "Composite", "Input", "Command ID", "Output" FROM "command-db" WHERE "Composite" IS NOT NULL AND "Composite" != ''`);
         if (rows.length === 0 || rows[0].values.length === 0) return;
 
         const validIds = new Set<string>();
@@ -250,6 +309,7 @@ export async function syncCompositesFromCommandDb(): Promise<void> {
             const script = String(row[2] || "").trim();
             const globalParams = String(row[3] || "");
             const storedCmdId = String(row[4] || "").trim();
+            const globalOutputs = String(row[5] || "");
             if (!rowId || !script) continue;
             const rule = parseRuleScript(script);
             if (!rule) {
@@ -259,7 +319,7 @@ export async function syncCompositesFromCommandDb(): Promise<void> {
             const commandId = (storedCmdId.startsWith("composite.") || storedCmdId.startsWith("pipeline."))
                 ? storedCmdId
                 : compositeCommandId(rowId);
-            registerCompositeCommand(commandId, rule.name || label || rowId, script, globalParams);
+            registerCompositeCommand(commandId, rule.name || label || rowId, script, globalParams, globalOutputs);
             validIds.add(commandId);
         }
 
