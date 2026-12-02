@@ -104,10 +104,10 @@ export class AVProjectionToggleManager {
         // 1. 多层级查找所属 AV 节点的 avId
         const avRootNode = headerEl.closest(".av") || headerEl.closest("[data-type='NodeAttributeView']") || headerEl.parentElement;
         let avId = avRootNode?.getAttribute("data-av-id") ||
-                   headerEl.getAttribute("data-av-id") ||
-                   avRootNode?.getAttribute("data-node-id") ||
-                   headerEl.getAttribute("data-node-id") ||
-                   "";
+            headerEl.getAttribute("data-av-id") ||
+            avRootNode?.getAttribute("data-node-id") ||
+            headerEl.getAttribute("data-node-id") ||
+            "";
 
         if (!avId) {
             // 尝试从 view-id 或内部元素提取
@@ -116,7 +116,7 @@ export class AVProjectionToggleManager {
             if (!viewId) return;
         }
 
-        if (avRootNode?.getAttribute("custom-index-supertag-db") || 
+        if (avRootNode?.getAttribute("custom-index-supertag-db") ||
             avRootNode?.getAttribute("custom-index-command-db") ||
             avRootNode?.getAttribute("custom-index-data-dbs") ||
             headerEl.getAttribute("custom-index-supertag-db") ||
@@ -207,9 +207,9 @@ export class AVProjectionToggleManager {
     private resolveBoundTag(avId: string, avRootNode: HTMLElement | null, headerEl: HTMLElement): string | undefined {
         // 渠道 1: 优先检查 DOM 节点上的 custom-supertag-* 自定义属性 (真理源)
         const customTag = avRootNode?.getAttribute("custom-supertag-tag") ||
-                          headerEl.getAttribute("custom-supertag-tag") ||
-                          avRootNode?.getAttribute("custom-supertag-id") ||
-                          headerEl.getAttribute("custom-supertag-id");
+            headerEl.getAttribute("custom-supertag-tag") ||
+            avRootNode?.getAttribute("custom-supertag-id") ||
+            headerEl.getAttribute("custom-supertag-id");
 
         if (customTag) {
             const tag = customTag.replace(/^#/, "").trim().toLowerCase();
@@ -259,7 +259,7 @@ export class AVProjectionToggleManager {
                             "custom-supertag-tag": inferredTag,
                             "custom-supertag-id": inferredTag
                         }
-                    }).catch(() => {});
+                    }).catch(() => { });
                 }
                 return inferredTag;
             }
@@ -327,12 +327,12 @@ export class AVProjectionToggleManager {
         const cleanTag = tag.replace(/^#/, "").trim();
         btn.className = `indexos-av-mode-toggle ${isVirtual ? "indexos-av-mode-toggle--virtual" : "indexos-av-mode-toggle--physical"}`;
         btn.title = isVirtual
-            ? `当前正在查看 #${cleanTag} 虚拟投影视图，点击切换回原始数据库`
-            : `当前正在查看原始数据库，点击切换为 #${cleanTag} 虚拟投影视图`;
+            ? `当前正在查看 #${cleanTag} 标签数据，点击切换到原生数据`
+            : `当前正在查看原生数据，点击切换到 #${cleanTag} 标签数据`;
 
         btn.innerHTML = `
             <span class="toggle-icon">${isVirtual ? "⚡" : "📁"}</span>
-            <span class="toggle-label">${isVirtual ? `#${cleanTag} (投影)` : "原始数据库"}</span>
+            <span class="toggle-label">${isVirtual ? "切换到原生数据" : "切换到标签数据"}</span>
         `;
     }
 }

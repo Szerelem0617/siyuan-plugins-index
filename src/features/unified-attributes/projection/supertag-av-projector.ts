@@ -148,10 +148,10 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 await this.projectSupertagToAV(boundTag, cleanId);
             }
             this.notifyFrontendToRerender(cleanId);
-            showMessage(`⚡ 已切换至 #${boundTag || "Supertag"} 虚拟投影视图`);
+            showMessage(`⚡ 已切换到 #${boundTag || "Supertag"} 标签数据`);
         } else {
             this.notifyFrontendToRerender(cleanId);
-            showMessage(`📁 已切换回原始数据库`);
+            showMessage(`📁 已切换到原生数据`);
         }
 
         return nextState;
@@ -475,7 +475,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 modesObj[k] = v;
             }
             localStorage.setItem("indexos_av_projection_modes", JSON.stringify(modesObj));
-        } catch (e) {}
+        } catch (e) { }
     }
 
     private loadPersistedBindings() {
@@ -499,7 +499,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                     this.projectionModes.set(k, Boolean(v));
                 }
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 }
 

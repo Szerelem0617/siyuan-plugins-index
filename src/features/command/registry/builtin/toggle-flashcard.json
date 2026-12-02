@@ -16,7 +16,11 @@
         {
             "key": "action",
             "type": "select",
-            "values": ["toggle", "add", "remove"],
+            "values": [
+                "toggle",
+                "add",
+                "remove"
+            ],
             "default": "toggle",
             "description": "操作类型：toggle（切换状态：点一次制卡、再点移出）、add（加入闪卡）、remove（移出闪卡）。"
         },
@@ -59,12 +63,6 @@
             "commandID": "index.toggleFlashcard",
             "label": "🃏 制卡 / 切换闪卡",
             "inputMapping": "{\"action\":\"toggle\"}"
-        },
-        {
-            "rowID": "20261201000002-riffrm",
-            "commandID": "index.toggleFlashcard-1",
-            "label": "🗑️ 移出思源闪卡",
-            "inputMapping": "{\"action\":\"remove\"}"
         }
     ]
 }

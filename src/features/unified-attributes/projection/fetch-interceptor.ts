@@ -45,7 +45,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
             if (isRenderAv) {
                 let reqBody: any = null;
                 if (typeof init?.body === "string") {
-                    try { reqBody = JSON.parse(init.body); } catch (_) {}
+                    try { reqBody = JSON.parse(init.body); } catch (_) { }
                 } else if (init?.body && typeof init.body === "object") {
                     reqBody = init.body;
                 }
@@ -67,7 +67,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                 nativeAvData = nativeJson.data;
                             }
                         }
-                    } catch (_) {}
+                    } catch (_) { }
 
                     const virtualData = await handler.generateVirtualIAVFromSQLite(avId, page, pageSize, nativeAvData);
                     if (virtualData) {
@@ -129,7 +129,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                 colModifiedAvIds.add(op.avID);
                             } else if (PHYSICAL_ROW_ACTIONS.has(op.action)) {
                                 hasVirtualAvOp = true;
-                                showMessage("🏷️ 当前为 Supertag 虚拟投影视图，为笔记块打上标签即可自动呈现在此；如需管理行结构，请切换至原始数据库", 4000, "info");
+                                showMessage("🏷️ 当前为标签数据视图，为笔记块打上标签即可自动呈现在此；如需管理行结构，请切换到原生数据", 4000, "info");
                             }
                         } else if (!isFoldTx && op.action === "insert" && op.id && typeof op.id === "string" && !op.avID) {
                             createdBlockIds.push(op.id);

@@ -25,71 +25,46 @@
 
     let locateIndices: Record<string, number> = {};
 
-    async function locateAv(group: UnifiedSupertagDefinition) {
+    async function openOrCreateDatabase(group: UnifiedSupertagDefinition) {
         if (!group) return;
 
         if (group.selectedAvId) {
             const { openHostedAvSubdoc } = await import("../projection/av-vault");
             const opened = await openHostedAvSubdoc(group.selectedAvId, group.typeName);
             if (opened) {
-                showMessage(`📂 已打开 #${group.typeName} 独立数据库视图`);
+                showMessage(`📂 已打开 #${group.typeName} 数据库`);
                 return;
             }
         }
-        
-        const rawBlocks = group.matchedAvBlocks || [];
-        const blockList: string[] = [];
 
-        for (const b of rawBlocks) {
-            if (b.blockId) blockList.push(b.blockId);
-            else if (b.id) blockList.push(b.id);
-        }
-
-        if (blockList.length === 0 && group.selectedAvId) {
-            blockList.push(group.selectedAvId);
-        }
-
-        if (blockList.length === 0) {
-            showMessage("未找到关联数据库块", 3000, "error");
+        // 若尚未关联真实 AV，则直接在隐藏托管库创建并打开
+        try {
+            const tagName = group.typeName;
+            showMessage(`正在为 #${tagName} 准备数据库...`, 1500, "info");
+            const { createHostedAvForTag, openHostedAvSubdoc } = await import("../projection/av-vault");
+            const created = await createHostedAvForTag(tagName);
+            const avId = created?.avId;
+            if (avId) {
+                await supertagBinder.setPref(tagName, avId);
+                const { SupertagAVProjector } = await import("../projection/supertag-av-projector");
+                await SupertagAVProjector.getInstance().projectSupertagToAV(tagName, avId);
+                group.selectedAvId = avId;
+                group.selectedAvName = tagName;
+                group.hasDataSchema = true;
+                group.isReady = true;
+                supertagList = [...supertagList];
+                await loadData();
+                await openHostedAvSubdoc(avId, tagName);
+                showMessage(`✓ 已创建并打开 #${tagName} 数据库`, 2500);
+                return;
+            }
+        } catch (e: any) {
+            console.error("Failed to create/open database for supertag:", e);
+            showMessage(`打开数据库失败: ${e.message || e}`, 5000, "error");
             return;
         }
 
-        const currentIdx = locateIndices[group.typeName] !== undefined ? locateIndices[group.typeName] : 0;
-        const targetId = blockList[currentIdx % blockList.length];
-        locateIndices[group.typeName] = (currentIdx + 1) % blockList.length;
-
-        post("/api/query/sql", {
-            stmt: `SELECT id FROM blocks WHERE id = '${targetId}' OR (type = 'av' AND (markdown LIKE '%${targetId}%' OR ial LIKE '%${targetId}%' OR content LIKE '%${targetId}%')) LIMIT 1`
-        }).then(async (res) => {
-            const targetBlockId = (res && res.length > 0) ? res[0].id : "";
-            if (!targetBlockId) {
-                if (group.selectedAvId) {
-                    const { openHostedAvSubdoc } = await import("../projection/av-vault");
-                    const opened = await openHostedAvSubdoc(group.selectedAvId, group.typeName);
-                    if (opened) {
-                        showMessage(`📂 已从隐藏托管库打开 #${group.typeName} 数据库`);
-                        return;
-                    }
-                }
-                showMessage(`未在当前文档树中找到该数据库块，可能已被删除`, 4000, "error");
-                return;
-            }
-            openTab({
-                app: plugin.app,
-                doc: {
-                    id: targetBlockId,
-                    action: ["cb-get-hl", "cb-get-focus"]
-                }
-            });
-            if (blockList.length > 1) {
-                showMessage(`📍 已定位重名数据库 (${(currentIdx % blockList.length) + 1}/${blockList.length})`);
-            } else {
-                showMessage("📍 已定位到数据库");
-            }
-        }).catch((e) => {
-            console.error("Locate AV failed:", e);
-            showMessage("定位数据库失败", 3000, "error");
-        });
+        showMessage("未能创建或打开托管数据库，请确认至少有一个已打开的笔记本", 4000, "warn");
     }
 
     async function loadData() {
@@ -498,86 +473,45 @@
                                 {/if}
                             </div>
 
-                            <!-- 2. Database Column (3.0 flex) - 严格同名匹配与 data-dbs 快速创建 -->
+                            <!-- 2. Database Column (3.0 flex) - 统一打开数据库入口 -->
                             <div
                                 class="b3-list-item__text fn__flex"
                                 style="flex: 3.0; min-width: 160px; align-items: center; gap: 8px; overflow: hidden; padding-right: 8px;"
                             >
                                 {#if group.isDuplicateName}
-                                    <div class="fn__flex" style="align-items: center; gap: 8px;">
-                                        <span
-                                            class="indexos-tag-badge"
-                                            style="color: var(--indexos-danger, #EF4444) !important; font-size: 11px; flex-shrink: 0;"
-                                            title="工作区内存在多个同名数据库，请在思源中重命名以消除歧义"
-                                        >
-                                            <span class="badge-dot" style="background-color: var(--indexos-danger, #EF4444) !important;"></span>重名 ({group.matchedCount})
-                                        </span>
-                                        {#if group.selectedAvId || (group.matchedAvBlocks && group.matchedAvBlocks.length > 0)}
-                                            <button
-                                                class="indexos-btn-bordered"
-                                                style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
-                                                title="在编辑器中循环定位打开同名数据库"
-                                                on:click={() => locateAv(group)}
-                                            >
-                                                <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconFocus"></use></svg>
-                                                <span>定位</span>
-                                            </button>
-                                        {/if}
-                                    </div>
-                                {:else if group.hasDataSchema}
-                                    <div
-                                        class="fn__flex"
-                                        style="align-items: center; gap: 8px;"
+                                    <span
+                                        class="indexos-tag-badge"
+                                        style="color: var(--indexos-danger, #EF4444) !important; font-size: 11px; flex-shrink: 0;"
+                                        title="工作区内存在多个同名数据库，请在思源中重命名以消除歧义"
                                     >
-                                        <!-- 已关联数据库标注 (无框小圆点风格 + 数据库图标) -->
-                                        <span
-                                            class="indexos-tag-badge"
-                                            style="color: #059669 !important; font-size: 11px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;"
-                                            title="已关联同名数据库"
-                                        >
-                                            <span class="badge-dot" style="background-color: #10B981 !important;"></span>
-                                            <span>已关联</span>
-                                            <svg style="width: 12px; height: 12px; fill: currentColor; opacity: 0.85; flex-shrink: 0;"><use xlink:href="#iconDatabase"></use></svg>
-                                        </span>
+                                        <span class="badge-dot" style="background-color: var(--indexos-danger, #EF4444) !important;"></span>重名 ({group.matchedCount})
+                                    </span>
+                                {/if}
 
-                                        <!-- 定位按钮 -->
-                                        <button
-                                            class="indexos-btn-bordered"
-                                            style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
-                                            title="在编辑器中定位打开该数据库"
-                                            on:click={() => locateAv(group)}
-                                        >
-                                            <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconFocus"></use></svg>
-                                            <span>定位</span>
-                                        </button>
+                                <button
+                                    class="indexos-btn-bordered"
+                                    style="font-size: 11px; padding: 3px 10px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;"
+                                    title="打开 #{group.typeName} 专属数据库视图（未创建时将自动在托管库建立）"
+                                    on:click={() => openOrCreateDatabase(group)}
+                                >
+                                    <svg style="width: 12px; height: 12px; fill: currentColor;"><use xlink:href="#iconDatabase"></use></svg>
+                                    <span>打开数据库</span>
+                                </button>
 
-                                        <!-- 数据库设置按钮 ⚙️ -->
-                                        <button
-                                            class="indexos-btn-bordered"
-                                            style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
-                                            title="配置字段列映射与继承规则"
-                                            on:click={() => {
-                                                if (group.selectedAvId) {
-                                                    openDbConfigDialog(group.selectedAvId, group.selectedAvId);
-                                                }
-                                            }}
-                                        >
-                                            <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
-                                            <span>设置</span>
-                                        </button>
-                                    </div>
-                                {:else}
-                                    <div class="fn__flex" style="align-items: center; gap: 6px;">
-                                        <button
-                                            class="indexos-btn-bordered"
-                                            style="font-size: 11px; padding: 3px 10px; color: var(--indexos-accent-primary); border-color: rgba(59, 130, 246, 0.4); background: rgba(59, 130, 246, 0.06); font-weight: 500;"
-                                            title="在当前文档中创建同名数据库"
-                                            on:click={() => handleCreateDatabase(group)}
-                                        >
-                                            <svg style="width: 12px; height: 12px; fill: currentColor;"><use xlink:href="#iconDatabase"></use></svg>
-                                            <span>+ 创建数据库</span>
-                                        </button>
-                                    </div>
+                                {#if group.selectedAvId}
+                                    <button
+                                        class="indexos-btn-bordered"
+                                        style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
+                                        title="配置字段列映射与继承规则"
+                                        on:click={() => {
+                                            if (group.selectedAvId) {
+                                                openDbConfigDialog(group.selectedAvId, group.selectedAvId);
+                                            }
+                                        }}
+                                    >
+                                        <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
+                                        <span>设置</span>
+                                    </button>
                                 {/if}
                             </div>
 
