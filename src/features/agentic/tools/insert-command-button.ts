@@ -13,7 +13,7 @@ import type { AgentCapabilityDefinition } from "../types";
 export const insertCommandButtonCapability: AgentCapabilityDefinition = {
     name: "insert_command_button",
     title: "Insert IndexOS Command Button",
-    description: "Insert a clickable IndexOS inline command button link (siyuan://plugins/siyuan-plugins-index/btn?...) below a target block or inside a document. Use this when the user asks to add/mount a clickable action button in their notes.",
+    description: "Insert a clickable IndexOS inline command button link (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) below a target block or inside a document. Use this when the user asks to add/mount a clickable action button in their notes.",
     inputSchema: {
         type: "object",
         properties: {

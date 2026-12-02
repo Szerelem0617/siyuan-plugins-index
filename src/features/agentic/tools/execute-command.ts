@@ -13,7 +13,7 @@ import type { AgentCapabilityDefinition } from "../types";
 export const executeCommandCapability: AgentCapabilityDefinition = {
     name: "execute_command",
     title: "Execute IndexOS Command",
-    description: "Execute an IndexOS built-in command, user-defined composite command, or inline command button link (siyuan://plugins/siyuan-plugins-index/btn?...) on a target block in SiYuan. Call list_capabilities first to inspect available command IDs and parameters. Supported built-in commands include 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.safeUpdateBlock', 'index.showToast', 'index.toggleFlashcard', 'index.deleteContent', 'index.moveContent', 'index.addSupertag', 'index.removeSupertag', 'index.openTarget', and user-defined 'composite.*' commands.",
+    description: "Execute an IndexOS built-in command, user-defined composite command, or inline command button link (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) on a target block in SiYuan. Call list_capabilities first to inspect available command IDs and parameters. Supported built-in commands include 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.safeUpdateBlock', 'index.showToast', 'index.toggleFlashcard', 'index.deleteContent', 'index.moveContent', 'index.addSupertag', 'index.removeSupertag', 'index.openTarget', and user-defined 'composite.*' commands.",
     inputSchema: {
         type: "object",
         properties: {
@@ -23,7 +23,7 @@ export const executeCommandCapability: AgentCapabilityDefinition = {
             },
             buttonHref: {
                 type: "string",
-                description: "Optional IndexOS command button URL (siyuan://plugins/siyuan-plugins-index/btn?...) extracted from a note block to trigger its exact command and parameters."
+                description: "Optional IndexOS command button URL (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) extracted from a note block to trigger its exact command and parameters."
             },
             targetBlockId: {
                 type: "string",
