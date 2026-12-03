@@ -90,6 +90,13 @@ export {
 } from "./inspector/dock-inspector";
 
 export {
+    initDockWorkbench,
+    destroyDockWorkbench,
+    updateWorkbenchDockDom,
+    WORKBENCH_DOCK_TYPE
+} from "./workbench/dock-workbench";
+
+export {
     openUnifiedAttributeInspector
 } from "./inspector/inspector-controller";
 

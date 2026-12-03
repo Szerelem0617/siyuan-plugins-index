@@ -1,0 +1,101 @@
+/**
+ * dock-workbench.ts
+ *
+ * 注册并管理 IndexOS 左侧边栏工作台 Dock 面板（命令快捷复制/插入/执行 + Supertag 快速打标/打开视图）
+ */
+
+import type { Plugin } from "siyuan";
+import IndexOSLeftDock from "./IndexOSLeftDock.svelte";
+import { activeBlockTracker } from "../inspector/active-block-tracker";
+import { settings } from "../../../core/settings";
+
+export const WORKBENCH_DOCK_TYPE = "indexos_workbench_dock";
+
+let workbenchSvelteInstance: any = null;
+
+export function updateWorkbenchDockDom(plugin: Plugin) {
+    try {
+        const isDev = !!settings.get("devMode");
+        const dockType = plugin.name + WORKBENCH_DOCK_TYPE;
+        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${WORKBENCH_DOCK_TYPE}"], [data-type*="indexos_workbench_dock"]`);
+        dockButtons.forEach((btn: any) => {
+            if (!isDev) {
+                btn.style.display = "none";
+                btn.classList.add("fn__none");
+                return;
+            }
+            btn.style.display = "";
+            btn.classList.remove("fn__none");
+            btn.setAttribute("aria-label", "IndexOS 工作台");
+            btn.setAttribute("title", "IndexOS 工作台");
+            btn.setAttribute("data-title", "IndexOS 工作台");
+            const useEl = btn.querySelector("use");
+            if (useEl) {
+                useEl.setAttribute("xlink:href", "#iconPlay");
+                useEl.setAttribute("href", "#iconPlay");
+            }
+        });
+
+        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_workbench_dock"]`);
+        dockHeaderTitles.forEach((item: any) => {
+            if (!isDev) {
+                item.style.display = "none";
+                item.classList.add("fn__none");
+                return;
+            }
+            item.style.display = "";
+            item.classList.remove("fn__none");
+            const titleEl = item.querySelector(".item__text");
+            if (titleEl) titleEl.textContent = "IndexOS 工作台";
+            const useEl = item.querySelector("use");
+            if (useEl) {
+                useEl.setAttribute("xlink:href", "#iconPlay");
+                useEl.setAttribute("href", "#iconPlay");
+            }
+        });
+    } catch (_) {}
+}
+
+export function destroyDockWorkbench(plugin: Plugin) {
+    updateWorkbenchDockDom(plugin);
+}
+
+export function initDockWorkbench(plugin: Plugin) {
+    if (settings.get("devMode")) {
+        activeBlockTracker.init();
+    }
+
+    plugin.addDock({
+        config: {
+            position: "LeftTop",
+            size: { width: 290, height: 0 },
+            icon: "iconPlay",
+            title: "IndexOS 工作台",
+            index: 3
+        },
+        data: {},
+        type: WORKBENCH_DOCK_TYPE,
+        init() {
+            const container = (this as any).element;
+            if (!container) return;
+
+            container.innerHTML = `<div id="indexos-dock-workbench-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
+            const root = container.querySelector("#indexos-dock-workbench-root");
+
+            if (root) {
+                workbenchSvelteInstance = new IndexOSLeftDock({
+                    target: root
+                });
+            }
+            updateWorkbenchDockDom(plugin);
+        },
+        destroy() {
+            if (workbenchSvelteInstance) {
+                workbenchSvelteInstance.$destroy();
+                workbenchSvelteInstance = null;
+            }
+        }
+    });
+
+    updateWorkbenchDockDom(plugin);
+}

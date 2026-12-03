@@ -31,6 +31,9 @@ import {
     initDockInspector,
     destroyDockInspector,
     updateDockDom,
+    initDockWorkbench,
+    destroyDockWorkbench,
+    updateWorkbenchDockDom,
     activeBlockTracker
 } from "./features/unified-attributes";
 import { refreshEntryRegistrations, destroyEntryRegistrations } from "./features/command/global-registration/entry-registration";
@@ -172,6 +175,7 @@ export default class IndexPlugin extends Plugin {
 
         initEmojiEvent();
         initDockInspector(this); // 注册 dock 类型，内部自动受 devMode 开关控制显隐
+        initDockWorkbench(this);
 
         this.protyleLoadedHandler = (event: any) => {
             const protyle = event?.detail?.protyle;
@@ -188,6 +192,7 @@ export default class IndexPlugin extends Plugin {
             await this.enableDevFeatures();
         } else {
             updateDockDom(this);
+            updateWorkbenchDockDom(this);
         }
 
         // 监听设置变化事件，实现开发者模式开关实时双向生效
@@ -256,6 +261,7 @@ export default class IndexPlugin extends Plugin {
         initTagMenuInterceptor();
         activeBlockTracker.init();
         updateDockDom(this);
+        updateWorkbenchDockDom(this);
 
         // 2. 数据库与投影系统
         supertagAVProjector.installFetchHook();
@@ -339,6 +345,7 @@ export default class IndexPlugin extends Plugin {
         supertagMonitor.destroy();
         supertagManager.destroy();
         destroyDockInspector(this);
+        destroyDockWorkbench(this);
     }
 
     onunload() {
