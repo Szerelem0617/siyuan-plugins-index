@@ -418,15 +418,49 @@ export async function handleInlineButtonClick(event: MouseEvent) {
  * 当用户粘贴纯文本是 siyuan-btn:// 链接时，自动转为带友好名称的行内按钮。
  */
 export function handleBtnPaste(event: CustomEvent) {
-    const { textPlain, resolve } = event.detail;
+    const { textPlain, resolve, protyle } = event.detail;
 
     if (!textPlain?.startsWith(PROTOCOL)) {
         // 与本功能无关，不调用 resolve，让思源循原生流程继续
         return;
     }
 
+    const trimmed = textPlain.trim();
+    const tagPrefix = `${PROTOCOL}tag/`;
+    if (trimmed.startsWith(tagPrefix)) {
+        const rawTag = trimmed.slice(tagPrefix.length).split(/[?#]/)[0];
+        const tagName = decodeURIComponent(rawTag).replace(/^#/, "").trim();
+        if (!tagName) {
+            resolve(undefined);
+            return;
+        }
+
+        event.preventDefault();
+        resolve({ siyuanHTML: "" });
+
+        const sel = window.getSelection();
+        const anchorNode = sel?.anchorNode;
+        const anchorEl = anchorNode instanceof HTMLElement ? anchorNode : anchorNode?.parentElement;
+        const blockEl = (anchorEl?.closest("[data-node-id]") as HTMLElement | null)
+            || (protyle?.wysiwyg?.element?.querySelector(".protyle-wysiwyg--select") as HTMLElement | null);
+        const blockId = blockEl?.getAttribute("data-node-id") || protyle?.block?.id || protyle?.block?.rootID || "";
+
+        if (!blockId) {
+            showMessage("未找到目标块，无法粘贴打标", 2500, "info");
+            return;
+        }
+
+        void dispatchCommand("index.addSupertag", { tag: tagName, id: blockId }, {
+            blockEl: blockEl || document.body,
+            protyleEl: protyle?.element || blockEl?.closest(".protyle") || null,
+            targetBlockId: blockId,
+            vars: { target_id: blockId, tag: tagName }
+        });
+        return;
+    }
+
     event.preventDefault();
-    const payload = decodeBtnHref(textPlain.trim());
+    const payload = decodeBtnHref(trimmed);
 
     if (!payload) {
         console.warn("[BtnPaste] decode failed, fallback");

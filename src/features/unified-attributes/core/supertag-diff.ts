@@ -1,10 +1,8 @@
 /**
  * supertag-diff.ts
  *
- * 标签解析、增量 Diff 对比与缓存管理模块 (Pure Calculations & Cache)
+ * 标签解析与增量 Diff 对比模块 (Pure Calculations)
  */
-
-export const tagCache = new Map<string, Set<string>>();
 
 export function parseSupertags(raw: any): string[] {
     if (!raw) return [];

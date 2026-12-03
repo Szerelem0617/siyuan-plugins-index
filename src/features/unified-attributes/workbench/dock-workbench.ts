@@ -6,7 +6,6 @@
 
 import type { Plugin } from "siyuan";
 import IndexOSLeftDock from "./IndexOSLeftDock.svelte";
-import { activeBlockTracker } from "../inspector/active-block-tracker";
 import { settings } from "../../../core/settings";
 
 export const WORKBENCH_DOCK_TYPE = "indexos_workbench_dock";
@@ -61,10 +60,6 @@ export function destroyDockWorkbench(plugin: Plugin) {
 }
 
 export function initDockWorkbench(plugin: Plugin) {
-    if (settings.get("devMode")) {
-        activeBlockTracker.init();
-    }
-
     plugin.addDock({
         config: {
             position: "LeftTop",

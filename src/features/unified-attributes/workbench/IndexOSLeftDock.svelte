@@ -1,11 +1,9 @@
 <script lang="ts">
-    import { onMount, onDestroy } from "svelte";
+    import { onMount } from "svelte";
     import { showMessage } from "siyuan";
     import { commandRegistry, type CommandDef } from "../../command/registry/command-registry";
-    import { dispatchCommand } from "../../command/command-dispatcher";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-    import { activeBlockTracker, type ActiveBlockContext } from "../inspector/active-block-tracker";
     import { openSupertagManagerDialog } from "../manager/supertag-manager";
     import { openHostedAvSubdoc, createHostedAvForTag } from "../projection/av-vault";
     import { post } from "../../../shared/api-client/request";
@@ -18,9 +16,6 @@
     let supertags: UnifiedSupertagDefinition[] = [];
     let tagCounts = new Map<string, number>();
     let loadingTags = false;
-
-    let currentContext: ActiveBlockContext | null = null;
-    let unsubscribeTracker: (() => void) | null = null;
 
     let tooltipVisible = false;
     let tooltipX = 0;
@@ -36,10 +31,10 @@
         tooltipTitle = title;
         tooltipDesc = desc;
         tooltipMeta = meta;
-        tooltipX = Math.min(rect.left, window.innerWidth - 250);
+        tooltipX = Math.min(rect.left, window.innerWidth - 245);
         tooltipY = rect.bottom + 6;
-        if (tooltipY + 90 > window.innerHeight) {
-            tooltipY = Math.max(8, rect.top - 78);
+        if (tooltipY + 95 > window.innerHeight) {
+            tooltipY = Math.max(8, rect.top - 80);
         }
         tooltipVisible = true;
     }
@@ -49,15 +44,7 @@
     }
 
     onMount(async () => {
-        activeBlockTracker.init();
-        unsubscribeTracker = activeBlockTracker.subscribe((ctx) => {
-            currentContext = ctx;
-        });
         await reloadAll();
-    });
-
-    onDestroy(() => {
-        if (unsubscribeTracker) unsubscribeTracker();
     });
 
     async function reloadAll() {
@@ -99,17 +86,6 @@
         }
     }
 
-    function resolveActiveTarget(): { targetBlockId: string; blockEl: HTMLElement | null; protyleEl: HTMLElement | null } {
-        const targetBlockId = currentContext?.blockId || "";
-        const blockEl = targetBlockId
-            ? (document.querySelector(`[data-node-id="${targetBlockId}"]`) as HTMLElement | null)
-            : null;
-        const protyleEl = (blockEl?.closest(".protyle") as HTMLElement | null)
-            || ((window as any).activeProtyleInstance?.element as HTMLElement | null)
-            || null;
-        return { targetBlockId, blockEl, protyleEl };
-    }
-
     function buildDefaultParams(cmd: CommandDef): Record<string, any> {
         const params: Record<string, any> = {};
         for (const p of cmd.params || []) {
@@ -134,46 +110,19 @@
         const markdown = `[⚡ ${cmd.name}](${href})`;
         try {
             await navigator.clipboard.writeText(markdown);
-            showMessage(`🔗 已复制「${cmd.name}」命令链接，可直接粘贴到正文`);
+            showMessage(`🔗 已复制「${cmd.name}」命令链接，在正文粘贴即可`);
         } catch {
             showMessage("复制失败，请检查剪贴板权限", 3000, "error");
         }
     }
 
-    async function handleRunCommand(cmd: CommandDef) {
-        const { targetBlockId, blockEl, protyleEl } = resolveActiveTarget();
-        const params = buildDefaultParams(cmd);
-        if (targetBlockId && !params.id) {
-            params.id = targetBlockId;
-        }
-        const context = {
-            blockEl: blockEl || document.body,
-            protyleEl,
-            targetBlockId,
-            vars: { target_id: targetBlockId, ...params }
-        };
-        const res = await dispatchCommand(cmd.id, params, context);
-        if (!res.success && res.detail) {
-            showMessage(res.detail, 3000, "error");
-        }
-    }
-
-    async function handleApplySupertag(tag: UnifiedSupertagDefinition) {
-        const { targetBlockId, blockEl, protyleEl } = resolveActiveTarget();
-        if (!targetBlockId) {
-            showMessage("请先在正文点击选中一个块或页面，再打标", 3000, "info");
-            return;
-        }
-        const res = await dispatchCommand("index.addSupertag", { tag: tag.typeName, id: targetBlockId }, {
-            blockEl: blockEl || document.body,
-            protyleEl,
-            targetBlockId,
-            vars: { target_id: targetBlockId, tag: tag.typeName }
-        });
-        if (res.success) {
-            setTimeout(() => void refreshTagCounts(), 300);
-        } else if (res.detail) {
-            showMessage(res.detail, 3000, "error");
+    async function handleCopySupertagLink(tag: UnifiedSupertagDefinition) {
+        const tagHref = `siyuan://plugins/siyuan-plugins-index/tag/${encodeURIComponent(tag.typeName)}`;
+        try {
+            await navigator.clipboard.writeText(tagHref);
+            showMessage(`📋 已复制 #${tag.typeName}，在正文块中粘贴即可静默打标`);
+        } catch {
+            showMessage("复制失败，请检查剪贴板权限", 3000, "error");
         }
     }
 
@@ -308,18 +257,12 @@
                                     <span class="type-tag gold-tag">复合</span>
                                 {/if}
                             </div>
-                            <div class="card-actions">
+                            <div class="card-actions single-action">
                                 <button
                                     class="card-btn primary"
                                     on:click|stopPropagation={() => handleCopyCommandLink(cmd)}
                                 >
                                     🔗 复制
-                                </button>
-                                <button
-                                    class="card-btn"
-                                    on:click|stopPropagation={() => handleRunCommand(cmd)}
-                                >
-                                    ▶ 执行
                                 </button>
                             </div>
                         </div>
@@ -348,9 +291,9 @@
                             <div class="card-actions">
                                 <button
                                     class="card-btn primary"
-                                    on:click|stopPropagation={() => handleApplySupertag(tag)}
+                                    on:click|stopPropagation={() => handleCopySupertagLink(tag)}
                                 >
-                                    🏷️ 打标
+                                    📋 复制
                                 </button>
                                 <button
                                     class="card-btn"
@@ -363,16 +306,6 @@
                     {/each}
                 </div>
             {/if}
-        {/if}
-    </div>
-
-    <!-- 底部当前目标块提示 -->
-    <div class="workbench-footer">
-        {#if currentContext?.blockId}
-            <span class="target-chip">🎯 {currentContext.typeName || "块"}</span>
-            <span class="target-snippet" title={currentContext.snippet}>{currentContext.snippet || currentContext.blockId}</span>
-        {:else}
-            <span class="target-empty">未选中正文块（点击正文以锁定目标）</span>
         {/if}
     </div>
 
@@ -401,12 +334,12 @@
     }
 
     .workbench-header {
-        padding: 10px 10px 8px;
+        padding: 8px 8px 7px;
         background: var(--indexos-bg-base, var(--b3-theme-surface));
         border-bottom: 1px solid var(--indexos-border-light, var(--b3-border-color));
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 6px;
         flex-shrink: 0;
     }
 
@@ -465,23 +398,24 @@
     .workbench-tabs {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 6px;
+        gap: 5px;
     }
 
     .tab-btn {
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 5px;
-        padding: 5px 8px;
+        gap: 4px;
+        padding: 4px 6px;
         border-radius: 6px;
         border: 1px solid var(--indexos-border-light);
         background: var(--indexos-bg-card);
         color: var(--indexos-text-muted);
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 500;
         cursor: pointer;
         transition: all 0.15s;
+        white-space: nowrap;
     }
 
     .tab-btn:hover {
@@ -500,17 +434,18 @@
         font-family: ui-monospace, monospace;
         font-size: 10px;
         font-weight: 700;
-        padding: 1px 5px;
+        padding: 0 5px;
         border-radius: 999px;
         background: var(--indexos-accent-badge-bg);
         color: var(--indexos-accent-badge-text);
+        flex-shrink: 0;
     }
 
     .search-box {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 4px 8px;
+        gap: 5px;
+        padding: 3px 7px;
         border-radius: 6px;
         border: 1px solid var(--indexos-border-light);
         background: var(--indexos-bg-card);
@@ -532,7 +467,7 @@
         outline: none;
         background: transparent;
         color: var(--indexos-text-main);
-        font-size: 12px;
+        font-size: 11px;
     }
 
     .clear-btn {
@@ -550,12 +485,12 @@
     }
 
     .filter-pill {
-        padding: 2px 8px;
+        padding: 2px 7px;
         border-radius: 4px;
         border: 1px solid var(--indexos-border-subtle);
         background: transparent;
         color: var(--indexos-text-muted);
-        font-size: 11px;
+        font-size: 10px;
         cursor: pointer;
         transition: all 0.15s;
     }
@@ -575,22 +510,22 @@
 
     .card-list {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
-        gap: 6px;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 5px;
     }
 
     .workbench-card {
         background: var(--indexos-bg-card);
         border: 1px solid var(--indexos-border-light);
         border-top: 2px solid var(--indexos-index-blue, #A1C4E6);
-        border-radius: 6px;
-        padding: 7px 8px;
+        border-radius: 5px;
+        padding: 5px 6px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        gap: 6px;
+        gap: 5px;
         min-width: 0;
-        transition: background 0.15s, border-color 0.15s, transform 0.12s;
+        transition: background 0.15s, border-color 0.15s;
     }
 
     .workbench-card:hover {
@@ -610,12 +545,12 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 4px;
+        gap: 3px;
         min-width: 0;
     }
 
     .card-name {
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
         color: var(--indexos-text-main);
         overflow: hidden;
@@ -626,9 +561,9 @@
     }
 
     .type-tag {
-        font-size: 10px;
+        font-size: 9px;
         font-weight: 600;
-        padding: 1px 4px;
+        padding: 0 4px;
         border-radius: 3px;
         background: var(--indexos-accent-badge-bg);
         color: var(--indexos-accent-badge-text);
@@ -642,11 +577,11 @@
     }
 
     .supertag-pill {
-        font-size: 11px;
+        font-size: 10.5px;
         font-weight: 600;
         color: var(--indexos-accent-badge-text);
         background: var(--indexos-accent-badge-bg);
-        padding: 1px 6px;
+        padding: 1px 5px;
         border-radius: 4px;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -657,7 +592,11 @@
     .card-actions {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 4px;
+        gap: 3px;
+    }
+
+    .card-actions.single-action {
+        grid-template-columns: 1fr;
     }
 
     .card-btn {
@@ -665,16 +604,18 @@
         align-items: center;
         justify-content: center;
         gap: 2px;
-        padding: 3px 4px;
+        padding: 2px 3px;
         border-radius: 4px;
         border: 1px solid var(--indexos-border-light);
         background: var(--indexos-bg-surface);
         color: var(--indexos-text-main);
-        font-size: 11px;
+        font-size: 10.5px;
         line-height: 1.3;
         cursor: pointer;
         transition: all 0.15s;
         white-space: nowrap;
+        min-width: 0;
+        overflow: hidden;
     }
 
     .card-btn:hover {
@@ -705,40 +646,10 @@
         font-size: 12px;
     }
 
-    .workbench-footer {
-        padding: 6px 10px;
-        background: var(--indexos-bg-base);
-        border-top: 1px solid var(--indexos-border-light);
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-shrink: 0;
-        min-height: 28px;
-    }
-
-    .target-chip {
-        font-size: 10px;
-        font-weight: 600;
-        padding: 1px 5px;
-        border-radius: 4px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        flex-shrink: 0;
-    }
-
-    .target-snippet,
-    .target-empty {
-        font-size: 11px;
-        color: var(--indexos-text-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
     .hover-tooltip {
         position: fixed;
         z-index: 9999;
-        width: 230px;
+        width: 225px;
         padding: 8px 10px;
         border-radius: 6px;
         background: var(--indexos-bg-card);

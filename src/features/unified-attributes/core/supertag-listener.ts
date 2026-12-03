@@ -8,7 +8,7 @@ import { post } from "../../../shared/api-client/request";
 import { SUPERTAG_REGISTRY, globalSupertagsCache } from "../../command/registration";
 import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
-import { parseSupertags, diffSupertags, cleanTagString, tagCache } from "./supertag-diff";
+import { parseSupertags, diffSupertags, cleanTagString } from "./supertag-diff";
 import { supertagBinder } from "./supertag-binder";
 import { triggerConditionalCommands, dispatchScopeEvents, type TargetBlockInfo } from "./supertag-trigger";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
@@ -17,22 +17,6 @@ import { encodeBtnHref } from "../../command/global-registration/inline-button";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { backgroundScheduler } from "../../command/background/background-scheduler";
 
-
-// 模块级 1500ms 防重锁：防止 WebSocket 广播重入导致重复触发 tag_created
-const recentTagActionLocks = new Map<string, number>();
-
-function acquireTagActionLock(key: string): boolean {
-    const now = Date.now();
-    const exp = recentTagActionLocks.get(key);
-    if (exp && now < exp) return false;
-    if (recentTagActionLocks.size > 200) {
-        for (const [k, v] of recentTagActionLocks.entries()) {
-            if (now >= v) recentTagActionLocks.delete(k);
-        }
-    }
-    recentTagActionLocks.set(key, now + 1500);
-    return true;
-}
 
 export class SupertagMonitor {
     private dataRegistry: TypeConfig[] = [];
@@ -123,7 +107,6 @@ export class SupertagMonitor {
 
         for (const [blockId, eventData] of queueToProcess.entries()) {
             if (eventData.action === "delete") {
-                tagCache.delete(blockId);
                 globalSupertagsCache.delete(blockId);
                 continue;
             }
@@ -166,18 +149,10 @@ export class SupertagMonitor {
                 newTagsSet = new Set(parseSupertags(rawTags));
             }
 
-            const hasKnownHistory = tagCache.has(blockId) || globalSupertagsCache.has(blockId);
-            let oldTagsSet = tagCache.get(blockId);
-            if (!oldTagsSet) {
-                if (globalSupertagsCache.has(blockId)) {
-                    oldTagsSet = new Set(globalSupertagsCache.get(blockId));
-                } else {
-                    oldTagsSet = new Set<string>();
-                }
-            }
+            const hasKnownHistory = globalSupertagsCache.has(blockId);
+            const oldTagsSet = new Set<string>(globalSupertagsCache.get(blockId) || []);
 
             const { added, removed } = diffSupertags(oldTagsSet, newTagsSet);
-            tagCache.set(blockId, newTagsSet);
 
             if (newTagsSet.size > 0) {
                 globalSupertagsCache.set(blockId, Array.from(newTagsSet));
@@ -297,7 +272,6 @@ export class SupertagMonitor {
                 }
             }
 
-            tagCache.set(blockId, new Set(updatedCustom));
             globalSupertagsCache.set(blockId, updatedCustom);
 
             for (const t of tagsToMigrate) {
@@ -355,16 +329,9 @@ export class SupertagMonitor {
             const cleanTag = cleanTagString(tag);
             if (!cleanTag) return;
 
-            // 1500ms 原子防重锁，防止 WebSocket 事务重入导致同一打标动作重复触发
-            const lockKey = `${blockId}:${cleanTag}:created`;
-            if (!acquireTagActionLock(lockKey)) {
-                return;
-            }
-
-            // 更新缓存
-            let curTags = tagCache.get(blockId) || new Set<string>();
+            // 更新单一真相源缓存
+            const curTags = new Set<string>(globalSupertagsCache.get(blockId) || []);
             curTags.add(cleanTag);
-            tagCache.set(blockId, curTags);
             globalSupertagsCache.set(blockId, Array.from(curTags));
 
             this.dataRegistry = await getGlobalTypeConfigs();
@@ -440,9 +407,8 @@ export class SupertagMonitor {
         try {
             const cleanTag = cleanTagString(tag);
             
-            const cached = tagCache.get(blockId);
-            if (cached) {
-                cached.delete(cleanTag);
+            const cached = new Set<string>(globalSupertagsCache.get(blockId) || []);
+            if (cached.delete(cleanTag)) {
                 if (cached.size > 0) {
                     globalSupertagsCache.set(blockId, Array.from(cached));
                 } else {

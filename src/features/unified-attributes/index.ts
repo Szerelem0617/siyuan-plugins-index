@@ -25,8 +25,7 @@ export {
     parseSupertags,
     serializeSupertags,
     diffSupertags,
-    cleanTagString,
-    tagCache
+    cleanTagString
 } from "./core/supertag-diff";
 
 export {

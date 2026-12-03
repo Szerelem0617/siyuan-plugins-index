@@ -195,6 +195,12 @@ export default class IndexPlugin extends Plugin {
             updateWorkbenchDockDom(this);
         }
 
+        // 兜底：等思源 Dock 栏 DOM 渲染完成后再次同步显隐状态
+        this.onLayoutReady = () => {
+            updateDockDom(this);
+            updateWorkbenchDockDom(this);
+        };
+
         // 监听设置变化事件，实现开发者模式开关实时双向生效
         this.settingChangeHandler = (e: CustomEvent) => {
             if (e.detail?.key === "devMode") {

@@ -82,7 +82,7 @@ export async function triggerAddSupertag(
                 }
             }
 
-            // B. 全局 Supertag 内存缓存同步
+            // B. 全局 Supertag 内存缓存同步（单一真相源，WS 回声 diff 天然为空）
             globalSupertagsCache.set(targetBlockId, currentSupertags);
 
             // C. 写入思源后端自定义属性 custom-supertags
