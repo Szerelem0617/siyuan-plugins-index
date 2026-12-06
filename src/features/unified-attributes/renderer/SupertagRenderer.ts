@@ -6,6 +6,12 @@ import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
 import { evaluateCondition } from "../core/condition-evaluator";
 import { dispatchCommand } from "../../command/command-dispatcher";
 import { commandRegistry } from "../../command/registry/command-registry";
+import {
+    syncPagePropertyPanel,
+    openBlockPropertyPopover,
+    closeBlockPropertyPopover,
+    extractInlinePropertyPills
+} from "./inline-property-panel";
 
 export class SupertagRenderer {
     private static isObserverInit = false;
@@ -116,7 +122,8 @@ export class SupertagRenderer {
      * 清理页面上所有 Supertag 相关的 DOM 元素
      */
     public static clearAllPills() {
-        document.querySelectorAll(".indexos-supertag-container, .indexos-supertag-pill, .indexos-supertag-wrapper, .index-doc-supertags, .index-block-meta-container").forEach(el => el.remove());
+        closeBlockPropertyPopover();
+        document.querySelectorAll(".indexos-supertag-container, .indexos-supertag-pill, .indexos-supertag-wrapper, .index-doc-supertags, .index-block-meta-container, .indexos-page-property-panel").forEach(el => el.remove());
     }
 
     /**
@@ -173,6 +180,10 @@ export class SupertagRenderer {
             else titleEl.removeAttribute("custom-task");
 
             this.renderSingleBlockElement(titleEl);
+            syncPagePropertyPanel(targetDocId, titleEl, tags, (_id, rawKey, val) => {
+                if (val) titleEl.setAttribute(rawKey, val);
+                else titleEl.removeAttribute(rawKey);
+            });
         } catch (e) {
             console.error("[SupertagRenderer] Failed to render document tags:", e);
         }
@@ -226,7 +237,9 @@ export class SupertagRenderer {
 
         const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && cleanTagList.includes(r.typeTag.toLowerCase()));
         const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
-        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}`;
+        const propPills = isDocTitle ? [] : extractInlinePropertyPills(blockEl, cleanTagList);
+        const propSig = propPills.map(p => `${p.rawKey}=${p.value}`).join(";");
+        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}|${propSig}`;
 
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
             return;
@@ -253,15 +266,62 @@ export class SupertagRenderer {
             container.appendChild(checkboxPill);
         }
 
+        const openPopover = (anchor: HTMLElement) => {
+            openBlockPropertyPopover(canonicalBlockId, anchor, (_id, rawKey, val) => {
+                if (val) blockEl.setAttribute(rawKey, val);
+                else blockEl.removeAttribute(rawKey);
+                this.renderSingleBlockElement(blockEl);
+            });
+        };
+
         tags.forEach(tag => {
-            const pill = this.createTagPill(tag, async () => {
-                await this.removeTagFromBlock(canonicalBlockId, tag, isDocTitle ? "doc" : "block", editorEl);
-            }, true);
+            const pill = this.createTagPill(
+                tag,
+                async () => {
+                    await this.removeTagFromBlock(canonicalBlockId, tag, isDocTitle ? "doc" : "block", editorEl);
+                },
+                true,
+                isDocTitle ? undefined : (el) => openPopover(el)
+            );
             container.appendChild(pill);
 
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
+
+        // 块级受管属性迷你胶囊（点击在块下方弹出悬浮 Property Panel）
+        for (const prop of propPills) {
+            const propPill = document.createElement("span");
+            propPill.className = "index-prop-pill";
+            propPill.title = `${prop.label}: ${prop.value} (点击编辑属性)`;
+            propPill.style.cssText = `
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                padding: 0 6px;
+                border-radius: 3px;
+                background: var(--indexos-bg-surface, var(--b3-theme-surface));
+                border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.55));
+                color: var(--indexos-text-main, var(--b3-theme-on-background));
+                font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+                font-size: 10px;
+                line-height: 1.3;
+                cursor: pointer;
+                user-select: none;
+                max-width: 150px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            `;
+            propPill.innerHTML = `<span style="color: var(--indexos-text-muted);">${this.escapeHtml(prop.label)}:</span><span style="font-weight: 600;">${this.escapeHtml(prop.value)}</span>`;
+            propPill.addEventListener("mousedown", (e) => e.stopPropagation());
+            propPill.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openPopover(propPill);
+            });
+            container.appendChild(propPill);
+        }
     }
 
     /**
@@ -466,7 +526,12 @@ export class SupertagRenderer {
         return pill;
     }
 
-    private static createTagPill(tagName: string, onRemove: () => Promise<void>, isSmall: boolean = false): HTMLElement {
+    private static createTagPill(
+        tagName: string,
+        onRemove: () => Promise<void>,
+        isSmall: boolean = false,
+        onClick?: (el: HTMLElement) => void
+    ): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-supertag-pill indexos-supertag-chip";
         
@@ -483,7 +548,7 @@ export class SupertagRenderer {
             font-weight: 600;
             font-size: ${isSmall ? "10px" : "11px"};
             line-height: 1.2;
-            cursor: default;
+            cursor: ${onClick ? "pointer" : "default"};
             transition: all 0.15s ease-in-out;
             margin-right: 4px;
             user-select: none;
@@ -493,6 +558,15 @@ export class SupertagRenderer {
         const labelSpan = document.createElement("span");
         labelSpan.style.cssText = "display: inline-flex; align-items: center; gap: 2px;";
         labelSpan.innerHTML = `<span style="opacity: 0.7;">#</span>${this.escapeHtml(tagName)}`;
+        if (onClick) {
+            labelSpan.title = `点击编辑 #${tagName} 属性`;
+            labelSpan.addEventListener("mousedown", (e) => e.stopPropagation());
+            labelSpan.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onClick(pill);
+            });
+        }
         pill.appendChild(labelSpan);
 
         const closeBtn = document.createElement("span");

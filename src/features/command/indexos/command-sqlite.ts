@@ -9,6 +9,9 @@ const TABLE_SUPERTAGS = "supertag-db";
 const TABLE_BACKGROUND = "background-tasks";
 const STORAGE_KEY = "indexos-meta.json";
 
+const pendingCommandUpdates = new Set<string>();
+const pendingSupertagUpdates = new Set<string>();
+
 /** 轻量确定性 FNV-1a 哈希，用于判断内置种子是否被用户定制过 */
 function computeSeedHash(payload: string): string {
     let hash = 0x811c9dc5;
@@ -201,6 +204,8 @@ export async function initSystemTables(): Promise<void> {
                     if (!normalized.seedHash && latestHash === currentHash) {
                         normalized.seedHash = latestHash;
                         metaNeedsPersist = true;
+                    } else if (latestHash !== currentHash) {
+                        pendingCommandUpdates.add(normalized.rowID);
                     }
                     mergedCmds.push(normalized);
                 } else {
@@ -296,6 +301,8 @@ export async function initSystemTables(): Promise<void> {
                     if (!normalized.seedHash && latestHash === currentHash) {
                         normalized.seedHash = latestHash;
                         metaNeedsPersist = true;
+                    } else if (latestHash !== currentHash) {
+                        pendingSupertagUpdates.add(normalized.supertag.trim().toLowerCase());
                     }
                     mergedTags.push(normalized);
                 } else {
@@ -431,6 +438,52 @@ export async function saveMetaToStorage() {
     } catch (err) {
         console.error("[SystemTables] Failed to save meta to storage:", err);
     }
+}
+
+export function hasCommandSeedUpdate(rowID: string): boolean {
+    return pendingCommandUpdates.has(rowID);
+}
+
+export function hasSupertagSeedUpdate(tagName: string): boolean {
+    return pendingSupertagUpdates.has(tagName.replace(/^#/, "").trim().toLowerCase());
+}
+
+export async function applySupertagSeedUpdate(tagName: string): Promise<boolean> {
+    const cleanTag = tagName.replace(/^#/, "").trim().toLowerCase();
+    const seed = getSeedSupertagRows().find(r => r.supertag.toLowerCase() === cleanTag);
+    if (!seed) return false;
+
+    const { db } = await getSqliteEngine();
+    let relatedAv = "";
+    try {
+        const res = db.exec(`SELECT "Related av" FROM "${TABLE_SUPERTAGS}" WHERE rowID = '${seed.rowID}' OR lower("主键") = '${cleanTag}' LIMIT 1`);
+        if (res?.[0]?.values?.[0]?.[0]) {
+            relatedAv = String(res[0].values[0][0]);
+        }
+    } catch {}
+
+    const seedNorm = {
+        rowID: seed.rowID,
+        supertag: seed.supertag,
+        manual: seed.manual || "",
+        auto: seed.auto || seed.conditional || "",
+        relatedAv,
+        schema: seed.schema || "[]",
+        seedHash: "",
+        _updated: Date.now()
+    };
+    seedNorm.seedHash = hashSupertagRow(seedNorm);
+
+    const stmt = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    stmt.run([seedNorm.rowID, seedNorm.supertag, seedNorm.manual, seedNorm.auto, seedNorm.relatedAv, seedNorm.schema, seedNorm.seedHash, seedNorm._updated]);
+    stmt.free();
+
+    pendingSupertagUpdates.delete(cleanTag);
+    await saveMetaToStorage();
+
+    const { refreshSupertagRegistry } = await import("../utils/sync-service");
+    await refreshSupertagRegistry();
+    return true;
 }
 
 /**

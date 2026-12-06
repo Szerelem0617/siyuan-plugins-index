@@ -71,14 +71,14 @@ const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "global.task: pending\\n状态: Todo" });
+        await dispatch("index.setBlockAttribute", { attrs: "global.task: pending\\nstatus: Todo" });
     }
     if (eventName === "tag_removed") {
         await dispatch("index.setBlockAttribute", { attrs: "global.task: " });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
-        await dispatch("index.setBlockAttribute", { attrs: "状态: Done\\n完成时间: {{date}} {{time}}" });
+        await dispatch("index.setBlockAttribute", { attrs: "status: Done\\ncompleted-at: {{date}} {{time}}" });
     }
 }`;
 
@@ -87,7 +87,7 @@ const defaultProjectConditional = `// 名称: #project 级联任务标记与复�
 
 async ({ dispatch, state, eventName, context }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "状态: Active" });
+        await dispatch("index.setBlockAttribute", { attrs: "status: Active" });
         const isPage = Boolean(
             context?.blockEl?.classList?.contains("protyle-title") ||
             window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
@@ -114,7 +114,7 @@ const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板与行�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "会议日期: {{date}}" });
+        await dispatch("index.setBlockAttribute", { attrs: "date: {{date}}" });
         const step1 = await dispatch("index.insertContentBelow", {
             data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项",
             id: "{{block_id}}"
@@ -139,7 +139,7 @@ const defaultSourceConditional = `// 名称: #source 外部资料输入初始化
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "状态: 在看\\n收录日期: {{date}}" });
+        await dispatch("index.setBlockAttribute", { attrs: "status: Reading\\nadded-at: {{date}}" });
         await dispatch("index.insertContentBelow", {
             data: "📌 **核心摘要**\\n- \\u200B\\n\\n💬 **精彩摘录 / 时间戳**\\n- \\u200B\\n\\n💡 **启发与思考**\\n- \\u200B",
             id: "{{block_id}}"
@@ -153,7 +153,7 @@ const defaultCardConditional = `// 名称: #card 常青知识卡片与思源闪�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "成熟度: Seedling\\n创建日期: {{date}}" });
+        await dispatch("index.setBlockAttribute", { attrs: "maturity: Seedling\\ncreated-at: {{date}}" });
         await dispatch("index.toggleFlashcard", { action: "add" });
         await dispatch("index.visualEffect", { type: "neon_scan" });
     }
@@ -174,10 +174,10 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ]),
             auto: defaultTaskConditional,
             schema: JSON.stringify([
-                { name: "状态", type: "select", options: [{ id: "opt_todo", name: "Todo", color: "1" }, { id: "opt_doing", name: "Doing", color: "4" }, { id: "opt_done", name: "Done", color: "8" }] },
-                { name: "优先级", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
-                { name: "截止时间", type: "date" },
-                { name: "完成时间", type: "text" }
+                { name: "status", type: "select", options: [{ id: "opt_todo", name: "Todo", color: "1" }, { id: "opt_doing", name: "Doing", color: "4" }, { id: "opt_done", name: "Done", color: "8" }] },
+                { name: "priority", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
+                { name: "due", type: "date" },
+                { name: "completed-at", type: "text" }
             ])
         },
         {
@@ -185,13 +185,13 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "project",
             manual: JSON.stringify([
                 { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "状态: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+                { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
             schema: JSON.stringify([
-                { name: "状态", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
-                { name: "进度", type: "number" },
-                { name: "负责人", type: "text" }
+                { name: "status", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
+                { name: "progress", type: "number" },
+                { name: "owner", type: "text" }
             ])
         },
         {
@@ -203,9 +203,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ]),
             auto: defaultMeetingConditional,
             schema: JSON.stringify([
-                { name: "会议日期", type: "date" },
-                { name: "与会人", type: "text" },
-                { name: "会议类型", type: "select", options: [{ id: "opt_reg", name: "例会", color: "4" }, { id: "opt_rev", name: "评审", color: "2" }, { id: "opt_1on1", name: "1on1", color: "5" }, { id: "opt_adhoc", name: "临时", color: "7" }] }
+                { name: "date", type: "date" },
+                { name: "attendees", type: "text" },
+                { name: "type", type: "select", options: [{ id: "opt_reg", name: "Regular", color: "4" }, { id: "opt_rev", name: "Review", color: "2" }, { id: "opt_1on1", name: "1on1", color: "5" }, { id: "opt_adhoc", name: "Adhoc", color: "7" }] }
             ])
         },
         {
@@ -217,12 +217,12 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ]),
             auto: defaultSourceConditional,
             schema: JSON.stringify([
-                { name: "类型", type: "select", options: [{ id: "opt_web", name: "网页文章", color: "4" }, { id: "opt_book", name: "书籍", color: "5" }, { id: "opt_video", name: "视频", color: "2" }, { id: "opt_paper", name: "论文", color: "6" }, { id: "opt_pod", name: "播客", color: "3" }] },
-                { name: "状态", type: "select", options: [{ id: "opt_toread", name: "待看", color: "7" }, { id: "opt_reading", name: "在看", color: "4" }, { id: "opt_done", name: "已看", color: "8" }] },
-                { name: "评分", type: "select", options: [{ id: "opt_r1", name: "⭐", color: "7" }, { id: "opt_r2", name: "⭐⭐", color: "7" }, { id: "opt_r3", name: "⭐⭐⭐", color: "3" }, { id: "opt_r4", name: "⭐⭐⭐⭐", color: "4" }, { id: "opt_r5", name: "⭐⭐⭐⭐⭐", color: "8" }] },
-                { name: "作者/UP主", type: "text" },
-                { name: "链接", type: "text" },
-                { name: "收录日期", type: "date" }
+                { name: "type", type: "select", options: [{ id: "opt_web", name: "Article", color: "4" }, { id: "opt_book", name: "Book", color: "5" }, { id: "opt_video", name: "Video", color: "2" }, { id: "opt_paper", name: "Paper", color: "6" }, { id: "opt_pod", name: "Podcast", color: "3" }] },
+                { name: "status", type: "select", options: [{ id: "opt_toread", name: "ToRead", color: "7" }, { id: "opt_reading", name: "Reading", color: "4" }, { id: "opt_done", name: "Done", color: "8" }] },
+                { name: "rating", type: "select", options: [{ id: "opt_r1", name: "⭐", color: "7" }, { id: "opt_r2", name: "⭐⭐", color: "7" }, { id: "opt_r3", name: "⭐⭐⭐", color: "3" }, { id: "opt_r4", name: "⭐⭐⭐⭐", color: "4" }, { id: "opt_r5", name: "⭐⭐⭐⭐⭐", color: "8" }] },
+                { name: "author", type: "text" },
+                { name: "url", type: "text" },
+                { name: "added-at", type: "date" }
             ])
         },
         {
@@ -235,9 +235,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ]),
             auto: defaultCardConditional,
             schema: JSON.stringify([
-                { name: "成熟度", type: "select", options: [{ id: "opt_seed", name: "Seedling", color: "3" }, { id: "opt_bud", name: "Budding", color: "4" }, { id: "opt_ever", name: "Evergreen", color: "8" }] },
-                { name: "所属领域", type: "text" },
-                { name: "创建日期", type: "date" }
+                { name: "maturity", type: "select", options: [{ id: "opt_seed", name: "Seedling", color: "3" }, { id: "opt_bud", name: "Budding", color: "4" }, { id: "opt_ever", name: "Evergreen", color: "8" }] },
+                { name: "domain", type: "text" },
+                { name: "created-at", type: "date" }
             ])
         }
     ];

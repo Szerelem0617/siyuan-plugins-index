@@ -11,6 +11,7 @@
     import { openSupertagUnifiedConfigByTag, openPresetSupertagImportDialog } from "../../command/av-interaction/type-db-handler";
     import { openGlobalAutomationDialog } from "../../command/av-interaction/command-db-handler";
     import { openEntryConfigDialog } from "../../command/entry-config-ui";
+    import { applySupertagSeedUpdate } from "../../command/indexos/command-sqlite";
     import CommandsPanel from "../../sqlite/commands-db/CommandsPanel.svelte";
 
     export let dialog: any;
@@ -24,6 +25,16 @@
     let newTagName = "";
 
     let locateIndices: Record<string, number> = {};
+
+    async function handleApplySeedUpdate(group: UnifiedSupertagDefinition) {
+        const ok = await applySupertagSeedUpdate(group.typeName);
+        if (ok) {
+            showMessage(`✓ 已将 #${group.typeName} 更新为最新内置定义`);
+            await loadData();
+        } else {
+            showMessage(`未找到 #${group.typeName} 的内置更新`, 3000, "info");
+        }
+    }
 
     async function openOrCreateDatabase(group: UnifiedSupertagDefinition) {
         if (!group) return;
@@ -498,6 +509,16 @@
                                     <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
                                     <span>命令设置</span>
                                 </button>
+                                {#if group.hasSeedUpdate}
+                                    <button
+                                        class="indexos-btn-bordered"
+                                        style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; color: var(--indexos-detached-gold, #D9A74A) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.12)) !important; font-weight: 600;"
+                                        title="检测到插件内置脚本与字段有新版本，点击覆盖更新为最新内置定义（保留绑定数据库）"
+                                        on:click={() => handleApplySeedUpdate(group)}
+                                    >
+                                        🔄 更新内置
+                                    </button>
+                                {/if}
                             </div>
 
                             <!-- 4. Switch Column (fixed 80px centered) -->

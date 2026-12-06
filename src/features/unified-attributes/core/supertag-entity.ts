@@ -15,6 +15,7 @@ import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseConditionalString } from "./supertag-trigger";
 import { fetchAllAVBlocks } from "../../sqlite/sqlite-data-fetcher";
 import { getAttrFromIAL } from "../../../shared/utils";
+import { hasSupertagSeedUpdate } from "../../command/indexos/command-sqlite";
 
 export interface SupertagColumnInfo {
     id: string;
@@ -60,6 +61,8 @@ export interface UnifiedSupertagDefinition {
     hasVirtualButton: boolean;
     /** 条件触发脚本原始内容 */
     conditionalScript?: string;
+    /** 是否存在待同步的内置种子更新 */
+    hasSeedUpdate?: boolean;
 }
 
 export interface SupertagDbRecord {
@@ -277,7 +280,8 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
             hasBehavior,
             rulesCount,
             hasVirtualButton,
-            conditionalScript
+            conditionalScript,
+            hasSeedUpdate: hasSupertagSeedUpdate(cleanTag)
         });
     }
 

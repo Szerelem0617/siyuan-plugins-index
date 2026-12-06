@@ -12,6 +12,7 @@
     let commandsExpanded = true;
     let supertagsExpanded = true;
     let searchQuery = "";
+    let cmdFilter: "all" | "composite" | "builtin" = "all";
 
     let commands: CommandDef[] = [];
     let supertags: UnifiedSupertagDefinition[] = [];
@@ -152,6 +153,8 @@
     $: normalizedQuery = searchQuery.trim().toLowerCase();
 
     $: filteredCommands = commands.filter(cmd => {
+        if (cmdFilter === "composite" && !isComposite(cmd)) return false;
+        if (cmdFilter === "builtin" && isComposite(cmd)) return false;
         if (!normalizedQuery) return true;
         return (
             cmd.name.toLowerCase().includes(normalizedQuery) ||
@@ -161,7 +164,6 @@
     });
 
     $: filteredSupertags = supertags.filter(tag => {
-        if (!tag.enabled) return false;
         if (!normalizedQuery) return true;
         return (
             tag.typeName.toLowerCase().includes(normalizedQuery) ||
@@ -184,7 +186,7 @@
         <div class="header-top">
             <div class="brand-title">
                 <span class="brand-badge">INDEXOS</span>
-                <span class="brand-text">快捷面板</span>
+                <span class="brand-text">工作台</span>
             </div>
             <div class="header-actions">
                 <button class="icon-btn" title="刷新列表" on:click={reloadAll}>🔄</button>
@@ -225,6 +227,12 @@
 
             {#if commandsExpanded}
                 <div class="section-content">
+                    <div class="filter-pills">
+                        <button class="filter-pill" class:active={cmdFilter === "all"} on:click={() => cmdFilter = "all"}>全部</button>
+                        <button class="filter-pill" class:active={cmdFilter === "composite"} on:click={() => cmdFilter = "composite"}>复合</button>
+                        <button class="filter-pill" class:active={cmdFilter === "builtin"} on:click={() => cmdFilter = "builtin"}>内置</button>
+                    </div>
+
                     {#if filteredCommands.length === 0}
                         <div class="empty-state">
                             <span>🔍 没有匹配的命令</span>
@@ -287,6 +295,7 @@
                                 <div
                                     class="workbench-card"
                                     class:behavior-card={tag.hasBehavior}
+                                    class:disabled-card={!tag.enabled}
                                     on:mouseenter={(e) => showCardTooltip(e, `#${tag.typeName}`, tagRuleSummary(tag), `已打标 ${count} 个块`)}
                                     on:mouseleave={hideCardTooltip}
                                 >
@@ -452,6 +461,29 @@
         padding: 0 2px;
     }
 
+    .filter-pills {
+        display: flex;
+        gap: 4px;
+    }
+
+    .filter-pill {
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid var(--indexos-border-subtle);
+        background: transparent;
+        color: var(--indexos-text-muted);
+        font-size: 10px;
+        cursor: pointer;
+        transition: all 0.15s;
+    }
+
+    .filter-pill.active {
+        background: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text);
+        border-color: var(--indexos-accent-primary);
+        font-weight: 600;
+    }
+
     .workbench-body {
         flex: 1;
         overflow-y: auto;
@@ -540,6 +572,10 @@
 
     .workbench-card.behavior-card:hover {
         border-color: var(--indexos-detached-gold, #D9A74A);
+    }
+
+    .workbench-card.disabled-card {
+        opacity: 0.55;
     }
 
     .card-top {
