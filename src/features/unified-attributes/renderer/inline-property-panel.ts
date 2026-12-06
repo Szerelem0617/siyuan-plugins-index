@@ -137,7 +137,11 @@ export function openBlockPropertyPopover(
     outsideClickHandler = (e: MouseEvent) => {
         const target = e.target as Node | null;
         if (target && hostEl.contains(target)) return;
-        closeBlockPropertyPopover();
+        const active = document.activeElement as HTMLElement | null;
+        if (active && hostEl.contains(active)) {
+            active.blur();
+        }
+        setTimeout(() => closeBlockPropertyPopover(), 30);
     };
     escKeyHandler = (e: KeyboardEvent) => {
         if (e.key === "Escape") closeBlockPropertyPopover();

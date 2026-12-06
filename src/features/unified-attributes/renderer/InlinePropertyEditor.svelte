@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, onDestroy } from "svelte";
+    import { showMessage } from "siyuan";
     import {
         loadBlockAttributeData,
         updateBlockAttributeValue,
@@ -7,6 +8,7 @@
         type SupertagField
     } from "../inspector/attribute-model";
     import { supertagAVProjector } from "../projection/supertag-av-projector";
+    import { openHostedAvSubdoc, createHostedAvForTag } from "../projection/av-vault";
 
     export let blockId: string;
     export let mode: "page" | "popover" = "page";
@@ -17,6 +19,7 @@
     let loading = true;
     let collapsed = false;
     let lastLoadedId = "";
+    let pendingFlush: (() => Promise<void>) | null = null;
 
     const OPTION_COLORS: Record<string, { bg: string; fg: string }> = {
         "1": { bg: "rgba(59, 130, 246, 0.14)", fg: "#2563EB" },
@@ -46,19 +49,56 @@
         void load();
     });
 
+    onDestroy(() => {
+        if (pendingFlush) {
+            void pendingFlush();
+            pendingFlush = null;
+        }
+    });
+
     $: if (blockId && blockId !== lastLoadedId) {
         void load();
     }
 
     async function saveField(field: SupertagField, newValue: string) {
         if (!blockId) return;
+        pendingFlush = null;
         field.value = newValue;
         data = data;
-        await updateBlockAttributeValue(blockId, field.rawKey, newValue);
+        const ok = await updateBlockAttributeValue(blockId, field.rawKey, newValue);
+        if (!ok) {
+            showMessage(`保存属性 ${field.label || field.key} 失败`, 2500, "error");
+            return;
+        }
         if (data?.projectionInfo?.isProjected) {
             supertagAVProjector.notifyFrontendToRerender(data.projectionInfo.tableName || "", blockId);
         }
         onSaved?.(blockId, field.rawKey, newValue);
+    }
+
+    async function handleOpenDatabase(tagName: string) {
+        const cleanTag = tagName.replace(/^#/, "").trim();
+        if (!cleanTag) return;
+        try {
+            const group = data?.supertagGroups?.find(g => g.tag.toLowerCase() === cleanTag.toLowerCase());
+            if (group?.boundAvId) {
+                const opened = await openHostedAvSubdoc(group.boundAvId, cleanTag);
+                if (opened) {
+                    if (mode === "popover") onClose?.();
+                    return;
+                }
+            }
+            const created = await createHostedAvForTag(cleanTag);
+            if (created?.avId) {
+                await openHostedAvSubdoc(created.avId, cleanTag);
+                if (mode === "popover") onClose?.();
+            } else {
+                showMessage(`无法打开 #${cleanTag} 数据库`, 2500, "error");
+            }
+        } catch (err) {
+            console.error("[InlinePropertyEditor] 跳转数据库失败:", err);
+            showMessage("跳转数据库失败", 2500, "error");
+        }
     }
 
     function parseMultiValues(raw: string): string[] {
@@ -113,14 +153,36 @@
             {#if data?.supertags?.length}
                 <div class="header-tags">
                     {#each data.supertags as tag}
-                        <span class="header-tag-pill">#{tag}</span>
+                        <span class="header-tag-pill">
+                            <span>#{tag}</span>
+                            <button
+                                type="button"
+                                class="tag-db-btn"
+                                title={`跳转到 #${tag} 数据库`}
+                                on:click={() => handleOpenDatabase(tag)}
+                            >
+                                🗄️
+                            </button>
+                        </span>
                     {/each}
                 </div>
             {/if}
         </div>
-        {#if mode === "popover" && onClose}
-            <button type="button" class="close-btn" title="关闭" on:click={onClose}>✕</button>
-        {/if}
+        <div class="props-header-right">
+            {#if data?.supertags?.length === 1}
+                <button
+                    type="button"
+                    class="jump-db-btn"
+                    title={`跳转到 #${data.supertags[0]} 数据库`}
+                    on:click={() => handleOpenDatabase(data?.supertags?.[0] || "")}
+                >
+                    🗄️ 数据库
+                </button>
+            {/if}
+            {#if mode === "popover" && onClose}
+                <button type="button" class="close-btn" title="关闭" on:click={onClose}>✕</button>
+            {/if}
+        </div>
     </div>
 
     {#if !collapsed}
@@ -193,7 +255,12 @@
                                                     class="prop-input"
                                                     placeholder="—"
                                                     value={field.value || ""}
+                                                    on:input={(e) => {
+                                                        const val = e.currentTarget.value;
+                                                        pendingFlush = () => saveField(field, val);
+                                                    }}
                                                     on:change={(e) => saveField(field, e.currentTarget.value)}
+                                                    on:blur={(e) => saveField(field, e.currentTarget.value)}
                                                 />
                                             {:else}
                                                 <input
@@ -201,7 +268,12 @@
                                                     class="prop-input"
                                                     placeholder="Empty"
                                                     value={field.value || ""}
+                                                    on:input={(e) => {
+                                                        const val = e.currentTarget.value;
+                                                        pendingFlush = () => saveField(field, val);
+                                                    }}
                                                     on:change={(e) => saveField(field, e.currentTarget.value)}
+                                                    on:blur={(e) => saveField(field, e.currentTarget.value)}
                                                     on:keydown={(e) => {
                                                         if (e.key === "Enter") {
                                                             e.currentTarget.blur();
@@ -300,12 +372,56 @@
     }
 
     .header-tag-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
         font-size: 10px;
         font-weight: 600;
         padding: 1px 6px;
         border-radius: 4px;
         background: var(--indexos-accent-badge-bg, #DCEEFA);
         color: var(--indexos-accent-badge-text, #28517F);
+    }
+
+    .tag-db-btn {
+        background: transparent;
+        border: none;
+        padding: 0;
+        font-size: 10px;
+        line-height: 1;
+        cursor: pointer;
+        opacity: 0.75;
+    }
+
+    .tag-db-btn:hover {
+        opacity: 1;
+    }
+
+    .props-header-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+    }
+
+    .jump-db-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.55));
+        background: var(--indexos-bg-card, var(--b3-theme-background));
+        color: var(--indexos-accent-badge-text, #28517F);
+        font-size: 10.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s;
+    }
+
+    .jump-db-btn:hover {
+        background: var(--indexos-accent-badge-bg, #DCEEFA);
+        border-color: var(--indexos-index-blue, #A1C4E6);
     }
 
     .close-btn {

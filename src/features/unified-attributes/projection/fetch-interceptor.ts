@@ -103,6 +103,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 let hasVirtualAvOp = false;
                 const colModifiedAvIds = new Set<string>();
                 const colRenames: Array<{ avId: string; keyId: string; newName: string; oldName?: string }> = [];
+                const colDeletes: Array<{ avId: string; keyId: string; colName?: string }> = [];
                 const createdBlockIds: string[] = [];
 
                 for (const tx of txs) {
@@ -118,6 +119,13 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                                 keyId: op.id,
                                 newName: op.name,
                                 oldName: undoOp?.name
+                            });
+                        } else if (op.action === "removeAttrViewCol" && op.avID && op.id) {
+                            const undoOp = undoOps.find((u: any) => u.action === "addAttrViewCol" && u.id === op.id);
+                            colDeletes.push({
+                                avId: op.avID,
+                                keyId: op.id,
+                                colName: undoOp?.name
                             });
                         }
                         if (op.avID && handler.isVirtualProjection(op.avID, op.blockID)) {
@@ -162,13 +170,19 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                     });
                 }
 
-                if (colModifiedAvIds.size > 0 || colRenames.length > 0 || createdBlockIds.length > 0) {
+                if (colModifiedAvIds.size > 0 || colRenames.length > 0 || colDeletes.length > 0 || createdBlockIds.length > 0) {
                     const response = await originalFetch.apply(this, arguments as any);
                     if (response.ok) {
                         if (colRenames.length > 0) {
                             const { supertagAVProjector } = await import("./supertag-av-projector");
                             for (const r of colRenames) {
                                 await supertagAVProjector.handleAVColRename(r.avId, r.keyId, r.newName, r.oldName);
+                            }
+                        }
+                        if (colDeletes.length > 0) {
+                            const { supertagAVProjector } = await import("./supertag-av-projector");
+                            for (const d of colDeletes) {
+                                await supertagAVProjector.handleAVColDelete(d.avId, d.keyId, d.colName);
                             }
                         }
                         if (colModifiedAvIds.size > 0) {

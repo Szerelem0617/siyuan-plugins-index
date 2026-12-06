@@ -477,6 +477,13 @@ async function applySupertag(tag: string) {
     const protyle = activeProtyle || (window as any).activeProtyleInstance;
     let blockEl = protyle ? findActiveBlock(protyle) : null;
 
+    const sel = window.getSelection();
+    if (!blockEl && sel && sel.rangeCount > 0) {
+        const container = sel.getRangeAt(0).startContainer;
+        const el = container instanceof Element ? container : container.parentElement;
+        blockEl = el?.closest('[data-node-id][data-type], .protyle-title') as HTMLElement | null;
+    }
+
     if (blockEl) {
         // 🌟 列表项层级提权：如果当前所在块是 NodeListItem 内部的段落，自动提权将 Supertag 绑定给宿主 NodeListItem
         const parentLi = blockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
@@ -485,18 +492,23 @@ async function applySupertag(tag: string) {
         }
     }
 
-    const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) {
         removeTriggerAndQuery(sel.getRangeAt(0));
     }
 
     closePalette();
 
-    if (!blockEl) return;
+    if (!blockEl) {
+        console.warn("[SupertagPalette] 未找到目标块，无法挂载标签:", tag);
+        return;
+    }
 
     const blockId = blockEl.getAttribute("data-node-id")
         || (blockEl.classList.contains("protyle-title") ? (protyle?.block?.rootID || protyle?.block?.id || "") : "");
-    if (!blockId) return;
+    if (!blockId) {
+        console.warn("[SupertagPalette] 目标块缺少 data-node-id，无法挂载标签:", tag);
+        return;
+    }
     if (!blockEl.getAttribute("data-node-id")) {
         blockEl.setAttribute("data-node-id", blockId);
     }
@@ -532,5 +544,9 @@ async function applySupertag(tag: string) {
     await supertagMonitor.processNewTag(blockId, tag);
     if (protyle) {
         SupertagRenderer.render(protyle);
+    } else if (blockEl.classList.contains("protyle-title")) {
+        await SupertagRenderer.renderDocumentTags(blockId, blockEl);
+    } else {
+        SupertagRenderer.renderSingleBlockElement(blockEl);
     }
 }

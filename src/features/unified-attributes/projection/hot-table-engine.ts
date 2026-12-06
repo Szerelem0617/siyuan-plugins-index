@@ -404,6 +404,67 @@ export async function renameColumnInSQLiteAndBlocks(
 }
 
 /**
+ * AV 列删除后，批量移除所有历史块上对应的 custom-* 属性并同步清理 SQLite 热表列
+ */
+export async function deleteColumnInSQLiteAndBlocks(
+    binding: VirtualAVBinding,
+    colName: string
+): Promise<number> {
+    const cleanCol = colName.trim();
+    if (!cleanCol || cleanCol === "__block__") return 0;
+
+    const attrKey = getPhysicalAttrKey(binding.tagName, cleanCol);
+    let removedCount = 0;
+
+    try {
+        const blocksRes = await post("/api/query/sql", {
+            stmt: `SELECT id, ial FROM blocks WHERE ial LIKE '%${attrKey}%' LIMIT 99999`
+        });
+        const rows: any[] = Array.isArray(blocksRes) ? blocksRes : (blocksRes?.data || []);
+        const blockAttrs: Array<{ id: string; attrs: Record<string, string> }> = [];
+
+        for (const row of rows) {
+            const attrs = parseIALString(row.ial || "");
+            if (Object.prototype.hasOwnProperty.call(attrs, attrKey)) {
+                blockAttrs.push({ id: row.id, attrs: { [attrKey]: "" } });
+            }
+        }
+
+        if (blockAttrs.length > 0) {
+            await post("/api/attr/batchSetBlockAttrs", { blockAttrs });
+            removedCount = blockAttrs.length;
+        }
+
+        if (typeof document !== "undefined") {
+            document.querySelectorAll(`[${attrKey}]`).forEach(el => el.removeAttribute(attrKey));
+        }
+    } catch (err) {
+        console.warn("[HotTableEngine] 批量清理已删除列块属性失败:", err);
+    }
+
+    try {
+        const { db } = await getSqliteEngine();
+        const tableCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${binding.tableName}';`);
+        if (tableCheck && tableCheck.length > 0 && tableCheck[0].values.length > 0) {
+            const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
+            const existingCols = colInfoRes?.[0]?.values?.map((r: any) => String(r[1])) || [];
+            if (existingCols.includes(cleanCol)) {
+                db.exec(`ALTER TABLE "${binding.tableName}" DROP COLUMN "${cleanCol}";`);
+            }
+        }
+    } catch (err) {
+        console.warn("[HotTableEngine] SQLite 热表删除列失败:", err);
+    }
+
+    const idx = binding.attrNames.indexOf(cleanCol);
+    if (idx !== -1) {
+        binding.attrNames.splice(idx, 1);
+    }
+
+    return removedCount;
+}
+
+/**
  * 删除指定的 SQLite 投影热表
  */
 export async function dropHotTable(tableName: string) {

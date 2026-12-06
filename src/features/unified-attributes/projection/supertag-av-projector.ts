@@ -24,6 +24,7 @@ import {
     removeBlockFromSQLite,
     handleCellUpdateInSQLite,
     renameColumnInSQLiteAndBlocks,
+    deleteColumnInSQLiteAndBlocks,
     dropHotTable
 } from "./hot-table-engine";
 import { installFetchInterceptor, uninstallFetchInterceptor } from "./fetch-interceptor";
@@ -432,6 +433,30 @@ export class SupertagAVProjector implements IVirtualAvDriver {
 
         if (migratedCount > 0) {
             showMessage(`✓ 列「${oldName}」已改名为「${cleanNew}」，并同步迁移 ${migratedCount} 个历史块属性`, 3000, "info");
+        }
+        this.notifyFrontendToRerender(cleanAvId);
+    }
+
+    /**
+     * AV 列删除后，批量移除所有块上对应属性并同步清理 SQLite 热表
+     */
+    public async handleAVColDelete(avId: string, keyId: string, colNameHint?: string): Promise<void> {
+        const cleanAvId = (avId || "").trim();
+        const binding = this.bindings.get(cleanAvId);
+        if (!binding) return;
+
+        const keyMap = this.avKeyToAttrMap.get(cleanAvId);
+        const colName = (keyMap?.get(keyId) || colNameHint || "").trim();
+        if (!colName || colName === "__block__") return;
+
+        const removedCount = await deleteColumnInSQLiteAndBlocks(binding, colName);
+        if (keyMap) {
+            keyMap.delete(keyId);
+        }
+        this.persistBindings();
+
+        if (removedCount > 0) {
+            showMessage(`🗑️ 已删除列「${colName}」，并清理 ${removedCount} 个块属性`, 3000, "info");
         }
         this.notifyFrontendToRerender(cleanAvId);
     }

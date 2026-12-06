@@ -596,13 +596,58 @@ export async function updateBlockAttributeValue(blockId: string, attrKey: string
     const cleanId = blockId.trim();
     if (!cleanId || !attrKey) return false;
 
+    const attrsPayload: Record<string, string> = {
+        [attrKey]: attrValue
+    };
+
+    const parsedKey = parsePhysicalAttrKey(attrKey);
+    const propName = (parsedKey?.propertyName || attrKey.replace(/^custom-/, "")).trim().toLowerCase();
+    const isTaskStatusField = attrKey === "custom-tag--task--status" ||
+        (propName === "status" && (!parsedKey?.tagName || parsedKey.tagName.toLowerCase() === "task"));
+    const normVal = (attrValue || "").trim().toLowerCase();
+
+    let nextTaskState: "completed" | "pending" | null = null;
+    if (attrKey === "custom-task" || attrKey === "custom-index-task") {
+        if (normVal === "completed") nextTaskState = "completed";
+        else if (normVal === "pending") nextTaskState = "pending";
+    } else if (isTaskStatusField) {
+        if (normVal === "done" || normVal === "completed" || normVal === "已完成") {
+            nextTaskState = "completed";
+            attrsPayload["custom-task"] = "completed";
+        } else if (normVal === "todo" || normVal === "doing" || normVal === "pending" || normVal === "待办" || normVal === "进行中") {
+            nextTaskState = "pending";
+            attrsPayload["custom-task"] = "pending";
+        }
+    }
+
     try {
         await post("/api/attr/setBlockAttrs", {
             id: cleanId,
-            attrs: {
-                [attrKey]: attrValue
-            }
+            attrs: attrsPayload
         });
+
+        if (typeof document !== "undefined") {
+            const targetEl = document.querySelector(`[data-node-id="${cleanId}"]`) as HTMLElement | null;
+            if (targetEl) {
+                for (const [k, v] of Object.entries(attrsPayload)) {
+                    if (v) targetEl.setAttribute(k, v);
+                    else targetEl.removeAttribute(k);
+                }
+                const { SupertagRenderer } = await import("../renderer/SupertagRenderer");
+                if (targetEl.classList.contains("protyle-title")) {
+                    const protyleEl = targetEl.closest(".protyle") as HTMLElement | null;
+                    if (protyleEl) await SupertagRenderer.renderDocumentTags(cleanId, protyleEl);
+                } else {
+                    SupertagRenderer.renderSingleBlockElement(targetEl);
+                }
+            }
+        }
+
+        if (nextTaskState === "completed") {
+            const { supertagMonitor } = await import("../core/supertag-listener");
+            supertagMonitor.emit("task_completed", { blockId: cleanId });
+        }
+
         return true;
     } catch (e) {
         console.error(`[AttributeModel] 保存块属性 ${attrKey} 失败:`, e);
