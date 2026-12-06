@@ -25,9 +25,9 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             }
             btn.style.display = "";
             btn.classList.remove("fn__none");
-            btn.setAttribute("aria-label", "IndexOS 工作台");
-            btn.setAttribute("title", "IndexOS 工作台");
-            btn.setAttribute("data-title", "IndexOS 工作台");
+            btn.setAttribute("aria-label", "IndexOS 快捷面板");
+            btn.setAttribute("title", "IndexOS 快捷面板");
+            btn.setAttribute("data-title", "IndexOS 快捷面板");
             const useEl = btn.querySelector("use");
             if (useEl) {
                 useEl.setAttribute("xlink:href", "#iconPlay");
@@ -45,14 +45,14 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             item.style.display = "";
             item.classList.remove("fn__none");
             const titleEl = item.querySelector(".item__text");
-            if (titleEl) titleEl.textContent = "IndexOS 工作台";
+            if (titleEl) titleEl.textContent = "IndexOS 快捷面板";
             const useEl = item.querySelector("use");
             if (useEl) {
                 useEl.setAttribute("xlink:href", "#iconPlay");
                 useEl.setAttribute("href", "#iconPlay");
             }
         });
-    } catch (_) {}
+    } catch (_) { }
 }
 
 export function destroyDockWorkbench(plugin: Plugin) {
@@ -65,7 +65,7 @@ export function initDockWorkbench(plugin: Plugin) {
             position: "LeftTop",
             size: { width: 290, height: 0 },
             icon: "iconPlay",
-            title: "IndexOS 工作台",
+            title: "IndexOS 快捷面板",
             index: 3
         },
         data: {},

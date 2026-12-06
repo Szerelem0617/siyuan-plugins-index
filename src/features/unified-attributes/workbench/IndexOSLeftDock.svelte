@@ -6,7 +6,7 @@
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
     import { parseSupertags } from "../core/supertag-diff";
     import { openSupertagManagerDialog } from "../manager/supertag-manager";
-    import { openHostedAvSubdoc, createHostedAvForTag } from "../projection/av-vault";
+    import { openHostedAvSubdoc, ensureHostedDatabaseForTag } from "../projection/av-vault";
     import { post } from "../../../shared/api-client/request";
 
     let commandsExpanded = true;
@@ -134,9 +134,9 @@
                 const opened = await openHostedAvSubdoc(tag.selectedAvId, tag.typeName);
                 if (opened) return;
             }
-            const created = await createHostedAvForTag(tag.typeName);
-            if (created?.avId) {
-                await openHostedAvSubdoc(created.avId, tag.typeName);
+            const ensured = await ensureHostedDatabaseForTag(tag.typeName);
+            if (ensured?.avId) {
+                await openHostedAvSubdoc(ensured.avId, tag.typeName, ensured.docId || undefined);
             } else {
                 showMessage(`无法打开 #${tag.typeName} 数据库`, 3000, "error");
             }
@@ -164,6 +164,7 @@
     });
 
     $: filteredSupertags = supertags.filter(tag => {
+        if (!tag.enabled) return false;
         if (!normalizedQuery) return true;
         return (
             tag.typeName.toLowerCase().includes(normalizedQuery) ||
@@ -186,7 +187,7 @@
         <div class="header-top">
             <div class="brand-title">
                 <span class="brand-badge">INDEXOS</span>
-                <span class="brand-text">工作台</span>
+                <span class="brand-text">快捷面板</span>
             </div>
             <div class="header-actions">
                 <button class="icon-btn" title="刷新列表" on:click={reloadAll}>🔄</button>
