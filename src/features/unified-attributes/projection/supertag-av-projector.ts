@@ -24,6 +24,7 @@ import {
     removeBlockFromSQLite,
     handleCellUpdateInSQLite,
     renameColumnInSQLiteAndBlocks,
+    dropHotTableColumnOnly,
     deleteColumnInSQLiteAndBlocks,
     dropHotTable
 } from "./hot-table-engine";
@@ -54,6 +55,8 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     private avKeyToAttrMap = new Map<string, Map<string, string>>();
     /** 防止同一缺失列重复向真实 AV 发送 addAttributeViewKey */
     private syncingCols = new Set<string>();
+    /** 记录刚删除的列，防止渲染竞态期间 syncMissingColumnsToRealAV 将其补回最右侧 */
+    private recentlyDeletedCols = new Map<string, number>();
     /** 防回环互锁 */
     private isSyncing = false;
 
@@ -375,7 +378,13 @@ export class SupertagAVProjector implements IVirtualAvDriver {
         nativeAvData: any,
         missingCols: Array<{ attr: string; name: string; type: string }>
     ): Promise<void> {
-        const pending = missingCols.filter(col => !this.syncingCols.has(`${avId}:${col.attr.toLowerCase()}`));
+        const now = Date.now();
+        const pending = missingCols.filter(col => {
+            const key = `${avId}:${col.attr.toLowerCase()}`;
+            const delExp = this.recentlyDeletedCols.get(key);
+            if (delExp && now < delExp) return false;
+            return !this.syncingCols.has(key);
+        });
         if (pending.length === 0) return;
 
         for (const col of pending) {
@@ -438,6 +447,25 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     }
 
     /**
+     * 在删除列请求发出前预先锁定并清理热表，防止渲染竞态将刚删的列自动补回最右侧
+     */
+    public async prepareAVColDelete(avId: string, keyId: string, colNameHint?: string): Promise<string> {
+        const cleanAvId = (avId || "").trim();
+        const binding = this.bindings.get(cleanAvId);
+        const keyMap = this.avKeyToAttrMap.get(cleanAvId);
+        const colName = (keyMap?.get(keyId) || colNameHint || "").trim();
+        if (!colName || colName === "__block__") return "";
+
+        this.recentlyDeletedCols.set(`${cleanAvId}:${colName.toLowerCase()}`, Date.now() + 15000);
+        if (keyMap) keyMap.delete(keyId);
+        if (binding) {
+            await dropHotTableColumnOnly(binding, colName);
+            this.persistBindings();
+        }
+        return colName;
+    }
+
+    /**
      * AV 列删除后，批量移除所有块上对应属性并同步清理 SQLite 热表
      */
     public async handleAVColDelete(avId: string, keyId: string, colNameHint?: string): Promise<void> {
@@ -449,6 +477,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
         const colName = (keyMap?.get(keyId) || colNameHint || "").trim();
         if (!colName || colName === "__block__") return;
 
+        this.recentlyDeletedCols.set(`${cleanAvId}:${colName.toLowerCase()}`, Date.now() + 15000);
         const removedCount = await deleteColumnInSQLiteAndBlocks(binding, colName);
         if (keyMap) {
             keyMap.delete(keyId);

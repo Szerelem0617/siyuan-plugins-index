@@ -71,14 +71,14 @@ const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "global.task: pending\\nstatus: Todo" });
+        await dispatch("index.setBlockAttribute", { attrs: "global.task: pending" });
     }
     if (eventName === "tag_removed") {
         await dispatch("index.setBlockAttribute", { attrs: "global.task: " });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
-        await dispatch("index.setBlockAttribute", { attrs: "status: Done\\ncompleted-at: {{date}} {{time}}" });
+        await dispatch("index.setBlockAttribute", { attrs: "completed-at: {{date}} {{time}}" });
     }
 }`;
 
@@ -174,7 +174,6 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ]),
             auto: defaultTaskConditional,
             schema: JSON.stringify([
-                { name: "status", type: "select", options: [{ id: "opt_todo", name: "Todo", color: "1" }, { id: "opt_doing", name: "Doing", color: "4" }, { id: "opt_done", name: "Done", color: "8" }] },
                 { name: "priority", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
                 { name: "due", type: "date" },
                 { name: "completed-at", type: "text" }

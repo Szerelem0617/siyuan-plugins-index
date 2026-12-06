@@ -17,8 +17,8 @@
             "key": "attrs",
             "type": "attributes",
             "paramMode": "template",
-            "default": "status: Todo",
-            "description": "属性键值对。支持多行 key: value 形式 (如 status: Todo\\npriority: P1) 或 JSON 格式；支持 {{time}} / {{cycle:Todo,Doing,Done}}。"
+            "default": "priority: P1",
+            "description": "属性键值对。支持多行 key: value 形式 (如 priority: P1\\ndue: 2026-12-31) 或 JSON 格式；支持 {{time}} / {{cycle:P0,P1,P2}}。"
         }
     ],
     "constraints": {
@@ -37,7 +37,7 @@
             "rowID": "20260813180000-setattr0001",
             "label": "🏷️ 设置块属性",
             "commandID": "index.setBlockAttribute",
-            "paramMapping": "{\"attrs\":\"status: Todo\"}"
+            "paramMapping": "{\"attrs\":\"priority: P1\"}"
         },
         {
             "rowID": "20260526204558-cvttsk9",

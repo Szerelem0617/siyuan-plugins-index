@@ -27,13 +27,19 @@
     let locateIndices: Record<string, number> = {};
 
     async function handleApplySeedUpdate(group: UnifiedSupertagDefinition) {
-        const ok = await applySupertagSeedUpdate(group.typeName);
-        if (ok) {
-            showMessage(`✓ 已将 #${group.typeName} 更新为最新内置定义`);
-            await loadData();
-        } else {
-            showMessage(`未找到 #${group.typeName} 的内置更新`, 3000, "info");
-        }
+        confirm(
+            "确认更新内置定义",
+            `确定要将 #${group.typeName} 更新为最新内置定义吗？这会覆盖当前的脚本与字段配置（保留已绑定的数据库）。`,
+            async () => {
+                const ok = await applySupertagSeedUpdate(group.typeName);
+                if (ok) {
+                    showMessage(`✓ 已将 #${group.typeName} 更新为最新内置定义`);
+                    await loadData();
+                } else {
+                    showMessage(`未找到 #${group.typeName} 的内置更新`, 3000, "info");
+                }
+            }
+        );
     }
 
     async function openOrCreateDatabase(group: UnifiedSupertagDefinition) {

@@ -196,15 +196,12 @@ export async function initSystemTables(): Promise<void> {
                     seedNorm.seedHash = latestHash;
                     seedCmdMap.delete(normalized.rowID);
 
-                    if (normalized.seedHash && normalized.seedHash === currentHash && latestHash !== currentHash) {
+                    if (!normalized.seedHash || (normalized.seedHash === currentHash && latestHash !== currentHash)) {
                         mergedCmds.push(seedNorm);
                         metaNeedsPersist = true;
                         continue;
                     }
-                    if (!normalized.seedHash && latestHash === currentHash) {
-                        normalized.seedHash = latestHash;
-                        metaNeedsPersist = true;
-                    } else if (latestHash !== currentHash) {
+                    if (normalized.seedHash !== currentHash && normalized.seedHash !== latestHash) {
                         pendingCommandUpdates.add(normalized.rowID);
                     }
                     mergedCmds.push(normalized);
@@ -293,15 +290,12 @@ export async function initSystemTables(): Promise<void> {
                     seedNorm.seedHash = latestHash;
                     seedTagMap.delete(normalized.rowID);
 
-                    if (normalized.seedHash && normalized.seedHash === currentHash && latestHash !== currentHash) {
+                    if (!normalized.seedHash || (normalized.seedHash === currentHash && latestHash !== currentHash)) {
                         mergedTags.push(seedNorm);
                         metaNeedsPersist = true;
                         continue;
                     }
-                    if (!normalized.seedHash && latestHash === currentHash) {
-                        normalized.seedHash = latestHash;
-                        metaNeedsPersist = true;
-                    } else if (latestHash !== currentHash) {
+                    if (normalized.seedHash !== currentHash && normalized.seedHash !== latestHash) {
                         pendingSupertagUpdates.add(normalized.supertag.trim().toLowerCase());
                     }
                     mergedTags.push(normalized);

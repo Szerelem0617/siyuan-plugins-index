@@ -1,4 +1,4 @@
-import { showMessage } from "siyuan";
+import { showMessage, confirm } from "siyuan";
 
 export interface FetchInterceptorHandler {
     isVirtualProjection: (avId: string, blockId?: string) => boolean;
@@ -168,6 +168,39 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                         status: 200,
                         headers: { "Content-Type": "application/json" }
                     });
+                }
+
+                if (colDeletes.length > 0) {
+                    const { supertagAVProjector } = await import("./supertag-av-projector");
+                    const boundDeletes = colDeletes.filter(d => supertagAVProjector.getBoundTag(d.avId));
+                    if (boundDeletes.length > 0) {
+                        const colLabel = boundDeletes.map(d => d.colName || d.keyId).join("、");
+                        const confirmed = await new Promise<boolean>((resolve) => {
+                            confirm(
+                                "确认删除数据库列",
+                                `删除列「${colLabel}」将同时移除所有关联笔记块上的对应属性，确定继续吗？`,
+                                () => resolve(true),
+                                () => resolve(false)
+                            );
+                        });
+                        if (!confirmed) {
+                            for (const d of boundDeletes) {
+                                supertagAVProjector.notifyFrontendToRerender(d.avId);
+                            }
+                            return new Response(JSON.stringify({
+                                code: 0,
+                                msg: "",
+                                data: txs.map((t: any) => ({ doOperations: t.doOperations || [] }))
+                            }), {
+                                status: 200,
+                                headers: { "Content-Type": "application/json" }
+                            });
+                        }
+                        for (const d of boundDeletes) {
+                            const resolvedName = await supertagAVProjector.prepareAVColDelete(d.avId, d.keyId, d.colName);
+                            if (resolvedName && !d.colName) d.colName = resolvedName;
+                        }
+                    }
                 }
 
                 if (colModifiedAvIds.size > 0 || colRenames.length > 0 || colDeletes.length > 0 || createdBlockIds.length > 0) {

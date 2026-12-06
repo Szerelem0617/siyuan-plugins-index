@@ -31,7 +31,7 @@ export const executeCommandCapability: AgentCapabilityDefinition = {
             },
             params: {
                 type: "object",
-                description: "Execution parameters for the command. Examples: for 'index.visualEffect': { type: 'fireworks' }; for 'index.setBlockAttribute': { attrs: 'status: Done' }; for 'index.insertContentBelow': { data: 'your content' }; for 'index.showToast': { message: 'hello', timeout: 3000 }; for 'index.addSupertag': { tag: 'task' }."
+                description: "Execution parameters for the command. Examples: for 'index.visualEffect': { type: 'fireworks' }; for 'index.setBlockAttribute': { attrs: 'priority: P1' }; for 'index.insertContentBelow': { data: 'your content' }; for 'index.showToast': { message: 'hello', timeout: 3000 }; for 'index.addSupertag': { tag: 'task' }."
             }
         }
     },
