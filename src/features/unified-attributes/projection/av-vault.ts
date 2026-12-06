@@ -316,18 +316,29 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
         const tx = Array.isArray(insertRes) ? insertRes : (insertRes?.data || insertRes);
         const blockId = Array.isArray(tx) ? (tx[0]?.doOperations?.[0]?.id || "") : "";
 
-        // 触发内核初始化该 AV 并命名为标签名
-        await post("/api/av/renderAttributeView", { id: newAvId, page: 1, pageSize: 20 });
+        // 触发内核初始化该 AV、命名为标签名，并清理思源默认自带的“单选”列
+        const renderRes = await post("/api/av/renderAttributeView", { id: newAvId, page: 1, pageSize: 20 });
+        const initCols: any[] = renderRes?.view?.columns || renderRes?.data?.view?.columns || [];
+        const doOps: any[] = [{
+            action: "setAttrViewName",
+            id: newAvId,
+            data: cleanTag
+        }];
+        for (const col of initCols) {
+            if (col?.id && col.type === "select" && (col.name === "单选" || col.name === "Select")) {
+                doOps.push({
+                    action: "removeAttrViewCol",
+                    id: col.id,
+                    avID: newAvId,
+                    blockID: blockId || newAvId,
+                    removeDest: false
+                });
+            }
+        }
         await post("/api/transactions", {
             app: "plugin-index",
             reqId: Date.now(),
-            transactions: [{
-                doOperations: [{
-                    action: "setAttrViewName",
-                    id: newAvId,
-                    data: cleanTag
-                }]
-            }]
+            transactions: [{ doOperations: doOps }]
         });
 
         await setBlockAttrsWithRetry(subdocId, { [VAULT_AV_ATTR]: newAvId });

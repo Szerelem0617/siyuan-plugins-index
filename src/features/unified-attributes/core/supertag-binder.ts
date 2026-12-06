@@ -130,16 +130,9 @@ export class SupertagBinder {
 
                         const subTagVal = config?.mappedValue !== undefined
                             ? String(config.mappedValue).trim()
-                            : (cleanTag.includes(".") ? cleanTag.split(".")[1] : cleanTag.includes("/") ? cleanTag.split("/")[1] : "");
+                            : "";
 
-                        const hasMatchingOption = subTagVal && Array.isArray(kv.key.options) && kv.key.options.some((opt: any) => {
-                            const optName = (opt.name || opt.content || String(opt)).trim().toLowerCase();
-                            return optName === subTagVal.toLowerCase();
-                        });
-
-                        const isTypeField = (config?.typeFieldId && colId === config.typeFieldId) ||
-                                            ["type", "分类", "类别", "subtype", "status", "状态"].includes(colName.trim().toLowerCase()) ||
-                                            hasMatchingOption;
+                        const isTypeField = Boolean(config?.typeFieldId && colId === config.typeFieldId);
 
                         if (isTypeField && subTagVal) {
                             initAttrs[attrKey] = subTagVal;
