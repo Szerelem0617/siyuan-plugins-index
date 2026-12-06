@@ -16,7 +16,8 @@
     let blockId: string = "";
     let loading = false;
     let data: BlockAttributeData | null = null;
-    let activeTab: "base" | "governed" = "base";
+    let governedExpanded = true;
+    let baseExpanded = false;
     let isPinned = false;
 
     let saveStatus = "✓ 实时同步就绪";
@@ -173,23 +174,7 @@
         {/if}
     </div>
 
-    <!-- 双 Tab 导航栏 (基础属性在左，标签属性在右) -->
-    <div class="dock-tabs">
-        <button
-            class="tab-btn {activeTab === 'base' ? 'active' : ''}"
-            on:click={() => { activeTab = 'base'; }}
-        >
-            ⚙️ 基础属性
-        </button>
-        <button
-            class="tab-btn {activeTab === 'governed' ? 'active' : ''}"
-            on:click={() => { activeTab = 'governed'; }}
-        >
-            🏷️ 标签属性
-        </button>
-    </div>
-
-    <!-- 内容滚动区 -->
+    <!-- 内容滚动区（标签属性优先展示，与基础属性均支持折叠） -->
     <div class="dock-body">
         {#if loading && blockId}
             <div class="loading-wrap">
@@ -202,22 +187,48 @@
                 <span>请选中块或页面来查看属性</span>
             </div>
         {:else if data}
-            {#if activeTab === 'base'}
-                <BaseAttributesTab
-                    {blockId}
-                    {data}
-                    onFieldChange={handleBlockFieldChange}
-                    onReload={reloadData}
-                />
-            {:else if activeTab === 'governed'}
-                <GovernedAttributesTab
-                    {blockId}
-                    {data}
-                    onBlockFieldChange={handleBlockFieldChange}
-                    onAVCellChange={handleAVCellChange}
-                    onReload={reloadData}
-                />
-            {/if}
+            <div class="accordion-section">
+                <button
+                    type="button"
+                    class="accordion-header"
+                    on:click={() => governedExpanded = !governedExpanded}
+                >
+                    <span class="accordion-title">🏷️ 标签属性</span>
+                    <span class="accordion-arrow">{governedExpanded ? "▾" : "▸"}</span>
+                </button>
+                {#if governedExpanded}
+                    <div class="accordion-content">
+                        <GovernedAttributesTab
+                            {blockId}
+                            {data}
+                            onBlockFieldChange={handleBlockFieldChange}
+                            onAVCellChange={handleAVCellChange}
+                            onReload={reloadData}
+                        />
+                    </div>
+                {/if}
+            </div>
+
+            <div class="accordion-section">
+                <button
+                    type="button"
+                    class="accordion-header"
+                    on:click={() => baseExpanded = !baseExpanded}
+                >
+                    <span class="accordion-title">⚙️ 基础属性</span>
+                    <span class="accordion-arrow">{baseExpanded ? "▾" : "▸"}</span>
+                </button>
+                {#if baseExpanded}
+                    <div class="accordion-content">
+                        <BaseAttributesTab
+                            {blockId}
+                            {data}
+                            onFieldChange={handleBlockFieldChange}
+                            onReload={reloadData}
+                        />
+                    </div>
+                {/if}
+            </div>
         {:else}
             <div class="empty-state">
                 <span style="font-size: 20px; opacity: 0.5;">⚠️</span>
@@ -343,33 +354,42 @@
         font-weight: 600;
     }
 
-    .dock-tabs {
-        display: flex;
-        background: var(--b3-theme-surface);
-        padding: 4px 8px;
-        gap: 4px;
-        border-bottom: 1px solid var(--b3-border-color);
+    .accordion-section {
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
+        border-radius: 6px;
+        background: var(--indexos-bg-surface, var(--b3-theme-surface));
+        overflow: hidden;
         flex-shrink: 0;
     }
 
-    .tab-btn {
-        flex: 1;
+    .accordion-header {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 10px;
         background: transparent;
         border: none;
-        font-size: 11px;
+        color: var(--indexos-text-main, var(--b3-theme-on-background));
+        font-size: 12px;
         font-weight: 600;
-        padding: 4px 6px;
-        border-radius: 4px;
         cursor: pointer;
-        color: var(--b3-theme-on-surface-light);
-        transition: all 0.15s;
+        transition: background 0.15s;
     }
 
-    .tab-btn.active {
+    .accordion-header:hover {
+        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.12));
+    }
+
+    .accordion-arrow {
+        font-size: 11px;
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+    }
+
+    .accordion-content {
+        padding: 6px 8px 8px;
+        border-top: 1px solid var(--indexos-border-divider, var(--b3-border-color));
         background: var(--b3-theme-background);
-        color: var(--indexos-accent-primary, #3B82F6);
-        font-weight: 700;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
     }
 
     .dock-body {

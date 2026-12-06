@@ -4,13 +4,14 @@
     import { commandRegistry, type CommandDef } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
+    import { parseSupertags } from "../core/supertag-diff";
     import { openSupertagManagerDialog } from "../manager/supertag-manager";
     import { openHostedAvSubdoc, createHostedAvForTag } from "../projection/av-vault";
     import { post } from "../../../shared/api-client/request";
 
-    let activeTab: "commands" | "supertags" = "commands";
+    let commandsExpanded = true;
+    let supertagsExpanded = true;
     let searchQuery = "";
-    let cmdFilter: "all" | "composite" | "builtin" = "all";
 
     let commands: CommandDef[] = [];
     let supertags: UnifiedSupertagDefinition[] = [];
@@ -67,17 +68,17 @@
     async function refreshTagCounts() {
         try {
             const rows = await post("/api/query/sql", {
-                stmt: `SELECT ial FROM blocks WHERE ial LIKE '%custom-supertags%'`
+                stmt: `SELECT value FROM attributes WHERE name = 'custom-supertags' LIMIT 99999`
             });
             const counts = new Map<string, number>();
             const list = Array.isArray(rows) ? rows : (rows?.data || []);
             for (const row of list) {
-                const ial: string = row?.ial || "";
-                const match = ial.match(/custom-supertags="([^"]+)"/);
-                if (!match || !match[1]) continue;
-                const tags = match[1].split(",").map(s => s.replace(/^#/, "").trim().toLowerCase()).filter(Boolean);
+                const tags = parseSupertags(row?.value);
                 for (const t of tags) {
-                    counts.set(t, (counts.get(t) || 0) + 1);
+                    const clean = t.replace(/^#/, "").trim().toLowerCase();
+                    if (clean) {
+                        counts.set(clean, (counts.get(clean) || 0) + 1);
+                    }
                 }
             }
             tagCounts = counts;
@@ -151,8 +152,6 @@
     $: normalizedQuery = searchQuery.trim().toLowerCase();
 
     $: filteredCommands = commands.filter(cmd => {
-        if (cmdFilter === "composite" && !isComposite(cmd)) return false;
-        if (cmdFilter === "builtin" && isComposite(cmd)) return false;
         if (!normalizedQuery) return true;
         return (
             cmd.name.toLowerCase().includes(normalizedQuery) ||
@@ -162,6 +161,7 @@
     });
 
     $: filteredSupertags = supertags.filter(tag => {
+        if (!tag.enabled) return false;
         if (!normalizedQuery) return true;
         return (
             tag.typeName.toLowerCase().includes(normalizedQuery) ||
@@ -184,129 +184,137 @@
         <div class="header-top">
             <div class="brand-title">
                 <span class="brand-badge">INDEXOS</span>
-                <span class="brand-text">工作台</span>
+                <span class="brand-text">快捷面板</span>
             </div>
             <div class="header-actions">
                 <button class="icon-btn" title="刷新列表" on:click={reloadAll}>🔄</button>
-                <button class="icon-btn" title="打开命令与超级标签管理" on:click={() => openSupertagManagerDialog(activeTab)}>⚙️</button>
+                <button class="icon-btn" title="打开命令与超级标签管理" on:click={() => openSupertagManagerDialog("commands")}>⚙️</button>
             </div>
         </div>
 
-        <!-- Tab 切换 -->
-        <div class="workbench-tabs">
-            <button
-                class="tab-btn"
-                class:active={activeTab === "commands"}
-                on:click={() => activeTab = "commands"}
-            >
-                <span>⚡ 命令</span>
-                <span class="count-pill">{commands.length}</span>
-            </button>
-            <button
-                class="tab-btn"
-                class:active={activeTab === "supertags"}
-                on:click={() => activeTab = "supertags"}
-            >
-                <span>🏷️ Supertag</span>
-                <span class="count-pill">{supertags.length}</span>
-            </button>
-        </div>
-
-        <!-- 搜索框 -->
+        <!-- 统一搜索框（同时过滤命令与 Supertag） -->
         <div class="search-box">
             <span class="search-icon">🔍</span>
             <input
                 type="text"
                 class="search-input"
-                placeholder={activeTab === "commands" ? "搜索命令名称 / ID..." : "搜索 #标签名..."}
+                placeholder="搜索命令或 #标签..."
                 bind:value={searchQuery}
             />
             {#if searchQuery}
                 <button class="clear-btn" title="清空" on:click={() => searchQuery = ""}>✕</button>
             {/if}
         </div>
-
-        {#if activeTab === "commands"}
-            <div class="filter-pills">
-                <button class="filter-pill" class:active={cmdFilter === "all"} on:click={() => cmdFilter = "all"}>全部</button>
-                <button class="filter-pill" class:active={cmdFilter === "composite"} on:click={() => cmdFilter = "composite"}>复合</button>
-                <button class="filter-pill" class:active={cmdFilter === "builtin"} on:click={() => cmdFilter = "builtin"}>内置</button>
-            </div>
-        {/if}
     </div>
 
-    <!-- 列表主体 -->
+    <!-- 列表主体（上半区命令，下半区 Supertag，均支持折叠） -->
     <div class="workbench-body">
-        {#if activeTab === "commands"}
-            {#if filteredCommands.length === 0}
-                <div class="empty-state">
-                    <span>🔍 没有匹配的命令</span>
-                </div>
-            {:else}
-                <div class="card-list">
-                    {#each filteredCommands as cmd (cmd.id)}
-                        <div
-                            class="workbench-card"
-                            class:composite-card={isComposite(cmd)}
-                            on:mouseenter={(e) => showCardTooltip(e, cmd.name, cmd.description || "暂无描述", cmd.id)}
-                            on:mouseleave={hideCardTooltip}
-                        >
-                            <div class="card-top">
-                                <span class="card-name">{cmd.name}</span>
-                                {#if isComposite(cmd)}
-                                    <span class="type-tag gold-tag">复合</span>
-                                {/if}
-                            </div>
-                            <div class="card-actions single-action">
-                                <button
-                                    class="card-btn primary"
-                                    on:click|stopPropagation={() => handleCopyCommandLink(cmd)}
-                                >
-                                    🔗 复制
-                                </button>
-                            </div>
+        <!-- 上半区：⚡ 命令 -->
+        <div class="workbench-section">
+            <button
+                type="button"
+                class="section-header"
+                on:click={() => commandsExpanded = !commandsExpanded}
+            >
+                <span class="section-title">
+                    <span>⚡ 命令</span>
+                    <span class="count-pill">{filteredCommands.length}</span>
+                </span>
+                <span class="section-arrow">{commandsExpanded ? "▾" : "▸"}</span>
+            </button>
+
+            {#if commandsExpanded}
+                <div class="section-content">
+                    {#if filteredCommands.length === 0}
+                        <div class="empty-state">
+                            <span>🔍 没有匹配的命令</span>
                         </div>
-                    {/each}
+                    {:else}
+                        <div class="card-list">
+                            {#each filteredCommands as cmd (cmd.id)}
+                                <div
+                                    class="workbench-card"
+                                    class:composite-card={isComposite(cmd)}
+                                    on:mouseenter={(e) => showCardTooltip(e, cmd.name, cmd.description || "暂无描述", cmd.id)}
+                                    on:mouseleave={hideCardTooltip}
+                                >
+                                    <div class="card-top">
+                                        <span class="card-name">{cmd.name}</span>
+                                        {#if isComposite(cmd)}
+                                            <span class="type-tag gold-tag">复合</span>
+                                        {/if}
+                                    </div>
+                                    <div class="card-actions single-action">
+                                        <button
+                                            class="card-btn primary"
+                                            on:click|stopPropagation={() => handleCopyCommandLink(cmd)}
+                                        >
+                                            🔗 复制
+                                        </button>
+                                    </div>
+                                </div>
+                            {/each}
+                        </div>
+                    {/if}
                 </div>
             {/if}
-        {:else}
-            {#if loadingTags && supertags.length === 0}
-                <div class="empty-state"><span>⏳ 加载标签中...</span></div>
-            {:else if filteredSupertags.length === 0}
-                <div class="empty-state"><span>🏷️ 没有匹配的 Supertag</span></div>
-            {:else}
-                <div class="card-list">
-                    {#each filteredSupertags as tag (tag.typeName)}
-                        {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
-                        <div
-                            class="workbench-card"
-                            class:disabled-card={!tag.enabled}
-                            on:mouseenter={(e) => showCardTooltip(e, `#${tag.typeName}`, tagRuleSummary(tag), `已打标 ${count} 个块`)}
-                            on:mouseleave={hideCardTooltip}
-                        >
-                            <div class="card-top">
-                                <span class="supertag-pill">#{tag.typeName}</span>
-                                <span class="count-pill">{count}</span>
-                            </div>
-                            <div class="card-actions">
-                                <button
-                                    class="card-btn primary"
-                                    on:click|stopPropagation={() => handleCopySupertagLink(tag)}
+        </div>
+
+        <!-- 下半区：🏷️ Supertag -->
+        <div class="workbench-section">
+            <button
+                type="button"
+                class="section-header"
+                on:click={() => supertagsExpanded = !supertagsExpanded}
+            >
+                <span class="section-title">
+                    <span>🏷️ Supertag</span>
+                    <span class="count-pill">{filteredSupertags.length}</span>
+                </span>
+                <span class="section-arrow">{supertagsExpanded ? "▾" : "▸"}</span>
+            </button>
+
+            {#if supertagsExpanded}
+                <div class="section-content">
+                    {#if loadingTags && supertags.length === 0}
+                        <div class="empty-state"><span>⏳ 加载标签中...</span></div>
+                    {:else if filteredSupertags.length === 0}
+                        <div class="empty-state"><span>🏷️ 没有匹配的 Supertag</span></div>
+                    {:else}
+                        <div class="card-list">
+                            {#each filteredSupertags as tag (tag.typeName)}
+                                {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
+                                <div
+                                    class="workbench-card"
+                                    class:behavior-card={tag.hasBehavior}
+                                    on:mouseenter={(e) => showCardTooltip(e, `#${tag.typeName}`, tagRuleSummary(tag), `已打标 ${count} 个块`)}
+                                    on:mouseleave={hideCardTooltip}
                                 >
-                                    📋 复制
-                                </button>
-                                <button
-                                    class="card-btn"
-                                    on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
-                                >
-                                    🗄️ 数据
-                                </button>
-                            </div>
+                                    <div class="card-top">
+                                        <span class="supertag-pill">#{tag.typeName}</span>
+                                        <span class="count-pill">{count}</span>
+                                    </div>
+                                    <div class="card-actions">
+                                        <button
+                                            class="card-btn primary"
+                                            on:click|stopPropagation={() => handleCopySupertagLink(tag)}
+                                        >
+                                            📋 复制
+                                        </button>
+                                        <button
+                                            class="card-btn"
+                                            on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
+                                        >
+                                            🗄️ 数据
+                                        </button>
+                                    </div>
+                                </div>
+                            {/each}
                         </div>
-                    {/each}
+                    {/if}
                 </div>
             {/if}
-        {/if}
+        </div>
     </div>
 
     {#if tooltipVisible}
@@ -395,41 +403,6 @@
         background: var(--indexos-bg-highlight);
     }
 
-    .workbench-tabs {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 5px;
-    }
-
-    .tab-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        padding: 4px 6px;
-        border-radius: 6px;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-card);
-        color: var(--indexos-text-muted);
-        font-size: 11px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.15s;
-        white-space: nowrap;
-    }
-
-    .tab-btn:hover {
-        background: var(--indexos-bg-card-hover);
-        color: var(--indexos-text-main);
-    }
-
-    .tab-btn.active {
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        border-color: var(--indexos-index-blue, #A1C4E6);
-        font-weight: 600;
-    }
-
     .count-pill {
         font-family: ui-monospace, monospace;
         font-size: 10px;
@@ -479,33 +452,56 @@
         padding: 0 2px;
     }
 
-    .filter-pills {
-        display: flex;
-        gap: 4px;
-    }
-
-    .filter-pill {
-        padding: 2px 7px;
-        border-radius: 4px;
-        border: 1px solid var(--indexos-border-subtle);
-        background: transparent;
-        color: var(--indexos-text-muted);
-        font-size: 10px;
-        cursor: pointer;
-        transition: all 0.15s;
-    }
-
-    .filter-pill.active {
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
-        border-color: var(--indexos-accent-primary);
-        font-weight: 600;
-    }
-
     .workbench-body {
         flex: 1;
         overflow-y: auto;
         padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .workbench-section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .section-header {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 6px;
+        border-radius: 5px;
+        border: 1px solid var(--indexos-border-light);
+        background: var(--indexos-bg-base);
+        color: var(--indexos-text-main);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s;
+    }
+
+    .section-header:hover {
+        background: var(--indexos-bg-highlight);
+    }
+
+    .section-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .section-arrow {
+        font-size: 11px;
+        color: var(--indexos-text-muted);
+    }
+
+    .section-content {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
     }
 
     .card-list {
@@ -537,8 +533,13 @@
         border-top-color: var(--indexos-detached-gold, #D9A74A);
     }
 
-    .workbench-card.disabled-card {
-        opacity: 0.55;
+    .workbench-card.behavior-card {
+        border-color: var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60));
+        border-top: 2px solid var(--indexos-detached-gold, #D9A74A);
+    }
+
+    .workbench-card.behavior-card:hover {
+        border-color: var(--indexos-detached-gold, #D9A74A);
     }
 
     .card-top {
