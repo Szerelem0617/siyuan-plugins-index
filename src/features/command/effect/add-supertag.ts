@@ -90,7 +90,13 @@ export async function triggerAddSupertag(
                 batcher.addSetAttrs(targetBlockId, { "custom-supertags": newRawCustomTags });
             });
 
-            // D. 内存虚拟投影联动：若相关 Supertag 已建立虚拟投影，通知前端即时重绘
+            // D. 应用数据库配置中的原标签 / 子标签 (subtag) 默认属性
+            try {
+                const { applyDbTagDefaults } = await import("../../av/av-setting/db-config");
+                await applyDbTagDefaults(targetBlockId, cleanTag);
+            } catch (_) {}
+
+            // E. 内存虚拟投影联动：若相关 Supertag 已建立虚拟投影，通知前端即时重绘
             try {
                 const { supertagAVProjector } = await import("../../unified-attributes/projection/supertag-av-projector");
                 const boundAvId = supertagAVProjector.getBoundAVId(cleanTag);

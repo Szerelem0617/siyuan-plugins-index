@@ -71,14 +71,14 @@ const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "global.task: pending" });
+        await dispatch("index.updateBlockAttribute", { attrs: "global.task: pending" });
     }
     if (eventName === "tag_removed") {
-        await dispatch("index.setBlockAttribute", { attrs: "global.task: " });
+        await dispatch("index.updateBlockAttribute", { attrs: "global.task: " });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
-        await dispatch("index.setBlockAttribute", { attrs: "completed-at: {{date}} {{time}}" });
+        await dispatch("index.updateBlockAttribute", { attrs: "completed-at: {{date}} {{time}}" });
     }
 }`;
 
@@ -87,7 +87,7 @@ const defaultProjectConditional = `// 名称: #project 级联任务标记与复�
 
 async ({ dispatch, state, eventName, context }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "status: Active" });
+        await dispatch("index.updateBlockAttribute", { attrs: "status: Active" });
         const isPage = Boolean(
             context?.blockEl?.classList?.contains("protyle-title") ||
             window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
@@ -114,7 +114,7 @@ const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板与行�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "date: {{date}}" });
+        await dispatch("index.updateBlockAttribute", { attrs: "date: {{date}}" });
         const step1 = await dispatch("index.insertContentBelow", {
             data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项",
             id: "{{block_id}}"
@@ -139,7 +139,7 @@ const defaultSourceConditional = `// 名称: #source 外部资料输入初始化
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "status: Reading\\nadded-at: {{date}}" });
+        await dispatch("index.updateBlockAttribute", { attrs: "status: Reading\\nadded-at: {{date}}" });
         await dispatch("index.insertContentBelow", {
             data: "📌 **核心摘要**\\n- \\u200B\\n\\n💬 **精彩摘录 / 时间戳**\\n- \\u200B\\n\\n💡 **启发与思考**\\n- \\u200B",
             id: "{{block_id}}"
@@ -153,7 +153,7 @@ const defaultCardConditional = `// 名称: #card 常青知识卡片与思源闪�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.setBlockAttribute", { attrs: "maturity: Seedling\\ncreated-at: {{date}}" });
+        await dispatch("index.updateBlockAttribute", { attrs: "maturity: Seedling\\ncreated-at: {{date}}" });
         await dispatch("index.toggleFlashcard", { action: "add" });
         await dispatch("index.visualEffect", { type: "neon_scan" });
     }
@@ -169,7 +169,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20260526204605-v11e2ta",
             supertag: "task",
             manual: JSON.stringify([
-                { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultTaskConditional,
@@ -184,7 +184,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "project",
             manual: JSON.stringify([
                 { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.setBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+                { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
             schema: JSON.stringify([
@@ -198,7 +198,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "meeting",
             manual: JSON.stringify([
                 { id: "index.insertContentBelow", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultMeetingConditional,
             schema: JSON.stringify([
@@ -211,7 +211,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20261130000002-source",
             supertag: "source",
             manual: JSON.stringify([
-                { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultSourceConditional,
@@ -229,7 +229,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "card",
             manual: JSON.stringify([
                 { id: "index.toggleFlashcard", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.setBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultCardConditional,

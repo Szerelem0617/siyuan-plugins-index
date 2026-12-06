@@ -13,13 +13,13 @@ import type { AgentCapabilityDefinition } from "../types";
 export const executeCommandCapability: AgentCapabilityDefinition = {
     name: "execute_command",
     title: "Execute IndexOS Command",
-    description: "Execute an IndexOS built-in command, user-defined composite command, or inline command button link (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) on a target block in SiYuan. Call list_capabilities first to inspect available command IDs and parameters. Supported built-in commands include 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.safeUpdateBlock', 'index.showToast', 'index.toggleFlashcard', 'index.deleteContent', 'index.moveContent', 'index.addSupertag', 'index.removeSupertag', 'index.openTarget', and user-defined 'composite.*' commands.",
+    description: "Execute an IndexOS built-in command, user-defined composite command, or inline command button link (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) on a target block in SiYuan. Call list_capabilities first to inspect available command IDs and parameters. Supported built-in commands include 'index.visualEffect', 'index.updateBlockAttribute', 'index.insertContentBelow', 'index.safeUpdateBlock', 'index.showToast', 'index.toggleFlashcard', 'index.deleteContent', 'index.moveContent', 'index.addSupertag', 'index.removeSupertag', 'index.openTarget', and user-defined 'composite.*' commands.",
     inputSchema: {
         type: "object",
         properties: {
             commandId: {
                 type: "string",
-                description: "The full command identifier to run, e.g. 'index.visualEffect', 'index.setBlockAttribute', 'index.insertContentBelow', 'index.showToast', 'index.toggleFlashcard', 'index.addSupertag', or a 'composite.*' ID. Optional if buttonHref is provided."
+                description: "The full command identifier to run, e.g. 'index.visualEffect', 'index.updateBlockAttribute', 'index.insertContentBelow', 'index.showToast', 'index.toggleFlashcard', 'index.addSupertag', or a 'composite.*' ID. Optional if buttonHref is provided."
             },
             buttonHref: {
                 type: "string",
@@ -31,7 +31,7 @@ export const executeCommandCapability: AgentCapabilityDefinition = {
             },
             params: {
                 type: "object",
-                description: "Execution parameters for the command. Examples: for 'index.visualEffect': { type: 'fireworks' }; for 'index.setBlockAttribute': { attrs: 'priority: P1' }; for 'index.insertContentBelow': { data: 'your content' }; for 'index.showToast': { message: 'hello', timeout: 3000 }; for 'index.addSupertag': { tag: 'task' }."
+                description: "Execution parameters for the command. Examples: for 'index.visualEffect': { type: 'fireworks' }; for 'index.updateBlockAttribute': { attrs: 'priority: P1' }; for 'index.insertContentBelow': { data: 'your content' }; for 'index.showToast': { message: 'hello', timeout: 3000 }; for 'index.addSupertag': { tag: 'task' }."
             }
         }
     },

@@ -1,7 +1,7 @@
 {
-    "id": "index.setBlockAttribute",
-    "name": "设置块属性",
-    "description": "统一设置/更新块属性 (Upsert 模式)。支持一次性设置多个属性键值对（多行 key: value 形式或 JSON 格式）；在 Supertag 下执行时默认自动归入该标签命名空间；支持使用 global. 声明全局共享属性 (如 global.task)。",
+    "id": "index.updateBlockAttribute",
+    "name": "更新块属性",
+    "description": "更新块已有属性（仅更新模式，不会自动创建新的 Supertag 字段）。支持多行 key: value 或 JSON 格式；在 Supertag 下只允许修改已在标签设置或数据库中创建的字段；支持 global. 前缀设置全局共享属性（如 global.task）。",
     "dispatch": {
         "method": "custom"
     },
@@ -24,7 +24,7 @@
     "constraints": {
         "environment": "universal",
         "targetScope": "block",
-        "comment": "统一设置块属性 (Upsert 模式，支持多属性批量改写、命名空间与全局逃逸)"
+        "comment": "更新块属性（仅更新已有 Supertag 字段，不隐式创建新列）"
     },
     "meta": {
         "contextNeed": "block",
@@ -35,20 +35,20 @@
     "seeds": [
         {
             "rowID": "20260813180000-setattr0001",
-            "label": "🏷️ 设置块属性",
-            "commandID": "index.setBlockAttribute",
+            "label": "🏷️ 更新块属性",
+            "commandID": "index.updateBlockAttribute",
             "paramMapping": "{\"attrs\":\"priority: P1\"}"
         },
         {
             "rowID": "20260526204558-cvttsk9",
             "label": "🔘 转换为任务",
-            "commandID": "index.setBlockAttribute-1",
+            "commandID": "index.updateBlockAttribute-1",
             "paramMapping": "{\"attrs\":\"global.task: {{cycle:pending,}}\"}"
         },
         {
             "rowID": "20260526204558-sw91kl2",
             "label": "☑️ 切换任务状态",
-            "commandID": "index.setBlockAttribute-2",
+            "commandID": "index.updateBlockAttribute-2",
             "paramMapping": "{\"attrs\":\"global.task: {{cycle:pending,completed}}\"}"
         }
     ]

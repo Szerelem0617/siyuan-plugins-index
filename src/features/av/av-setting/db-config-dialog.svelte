@@ -4,7 +4,7 @@
         saveDbConfig,
         syncInheritanceToDb,
     } from "./db-config";
-    import type { DbConfig, IDBTypeMapping } from "./types";
+    import type { DbConfig, IDBTypeMapping, TagDefaultRule } from "./types";
     import { showMessage, Dialog } from "siyuan";
     import { i18n } from "../../../shared/utils";
     import { openIndexDropdown } from "../../../ui/components/index-dropdown";
@@ -20,10 +20,65 @@
     export let dbName = "";
     export let hasLinkedList = false;
 
-    let activeTab = "type"; // type | inheritance
+    let activeTab = "type"; // type | defaults | inheritance
     let typeFieldId = currentConfig.typeFieldId || "";
     let typeMappings: IDBTypeMapping[] = currentConfig.typeMappings || [];
     let inheritanceRules = currentConfig.inheritanceRules || [];
+
+    type EditableDefaultPair = { field: string; value: string };
+    type EditableTagDefaultRule = { tagPattern: string; pairs: EditableDefaultPair[] };
+
+    const editableCols = columns.filter(
+        (c) => !c.isSystem && !c.isPrimary && !["level", "father", "parent_id", "path", "created", "updated", "id"].includes(c.name.toLowerCase())
+    );
+
+    function initDefaultRules(): EditableTagDefaultRule[] {
+        const saved = Array.isArray(currentConfig.tagDefaults) ? currentConfig.tagDefaults : [];
+        const baseRule = saved.find((r) => !r.tagPattern);
+        const subRules = saved.filter((r) => Boolean(r.tagPattern));
+        const toPairs = (d?: Record<string, string>): EditableDefaultPair[] =>
+            Object.entries(d || {}).map(([field, value]) => ({ field, value: String(value ?? "") }));
+        return [
+            { tagPattern: "", pairs: toPairs(baseRule?.defaults) },
+            ...subRules.map((r) => ({ tagPattern: r.tagPattern, pairs: toPairs(r.defaults) }))
+        ];
+    }
+
+    let tagDefaultRules: EditableTagDefaultRule[] = initDefaultRules();
+
+    function buildTagDefaultsPayload(): TagDefaultRule[] {
+        return tagDefaultRules
+            .map((r) => {
+                const defaults: Record<string, string> = {};
+                for (const p of r.pairs) {
+                    const k = p.field.trim();
+                    if (k) defaults[k] = p.value;
+                }
+                return { tagPattern: r.tagPattern.trim().replace(/^#+/, ""), defaults };
+            })
+            .filter((r) => r.tagPattern === "" ? Object.keys(r.defaults).length > 0 : (r.tagPattern && Object.keys(r.defaults).length > 0));
+    }
+
+    function addDefaultPair(ruleIndex: number) {
+        const firstCol = editableCols[0]?.name || "";
+        tagDefaultRules[ruleIndex].pairs = [...tagDefaultRules[ruleIndex].pairs, { field: firstCol, value: "" }];
+        tagDefaultRules = tagDefaultRules;
+    }
+
+    function removeDefaultPair(ruleIndex: number, pairIndex: number) {
+        tagDefaultRules[ruleIndex].pairs = tagDefaultRules[ruleIndex].pairs.filter((_, idx) => idx !== pairIndex);
+        tagDefaultRules = tagDefaultRules;
+    }
+
+    function addSubtagRule() {
+        const firstCol = editableCols[0]?.name || "";
+        tagDefaultRules = [...tagDefaultRules, { tagPattern: "", pairs: [{ field: firstCol, value: "" }] }];
+    }
+
+    function removeSubtagRule(ruleIndex: number) {
+        if (ruleIndex === 0) return;
+        tagDefaultRules = tagDefaultRules.filter((_, idx) => idx !== ruleIndex);
+    }
 
     // List of columns to exclude from Inheritance settings
     const inheritanceDenyList = new Set([
@@ -151,6 +206,7 @@
             typeFieldId: typeFieldId,
             typeMappings: activeMappings,
             inheritanceRules: finalInheritanceRules as any,
+            tagDefaults: buildTagDefaultsPayload(),
         };
 
         await saveDbConfig(blockId, config);
@@ -305,6 +361,7 @@
                     typeFieldId,
                     typeMappings: activeMappings,
                     inheritanceRules: finalInheritanceRules as any,
+                    tagDefaults: buildTagDefaultsPayload(),
                 };
                 await saveDbConfig(blockId, config);
 
@@ -377,19 +434,27 @@
     </div>
 
     <!-- Tabs (只有绑定了 index-linked-list 时才渲染 Tabs 选择栏) -->
-    {#if hasLinkedList}
-        <div
-            class="fn__flex"
-            style="margin-bottom: 16px; border-bottom: 1px solid var(--indexos-border-divider); flex-shrink: 0;"
+    <div
+        class="fn__flex"
+        style="margin-bottom: 16px; border-bottom: 1px solid var(--indexos-border-divider); flex-shrink: 0;"
+    >
+        <button
+            class="b3-button b3-button--text {activeTab === 'type'
+                ? 'b3-button--primary'
+                : ''}"
+            on:click={() => (activeTab = "type")}
         >
-            <button
-                class="b3-button b3-button--text {activeTab === 'type'
-                    ? 'b3-button--primary'
-                    : ''}"
-                on:click={() => (activeTab = "type")}
-            >
-                {i18n.dbConfig.tabType}
-            </button>
+            {i18n.dbConfig.tabType}
+        </button>
+        <button
+            class="b3-button b3-button--text {activeTab === 'defaults'
+                ? 'b3-button--primary'
+                : ''}"
+            on:click={() => (activeTab = "defaults")}
+        >
+            🏷️ 标签默认属性
+        </button>
+        {#if hasLinkedList}
             <button
                 class="b3-button b3-button--text {activeTab === 'inheritance'
                     ? 'b3-button--primary'
@@ -398,8 +463,8 @@
             >
                 {i18n.dbConfig.tabInheritance}
             </button>
-        </div>
-    {/if}
+        {/if}
+    </div>
 
     <div style="flex: 1; overflow-y: auto; overflow-x: hidden;">
         {#if activeTab === "type"}
@@ -516,6 +581,75 @@
                         </div>
                     </div>
                 {/if}
+            </div>
+        {/if}
+
+        {#if activeTab === "defaults"}
+            <div class="config-section" style="display: flex; flex-direction: column; gap: 12px;">
+                <div style="background: var(--indexos-bg-card); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--indexos-border-subtle); font-size: 12px; color: var(--indexos-text-muted); line-height: 1.5;">
+                    <div>配置打上原标签时自动赋予的默认属性；也可添加子标签（subtag）规则，在打上子标签时覆盖或追加指定属性值。</div>
+                </div>
+
+                {#each tagDefaultRules as rule, rIdx}
+                    <div style="background: var(--indexos-bg-card); border: 1px solid var(--indexos-border-light); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+                        <div class="fn__flex" style="align-items: center; justify-content: space-between; gap: 8px;">
+                            {#if rIdx === 0}
+                                <span style="font-size: 12px; font-weight: 700; color: var(--indexos-text-main);">🏷️ 原标签默认属性</span>
+                            {:else}
+                                <div class="fn__flex" style="align-items: center; gap: 6px; flex: 1;">
+                                    <span style="font-size: 12px; font-weight: 600; color: var(--indexos-text-accent); white-space: nowrap;">↳ 子标签:</span>
+                                    <input
+                                        class="b3-text-field"
+                                        style="flex: 1; font-size: 12px; padding: 2px 6px;"
+                                        placeholder="如 bug 或 task.bug"
+                                        bind:value={rule.tagPattern}
+                                    />
+                                </div>
+                            {/if}
+                            <div class="fn__flex" style="gap: 6px;">
+                                <button class="b3-button b3-button--outline" style="font-size: 11px; padding: 2px 8px;" on:click={() => addDefaultPair(rIdx)}>
+                                    + 添加属性
+                                </button>
+                                {#if rIdx > 0}
+                                    <button class="b3-button b3-button--outline" style="font-size: 11px; padding: 2px 8px; color: var(--indexos-status-error);" on:click={() => removeSubtagRule(rIdx)}>
+                                        删除规则
+                                    </button>
+                                {/if}
+                            </div>
+                        </div>
+
+                        {#if rule.pairs.length === 0}
+                            <div style="font-size: 11px; color: var(--indexos-text-muted);">暂未配置属性，点击右上角「+ 添加属性」</div>
+                        {:else}
+                            {#each rule.pairs as pair, pIdx}
+                                <div class="fn__flex" style="align-items: center; gap: 6px;">
+                                    <select class="b3-select" style="width: 150px; font-size: 12px;" bind:value={pair.field}>
+                                        {#each editableCols as col}
+                                            <option value={col.name}>{col.name}</option>
+                                        {/each}
+                                        {#if pair.field && !editableCols.some((c) => c.name === pair.field)}
+                                            <option value={pair.field}>{pair.field}</option>
+                                        {/if}
+                                    </select>
+                                    <span style="color: var(--indexos-text-muted);">=</span>
+                                    <input
+                                        class="b3-text-field"
+                                        style="flex: 1; font-size: 12px; padding: 3px 8px;"
+                                        placeholder="属性值（支持 {'{{date}}'}）"
+                                        bind:value={pair.value}
+                                    />
+                                    <button class="b3-button b3-button--text" style="padding: 2px 6px;" on:click={() => removeDefaultPair(rIdx, pIdx)}>✕</button>
+                                </div>
+                            {/each}
+                        {/if}
+                    </div>
+                {/each}
+
+                <div>
+                    <button class="b3-button b3-button--outline" style="font-size: 12px;" on:click={addSubtagRule}>
+                        + 添加子标签 (Subtag) 属性规则
+                    </button>
+                </div>
             </div>
         {/if}
 

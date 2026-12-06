@@ -470,3 +470,71 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
         }
     });
 }
+
+/**
+ * 读取数据库配置中的 tagDefaults，在打上原标签或子标签 (subtag) 时自动赋予/覆写对应物理属性
+ */
+export async function applyDbTagDefaults(blockId: string, tagName: string, avBlockId?: string): Promise<void> {
+    const cleanTag = (tagName || "").replace(/^#+/, "").trim().toLowerCase();
+    if (!blockId || !cleanTag) return;
+
+    const rootTag = cleanTag.split(/[\.\/]/)[0];
+    let targetAvId = avBlockId || "";
+    if (!targetAvId) {
+        try {
+            const { supertagAVProjector } = await import("../../unified-attributes/projection/supertag-av-projector");
+            targetAvId = supertagAVProjector.getBoundAv(cleanTag) || supertagAVProjector.getBoundAv(rootTag) || "";
+        } catch {}
+    }
+    if (!targetAvId) return;
+
+    const cfg = await loadDbConfig(targetAvId);
+    const rules = cfg?.tagDefaults;
+    if (!Array.isArray(rules) || rules.length === 0) return;
+
+    const merged: Record<string, string> = {};
+    const baseRule = rules.find(r => !r.tagPattern);
+    if (baseRule?.defaults) {
+        Object.assign(merged, baseRule.defaults);
+    }
+
+    if (cleanTag !== rootTag) {
+        const subSuffix = cleanTag.slice(rootTag.length + 1);
+        for (const r of rules) {
+            const pat = (r.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
+            if (!pat) continue;
+            if (pat === cleanTag || pat === subSuffix || cleanTag.endsWith(`.${pat}`) || cleanTag.endsWith(`/${pat}`)) {
+                Object.assign(merged, r.defaults);
+            }
+        }
+    }
+
+    const entries = Object.entries(merged).filter(([k]) => k.trim() !== "");
+    if (entries.length === 0) return;
+
+    const now = new Date();
+    const dateStr = formatDate(now);
+    const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+    const { getPhysicalAttrKey } = await import("../../unified-attributes/core/supertag-schema");
+    const attrsPayload: Record<string, string> = {};
+    for (const [colName, rawVal] of entries) {
+        const val = String(rawVal ?? "").replace(/\{\{date\}\}/g, dateStr).replace(/\{\{time\}\}/g, timeStr);
+        attrsPayload[getPhysicalAttrKey(rootTag, colName)] = val;
+    }
+
+    await post("/api/attr/setBlockAttrs", {
+        id: blockId,
+        attrs: attrsPayload
+    });
+
+    if (typeof document !== "undefined") {
+        const el = document.querySelector(`[data-node-id="${blockId}"]`) as HTMLElement | null;
+        if (el) {
+            for (const [k, v] of Object.entries(attrsPayload)) {
+                if (v) el.setAttribute(k, v);
+                else el.removeAttribute(k);
+            }
+        }
+    }
+}

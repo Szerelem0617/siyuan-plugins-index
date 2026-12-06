@@ -127,10 +127,10 @@ export default class IndexPlugin extends Plugin {
             insertContentBelowCmd.dispatch.executor = triggerInsertBlockBelow;
         }
 
-        const setAttrCmd = commandRegistry.getCommand("index.setBlockAttribute");
-        if (setAttrCmd) {
-            const { setBlockAttribute } = await import("./features/command/effect/set-block-attribute");
-            setAttrCmd.dispatch.executor = setBlockAttribute;
+        const updateAttrCmd = commandRegistry.getCommand("index.updateBlockAttribute");
+        if (updateAttrCmd) {
+            const { updateBlockAttribute } = await import("./features/command/effect/set-block-attribute");
+            updateAttrCmd.dispatch.executor = updateBlockAttribute;
         }
 
         const moveContentCmd = commandRegistry.getCommand("index.moveContent");

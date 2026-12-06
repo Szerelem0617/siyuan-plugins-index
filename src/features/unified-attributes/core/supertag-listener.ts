@@ -359,6 +359,11 @@ export class SupertagMonitor {
                 await supertagBinder.applySupertag(blockId, cleanTag, targetConfig);
             }
 
+            try {
+                const { applyDbTagDefaults } = await import("../../av/av-setting/db-config");
+                await applyDbTagDefaults(blockId, cleanTag, targetConfig?.avId);
+            } catch (_) {}
+
             await triggerConditionalCommands(blockId, cleanTag, "tag_created");
             await this.ensureCommandButtons(blockId, cleanTag);
         } catch (e) {

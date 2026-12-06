@@ -26,6 +26,39 @@
 
     let locateIndices: Record<string, number> = {};
 
+    async function openOrCreateDatabaseSettings(group: UnifiedSupertagDefinition) {
+        if (!group) return;
+        const tagName = group.typeName;
+        let avId = group.selectedAvId;
+
+        if (avId) {
+            try {
+                const checkRes = await post("/api/query/sql", {
+                    stmt: `SELECT id FROM blocks WHERE id = '${avId}' LIMIT 1`
+                });
+                const rows = Array.isArray(checkRes) ? checkRes : (checkRes?.data || []);
+                if (rows.length === 0) {
+                    avId = "";
+                }
+            } catch {
+                avId = "";
+            }
+        }
+
+        if (!avId) {
+            const { createHostedAvForTag } = await import("../projection/av-vault");
+            const created = await createHostedAvForTag(tagName);
+            if (!created?.avId) {
+                showMessage(`无法为 #${tagName} 创建数据库`, 3000, "error");
+                return;
+            }
+            avId = created.avId;
+            await loadData();
+        }
+
+        openDbConfigDialog(avId, avId);
+    }
+
     async function handleApplySeedUpdate(group: UnifiedSupertagDefinition) {
         confirm(
             "确认更新内置定义",
@@ -207,6 +240,9 @@
 
             const { insertOrUpdateSupertagDbRecord } = await import("../../command/av-interaction/type-db-handler");
             await insertOrUpdateSupertagDbRecord(clean);
+
+            const { createHostedAvForTag } = await import("../projection/av-vault");
+            await createHostedAvForTag(clean);
 
             const { refreshSupertagRegistry } = await import("../../command/utils/sync-service");
             await refreshSupertagRegistry();
@@ -484,21 +520,15 @@
                                     <span>打开数据库</span>
                                 </button>
 
-                                {#if group.selectedAvId}
-                                    <button
-                                        class="indexos-btn-bordered"
-                                        style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
-                                        title="配置字段列映射与继承规则"
-                                        on:click={() => {
-                                            if (group.selectedAvId) {
-                                                openDbConfigDialog(group.selectedAvId, group.selectedAvId);
-                                            }
-                                        }}
-                                    >
-                                        <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
-                                        <span>设置</span>
-                                    </button>
-                                {/if}
+                                <button
+                                    class="indexos-btn-bordered"
+                                    style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
+                                    title="配置字段默认值、子标签规则与数据库映射（若数据库缺失将自动补建）"
+                                    on:click={() => openOrCreateDatabaseSettings(group)}
+                                >
+                                    <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
+                                    <span>设置</span>
+                                </button>
                             </div>
 
                             <!-- 3. Commands Column (2.2 flex) -->

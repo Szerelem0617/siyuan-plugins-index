@@ -55,24 +55,42 @@ export async function resolveTargetAttributeKey(
         return { physicalKey, isNative: false, isScoped: false };
     }
 
+async function findExistingSupertagFieldKey(tag: string, prop: string): Promise<string | null> {
+    const cleanTag = tag.replace(/^#+/, "").trim().toLowerCase();
+    const cleanProp = prop.trim().toLowerCase();
+    if (!cleanTag || !cleanProp) return null;
+
+    const { getSupertagSchema } = await import("../../unified-attributes/core/supertag-schema");
+    const schema = await getSupertagSchema(cleanTag);
+    const matched = schema.find(
+        f => f.slug.trim().toLowerCase() === cleanProp || f.label.trim().toLowerCase() === cleanProp
+    );
+    if (!matched) return null;
+    return getPhysicalAttrKey(cleanTag, matched.slug);
+}
+
     // ── Stage 3: 显式跨标签指定 (如 project.deadline) ──
     const dotIndex = trimmed.indexOf(".");
     if (dotIndex > 0) {
         const explicitTag = trimmed.slice(0, dotIndex).replace(/^#+/, "").trim().toLowerCase();
         const explicitProp = trimmed.slice(dotIndex + 1).trim();
         if (explicitTag && explicitProp && explicitTag !== "global") {
-            const { preflightSupertagProperty } = await import("../../unified-attributes/core/supertag-schema");
-            const preflight = await preflightSupertagProperty(explicitTag, explicitProp, rawValue);
-            return { physicalKey: preflight.physicalKey, isNative: false, isScoped: true, targetTag: explicitTag };
+            const physicalKey = await findExistingSupertagFieldKey(explicitTag, explicitProp);
+            if (!physicalKey) {
+                return { physicalKey: "", isNative: false, isScoped: true, targetTag: explicitTag, missingField: explicitProp };
+            }
+            return { physicalKey, isNative: false, isScoped: true, targetTag: explicitTag };
         }
     }
 
-    // ── Stage 4: 缺省裸字段多态决议 ──
+    // ── Stage 4: 缺省裸字段多态决议（仅更新已定义字段，不自动创建） ──
     const cleanContextTag = (contextTag || "").replace(/^#+/, "").trim().toLowerCase();
     if (cleanContextTag) {
-        const { preflightSupertagProperty } = await import("../../unified-attributes/core/supertag-schema");
-        const preflight = await preflightSupertagProperty(cleanContextTag, trimmed, rawValue);
-        return { physicalKey: preflight.physicalKey, isNative: false, isScoped: true, targetTag: cleanContextTag };
+        const physicalKey = await findExistingSupertagFieldKey(cleanContextTag, trimmed);
+        if (!physicalKey) {
+            return { physicalKey: "", isNative: false, isScoped: true, targetTag: cleanContextTag, missingField: trimmed };
+        }
+        return { physicalKey, isNative: false, isScoped: true, targetTag: cleanContextTag };
     }
 
     const physicalKey = getPhysicalAttrKey("", trimmed);
@@ -148,7 +166,7 @@ function parseKeyValueLines(text: string, out: Record<string, any>) {
     }
 }
 
-export async function setBlockAttribute(
+export async function updateBlockAttribute(
     params: { id?: string; attrs?: any; attrName?: string; attrValue?: string; [key: string]: any },
     context?: CommandContext
 ): Promise<DispatchResult> {
@@ -156,12 +174,12 @@ export async function setBlockAttribute(
     const rawId = normalizeListItemTarget(resolveTargetId(params, ctx), ctx);
 
     if (!rawId) {
-        return dispatchFailure("[SetBlockAttribute] 缺少必要的目标块 ID (id)");
+        return dispatchFailure("[UpdateBlockAttribute] 缺少必要的目标块 ID (id)");
     }
 
     const rawAttrsMap = extractAttributeMap(params);
     if (Object.keys(rawAttrsMap).length === 0) {
-        return dispatchFailure("[SetBlockAttribute] 缺少要设置的属性 (attrs)");
+        return dispatchFailure("[UpdateBlockAttribute] 缺少要更新的属性 (attrs)");
     }
 
     try {
@@ -169,13 +187,28 @@ export async function setBlockAttribute(
 
         const finalAttrs: Record<string, string> = {};
         const affectedTags = new Set<string>();
+        const missingFields: string[] = [];
 
         for (const [rawK, rawV] of Object.entries(rawAttrsMap)) {
-            const resolution = await resolveTargetAttributeKey(rawK, rawV, contextTag);
+            const resolution = await resolveTargetAttributeKey(rawK, rawV, contextTag) as any;
+            if (resolution.missingField) {
+                missingFields.push(`#${resolution.targetTag}.${resolution.missingField}`);
+                continue;
+            }
+            if (!resolution.physicalKey) continue;
             finalAttrs[resolution.physicalKey] = rawV !== undefined && rawV !== null ? String(rawV) : "";
             if (resolution.targetTag) {
                 affectedTags.add(resolution.targetTag);
             }
+        }
+
+        if (missingFields.length > 0) {
+            const { showMessage } = await import("siyuan");
+            showMessage(`⚠️ 未定义字段 ${missingFields.join("、")}，请先在数据库或标签设置中创建`, 3500, "info");
+        }
+
+        if (Object.keys(finalAttrs).length === 0) {
+            return dispatchSuccess(`No updatable fields applied for ${rawId}`, { id: rawId });
         }
 
         await withTransactionBatcher(ctx, async (batcher) => {
