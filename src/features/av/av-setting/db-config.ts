@@ -123,12 +123,21 @@ export async function syncInheritanceToDb(avId: string, config: DbConfig, avBloc
     }
 }
 
+const avConfigCache = new Map<string, DbConfig>();
+const avIdToBlockIdCache = new Map<string, string>();
+
 export async function loadDbConfig(blockId: string): Promise<DbConfig> {
+    if (avConfigCache.has(blockId)) {
+        return avConfigCache.get(blockId)!;
+    }
     try {
         const attrsRes = await client.getBlockAttrs({ id: blockId });
         const configStr = attrsRes.data?.[ATTR_DB_CONFIG];
         if (configStr) {
-            return JSON.parse(configStr);
+            const parsed = JSON.parse(configStr);
+            avConfigCache.set(blockId, parsed);
+            if (parsed?.avId) avIdToBlockIdCache.set(parsed.avId, blockId);
+            return parsed;
         }
     } catch (e) {
         console.error("Failed to load DB config", e);
@@ -138,6 +147,8 @@ export async function loadDbConfig(blockId: string): Promise<DbConfig> {
 
 export async function saveDbConfig(blockId: string, config: DbConfig) {
     try {
+        avConfigCache.set(blockId, config);
+        if (config?.avId) avIdToBlockIdCache.set(config.avId, blockId);
         await client.setBlockAttrs({
             id: blockId,
             attrs: { [ATTR_DB_CONFIG]: JSON.stringify(config) }
@@ -241,6 +252,22 @@ export async function getGlobalTypeConfigs(): Promise<TypeConfig[]> {
                                     }
                                 }
                             }
+
+                            if (Array.isArray(config.tagDefaults)) {
+                                for (const rule of config.tagDefaults) {
+                                    const pat = (rule.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
+                                    if (!pat) continue;
+                                    const fullSubTagName = pat.includes(".") ? pat : `${cleanAvName}.${pat}`;
+                                    if (!configs.some(c => c.typeName === fullSubTagName && c.avId === targetAvId)) {
+                                        configs.push({
+                                            typeName: fullSubTagName,
+                                            avId: targetAvId,
+                                            blockId: row.id,
+                                            avName: finalAvName
+                                        });
+                                    }
+                                }
+                            }
                         }
                     } catch (e) {
                         console.error("[DbConfig] Failed to parse db config:", e);
@@ -271,26 +298,45 @@ export async function getGlobalTypeConfigs(): Promise<TypeConfig[]> {
                 // Real-time check for sub-tags on the block
                 try {
                     const blockConfig = await loadDbConfig(b.blockId);
-                    if (blockConfig && blockConfig.typeFieldId && blockConfig.typeMappings) {
-                        for (const m of blockConfig.typeMappings) {
-                            const subTagName = (m.name || "").trim();
-                            if (subTagName) {
-                                const fullSubTagName = `${cleanDbName}.${subTagName}`.toLowerCase();
-                                const subKey = `${targetAvId}_sub_${subTagName}`;
-                                if (!processedAvIds.has(subKey)) {
-                                    processedAvIds.add(subKey);
-                                    configs.push({
-                                        typeName: fullSubTagName,
-                                        avId: targetAvId,
-                                        blockId: b.blockId,
-                                        typeFieldId: blockConfig.typeFieldId,
-                                        mappedValue: m.value,
-                                        avName: dbName
-                                    });
+                            if (blockConfig && blockConfig.typeFieldId && blockConfig.typeMappings) {
+                                for (const m of blockConfig.typeMappings) {
+                                    const subTagName = (m.name || "").trim();
+                                    if (subTagName) {
+                                        const fullSubTagName = `${cleanDbName}.${subTagName}`.toLowerCase();
+                                        const subKey = `${targetAvId}_sub_${subTagName}`;
+                                        if (!processedAvIds.has(subKey)) {
+                                            processedAvIds.add(subKey);
+                                            configs.push({
+                                                typeName: fullSubTagName,
+                                                avId: targetAvId,
+                                                blockId: b.blockId,
+                                                typeFieldId: blockConfig.typeFieldId,
+                                                mappedValue: m.value,
+                                                avName: dbName
+                                            });
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
+
+                            if (blockConfig && Array.isArray(blockConfig.tagDefaults)) {
+                                for (const rule of blockConfig.tagDefaults) {
+                                    const pat = (rule.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
+                                    if (!pat) continue;
+                                    const subName = pat.includes(".") ? pat.split(".").slice(1).join(".") : pat;
+                                    const fullSubTagName = `${cleanDbName}.${subName}`;
+                                    const subKey = `${targetAvId}_sub_${subName}`;
+                                    if (!processedAvIds.has(subKey)) {
+                                        processedAvIds.add(subKey);
+                                        configs.push({
+                                            typeName: fullSubTagName,
+                                            avId: targetAvId,
+                                            blockId: b.blockId,
+                                            avName: dbName
+                                        });
+                                    }
+                                }
+                            }
                 } catch (e) {}
 
                 if (processedAvIds.has(targetAvId)) continue;
@@ -390,18 +436,37 @@ export async function scanColumnValues(blockId: string, colId: string, colName: 
     }
 }
 
+async function resolveAvBlockId(avIdOrBlockId: string): Promise<string> {
+    const clean = (avIdOrBlockId || "").trim();
+    if (!clean) return "";
+    if (avIdToBlockIdCache.has(clean)) {
+        return avIdToBlockIdCache.get(clean)!;
+    }
+    try {
+        const res = await post("/api/query/sql", {
+            stmt: `SELECT id FROM blocks WHERE type = 'av' AND (id = '${clean}' OR markdown LIKE '%data-av-id="${clean}"%') LIMIT 1`
+        });
+        const rows = Array.isArray(res) ? res : (res?.data || []);
+        if (rows.length > 0 && rows[0]?.id) {
+            const found = String(rows[0].id);
+            if (found !== clean) avIdToBlockIdCache.set(clean, found);
+            return found;
+        }
+    } catch {}
+    return clean;
+}
+
 export async function openDbConfigDialog(avId: string, blockId?: string) {
     console.log("[IndexOS-DbConfig-Debug] openDbConfigDialog invoked with args:", { avId, blockId });
 
-    if (!blockId && avId) {
-        // Fallback if called with single parameter
-        blockId = avId;
-    }
-
-    if (!avId || !blockId) {
+    if (!avId && !blockId) {
         console.error("[IndexOS-DbConfig-Debug] Missing required avId or blockId:", { avId, blockId });
         showMessage("无法打开数据库设置：缺少关键 ID 参数", 3000, "error");
         return;
+    }
+
+    if (!blockId || blockId === avId) {
+        blockId = await resolveAvBlockId(avId || blockId || "");
     }
 
     console.log(`[IndexOS-DbConfig-Debug] Fetching column schema and config for avId: ${avId}, blockId: ${blockId}`);
@@ -420,6 +485,7 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
                 id: kv.key.id,
                 name: kv.key.name,
                 type: kv.key.type,
+                options: kv.key.options || [],
                 values: kv.values, // Potential values for type mapping
                 isPrimary: isFirst,
                 isPinned: isPinned
@@ -436,6 +502,30 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
         const renderRes = await post("/api/av/renderAttributeView", { id: avId });
         dbName = renderRes?.name || renderRes?.view?.name || "";
     } catch (e) {}
+
+    // 解析归属 Supertag 名称并拉取命令侧 Schema 字段，以便在弹窗中完整合并呈现
+    let tagName = "";
+    try {
+        const attrs = await client.getBlockAttrs({ id: blockId });
+        tagName = (attrs?.["custom-supertag-tag"] || "").replace(/^#+/, "").trim().toLowerCase();
+    } catch {}
+    if (!tagName) {
+        try {
+            const { supertagAVProjector } = await import("../../unified-attributes/projection/supertag-av-projector");
+            tagName = supertagAVProjector.getBoundTag(avId) || "";
+        } catch {}
+    }
+    if (!tagName && dbName) {
+        tagName = dbName.replace(/^supertag-/i, "").replace(/^#+/, "").trim().toLowerCase();
+    }
+
+    let schemaFields: any[] = [];
+    if (tagName) {
+        try {
+            const { getSupertagSchema } = await import("../../unified-attributes/core/supertag-schema");
+            schemaFields = await getSupertagSchema(tagName);
+        } catch {}
+    }
 
     // Check if the database block is bound to an index-linked-list (custom-index-linked-list)
     let hasLinkedList = false;
@@ -466,6 +556,8 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
             columns,
             dialog,
             dbName,
+            tagName,
+            schemaFields,
             hasLinkedList
         }
     });
@@ -476,20 +568,51 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
  */
 export async function applyDbTagDefaults(blockId: string, tagName: string, avBlockId?: string): Promise<void> {
     const cleanTag = (tagName || "").replace(/^#+/, "").trim().toLowerCase();
+    console.log("[DbTagDefaults] Start:", { blockId, tagName, cleanTag, avBlockId });
     if (!blockId || !cleanTag) return;
 
     const rootTag = cleanTag.split(/[\.\/]/)[0];
-    let targetAvId = avBlockId || "";
+    let targetAvId = "";
+    try {
+        const { supertagAVProjector } = await import("../../unified-attributes/projection/supertag-av-projector");
+        targetAvId = supertagAVProjector.getBoundAv(cleanTag) || supertagAVProjector.getBoundAv(rootTag) || "";
+    } catch {}
     if (!targetAvId) {
         try {
-            const { supertagAVProjector } = await import("../../unified-attributes/projection/supertag-av-projector");
-            targetAvId = supertagAVProjector.getBoundAv(cleanTag) || supertagAVProjector.getBoundAv(rootTag) || "";
+            const { supertagBinder } = await import("../../unified-attributes/core/supertag-binder");
+            const pref = supertagBinder.getPref(cleanTag) || supertagBinder.getPref(rootTag);
+            if (pref && pref !== "enabled" && pref !== "disabled" && pref !== "auto") {
+                targetAvId = pref;
+            }
         } catch {}
     }
-    if (!targetAvId) return;
 
-    const cfg = await loadDbConfig(targetAvId);
+    let resolvedAvBlockId = avBlockId ? await resolveAvBlockId(avBlockId) : (targetAvId ? await resolveAvBlockId(targetAvId) : "");
+    if (!resolvedAvBlockId) {
+        try {
+            const res = await post("/api/query/sql", {
+                stmt: `SELECT id, markdown FROM blocks WHERE type = 'av' AND (ial LIKE '%custom-supertag-tag="${rootTag}"%' OR content = '${rootTag}' OR content = 'supertag-${rootTag}') LIMIT 1`
+            });
+            const rows = Array.isArray(res) ? res : (res?.data || []);
+            if (rows.length > 0 && rows[0]?.id) {
+                resolvedAvBlockId = String(rows[0].id);
+                if (!targetAvId && rows[0]?.markdown) {
+                    const m = String(rows[0].markdown).match(/data-av-id="([^"]+)"/);
+                    if (m?.[1]) targetAvId = m[1];
+                }
+            }
+        } catch {}
+    }
+    console.log("[DbTagDefaults] Resolved AV:", { rootTag, targetAvId, resolvedAvBlockId });
+    if (!resolvedAvBlockId) {
+        console.warn("[DbTagDefaults] No AV block found for tag:", cleanTag);
+        return;
+    }
+
+    const cfg = await loadDbConfig(resolvedAvBlockId);
+    if (!targetAvId && cfg?.avId) targetAvId = cfg.avId;
     const rules = cfg?.tagDefaults;
+    console.log("[DbTagDefaults] Loaded config rules:", { resolvedAvBlockId, rules });
     if (!Array.isArray(rules) || rules.length === 0) return;
 
     const merged: Record<string, string> = {};
@@ -510,6 +633,7 @@ export async function applyDbTagDefaults(blockId: string, tagName: string, avBlo
     }
 
     const entries = Object.entries(merged).filter(([k]) => k.trim() !== "");
+    console.log("[DbTagDefaults] Merged entries to apply:", entries);
     if (entries.length === 0) return;
 
     const now = new Date();
@@ -523,6 +647,7 @@ export async function applyDbTagDefaults(blockId: string, tagName: string, avBlo
         attrsPayload[getPhysicalAttrKey(rootTag, colName)] = val;
     }
 
+    console.log("[DbTagDefaults] Writing block attrs:", { blockId, attrsPayload });
     await post("/api/attr/setBlockAttrs", {
         id: blockId,
         attrs: attrsPayload
@@ -535,6 +660,22 @@ export async function applyDbTagDefaults(blockId: string, tagName: string, avBlo
                 if (v) el.setAttribute(k, v);
                 else el.removeAttribute(k);
             }
+            try {
+                const { SupertagRenderer } = await import("../../unified-attributes/renderer/SupertagRenderer");
+                if (el.classList.contains("protyle-title")) {
+                    const protyleEl = el.closest(".protyle") as HTMLElement | null;
+                    if (protyleEl) await SupertagRenderer.renderDocumentTags(blockId, protyleEl);
+                } else {
+                    SupertagRenderer.renderSingleBlockElement(el);
+                }
+            } catch {}
         }
+    }
+
+    if (targetAvId) {
+        try {
+            const { supertagAVProjector } = await import("../../unified-attributes/projection/supertag-av-projector");
+            supertagAVProjector.notifyFrontendToRerender(targetAvId, blockId);
+        } catch {}
     }
 }

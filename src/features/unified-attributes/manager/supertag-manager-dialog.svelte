@@ -30,14 +30,17 @@
         if (!group) return;
         const tagName = group.typeName;
         let avId = group.selectedAvId;
+        let avBlockId = group.matchedAvBlocks?.find(b => b.id === avId)?.blockId || group.matchedAvBlocks?.[0]?.blockId || "";
 
-        if (avId) {
+        if (avId && !avBlockId) {
             try {
                 const checkRes = await post("/api/query/sql", {
-                    stmt: `SELECT id FROM blocks WHERE id = '${avId}' LIMIT 1`
+                    stmt: `SELECT id FROM blocks WHERE type = 'av' AND (id = '${avId}' OR markdown LIKE '%data-av-id="${avId}"%') LIMIT 1`
                 });
                 const rows = Array.isArray(checkRes) ? checkRes : (checkRes?.data || []);
-                if (rows.length === 0) {
+                if (rows.length > 0 && rows[0]?.id) {
+                    avBlockId = rows[0].id;
+                } else {
                     avId = "";
                 }
             } catch {
@@ -45,7 +48,7 @@
             }
         }
 
-        if (!avId) {
+        if (!avId || !avBlockId) {
             const { createHostedAvForTag } = await import("../projection/av-vault");
             const created = await createHostedAvForTag(tagName);
             if (!created?.avId) {
@@ -53,10 +56,11 @@
                 return;
             }
             avId = created.avId;
+            avBlockId = created.blockId || created.avId;
             await loadData();
         }
 
-        openDbConfigDialog(avId, avId);
+        openDbConfigDialog(avId, avBlockId);
     }
 
     async function handleApplySeedUpdate(group: UnifiedSupertagDefinition) {

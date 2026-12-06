@@ -2,6 +2,7 @@ import { openTab } from "siyuan";
 import { post } from "../../../shared/api-client/request";
 import { plugin } from "../../../shared/utils";
 
+const VAULT_NOTEBOOK_NAME = "IndexOS_AV_Vault";
 const VAULT_ROOT_ATTR = "custom-index-av-vault";
 const VAULT_AV_ATTR = "custom-index-av-vault-av";
 const VAULT_STYLE_ID = "indexos-av-vault-hide-style";
@@ -18,41 +19,115 @@ export function isHostedAvContext(blockId?: string, docId?: string): boolean {
 }
 
 /**
- * 更新左侧文档树隐藏样式：隐藏系统托管根文档及其子文档树节点
+ * 更新左侧文档树隐藏样式：隐藏插件专属托管笔记本（notebook:${boxId}）及系统托管根文档
  */
-function applyVaultHideStyle(rootDocId: string) {
-    if (typeof document === "undefined" || !rootDocId) return;
+function applyVaultHideStyle(rootDocId?: string, boxId?: string) {
+    if (typeof document === "undefined" || (!rootDocId && !boxId)) return;
     let styleEl = document.getElementById(VAULT_STYLE_ID) as HTMLStyleElement | null;
     if (!styleEl) {
         styleEl = document.createElement("style");
         styleEl.id = VAULT_STYLE_ID;
         document.head.appendChild(styleEl);
     }
-    styleEl.textContent = `
-        .b3-list-item[data-node-id="${rootDocId}"],
-        .b3-list-item[data-node-id="${rootDocId}"] + ul {
-            display: none !important;
+    const selectors: string[] = [];
+    if (boxId) {
+        selectors.push(`.file-tree__row[data-tree-key^="notebook:${boxId}"]`);
+        selectors.push(`ul[data-url="${boxId}"]`);
+        selectors.push(`.b3-list-item[data-url="${boxId}"]`);
+    }
+    if (rootDocId) {
+        selectors.push(`.b3-list-item[data-node-id="${rootDocId}"]`);
+        selectors.push(`.b3-list-item[data-node-id="${rootDocId}"] + ul`);
+    }
+    styleEl.textContent = `${selectors.join(", ")} { display: none !important; }`;
+}
+
+async function setBlockAttrsWithRetry(id: string, attrs: Record<string, string>, maxRetries = 6): Promise<void> {
+    for (let i = 0; i < maxRetries; i++) {
+        try {
+            await post("/api/attr/setBlockAttrs", { id, attrs });
+            return;
+        } catch (err: any) {
+            const msg = String(err?.message || err || "");
+            if (msg.includes("not ready") && i < maxRetries - 1) {
+                await new Promise(r => setTimeout(r, 150));
+                continue;
+            }
+            throw err;
         }
-    `;
+    }
 }
 
 /**
- * 初始化隐藏托管根文档的文档树隐藏样式
+ * 确保插件专属托管笔记本存在且已打开（独立于用户笔记本，避免用户误删）
+ */
+async function ensureVaultNotebook(): Promise<string | null> {
+    const lsRes = await post("/api/notebook/lsNotebooks", {});
+    const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
+    const existing = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
+    if (existing?.id) {
+        applyVaultHideStyle(undefined, existing.id);
+        if (existing.closed) {
+            await post("/api/notebook/openNotebook", { notebook: existing.id });
+            await new Promise(r => setTimeout(r, 200));
+        }
+        return existing.id;
+    }
+
+    const createRes = await post("/api/notebook/createNotebook", { name: VAULT_NOTEBOOK_NAME });
+    const createdBox = createRes?.notebook?.id || createRes?.data?.notebook?.id || createRes?.id || "";
+    if (createdBox) {
+        applyVaultHideStyle(undefined, createdBox);
+        await new Promise(r => setTimeout(r, 250));
+    }
+    return createdBox || null;
+}
+
+async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8): Promise<string> {
+    for (let i = 0; i < maxRetries; i++) {
+        try {
+            const res = await post("/api/filetree/createDocWithMd", payload);
+            return typeof res === "string" ? res : (res?.data || "");
+        } catch (err: any) {
+            const msg = String(err?.message || err || "");
+            if (msg.includes("not ready") && i < maxRetries - 1) {
+                await new Promise(r => setTimeout(r, 200));
+                continue;
+            }
+            throw err;
+        }
+    }
+    return "";
+}
+
+/**
+ * 初始化隐藏插件专属托管笔记本与根文档的文档树隐藏样式
  */
 export async function initAvVaultTreeHider(): Promise<void> {
     try {
+        const lsRes = await post("/api/notebook/lsNotebooks", {});
+        const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
+        const vaultBox = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME)?.id || "";
+
         const res = await post("/api/query/sql", {
             stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
         });
         const rows = Array.isArray(res) ? res : (res?.data || []);
-        if (rows.length > 0 && rows[0]?.id) {
-            cachedVaultRoot = {
-                docId: rows[0].id,
-                box: rows[0].box,
-                hpath: rows[0].hpath
-            };
-            applyVaultHideStyle(rows[0].id);
+        const rootRow = rows.length > 0 ? rows[0] : null;
 
+        if (rootRow?.id) {
+            cachedVaultRoot = {
+                docId: rootRow.id,
+                box: vaultBox || rootRow.box,
+                hpath: rootRow.hpath
+            };
+        }
+
+        if (vaultBox || rootRow?.id) {
+            applyVaultHideStyle(rootRow?.id, vaultBox || rootRow?.box);
+        }
+
+        if (rootRow?.id) {
             const subRes = await post("/api/query/sql", {
                 stmt: `SELECT id FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_AV_ATTR}=%'`
             });
@@ -78,49 +153,43 @@ export function destroyAvVaultTreeHider(): void {
 }
 
 /**
- * 确保隐藏的系统托管根文档存在（位于笔记本顶层，深度为 1）
+ * 确保隐藏的系统托管根文档存在（位于插件专属笔记本 IndexOS_AV_Vault 内）
  */
 async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath: string } | null> {
-    if (cachedVaultRoot) {
-        applyVaultHideStyle(cachedVaultRoot.docId);
+    const vaultBox = await ensureVaultNotebook();
+    if (!vaultBox) return null;
+
+    if (cachedVaultRoot && cachedVaultRoot.box === vaultBox) {
+        applyVaultHideStyle(cachedVaultRoot.docId, vaultBox);
         return cachedVaultRoot;
     }
 
     const res = await post("/api/query/sql", {
-        stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
+        stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND box = '${vaultBox}' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
     });
     const rows = Array.isArray(res) ? res : (res?.data || []);
     if (rows.length > 0 && rows[0]?.id) {
         cachedVaultRoot = {
             docId: rows[0].id,
-            box: rows[0].box,
+            box: vaultBox,
             hpath: rows[0].hpath
         };
-        applyVaultHideStyle(cachedVaultRoot.docId);
+        applyVaultHideStyle(cachedVaultRoot.docId, vaultBox);
         return cachedVaultRoot;
     }
 
-    const lsRes = await post("/api/notebook/lsNotebooks", {});
-    const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
-    const targetBox = notebooks.find(n => !n.closed)?.id;
-    if (!targetBox) return null;
-
     const hpath = "/IndexOS_AV_Vault";
-    const createdId = await post("/api/filetree/createDocWithMd", {
-        notebook: targetBox,
+    const docId = await createDocWithMdRetry({
+        notebook: vaultBox,
         path: hpath,
         markdown: ""
     });
-    const docId = typeof createdId === "string" ? createdId : (createdId?.data || "");
     if (!docId) return null;
 
-    await post("/api/attr/setBlockAttrs", {
-        id: docId,
-        attrs: { [VAULT_ROOT_ATTR]: "root" }
-    });
+    await setBlockAttrsWithRetry(docId, { [VAULT_ROOT_ATTR]: "root" });
 
-    cachedVaultRoot = { docId, box: targetBox, hpath };
-    applyVaultHideStyle(docId);
+    cachedVaultRoot = { docId, box: vaultBox, hpath };
+    applyVaultHideStyle(docId, vaultBox);
     return cachedVaultRoot;
 }
 
@@ -166,18 +235,15 @@ export async function ensureHostedAvSubdoc(
             if (!subdocId) {
                 const cleanTitle = (title || cleanAvId).replace(/[\/\\:*?"<>|]/g, "_").trim();
                 const subPath = `${root.hpath}/${cleanTitle}`;
-                const createdId = await post("/api/filetree/createDocWithMd", {
+                subdocId = await createDocWithMdRetry({
                     notebook: root.box,
+                    parentID: root.docId,
                     path: subPath,
                     markdown: ""
                 });
-                subdocId = typeof createdId === "string" ? createdId : (createdId?.data || "");
                 if (!subdocId) return null;
 
-                await post("/api/attr/setBlockAttrs", {
-                    id: subdocId,
-                    attrs: { [VAULT_AV_ATTR]: cleanAvId }
-                });
+                await setBlockAttrsWithRetry(subdocId, { [VAULT_AV_ATTR]: cleanAvId });
             }
 
             // 3. 在托管子文档中插入引用该 avId 的唯一 AV 块
@@ -233,12 +299,12 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
 
         const cleanTitle = cleanTag.replace(/[\/\\:*?"<>|]/g, "_");
         const subPath = `${root.hpath}/${cleanTitle}`;
-        const createdId = await post("/api/filetree/createDocWithMd", {
+        const subdocId = await createDocWithMdRetry({
             notebook: root.box,
+            parentID: root.docId,
             path: subPath,
             markdown: ""
         });
-        const subdocId = typeof createdId === "string" ? createdId : (createdId?.data || "");
         if (!subdocId) return null;
 
         const newAvId = (window as any).Lute?.NewNodeID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -264,10 +330,10 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
             }]
         });
 
-        await post("/api/attr/setBlockAttrs", {
-            id: subdocId,
-            attrs: { [VAULT_AV_ATTR]: newAvId }
-        });
+        await setBlockAttrsWithRetry(subdocId, { [VAULT_AV_ATTR]: newAvId });
+        if (blockId) {
+            await setBlockAttrsWithRetry(blockId, { "custom-supertag-tag": cleanTag.toLowerCase() });
+        }
 
         hostedDocIds.add(subdocId);
         if (blockId) hostedBlockIds.add(blockId);

@@ -457,6 +457,37 @@ export async function appendSupertagCommandField(tagName: string, field: Superta
 }
 
 /**
+ * 全量同步替换指定 Supertag 在 supertag-db 中的 Schema 字段定义
+ */
+export async function replaceSupertagCommandSchema(
+    tagName: string,
+    fields: Array<{ name: string; type: string; options?: any[] }>
+): Promise<void> {
+    const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
+    if (!cleanTag) return;
+
+    try {
+        const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
+        const { db } = await getSqliteEngine();
+        const normalized = fields
+            .filter(f => f.name && f.name.trim())
+            .map(f => ({
+                name: f.name.trim(),
+                type: f.type || "text",
+                ...(Array.isArray(f.options) && f.options.length > 0 ? { options: f.options } : {})
+            }));
+        db.run(
+            `UPDATE "supertag-db" SET "Schema" = ?, _updated = ? WHERE lower("主键") = ?;`,
+            [JSON.stringify(normalized), Date.now(), cleanTag]
+        );
+        const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+        await saveMetaToStorage();
+    } catch (e) {
+        console.warn(`[SupertagSchema] 同步替换 Schema 失败:`, e);
+    }
+}
+
+/**
  * 获取指定 Supertag 的超集合并 Schema (真实同名 AV 列 ∪ 命令侧持久化 Core Schema)
  */
 export async function getSupertagSchema(tagName: string): Promise<SupertagFieldSchema[]> {

@@ -94,7 +94,9 @@ export async function triggerAddSupertag(
             try {
                 const { applyDbTagDefaults } = await import("../../av/av-setting/db-config");
                 await applyDbTagDefaults(targetBlockId, cleanTag);
-            } catch (_) {}
+            } catch (defErr) {
+                console.warn("[AddSupertag] applyDbTagDefaults failed:", defErr);
+            }
 
             // E. 内存虚拟投影联动：若相关 Supertag 已建立虚拟投影，通知前端即时重绘
             try {
