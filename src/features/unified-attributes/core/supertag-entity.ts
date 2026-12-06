@@ -203,25 +203,11 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         }
     } catch (_) {}
 
-    // 2.5 补充来自数据库设置 (custom-index-db-config) 的 Subtag 定义（如 #task.bug）
-    const subtagAvMap = new Map<string, string>();
-    try {
-        const { getGlobalTypeConfigs } = await import("../../av/av-setting/db-config");
-        const typeConfigs = await getGlobalTypeConfigs();
-        for (const tc of typeConfigs) {
-            const tn = (tc.typeName || "").trim().toLowerCase();
-            if (tn.includes(".") && tc.avId) {
-                subtagAvMap.set(tn, tc.avId);
-            }
-        }
-    } catch {}
-
-    // 3. 聚合多源 Supertag 集合 (supertag-db + 工作区有效 AV 数据库 + 系统内置标准标签 + Subtag)
+    // 3. 聚合多源 Supertag 集合 (supertag-db + 工作区有效 AV 数据库 + 系统内置标准标签；Subtag 共用主标签，不单独开行)
     const allTagsSet = new Set<string>([
         ...Array.from(recordsByTag.keys()),
         ...Array.from(avBlocksByTag.keys()),
-        ...Array.from(BUILTIN_SUPERTAGS),
-        ...Array.from(subtagAvMap.keys())
+        ...Array.from(BUILTIN_SUPERTAGS)
     ]);
 
     const result: UnifiedSupertagDefinition[] = [];
@@ -233,7 +219,7 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         const tagMatchedDbs = avBlocksByTag.get(cleanTag) || [];
 
         // 解析绑定的数据库
-        let selectedAvId = rec?.relatedAv || subtagAvMap.get(cleanTag) || "";
+        let selectedAvId = rec?.relatedAv || "";
         if (selectedAvId && !avBlockMap.has(selectedAvId)) {
             // 如果记录中的 relatedAv 在当前全库扫描中已不存在（幽灵ID），重置并尝试从活跃库中匹配
             selectedAvId = tagMatchedDbs.length > 0 ? tagMatchedDbs[0].id : "";

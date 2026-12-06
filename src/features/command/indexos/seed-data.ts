@@ -22,6 +22,8 @@ export interface SeedSupertagRow {
     auto?: string;
     /** 命令侧核心字段模式（JSON 数组） */
     schema?: string;
+    /** 原标签与子标签默认属性值规则（JSON 数组） */
+    defaults?: string;
     /** 兼容旧字段 */
     iconMenu?: string;
     conditional?: string;
@@ -87,7 +89,6 @@ const defaultProjectConditional = `// 名称: #project 级联任务标记与复�
 
 async ({ dispatch, state, eventName, context }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "status: Active" });
         const isPage = Boolean(
             context?.blockEl?.classList?.contains("protyle-title") ||
             window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
@@ -114,7 +115,6 @@ const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板与行�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "date: {{date}}" });
         const step1 = await dispatch("index.insertContentBelow", {
             data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项",
             id: "{{block_id}}"
@@ -139,7 +139,6 @@ const defaultSourceConditional = `// 名称: #source 外部资料输入初始化
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "status: Reading\\nadded-at: {{date}}" });
         await dispatch("index.insertContentBelow", {
             data: "📌 **核心摘要**\\n- \\u200B\\n\\n💬 **精彩摘录 / 时间戳**\\n- \\u200B\\n\\n💡 **启发与思考**\\n- \\u200B",
             id: "{{block_id}}"
@@ -153,7 +152,6 @@ const defaultCardConditional = `// 名称: #card 常青知识卡片与思源闪�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "maturity: Seedling\\ncreated-at: {{date}}" });
         await dispatch("index.toggleFlashcard", { action: "add" });
         await dispatch("index.visualEffect", { type: "neon_scan" });
     }
@@ -191,6 +189,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { name: "status", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
                 { name: "progress", type: "number" },
                 { name: "owner", type: "text" }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { status: "Active" } }
             ])
         },
         {
@@ -205,6 +206,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { name: "date", type: "date" },
                 { name: "attendees", type: "text" },
                 { name: "type", type: "select", options: [{ id: "opt_reg", name: "Regular", color: "4" }, { id: "opt_rev", name: "Review", color: "2" }, { id: "opt_1on1", name: "1on1", color: "5" }, { id: "opt_adhoc", name: "Adhoc", color: "7" }] }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { date: "{{date}}" } }
             ])
         },
         {
@@ -222,6 +226,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { name: "author", type: "text" },
                 { name: "url", type: "text" },
                 { name: "added-at", type: "date" }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { status: "ToRead", "added-at": "{{date}}" } }
             ])
         },
         {
@@ -237,6 +244,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { name: "maturity", type: "select", options: [{ id: "opt_seed", name: "Seedling", color: "3" }, { id: "opt_bud", name: "Budding", color: "4" }, { id: "opt_ever", name: "Evergreen", color: "8" }] },
                 { name: "domain", type: "text" },
                 { name: "created-at", type: "date" }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { maturity: "Seedling", "created-at": "{{date}}" } }
             ])
         }
     ];

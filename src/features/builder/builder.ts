@@ -63,7 +63,7 @@ export class ListProcessor {
                 const avBlockId = attrs.data[ATTR_LINKED_AV_BLOCK] || blockId;
 
                 nextCtx.avId = avId;
-                nextCtx.dbConfig = await loadDbConfig(avBlockId);
+                nextCtx.dbConfig = await loadDbConfig(avId);
                 const colInfo = await getColIDMap(avId);
                 nextCtx.colIDMap = colInfo;
                 nextCtx.parentMap = await buildAvHierarchy(colInfo.keyValues, colInfo.itemToBlock);

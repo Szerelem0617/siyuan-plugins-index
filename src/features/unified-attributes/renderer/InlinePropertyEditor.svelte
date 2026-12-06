@@ -8,7 +8,7 @@
         type SupertagField
     } from "../inspector/attribute-model";
     import { supertagAVProjector } from "../projection/supertag-av-projector";
-    import { openHostedAvSubdoc, createHostedAvForTag } from "../projection/av-vault";
+    import { openHostedAvSubdoc, ensureHostedDatabaseForTag } from "../projection/av-vault";
 
     export let blockId: string;
     export let mode: "page" | "popover" = "page";
@@ -70,31 +70,45 @@
             showMessage(`保存属性 ${field.label || field.key} 失败`, 2500, "error");
             return;
         }
-        if (data?.projectionInfo?.isProjected) {
-            supertagAVProjector.notifyFrontendToRerender(data.projectionInfo.tableName || "", blockId);
+        const group = data?.supertagGroups?.find(g => g.tag === field.tag) || data?.supertagGroups?.[0];
+        if (group?.boundAvId) {
+            const rootTag = (field.tag || group.tag).replace(/^#/, "").trim().toLowerCase().split(/[\.\/]/)[0];
+            const mergedAttrs: Record<string, string> = {};
+            for (const f of group.fields) {
+                if (f.rawKey) mergedAttrs[f.rawKey] = f.value ?? "";
+            }
+            await supertagAVProjector.syncBlockToVirtualTable(blockId, rootTag, mergedAttrs);
+            supertagAVProjector.notifyFrontendToRerender(group.boundAvId, blockId);
         }
         onSaved?.(blockId, field.rawKey, newValue);
     }
 
     async function handleOpenDatabase(tagName: string) {
         const cleanTag = tagName.replace(/^#/, "").trim();
-        if (!cleanTag) return;
+        const rootTag = cleanTag.toLowerCase().split(/[\.\/]/)[0];
+        if (!rootTag) return;
         try {
             const group = data?.supertagGroups?.find(g => g.tag.toLowerCase() === cleanTag.toLowerCase());
             if (group?.boundAvId) {
-                const opened = await openHostedAvSubdoc(group.boundAvId, cleanTag);
+                const opened = await openHostedAvSubdoc(group.boundAvId, rootTag);
                 if (opened) {
                     if (mode === "popover") onClose?.();
                     return;
                 }
             }
-            const created = await createHostedAvForTag(cleanTag);
-            if (created?.avId) {
-                await openHostedAvSubdoc(created.avId, cleanTag);
-                if (mode === "popover") onClose?.();
-            } else {
-                showMessage(`无法打开 #${cleanTag} 数据库`, 2500, "error");
+            const ensured = await ensureHostedDatabaseForTag(rootTag);
+            if (ensured?.avId) {
+                if (group) {
+                    group.boundAvId = ensured.avId;
+                    data = data;
+                }
+                const opened = await openHostedAvSubdoc(ensured.avId, rootTag, ensured.docId || undefined);
+                if (opened) {
+                    if (mode === "popover") onClose?.();
+                    return;
+                }
             }
+            showMessage(`无法打开 #${rootTag} 数据库`, 2500, "error");
         } catch (err) {
             console.error("[InlinePropertyEditor] 跳转数据库失败:", err);
             showMessage("跳转数据库失败", 2500, "error");

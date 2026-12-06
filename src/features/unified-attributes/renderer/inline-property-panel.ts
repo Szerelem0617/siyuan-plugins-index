@@ -5,7 +5,6 @@
  */
 
 import InlinePropertyEditor from "./InlinePropertyEditor.svelte";
-import { parsePhysicalAttrKey } from "../core/supertag-schema";
 
 interface MountedPanelRecord {
     docId: string;
@@ -153,52 +152,4 @@ export function openBlockPropertyPopover(
     }, 0);
 }
 
-export interface InlinePropPillData {
-    rawKey: string;
-    label: string;
-    value: string;
-}
-
-const IGNORED_INLINE_ATTRS = new Set([
-    "custom-supertags",
-    "custom-task",
-    "custom-index-task",
-    "custom-task-status",
-    "custom-index-buttons",
-    "custom-index-av-vault",
-    "custom-index-av-vault-av",
-    "custom-supertag-tag",
-    "custom-supertag-id",
-    "custom-riff-decks"
-]);
-
-/**
- * 从块 DOM 属性中提取当前有值的受管属性，用于块右上角紧凑胶囊展示（最多 3 个）
- */
-export function extractInlinePropertyPills(blockEl: HTMLElement, cleanTags: string[]): InlinePropPillData[] {
-    if (!blockEl?.attributes || cleanTags.length === 0) return [];
-
-    const tagSet = new Set(cleanTags.map(t => t.toLowerCase()));
-    const pills: InlinePropPillData[] = [];
-
-    for (let i = 0; i < blockEl.attributes.length; i++) {
-        const attr = blockEl.attributes[i];
-        const name = attr.name;
-        const val = (attr.value || "").trim();
-        if (!val || !name.startsWith("custom-") || IGNORED_INLINE_ATTRS.has(name)) continue;
-
-        const parsed = parsePhysicalAttrKey(name);
-        if (!parsed) continue;
-        if (parsed.tagName && !tagSet.has(parsed.tagName.toLowerCase())) continue;
-        if (!parsed.tagName) continue;
-
-        pills.push({
-            rawKey: name,
-            label: parsed.propertyName,
-            value: val
-        });
-        if (pills.length >= 3) break;
-    }
-
-    return pills;
-}
+export {};

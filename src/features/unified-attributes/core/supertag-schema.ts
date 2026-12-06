@@ -230,7 +230,8 @@ export async function syncSupertagDatabaseName(cleanTag: string, avId: string): 
  * 确定性解析 Supertag 所显式绑定的 AV 数据库 ID（若未绑定则返回空，绝不隐式自动创建）
  */
 export async function ensureSupertagDatabase(tagName: string): Promise<string> {
-    const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
+    const rawClean = tagName.replace(/^#+/, "").trim().toLowerCase();
+    const cleanTag = rawClean.split(/[\.\/]/)[0];
     if (!cleanTag || isIdLike(cleanTag) || SYSTEM_EXCLUDED_SUPERTAGS.has(cleanTag)) {
         return "";
     }
@@ -399,7 +400,8 @@ export function registerSupertagSchema(tagName: string, fields: SupertagFieldSch
  * 读取 supertag-db 中的命令侧持久化 Core Schema
  */
 export async function getSupertagCommandSchema(tagName: string): Promise<SupertagFieldSchema[]> {
-    const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
+    const rawClean = tagName.replace(/^#+/, "").trim().toLowerCase();
+    const cleanTag = rawClean.split(/[\.\/]/)[0];
     if (!cleanTag) return [];
 
     try {
@@ -476,10 +478,20 @@ export async function replaceSupertagCommandSchema(
                 type: f.type || "text",
                 ...(Array.isArray(f.options) && f.options.length > 0 ? { options: f.options } : {})
             }));
-        db.run(
-            `UPDATE "supertag-db" SET "Schema" = ?, _updated = ? WHERE lower("主键") = ?;`,
-            [JSON.stringify(normalized), Date.now(), cleanTag]
-        );
+        const schemaJson = JSON.stringify(normalized);
+        const now = Date.now();
+        const existing = db.exec(`SELECT rowID FROM "supertag-db" WHERE lower("主键") = ? LIMIT 1;`, [cleanTag]);
+        if (existing?.[0]?.values?.length) {
+            db.run(
+                `UPDATE "supertag-db" SET "Schema" = ?, _updated = ? WHERE lower("主键") = ?;`,
+                [schemaJson, now, cleanTag]
+            );
+        } else {
+            db.run(
+                `INSERT INTO "supertag-db" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, '', '', '', ?, '[]', '', ?);`,
+                [`tag_${now}_${cleanTag}`, cleanTag, schemaJson, now]
+            );
+        }
         const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
         await saveMetaToStorage();
     } catch (e) {
@@ -491,7 +503,8 @@ export async function replaceSupertagCommandSchema(
  * 获取指定 Supertag 的超集合并 Schema (真实同名 AV 列 ∪ 命令侧持久化 Core Schema)
  */
 export async function getSupertagSchema(tagName: string): Promise<SupertagFieldSchema[]> {
-    const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
+    const rawClean = tagName.replace(/^#+/, "").trim().toLowerCase();
+    const cleanTag = rawClean.split(/[\.\/]/)[0];
     if (!cleanTag) return [];
 
     // 1. 读取真实同名 AV 数据库列
@@ -508,13 +521,19 @@ export async function getSupertagSchema(tagName: string): Promise<SupertagFieldS
     // 2. 读取命令侧持久化 Core Schema (0.1ms SQLite 直读)
     const cmdSchema = await getSupertagCommandSchema(cleanTag);
 
-    // 3. 超集合并 (以真实同名 AV 原生列定义优先覆盖)
+    // 3. 超集合并 (以真实同名 AV 原生列定义优先，但若原生列未配置 options 则保留命令侧 Schema options)
     const mergedMap = new Map<string, SupertagFieldSchema>();
     for (const f of cmdSchema) {
         mergedMap.set(f.slug.toLowerCase(), f);
     }
     for (const f of avSchema) {
-        mergedMap.set(f.slug.toLowerCase(), f);
+        const key = f.slug.toLowerCase();
+        const prev = mergedMap.get(key);
+        const mergedOptions = (f.options && f.options.length > 0) ? f.options : prev?.options;
+        mergedMap.set(key, {
+            ...f,
+            ...(mergedOptions && mergedOptions.length > 0 ? { options: mergedOptions } : {})
+        });
     }
 
     const result = Array.from(mergedMap.values());

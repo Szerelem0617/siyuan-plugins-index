@@ -9,8 +9,7 @@ import { commandRegistry } from "../../command/registry/command-registry";
 import {
     syncPagePropertyPanel,
     openBlockPropertyPopover,
-    closeBlockPropertyPopover,
-    extractInlinePropertyPills
+    closeBlockPropertyPopover
 } from "./inline-property-panel";
 
 export class SupertagRenderer {
@@ -235,11 +234,10 @@ export class SupertagRenderer {
             return;
         }
 
-        const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && cleanTagList.includes(r.typeTag.toLowerCase()));
+        const effectiveTagSet = new Set(cleanTagList.flatMap(t => [t, t.split(/[\.\/]/)[0]]));
+        const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
         const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
-        const propPills = isDocTitle ? [] : extractInlinePropertyPills(blockEl, cleanTagList);
-        const propSig = propPills.map(p => `${p.rawKey}=${p.value}`).join(";");
-        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}|${propSig}`;
+        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}`;
 
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
             return;
@@ -288,40 +286,6 @@ export class SupertagRenderer {
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
-
-        // 块级受管属性迷你胶囊（点击在块下方弹出悬浮 Property Panel）
-        for (const prop of propPills) {
-            const propPill = document.createElement("span");
-            propPill.className = "index-prop-pill";
-            propPill.title = `${prop.label}: ${prop.value} (点击编辑属性)`;
-            propPill.style.cssText = `
-                display: inline-flex;
-                align-items: center;
-                gap: 3px;
-                padding: 0 6px;
-                border-radius: 3px;
-                background: var(--indexos-bg-surface, var(--b3-theme-surface));
-                border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.55));
-                color: var(--indexos-text-main, var(--b3-theme-on-background));
-                font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-                font-size: 10px;
-                line-height: 1.3;
-                cursor: pointer;
-                user-select: none;
-                max-width: 150px;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            `;
-            propPill.innerHTML = `<span style="color: var(--indexos-text-muted);">${this.escapeHtml(prop.label)}:</span><span style="font-weight: 600;">${this.escapeHtml(prop.value)}</span>`;
-            propPill.addEventListener("mousedown", (e) => e.stopPropagation());
-            propPill.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openPopover(propPill);
-            });
-            container.appendChild(propPill);
-        }
     }
 
     /**
@@ -335,9 +299,11 @@ export class SupertagRenderer {
         container: HTMLElement
     ) {
         const cleanTag = tag.replace(/^#/, "").trim().toLowerCase();
-        const vEntries = SUPERTAG_REGISTRY.filter(l =>
-            l.typeTag.toLowerCase() === cleanTag && l.uiLocation === "VirtualButton" && l.commandRef
-        );
+        const rootTag = cleanTag.split(/[\.\/]/)[0];
+        const vEntries = SUPERTAG_REGISTRY.filter(l => {
+            const t = l.typeTag.toLowerCase();
+            return (t === cleanTag || t === rootTag) && l.uiLocation === "VirtualButton" && l.commandRef;
+        });
         if (vEntries.length === 0) return;
 
         // 收集块属性

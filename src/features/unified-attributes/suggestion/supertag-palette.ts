@@ -7,7 +7,6 @@ import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
 import { findActiveBlock } from "../../command/utils/context-extractor";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { getBlockType } from "../../command/command-dispatcher";
-import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { supertagBinder } from "../core/supertag-binder";
 import { settings } from "../../../core/settings";
 
@@ -278,13 +277,36 @@ function closePalette() {
 }
 
 import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
+import { getAllSupertagDefaultsMap } from "../../command/indexos/command-sqlite";
 
 async function renderList(query: string) {
     if (!paletteEl) return;
     const currentSeq = ++renderSeq;
 
-    const allSupertags = await getUnifiedSupertagList();
+    const [baseSupertags, defaultsMap] = await Promise.all([
+        getUnifiedSupertagList(),
+        getAllSupertagDefaultsMap()
+    ]);
     if (currentSeq !== renderSeq || !isOpen || !paletteEl) return;
+
+    const allSupertags: UnifiedSupertagDefinition[] = [...baseSupertags];
+    const baseByTag = new Map(baseSupertags.map(t => [t.typeName.toLowerCase(), t]));
+    for (const [rootTag, info] of defaultsMap.entries()) {
+        const parent = baseByTag.get(rootTag);
+        if (!parent || !parent.enabled) continue;
+        for (const rule of info.rules) {
+            const pat = (rule.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
+            if (!pat) continue;
+            const fullSub = pat.includes(".") ? pat : `${rootTag}.${pat}`;
+            if (allSupertags.some(t => t.typeName.toLowerCase() === fullSub)) continue;
+            allSupertags.push({
+                ...parent,
+                typeName: fullSub,
+                displayName: `#${fullSub}`,
+                isBuiltin: false
+            });
+        }
+    }
 
     paletteEl.innerHTML = "";
     currentTagList = [];

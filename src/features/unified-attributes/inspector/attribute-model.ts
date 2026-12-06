@@ -200,20 +200,23 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
     const processedKeys = new Set<string>([
         "id", "updated", "created", "bookmark", "name", "alias", "memo", "style",
         "custom-supertags", "custom-avs", "av-names", "custom-av-name",
-        "custom-av-names", "custom-index-buttons", "custom-index-db-config"
+        "custom-av-names", "custom-index-buttons"
     ]);
-    // 预先拉取当前所有打标 Supertag 的超集合并 Schema (包含 supertag-db 命令侧 Core Schema)
+    // 预先拉取当前所有打标 Supertag 的超集合并 Schema (Subtag 统一按 rootTag 解析)
     const tagSchemaMap = new Map<string, Map<string, any>>();
     for (const t of supertags) {
         try {
+            const cleanT = t.replace(/^#/, "").trim().toLowerCase();
+            const rootT = cleanT.split(/[\.\/]/)[0];
+            if (tagSchemaMap.has(rootT)) continue;
             const { getSupertagSchema } = await import("../core/supertag-schema");
-            const fields = await getSupertagSchema(t);
+            const fields = await getSupertagSchema(rootT);
             const m = new Map<string, any>();
             for (const f of fields) {
                 m.set(f.slug.toLowerCase(), f);
                 m.set(f.label.toLowerCase(), f);
             }
-            tagSchemaMap.set(t.replace(/^#/, "").trim().toLowerCase(), m);
+            tagSchemaMap.set(rootT, m);
         } catch (_) {}
     }
 
@@ -234,7 +237,12 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
             let subAttrKey = "";
 
             if (parsed && parsed.tag) {
-                const found = supertags.find(t => t.toLowerCase() === parsed.tag.toLowerCase());
+                const pTag = parsed.tag.toLowerCase();
+                const found = supertags.find(t => {
+                    const c = t.replace(/^#/, "").trim().toLowerCase();
+                    const r = c.split(/[\.\/]/)[0];
+                    return c === pTag || r === pTag;
+                });
                 if (found) {
                     matchedTag = found;
                     subAttrKey = parsed.slug;
@@ -242,9 +250,10 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
             }
 
             if (matchedTag) {
-                // 独占命名空间属性 (直接读取 Schema-First 真实/命令侧合并 Schema)
+                // 独占命名空间属性 (直接读取 Schema-First 真实/命令侧合并 Schema，Subtag 统一读 rootTag)
                 const cleanMatched = matchedTag.replace(/^#/, "").trim().toLowerCase();
-                const tagFieldsMap = tagSchemaMap.get(cleanMatched);
+                const rootMatched = cleanMatched.split(/[\.\/]/)[0];
+                const tagFieldsMap = tagSchemaMap.get(rootMatched) || tagSchemaMap.get(cleanMatched);
                 const schemaDef = tagFieldsMap?.get(subAttrKey.toLowerCase());
                 const decodedLabel = parsed?.originalName || subAttrKey;
                 const label = schemaDef?.label || decodedLabel;
@@ -321,11 +330,11 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
                             existing.options = colOptions;
                         }
                     } else {
-                        // 占位空字段（解决惰性写入后的可见性问题）
+                        // 占位空字段（Subtag 统一使用 rootTag 的物理属性命名空间）
                         tagFields.push({
                             key: colKey,
                             fullKey: `${tag}.${colKey}`,
-                            rawKey: getPhysicalAttrKey(cleanTag, colKey),
+                            rawKey: getPhysicalAttrKey(rootTag, colKey),
                             label: colKey,
                             type: (colType as any) || "text",
                             value: "",
@@ -341,36 +350,48 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
             }
         }
 
-        // 🌟 深度结合命令侧 Core Schema：即使无物理数据库，也为每个 Supertag 补充预设空列占位
-        const cmdFields = tagSchemaMap.get(cleanTag);
+        // 🌟 深度结合命令侧 Core Schema：即使无物理数据库或物理列未同步 options，也补全占位与选项
+        const cmdFields = tagSchemaMap.get(rootTag) || tagSchemaMap.get(cleanTag);
         if (cmdFields) {
             const tagFields = supertagGroupsMap.get(tag) || [];
             for (const f of cmdFields.values()) {
                 const existing = tagFields.find(ef => ef.key.toLowerCase() === f.slug.toLowerCase() || ef.label.toLowerCase() === f.label.toLowerCase());
+                const cmdOptions = f.options?.map((o: any) => ({ id: o.id, name: o.name, color: o.color || "1" }));
                 if (!existing) {
                     tagFields.push({
                         key: f.slug,
                         fullKey: `${tag}.${f.label}`,
-                        rawKey: getPhysicalAttrKey(cleanTag, f.slug),
+                        rawKey: getPhysicalAttrKey(rootTag, f.slug),
                         label: f.label,
                         type: (f.type as any) || "text",
                         value: "",
-                        options: f.options?.map((o: any) => ({ id: o.id, name: o.name, color: o.color || "1" })),
+                        options: cmdOptions,
                         isScoped: true,
                         tag
                     });
+                } else {
+                    if ((!existing.options || existing.options.length === 0) && cmdOptions && cmdOptions.length > 0) {
+                        existing.options = cmdOptions;
+                    }
+                    if ((!existing.type || existing.type === "text") && f.type && f.type !== "text") {
+                        existing.type = f.type as any;
+                    }
                 }
             }
             supertagGroupsMap.set(tag, tagFields);
         }
     }
 
-    const supertagGroups: SupertagGroup[] = Array.from(supertagGroupsMap.entries()).map(([tag, fields]) => ({
-        tag,
-        boundAvId: supertagAVProjector.getBoundAv(tag.replace(/^#/, "").trim().toLowerCase()) || undefined,
-        boundAvName: supertagBoundAvNames.get(tag) || undefined,
-        fields
-    }));
+    const supertagGroups: SupertagGroup[] = Array.from(supertagGroupsMap.entries()).map(([tag, fields]) => {
+        const clean = tag.replace(/^#/, "").trim().toLowerCase();
+        const root = clean.split(/[\.\/]/)[0];
+        return {
+            tag,
+            boundAvId: supertagAVProjector.getBoundAv(clean) || supertagAVProjector.getBoundAv(root) || undefined,
+            boundAvName: supertagBoundAvNames.get(tag) || undefined,
+            fields
+        };
+    });
 
     // 6. 所属原生 AV 数据库属性聚合 (<dbName>.<colName> 与重名预警，排除已被 Supertag 完整接管的库)
     const avGroups: AVDatabaseGroup[] = [];

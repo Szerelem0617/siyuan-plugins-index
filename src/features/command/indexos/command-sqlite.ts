@@ -2,11 +2,13 @@ import { getSqliteEngine, saveDatabaseToDisk } from "../../sqlite/sqlite-manager
 import commandsData from "../registry/builtin";
 import { getSeedCommandRows, getSeedSupertagRows } from "./seed-data";
 import { plugin } from "../../../shared/utils";
+import type { TagDefaultRule, InheritanceRule, AvConfig } from "../../av/av-setting/types";
 
 const TABLE_REGISTRY = "sys_registry_db";
 const TABLE_COMMANDS = "command-db";
 const TABLE_SUPERTAGS = "supertag-db";
 const TABLE_BACKGROUND = "background-tasks";
+const TABLE_AV_CONFIGS = "av-config-db";
 const STORAGE_KEY = "indexos-meta.json";
 
 const pendingCommandUpdates = new Set<string>();
@@ -31,13 +33,17 @@ function hashCommandRow(r: { label: string; commandID: string; inputMapping: str
     }));
 }
 
-function hashSupertagRow(r: { supertag: string; manual: string; auto: string; schema: string }): string {
-    return computeSeedHash(JSON.stringify({
+function hashSupertagRow(r: { supertag: string; manual: string; auto: string; schema: string; defaults?: string }): string {
+    const payload: Record<string, string> = {
         supertag: r.supertag || "",
         manual: r.manual || "",
         auto: r.auto || "",
         schema: r.schema || "[]"
-    }));
+    };
+    if (r.defaults && r.defaults !== "[]") {
+        payload.defaults = r.defaults;
+    }
+    return computeSeedHash(JSON.stringify(payload));
 }
 
 /**
@@ -117,6 +123,7 @@ export async function initSystemTables(): Promise<void> {
         "Auto" TEXT,
         "Related av" TEXT,
         "Schema" TEXT DEFAULT '[]',
+        "Defaults" TEXT DEFAULT '[]',
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
@@ -126,6 +133,9 @@ export async function initSystemTables(): Promise<void> {
         const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
         if (!cols.includes("Schema")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Schema" TEXT DEFAULT '[]';`);
+        }
+        if (!cols.includes("Defaults")) {
+            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Defaults" TEXT DEFAULT '[]';`);
         }
         if (!cols.includes("_seedHash")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
@@ -144,6 +154,14 @@ export async function initSystemTables(): Promise<void> {
         lastRunTime INTEGER DEFAULT 0,
         lastStatus TEXT DEFAULT 'idle',
         lastError TEXT DEFAULT '',
+        _updated INTEGER
+    );`);
+
+    // 3.6 AV 数据库局部配置表 (av-config-db：仅存大纲联动与继承规则，按 avId 索引)
+    db.run(`CREATE TABLE IF NOT EXISTS "${TABLE_AV_CONFIGS}" (
+        avId TEXT PRIMARY KEY,
+        inheritanceRules TEXT DEFAULT '[]',
+        linkedListIds TEXT DEFAULT '[]',
         _updated INTEGER
     );`);
 
@@ -269,6 +287,7 @@ export async function initSystemTables(): Promise<void> {
                     auto: String(raw.auto || raw["Auto"] || ""),
                     relatedAv: String(raw.relatedAv || raw["Related av"] || ""),
                     schema: String(raw.schema || raw["Schema"] || "[]"),
+                    defaults: String(raw.defaults || raw["Defaults"] || "[]"),
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
@@ -283,6 +302,7 @@ export async function initSystemTables(): Promise<void> {
                         auto: seed.auto || seed.conditional || "",
                         relatedAv: normalized.relatedAv,
                         schema: seed.schema || "[]",
+                        defaults: seed.defaults || "[]",
                         seedHash: "",
                         _updated: Date.now()
                     };
@@ -315,6 +335,7 @@ export async function initSystemTables(): Promise<void> {
                     auto: seed.auto || seed.conditional || "",
                     relatedAv: "",
                     schema: seed.schema || "[]",
+                    defaults: seed.defaults || "[]",
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -331,6 +352,7 @@ export async function initSystemTables(): Promise<void> {
                     auto: seed.auto || seed.conditional || "",
                     relatedAv: "",
                     schema: seed.schema || "[]",
+                    defaults: seed.defaults || "[]",
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -339,9 +361,9 @@ export async function initSystemTables(): Promise<void> {
             }
         }
 
-        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const r of mergedTags) {
-            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.seedHash, r._updated]);
+            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.seedHash, r._updated]);
         }
         insTag.free();
     }
@@ -369,6 +391,23 @@ export async function initSystemTables(): Promise<void> {
         insBg.free();
     }
 
+    // 填充 av-config-db
+    const avCfgCountRes = db.exec(`SELECT count(*) FROM "${TABLE_AV_CONFIGS}"`);
+    const avCfgCount = avCfgCountRes[0]?.values[0]?.[0] || 0;
+    if (avCfgCount === 0 && loadedMeta?.avConfigs && Array.isArray(loadedMeta.avConfigs) && loadedMeta.avConfigs.length > 0) {
+        const insAv = db.prepare(`INSERT OR REPLACE INTO "${TABLE_AV_CONFIGS}" (avId, inheritanceRules, linkedListIds, _updated) VALUES (?, ?, ?, ?)`);
+        for (const r of loadedMeta.avConfigs) {
+            if (!r.avId) continue;
+            insAv.run([
+                String(r.avId),
+                typeof r.inheritanceRules === "string" ? r.inheritanceRules : JSON.stringify(r.inheritanceRules || []),
+                typeof r.linkedListIds === "string" ? r.linkedListIds : JSON.stringify(r.linkedListIds || []),
+                Number(r._updated || Date.now())
+            ]);
+        }
+        insAv.free();
+    }
+
     if (metaNeedsPersist) {
         await saveMetaToStorage();
     } else {
@@ -386,8 +425,9 @@ export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
         const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
-        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
+        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
+        const avCfgRes = db.exec(`SELECT avId, inheritanceRules, linkedListIds, _updated FROM "${TABLE_AV_CONFIGS}"`);
 
         const commands = (cmdRes[0]?.values || []).map((v: any[]) => ({
             rowID: String(v[0] || ""),
@@ -407,8 +447,9 @@ export async function saveMetaToStorage() {
             auto: String(v[3] || ""),
             relatedAv: String(v[4] || ""),
             schema: String(v[5] || "[]"),
-            seedHash: String(v[6] || ""),
-            _updated: Number(v[7] || Date.now())
+            defaults: String(v[6] || "[]"),
+            seedHash: String(v[7] || ""),
+            _updated: Number(v[8] || Date.now())
         }));
 
         const backgroundTasks = (bgRes[0]?.values || []).map((v: any[]) => ({
@@ -425,8 +466,21 @@ export async function saveMetaToStorage() {
             _updated: Number(v[10] || Date.now())
         }));
 
+        const avConfigs = (avCfgRes[0]?.values || []).map((v: any[]) => {
+            let inheritanceRules: InheritanceRule[] = [];
+            let linkedListIds: string[] = [];
+            try { inheritanceRules = JSON.parse(String(v[1] || "[]")); } catch {}
+            try { linkedListIds = JSON.parse(String(v[2] || "[]")); } catch {}
+            return {
+                avId: String(v[0] || ""),
+                inheritanceRules: Array.isArray(inheritanceRules) ? inheritanceRules : [],
+                linkedListIds: Array.isArray(linkedListIds) ? linkedListIds : [],
+                _updated: Number(v[3] || Date.now())
+            };
+        });
+
         if (plugin?.saveData) {
-            await plugin.saveData(STORAGE_KEY, { commands, supertags, backgroundTasks, version: "2.0.0", updatedAt: Date.now() });
+            await plugin.saveData(STORAGE_KEY, { commands, supertags, backgroundTasks, avConfigs, version: "2.0.0", updatedAt: Date.now() });
         }
         await saveDatabaseToDisk();
     } catch (err) {
@@ -463,13 +517,14 @@ export async function applySupertagSeedUpdate(tagName: string): Promise<boolean>
         auto: seed.auto || seed.conditional || "",
         relatedAv,
         schema: seed.schema || "[]",
+        defaults: seed.defaults || "[]",
         seedHash: "",
         _updated: Date.now()
     };
     seedNorm.seedHash = hashSupertagRow(seedNorm);
 
-    const stmt = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    stmt.run([seedNorm.rowID, seedNorm.supertag, seedNorm.manual, seedNorm.auto, seedNorm.relatedAv, seedNorm.schema, seedNorm.seedHash, seedNorm._updated]);
+    const stmt = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    stmt.run([seedNorm.rowID, seedNorm.supertag, seedNorm.manual, seedNorm.auto, seedNorm.relatedAv, seedNorm.schema, seedNorm.defaults, seedNorm.seedHash, seedNorm._updated]);
     stmt.free();
 
     pendingSupertagUpdates.delete(cleanTag);
@@ -480,6 +535,123 @@ export async function applySupertagSeedUpdate(tagName: string): Promise<boolean>
     return true;
 }
 
+/** 读取指定 Supertag 的默认属性值与 Subtag 规则 */
+export async function getSupertagDefaults(tagName: string): Promise<TagDefaultRule[]> {
+    const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
+    if (!cleanTag) return [];
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const res = db.exec(
+        `SELECT "Defaults" FROM "${TABLE_SUPERTAGS}" WHERE lower("主键") = ? OR lower("主键") = ? LIMIT 1`,
+        [cleanTag, `#${cleanTag}`]
+    );
+    const raw = res?.[0]?.values?.[0]?.[0];
+    if (!raw) return [];
+    const parsed = JSON.parse(String(raw));
+    return Array.isArray(parsed) ? parsed : [];
+}
+
+/** 保存指定 Supertag 的默认属性值与 Subtag 规则到 supertag-db */
+export async function saveSupertagDefaults(tagName: string, rules: TagDefaultRule[], relatedAv?: string): Promise<void> {
+    const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
+    if (!cleanTag) return;
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const json = JSON.stringify(rules || []);
+    const now = Date.now();
+
+    const existing = db.exec(
+        `SELECT rowID FROM "${TABLE_SUPERTAGS}" WHERE lower("主键") = ? OR lower("主键") = ? LIMIT 1`,
+        [cleanTag, `#${cleanTag}`]
+    );
+    if (existing?.[0]?.values?.length) {
+        if (relatedAv) {
+            db.run(
+                `UPDATE "${TABLE_SUPERTAGS}" SET "Defaults" = ?, "Related av" = ?, _updated = ? WHERE lower("主键") = ? OR lower("主键") = ?`,
+                [json, relatedAv, now, cleanTag, `#${cleanTag}`]
+            );
+        } else {
+            db.run(
+                `UPDATE "${TABLE_SUPERTAGS}" SET "Defaults" = ?, _updated = ? WHERE lower("主键") = ? OR lower("主键") = ?`,
+                [json, now, cleanTag, `#${cleanTag}`]
+            );
+        }
+    } else {
+        db.run(
+            `INSERT INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, '', '', ?, '[]', ?, '', ?)`,
+            [`tag_${now}_${cleanTag}`, cleanTag, relatedAv || "", json, now]
+        );
+    }
+    await saveMetaToStorage();
+}
+
+/** 批量读取所有 Supertag 的 Defaults 规则（用于解析 Subtag 列表） */
+export async function getAllSupertagDefaultsMap(): Promise<Map<string, { relatedAv: string; rules: TagDefaultRule[] }>> {
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const res = db.exec(`SELECT "主键", "Related av", "Defaults" FROM "${TABLE_SUPERTAGS}"`);
+    const map = new Map<string, { relatedAv: string; rules: TagDefaultRule[] }>();
+    for (const row of res?.[0]?.values || []) {
+        const tag = String(row[0] || "").replace(/^#+/, "").trim().toLowerCase();
+        if (!tag) continue;
+        const relatedAv = String(row[1] || "").trim();
+        let rules: TagDefaultRule[] = [];
+        try {
+            const parsed = JSON.parse(String(row[2] || "[]"));
+            if (Array.isArray(parsed)) rules = parsed;
+        } catch {}
+        map.set(tag, { relatedAv, rules });
+    }
+    return map;
+}
+
+/** 读取指定 AV 数据库的局部联动配置（大纲继承规则 & 关联列表 ID） */
+export async function getAvConfig(avId: string): Promise<AvConfig> {
+    const cleanAvId = (avId || "").trim();
+    if (!cleanAvId) return { avId: "", inheritanceRules: [], linkedListIds: [] };
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const res = db.exec(
+        `SELECT inheritanceRules, linkedListIds FROM "${TABLE_AV_CONFIGS}" WHERE avId = ? LIMIT 1`,
+        [cleanAvId]
+    );
+    if (!res?.[0]?.values?.length) {
+        return { avId: cleanAvId, inheritanceRules: [], linkedListIds: [] };
+    }
+    const row = res[0].values[0];
+    let inheritanceRules: InheritanceRule[] = [];
+    let linkedListIds: string[] = [];
+    try { inheritanceRules = JSON.parse(String(row[0] || "[]")); } catch {}
+    try { linkedListIds = JSON.parse(String(row[1] || "[]")); } catch {}
+    return {
+        avId: cleanAvId,
+        inheritanceRules: Array.isArray(inheritanceRules) ? inheritanceRules : [],
+        linkedListIds: Array.isArray(linkedListIds) ? linkedListIds : []
+    };
+}
+
+/** 保存指定 AV 数据库的局部联动配置到 av-config-db */
+export async function saveAvConfig(
+    avId: string,
+    patch: { inheritanceRules?: InheritanceRule[]; linkedListIds?: string[] }
+): Promise<AvConfig> {
+    const cleanAvId = (avId || "").trim();
+    if (!cleanAvId) return { avId: "", inheritanceRules: [], linkedListIds: [] };
+    const current = await getAvConfig(cleanAvId);
+    const next: AvConfig = {
+        avId: cleanAvId,
+        inheritanceRules: patch.inheritanceRules !== undefined ? patch.inheritanceRules : current.inheritanceRules,
+        linkedListIds: patch.linkedListIds !== undefined ? patch.linkedListIds : current.linkedListIds
+    };
+    const { db } = await getSqliteEngine();
+    db.run(
+        `INSERT OR REPLACE INTO "${TABLE_AV_CONFIGS}" (avId, inheritanceRules, linkedListIds, _updated) VALUES (?, ?, ?, ?)`,
+        [cleanAvId, JSON.stringify(next.inheritanceRules), JSON.stringify(next.linkedListIds), Date.now()]
+    );
+    await saveMetaToStorage();
+    return next;
+}
+
 /**
  * Returns the table names for other modules to use.
  */
@@ -488,6 +660,7 @@ export function getSystemTableNames() {
         registry: TABLE_REGISTRY,
         commands: TABLE_COMMANDS,
         supertags: TABLE_SUPERTAGS,
-        backgroundTasks: TABLE_BACKGROUND
+        backgroundTasks: TABLE_BACKGROUND,
+        avConfigs: TABLE_AV_CONFIGS
     };
 }

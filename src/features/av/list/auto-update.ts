@@ -15,10 +15,10 @@ export async function autoUpdateListAVs(listBlock: any) {
 
         // --- 1. 继承回填 (独立逻辑) ---
         // 只要存在绑定关系，每次激活页签都尝试进行轻量级的继承同步（内部有 dirty check）
-        if (avId && avBlockId) {
-            const config = await loadDbConfig(avBlockId);
-            if (config && config.inheritanceRules && config.inheritanceRules.length > 0) {
-                await syncInheritanceToDb(avId, config, avBlockId);
+        if (avId) {
+            const config = await loadDbConfig(avId);
+            if (config.inheritanceRules && config.inheritanceRules.length > 0) {
+                await syncInheritanceToDb(avId, config, avBlockId || undefined);
             }
         }
 

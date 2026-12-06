@@ -328,6 +328,7 @@ export class SupertagMonitor {
         try {
             const cleanTag = cleanTagString(tag);
             if (!cleanTag) return;
+            const rootTag = cleanTag.split(/[\.\/]/)[0];
 
             // 更新单一真相源缓存
             const curTags = new Set<string>(globalSupertagsCache.get(blockId) || []);
@@ -336,27 +337,32 @@ export class SupertagMonitor {
 
             this.dataRegistry = await getGlobalTypeConfigs();
 
-            let dataMatches = this.dataRegistry.filter(c =>
-                this.isTagEnabled(c.typeName) && cleanTagString(c.typeName) === cleanTag
-            );
+            const dataMatches = this.dataRegistry.filter(c => {
+                const t = cleanTagString(c.typeName);
+                return this.isTagEnabled(c.typeName) && (t === cleanTag || t === rootTag);
+            });
 
             let targetConfig: TypeConfig | null = null;
-            let prefAvId = supertagBinder.getPref(cleanTag);
+            const prefAvId = supertagBinder.getPref(cleanTag) || supertagBinder.getPref(rootTag);
 
             if (prefAvId && prefAvId !== "disabled" && prefAvId !== "enabled") {
                 targetConfig = this.dataRegistry.find(c => c.avId === prefAvId) || ({
-                    typeName: cleanTag,
+                    typeName: rootTag,
                     avId: prefAvId,
-                    avName: cleanTag,
-                    typeFieldId: "",
+                    avName: rootTag,
                     blockId: ""
                 } as TypeConfig);
             } else if (dataMatches.length > 0) {
-                targetConfig = dataMatches[0];
+                targetConfig = dataMatches.find(m => Boolean(m.avId)) || dataMatches[0];
             }
 
             if (targetConfig) {
                 await supertagBinder.applySupertag(blockId, cleanTag, targetConfig);
+            }
+
+            // 首次打标时若主标签尚未建库，后台静默按 rootTag 建库并同步 Schema 列
+            if (!targetConfig?.avId && this.isTagEnabled(rootTag)) {
+                void import("../projection/av-vault").then(m => m.ensureHostedDatabaseForTag(rootTag));
             }
 
             try {
@@ -379,9 +385,11 @@ export class SupertagMonitor {
      */
     private async ensureCommandButtons(blockId: string, tag: string) {
         const cleanTag = tag.replace(/^#/, "").trim().toLowerCase();
-        const buttonEntries = SUPERTAG_REGISTRY.filter(l =>
-            l.typeTag.toLowerCase() === cleanTag && l.uiLocation === "Button" && l.commandRef
-        );
+        const rootTag = cleanTag.split(/[\.\/]/)[0];
+        const buttonEntries = SUPERTAG_REGISTRY.filter(l => {
+            const t = l.typeTag.toLowerCase();
+            return (t === cleanTag || t === rootTag) && l.uiLocation === "Button" && l.commandRef;
+        });
         if (buttonEntries.length === 0) return;
 
         try {

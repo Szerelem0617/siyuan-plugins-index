@@ -3,7 +3,7 @@
         saveDbConfig,
         syncInheritanceToDb,
     } from "./db-config";
-    import type { DbConfig, IDBTypeMapping, TagDefaultRule } from "./types";
+    import type { DbConfig, TagDefaultRule } from "./types";
     import { showMessage, confirm } from "siyuan";
     import { i18n } from "../../../shared/utils";
     import { openIndexDropdown } from "../../../ui/components/index-dropdown";
@@ -115,50 +115,22 @@
 
     function initSubtagRules(): EditableSubtagRule[] {
         const savedRules = Array.isArray(currentConfig.tagDefaults) ? currentConfig.tagDefaults : [];
-        const subRules = savedRules.filter(r => Boolean(r.tagPattern));
-        const viewMap = new Map<string, string>();
-        if (Array.isArray(currentConfig.typeMappings)) {
-            for (const m of currentConfig.typeMappings) {
-                if (m.name && m.viewId) {
-                    viewMap.set(m.name.trim().toLowerCase(), m.viewId);
-                }
-            }
-        }
-
-        const result: EditableSubtagRule[] = subRules.map(r => {
-            const cleanSub = r.tagPattern.replace(/^#+/, "").trim();
-            const shortSub = resolvedTag && cleanSub.toLowerCase().startsWith(`${resolvedTag}.`)
-                ? cleanSub.slice(resolvedTag.length + 1)
-                : cleanSub;
-            return {
-                tagName: shortSub,
-                assignments: Object.entries(r.defaults || {}).map(([field, value]) => ({
-                    field,
-                    value: String(value ?? "")
-                })),
-                viewId: viewMap.get(shortSub.toLowerCase())
-            };
-        });
-
-        // 兼容历史仅在 typeMappings 配置的 subtag
-        if (currentConfig.typeFieldId && Array.isArray(currentConfig.typeMappings)) {
-            const mappedCol = columns.find(c => c.id === currentConfig.typeFieldId);
-            if (mappedCol) {
-                for (const m of currentConfig.typeMappings) {
-                    const subName = (m.name || "").trim();
-                    if (!subName) continue;
-                    if (!result.some(r => r.tagName.toLowerCase() === subName.toLowerCase())) {
-                        result.push({
-                            tagName: subName,
-                            assignments: [{ field: mappedCol.name, value: m.value }],
-                            viewId: m.viewId
-                        });
-                    }
-                }
-            }
-        }
-
-        return result;
+        return savedRules
+            .filter(r => Boolean(r.tagPattern))
+            .map(r => {
+                const cleanSub = r.tagPattern.replace(/^#+/, "").trim();
+                const shortSub = resolvedTag && cleanSub.toLowerCase().startsWith(`${resolvedTag}.`)
+                    ? cleanSub.slice(resolvedTag.length + 1)
+                    : cleanSub;
+                return {
+                    tagName: shortSub,
+                    assignments: Object.entries(r.defaults || {}).map(([field, value]) => ({
+                        field,
+                        value: String(value ?? "")
+                    })),
+                    viewId: r.viewId
+                };
+            });
     }
 
     let attrRows: EditableAttrRow[] = initAttrRows();
@@ -273,8 +245,12 @@
                 const k = a.field.trim();
                 if (k) defaults[k] = a.value;
             }
-            if (Object.keys(defaults).length > 0) {
-                rules.push({ tagPattern: subName, defaults });
+            if (Object.keys(defaults).length > 0 || sub.viewId) {
+                rules.push({
+                    tagPattern: subName,
+                    defaults,
+                    ...(sub.viewId ? { viewId: sub.viewId } : {})
+                });
             }
         }
 
@@ -393,30 +369,6 @@
         supertagAVProjector.notifyFrontendToRerender(avId);
     }
 
-    function buildLegacyTypeMappings(): { typeFieldId: string; typeMappings: IDBTypeMapping[] } {
-        let inferredFieldId = currentConfig.typeFieldId || "";
-        const mappings: IDBTypeMapping[] = [];
-
-        for (const sub of subtagRules) {
-            const subName = sub.tagName.trim().replace(/^#+/, "");
-            if (!subName || sub.assignments.length === 0) continue;
-            const first = sub.assignments.find(a => a.field.trim() && a.value.trim());
-            if (!first) continue;
-
-            const col = attrRows.find(r => r.name.trim().toLowerCase() === first.field.trim().toLowerCase());
-            if (!inferredFieldId && col?.id) {
-                inferredFieldId = col.id;
-            }
-            mappings.push({
-                value: first.value.trim(),
-                name: subName,
-                viewId: sub.viewId
-            });
-        }
-
-        return { typeFieldId: inferredFieldId, typeMappings: mappings };
-    }
-
     async function handleCreateSubtagView(sub: EditableSubtagRule) {
         const subName = sub.tagName.trim().replace(/^#+/, "");
         if (!subName) {
@@ -462,13 +414,13 @@
             if (res?.success && res.viewId) {
                 sub.viewId = res.viewId;
                 subtagRules = subtagRules;
-                const { typeFieldId, typeMappings } = buildLegacyTypeMappings();
-                await saveDbConfig(blockId, {
+                await saveDbConfig({
                     avId,
-                    typeFieldId,
-                    typeMappings,
-                    inheritanceRules: inheritanceList.filter(i => i.mode !== "none").map(i => ({ colId: i.col.id, mode: i.mode })) as any,
-                    tagDefaults: buildTagDefaultsPayload()
+                    tagName: resolvedTag,
+                    tagDefaults: buildTagDefaultsPayload(),
+                    inheritanceRules: hasLinkedList
+                        ? (inheritanceList.filter(i => i.mode !== "none").map(i => ({ colId: i.col.id, mode: i.mode })) as any)
+                        : undefined
                 });
                 showMessage(`✓ 已创建过滤视图: ${subName}`);
             } else {
@@ -489,24 +441,21 @@
         try {
             await syncSchemaAndAvColumns();
 
-            const { typeFieldId, typeMappings } = buildLegacyTypeMappings();
-            const finalInheritanceRules = inheritanceList
-                .filter(i => i.mode !== "none")
-                .map(i => ({ colId: i.col.id, mode: i.mode }));
+            const finalInheritanceRules = hasLinkedList
+                ? inheritanceList
+                    .filter(i => i.mode !== "none")
+                    .map(i => ({ colId: i.col.id, mode: i.mode }))
+                : undefined;
 
-            const config: DbConfig = {
+            await saveDbConfig({
                 avId,
-                typeFieldId,
-                typeMappings,
-                inheritanceRules: finalInheritanceRules as any,
+                tagName: resolvedTag,
                 tagDefaults: buildTagDefaultsPayload(),
-            };
+                inheritanceRules: finalInheritanceRules as any
+            });
 
-            await saveDbConfig(blockId, config);
-            window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
-
-            if (hasLinkedList && finalInheritanceRules.length > 0) {
-                const updatedCount = await syncInheritanceToDb(avId, config, blockId);
+            if (hasLinkedList && finalInheritanceRules && finalInheritanceRules.length > 0) {
+                const updatedCount = await syncInheritanceToDb(avId, { inheritanceRules: finalInheritanceRules as any }, blockId);
                 if (updatedCount > 0) {
                     showMessage(`${i18n.dbConfig.saveSyncSuccess} ${updatedCount} ${i18n.dbConfig.saveSyncSuccessCells}`);
                 }

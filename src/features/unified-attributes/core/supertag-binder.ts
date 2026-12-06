@@ -12,8 +12,6 @@
  */
 
 import { post } from "../../../shared/api-client/request";
-import { getColIDMap } from "../../../shared/utils/av-utils";
-import { slugify, getPhysicalAttrKey } from "./supertag-schema";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { showMessage } from "siyuan";
 import { plugin } from "../../../shared/utils";
@@ -110,48 +108,7 @@ export class SupertagBinder {
                 await supertagAVProjector.projectSupertagToAV(rootTag, avId);
             }
 
-            // 2. 读取该 AV 数据库的所有列结构
-            const initAttrs: Record<string, string> = {};
-
-            if (avId) {
-                try {
-                    const { keyValues, idToType } = await getColIDMap(avId);
-                    for (const kv of keyValues) {
-                        const colName = kv.key.name || "";
-                        const colId = kv.key.id;
-                        const colType = kv.key.type || idToType[colId] || "text";
-
-                        if (!colName || colType === "block" || ["rollup", "formula", "created", "updated"].includes(colType)) {
-                            continue;
-                        }
-
-                        const colSlug = slugify(colName);
-                        const attrKey = getPhysicalAttrKey(rootTag, colSlug);
-
-                        const subTagVal = config?.mappedValue !== undefined
-                            ? String(config.mappedValue).trim()
-                            : "";
-
-                        const isTypeField = Boolean(config?.typeFieldId && colId === config.typeFieldId);
-
-                        if (isTypeField && subTagVal) {
-                            initAttrs[attrKey] = subTagVal;
-                        }
-                    }
-                } catch (colErr) {
-                    console.warn(`[Supertag-Binder] 读取列定义失败，使用默认属性:`, colErr);
-                }
-            }
-
-            // 3. 仅在具有实际非空分类初值时挂载 IAL (零空白属性冗余，保持 Markdown 极度纯净)
-            if (Object.keys(initAttrs).length > 0) {
-                await post("/api/attr/setBlockAttrs", {
-                    id: blockId,
-                    attrs: initAttrs
-                });
-            }
-
-            // 4. 获取块自身文本内容
+            // 2. 获取块自身文本内容并即时同步到 SQLite 内存热表 (默认值写入由 applyDbTagDefaults 负责)
             let blockContent = "";
             try {
                 const sqlRes = await post("/api/query/sql", { stmt: `SELECT content FROM blocks WHERE id = '${blockId}' LIMIT 1` });
@@ -164,9 +121,8 @@ export class SupertagBinder {
                 }
             } catch (_) {}
 
-            // 5. 立即同步到 SQLite 内存热表中 (0 延迟呈现)
             if (avId) {
-                await supertagAVProjector.syncBlockToVirtualTable(blockId, rootTag, initAttrs, blockContent);
+                await supertagAVProjector.syncBlockToVirtualTable(blockId, rootTag, {}, blockContent);
                 supertagAVProjector.notifyFrontendToRerender(avId, blockId);
             }
 

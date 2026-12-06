@@ -273,7 +273,17 @@ export async function ensureHostedAvSubdoc(
 /**
  * 打开指定 AV 的独立托管子文档（页面内仅展示该数据库）
  */
-export async function openHostedAvSubdoc(avId: string, title?: string): Promise<boolean> {
+export async function openHostedAvSubdoc(avId: string, title?: string, knownDocId?: string): Promise<boolean> {
+    if (knownDocId && plugin?.app) {
+        openTab({
+            app: plugin.app,
+            doc: {
+                id: knownDocId
+            }
+        });
+        return true;
+    }
+
     const hosted = await ensureHostedAvSubdoc(avId, title);
     if (!hosted || !plugin?.app) return false;
 
@@ -354,6 +364,109 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
         console.warn("[AVVault] 在隐藏托管库创建 AV 失败:", e);
         return null;
     }
+}
+
+const inFlightTagCreations = new Map<string, Promise<{ avId: string; docId: string; blockId: string } | null>>();
+
+/**
+ * 确保指定 Supertag 的主标签（rootTag）拥有可用的托管 AV 数据库；
+ * 若尚未建立则在 IndexOS_AV_Vault 中静默建库、同步 Schema 列并激活虚拟投影。
+ */
+export async function ensureHostedDatabaseForTag(tagName: string): Promise<{ avId: string; docId: string; blockId: string } | null> {
+    const clean = (tagName || "").replace(/^#+/, "").trim().toLowerCase();
+    const rootTag = clean.split(/[\.\/]/)[0];
+    if (!rootTag) return null;
+
+    if (inFlightTagCreations.has(rootTag)) {
+        return inFlightTagCreations.get(rootTag)!;
+    }
+
+    const task = (async () => {
+        try {
+            const { ensureSupertagDatabase, getSupertagCommandSchema } = await import("../core/supertag-schema");
+            const existingAvId = await ensureSupertagDatabase(rootTag);
+            if (existingAvId) {
+                return { avId: existingAvId, docId: "", blockId: "" };
+            }
+
+            const created = await createHostedAvForTag(rootTag);
+            if (!created?.avId) return null;
+
+            // 同步 supertag-db 中的 Schema 列与选项到新建物理 AV
+            const schemaFields = await getSupertagCommandSchema(rootTag);
+            if (schemaFields.length > 0) {
+                const renderRes = await post("/api/av/renderAttributeView", { id: created.avId, page: 1, pageSize: 10 });
+                const nativeCols: any[] = renderRes?.view?.columns || renderRes?.data?.view?.columns || [];
+                const existingNames = new Set(nativeCols.map((c: any) => String(c.name || "").trim().toLowerCase()));
+                let lastKeyID = nativeCols.length > 0 ? (nativeCols[nativeCols.length - 1]?.id || "") : "";
+
+                for (const field of schemaFields) {
+                    const colName = (field.label || field.slug || "").trim();
+                    if (!colName || existingNames.has(colName.toLowerCase())) continue;
+
+                    const keyType = ["select", "mSelect", "number", "date", "checkbox", "text"].includes(field.type)
+                        ? field.type
+                        : "text";
+                    const newKeyID = (window as any).Lute?.NewNodeID?.() || `key_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                    await post("/api/av/addAttributeViewKey", {
+                        avID: created.avId,
+                        keyID: newKeyID,
+                        keyName: colName,
+                        keyType,
+                        keyIcon: "",
+                        previousKeyID: lastKeyID
+                    });
+                    lastKeyID = newKeyID;
+
+                    if ((keyType === "select" || keyType === "mSelect") && Array.isArray(field.options) && field.options.length > 0) {
+                        await post("/api/transactions", {
+                            reqId: Date.now(),
+                            app: "plugin-index",
+                            transactions: [{
+                                doOperations: [{
+                                    action: "updateAttrViewColOptions",
+                                    avID: created.avId,
+                                    id: newKeyID,
+                                    data: field.options.map((o, idx) => ({
+                                        id: o.id || `opt_${Date.now()}_${idx}`,
+                                        name: o.name,
+                                        color: o.color || String((idx % 8) + 1)
+                                    }))
+                                }]
+                            }]
+                        });
+                    }
+                }
+            }
+
+            // 持久化绑定到 supertag-db、supertagBinder 与虚拟投影
+            try {
+                const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
+                const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+                const { db } = await getSqliteEngine();
+                db.run(
+                    `UPDATE "supertag-db" SET "Related av" = ?, _updated = ? WHERE lower("主键") = ?;`,
+                    [created.avId, Date.now(), rootTag]
+                );
+                await saveMetaToStorage();
+            } catch {}
+
+            const { supertagBinder } = await import("../core/supertag-binder");
+            const { supertagAVProjector } = await import("./supertag-av-projector");
+            await supertagBinder.setPref(rootTag, created.avId);
+            await supertagAVProjector.projectSupertagToAV(rootTag, created.avId);
+
+            return created;
+        } catch (e) {
+            console.warn(`[AVVault] 静默建库失败 (${rootTag}):`, e);
+            return null;
+        } finally {
+            inFlightTagCreations.delete(rootTag);
+        }
+    })();
+
+    inFlightTagCreations.set(rootTag, task);
+    return task;
 }
 
 /**

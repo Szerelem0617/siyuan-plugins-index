@@ -34,8 +34,6 @@ export interface SupertagCommand {
     buttonLabel?: string; // 定制按钮名
     autoSync?: boolean;
     targetDbId?: string;
-    typeFieldId?: string;
-    mappedValue?: any;
 }
 
 export const COMMAND_BINDINGS: Record<string, CommandBinding> = {};
