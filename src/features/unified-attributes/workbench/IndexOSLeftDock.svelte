@@ -4,6 +4,7 @@
     import { commandRegistry, type CommandDef } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
+    import { getAllSupertagDefaultsMap } from "../../command/indexos/command-sqlite";
     import { parseSupertags } from "../core/supertag-diff";
     import { openSupertagManagerDialog } from "../manager/supertag-manager";
     import { openHostedAvSubdoc, ensureHostedDatabaseForTag } from "../projection/av-vault";
@@ -16,6 +17,7 @@
 
     let commands: CommandDef[] = [];
     let supertags: UnifiedSupertagDefinition[] = [];
+    let subtagsByRoot = new Map<string, string[]>();
     let tagCounts = new Map<string, number>();
     let loadingTags = false;
 
@@ -57,7 +59,23 @@
     async function reloadSupertags() {
         loadingTags = true;
         try {
-            supertags = await getUnifiedSupertagList();
+            const [list, defaultsMap] = await Promise.all([
+                getUnifiedSupertagList(),
+                getAllSupertagDefaultsMap()
+            ]);
+            supertags = list;
+            const map = new Map<string, string[]>();
+            for (const [rootTag, info] of defaultsMap.entries()) {
+                const subs: string[] = [];
+                for (const rule of info.rules) {
+                    const pat = (rule.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
+                    if (!pat) continue;
+                    const full = pat.includes(".") ? pat : `${rootTag}.${pat}`;
+                    if (!subs.includes(full)) subs.push(full);
+                }
+                if (subs.length > 0) map.set(rootTag, subs);
+            }
+            subtagsByRoot = map;
             await refreshTagCounts();
         } catch (err) {
             console.error("[IndexOSLeftDock] 加载 Supertag 列表失败:", err);
@@ -118,11 +136,12 @@
         }
     }
 
-    async function handleCopySupertagLink(tag: UnifiedSupertagDefinition) {
-        const tagHref = `siyuan://plugins/siyuan-plugins-index/tag/${encodeURIComponent(tag.typeName)}`;
+    async function handleCopySupertagLink(tagName: string) {
+        const cleanTag = tagName.replace(/^#+/, "").trim();
+        const tagHref = `siyuan://plugins/siyuan-plugins-index/tag/${encodeURIComponent(cleanTag)}`;
         try {
             await navigator.clipboard.writeText(tagHref);
-            showMessage(`📋 已复制 #${tag.typeName}，在正文块中粘贴即可静默打标`);
+            showMessage(`📋 已复制 #${cleanTag}，在正文块中粘贴即可静默打标`);
         } catch {
             showMessage("复制失败，请检查剪贴板权限", 3000, "error");
         }
@@ -166,9 +185,11 @@
     $: filteredSupertags = supertags.filter(tag => {
         if (!tag.enabled) return false;
         if (!normalizedQuery) return true;
+        const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || [];
         return (
             tag.typeName.toLowerCase().includes(normalizedQuery) ||
-            (tag.description || "").toLowerCase().includes(normalizedQuery)
+            (tag.description || "").toLowerCase().includes(normalizedQuery) ||
+            subs.some(s => s.includes(normalizedQuery))
         );
     });
 
@@ -293,6 +314,7 @@
                         <div class="card-list">
                             {#each filteredSupertags as tag (tag.typeName)}
                                 {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
+                                {@const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || []}
                                 <div
                                     class="workbench-card"
                                     class:behavior-card={tag.hasBehavior}
@@ -307,7 +329,7 @@
                                     <div class="card-actions">
                                         <button
                                             class="card-btn primary"
-                                            on:click|stopPropagation={() => handleCopySupertagLink(tag)}
+                                            on:click|stopPropagation={() => handleCopySupertagLink(tag.typeName)}
                                         >
                                             📋 复制
                                         </button>
@@ -318,6 +340,21 @@
                                             🗄️ 数据
                                         </button>
                                     </div>
+                                    {#if subs.length > 0}
+                                        <div class="subtag-chips">
+                                            {#each subs as sub}
+                                                {@const suffix = sub.slice(tag.typeName.length)}
+                                                <button
+                                                    type="button"
+                                                    class="subtag-chip"
+                                                    title={`点击复制 #${sub}`}
+                                                    on:click|stopPropagation={() => handleCopySupertagLink(sub)}
+                                                >
+                                                    📋 {suffix}
+                                                </button>
+                                            {/each}
+                                        </div>
+                                    {/if}
                                 </div>
                             {/each}
                         </div>
@@ -719,5 +756,32 @@
         color: var(--indexos-text-accent);
         opacity: 0.9;
         word-break: break-all;
+    }
+
+    .subtag-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 2px;
+        padding-top: 4px;
+        border-top: 1px dashed var(--indexos-border-subtle, rgba(0, 0, 0, 0.08));
+    }
+
+    .subtag-chip {
+        font-size: 10px;
+        font-family: ui-monospace, monospace;
+        padding: 1px 6px;
+        border-radius: 3px;
+        border: 1px solid var(--indexos-border-light);
+        background: var(--indexos-bg-surface);
+        color: var(--indexos-text-accent);
+        cursor: pointer;
+        line-height: 1.4;
+        transition: all 0.12s ease;
+    }
+
+    .subtag-chip:hover {
+        background: var(--indexos-accent-badge-bg);
+        border-color: var(--indexos-accent-primary);
     }
 </style>

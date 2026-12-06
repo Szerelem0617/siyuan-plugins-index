@@ -95,10 +95,6 @@ export {
     WORKBENCH_DOCK_TYPE
 } from "./workbench/dock-workbench";
 
-export {
-    openUnifiedAttributeInspector
-} from "./inspector/inspector-controller";
-
 // 4. Manager
 export {
     SupertagManager,

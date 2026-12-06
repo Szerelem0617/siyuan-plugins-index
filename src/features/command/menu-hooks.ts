@@ -8,7 +8,6 @@ import { dispatchCommand } from "./command-dispatcher";
 import { COMMAND_BINDINGS, SUPERTAG_REGISTRY, getLayer2CommandDisplayName } from "./registration";
 import { getEntryConfigSync, positionCommands, blockMenuEntries, blockTypeOf, type BlockMenuEntry } from "./entry-config";
 import { parseSupertags } from "../unified-attributes/core/supertag-diff";
-import { openUnifiedAttributeInspector } from "../unified-attributes/inspector/inspector-controller";
 
 /** 提取当前块或页面中绑定的所有 Supertag 名称 */
 function extractSupertagsFromBlock(blockEl: HTMLElement | null, protyleEl: HTMLElement | null): string[] {
@@ -188,21 +187,6 @@ function addEntryMenuSection(detail: any, position: "块菜单" | "页面菜单"
     // 动态注入 Supertag Icon Menu 命令
     const supertagMenuAdded = addSupertagIconMenuItems(menu, blockEl, protyleEl);
     added += supertagMenuAdded;
-
-    // 针对块菜单，注入 IndexOS 统一属性工作台入口
-    if (position === "块菜单" && blockEl) {
-        const blockId = blockEl.getAttribute("data-node-id");
-        if (blockId) {
-            menu.addItem({
-                icon: "iconTags",
-                label: "🏷️ IndexOS: 统一属性面板",
-                click: () => {
-                    openUnifiedAttributeInspector(blockId, detail.protyle);
-                }
-            });
-            added++;
-        }
-    }
 
     if (added > 0) {
         try {
