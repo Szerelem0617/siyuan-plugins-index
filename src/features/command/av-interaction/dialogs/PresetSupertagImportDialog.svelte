@@ -11,6 +11,7 @@
         desc: string;
         defaultCommands?: string;
         defaultConditional?: string;
+        scope?: "entity" | "both" | "block";
         schema?: Array<{ name: string; type: string; options?: Array<{ id: string; name: string; color: string }> }>;
         defaults?: Array<{ tagPattern: string; defaults: Record<string, string> }>;
     }
@@ -20,6 +21,7 @@
             title: "名言摘录",
             icon: "💬",
             tag: "quote",
+            scope: "block",
             desc: "块级金句与书摘聚合：记录 author、topic、source 与收录日期，自动汇聚至 #quote 数据库",
             defaultCommands: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -42,6 +44,93 @@
             ],
             defaults: [
                 { tagPattern: "", defaults: { "collected-at": "{{date}}" } }
+            ]
+        },
+        {
+            title: "灵感火花",
+            icon: "💡",
+            tag: "idea",
+            scope: "both",
+            desc: "随手捕捉未立项的想法与脑洞：记录 domain、maturity 与创建日期，定期淘金孵化",
+            defaultCommands: JSON.stringify([
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+            ]),
+            schema: [
+                { name: "domain", type: "text" },
+                {
+                    name: "maturity",
+                    type: "select",
+                    options: [
+                        { id: "opt_idea_spark", name: "火花", color: "3" },
+                        { id: "opt_idea_viable", name: "可行", color: "4" },
+                        { id: "opt_idea_active", name: "已立项", color: "8" },
+                        { id: "opt_idea_drop", name: "放弃", color: "7" }
+                    ]
+                },
+                { name: "created-at", type: "date" }
+            ],
+            defaults: [
+                { tagPattern: "", defaults: { maturity: "火花", "created-at": "{{date}}" } }
+            ]
+        },
+        {
+            title: "踩坑与错题",
+            icon: "🩹",
+            tag: "mistake",
+            scope: "block",
+            desc: "沉淀开发 Bug 教训与教学易错陷阱：记录 category、root-cause 与日期，构建排错手册",
+            defaultCommands: JSON.stringify([
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+            ]),
+            schema: [
+                {
+                    name: "category",
+                    type: "select",
+                    options: [
+                        { id: "opt_m_dev", name: "开发", color: "4" },
+                        { id: "opt_m_edu", name: "教学", color: "5" },
+                        { id: "opt_m_life", name: "生活", color: "8" }
+                    ]
+                },
+                { name: "root-cause", type: "text" },
+                { name: "occurred-at", type: "date" }
+            ],
+            defaults: [
+                { tagPattern: "", defaults: { "occurred-at": "{{date}}" } }
+            ]
+        },
+        {
+            title: "关键决策",
+            icon: "⚖️",
+            tag: "decision",
+            scope: "both",
+            desc: "记录架构选型与重要拍板：追踪 project、impact、status 与决策日期，方便日后回溯",
+            defaultCommands: JSON.stringify([
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+            ]),
+            schema: [
+                { name: "project", type: "text" },
+                {
+                    name: "impact",
+                    type: "select",
+                    options: [
+                        { id: "opt_d_high", name: "高", color: "2" },
+                        { id: "opt_d_mid", name: "中", color: "3" },
+                        { id: "opt_d_low", name: "低", color: "7" }
+                    ]
+                },
+                {
+                    name: "status",
+                    type: "select",
+                    options: [
+                        { id: "opt_d_active", name: "生效中", color: "8" },
+                        { id: "opt_d_over", name: "已推翻", color: "7" }
+                    ]
+                },
+                { name: "decided-at", type: "date" }
+            ],
+            defaults: [
+                { tagPattern: "", defaults: { status: "生效中", "decided-at": "{{date}}" } }
             ]
         }
     ];
@@ -69,7 +158,8 @@
             await insertOrUpdateSupertagDbRecord(cleanTag, {
                 manual: iconMenuCmd,
                 auto: conditionalScript,
-                relatedAv: subAvId || ""
+                relatedAv: subAvId || "",
+                scope: preset.scope
             });
 
             if (Array.isArray(preset.schema) && preset.schema.length > 0) {

@@ -1,10 +1,11 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, onDestroy } from "svelte";
     import { showMessage } from "siyuan";
     import { commandRegistry, type CommandDef } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-    import { getAllSupertagDefaultsMap } from "../../command/indexos/command-sqlite";
+    import { getAllSupertagDefaultsMap, updateSupertagLayout } from "../../command/indexos/command-sqlite";
+    import type { SupertagScope } from "../../command/indexos/seed-data";
     import { parseSupertags } from "../core/supertag-diff";
     import { openSupertagManagerDialog } from "../manager/supertag-manager";
     import { openHostedAvSubdoc, ensureHostedDatabaseForTag } from "../projection/av-vault";
@@ -47,8 +48,17 @@
         tooltipVisible = false;
     }
 
+    const handleExternalRefresh = () => {
+        void reloadSupertags();
+    };
+
     onMount(async () => {
+        window.addEventListener("index-plugin-refresh-supertags", handleExternalRefresh);
         await reloadAll();
+    });
+
+    onDestroy(() => {
+        window.removeEventListener("index-plugin-refresh-supertags", handleExternalRefresh);
     });
 
     async function reloadAll() {
@@ -193,6 +203,99 @@
         );
     });
 
+    const SCOPE_GROUPS: Array<{ scope: SupertagScope; label: string }> = [
+        { scope: "entity", label: "📄 实体" },
+        { scope: "both", label: "⚡ 通用" },
+        { scope: "block", label: "🧩 捕捉" }
+    ];
+
+    let draggedTag: string | null = null;
+    let dragOverTag: string | null = null;
+    let dragOverScope: SupertagScope | null = null;
+
+    function handleTagDragStart(e: DragEvent, tagName: string) {
+        draggedTag = tagName;
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", tagName);
+        }
+    }
+
+    function handleTagDragEnd() {
+        draggedTag = null;
+        dragOverTag = null;
+        dragOverScope = null;
+    }
+
+    async function commitSupertagOrder(nextList: UnifiedSupertagDefinition[]) {
+        const reindexed = nextList.map((item, idx) => ({
+            ...item,
+            sortOrder: (idx + 1) * 10
+        }));
+        supertags = reindexed;
+        await updateSupertagLayout(
+            reindexed.map(item => ({
+                tagName: item.typeName,
+                scope: item.scope,
+                sortOrder: item.sortOrder
+            }))
+        );
+        window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
+    }
+
+    async function handleDropOnTag(targetTagName: string, targetScope: SupertagScope) {
+        if (!draggedTag || draggedTag === targetTagName) {
+            handleTagDragEnd();
+            return;
+        }
+        const list = [...supertags];
+        const fromIdx = list.findIndex(t => t.typeName === draggedTag);
+        if (fromIdx === -1) {
+            handleTagDragEnd();
+            return;
+        }
+        const [moved] = list.splice(fromIdx, 1);
+        moved.scope = targetScope;
+        const toIdx = list.findIndex(t => t.typeName === targetTagName);
+        if (toIdx === -1) list.push(moved);
+        else list.splice(toIdx, 0, moved);
+
+        handleTagDragEnd();
+        await commitSupertagOrder(list);
+    }
+
+    async function handleDropOnGroup(targetScope: SupertagScope) {
+        if (!draggedTag) {
+            handleTagDragEnd();
+            return;
+        }
+        const list = [...supertags];
+        const fromIdx = list.findIndex(t => t.typeName === draggedTag);
+        if (fromIdx === -1) {
+            handleTagDragEnd();
+            return;
+        }
+        const [moved] = list.splice(fromIdx, 1);
+        moved.scope = targetScope;
+        // 放到目标分类最后一个成员之后
+        let insertIdx = list.length;
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].scope === targetScope) {
+                insertIdx = i + 1;
+                break;
+            }
+        }
+        list.splice(insertIdx, 0, moved);
+
+        handleTagDragEnd();
+        await commitSupertagOrder(list);
+    }
+
+    $: groupedSupertags = SCOPE_GROUPS.map(g => ({
+        ...g,
+        items: filteredSupertags.filter(t => t.scope === g.scope)
+    }));
+
     function tagRuleSummary(tag: UnifiedSupertagDefinition): string {
         if (!tag.enabled) return "已禁用";
         const parts: string[] = [];
@@ -311,47 +414,93 @@
                     {:else if filteredSupertags.length === 0}
                         <div class="empty-state"><span>🏷️ 没有匹配的 Supertag</span></div>
                     {:else}
-                        <div class="card-list">
-                            {#each filteredSupertags as tag (tag.typeName)}
-                                {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
-                                {@const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || []}
+                        <div class="scope-sections">
+                            {#each groupedSupertags as group, gIdx (group.scope)}
                                 <div
-                                    class="workbench-card"
-                                    class:behavior-card={tag.hasBehavior}
-                                    class:disabled-card={!tag.enabled}
-                                    on:mouseenter={(e) => showCardTooltip(e, `#${tag.typeName}`, tagRuleSummary(tag), `已打标 ${count} 个块`)}
-                                    on:mouseleave={hideCardTooltip}
+                                    class="scope-group"
+                                    class:has-divider={gIdx > 0}
+                                    class:drag-over-group={dragOverScope === group.scope && Boolean(draggedTag)}
+                                    on:dragover|preventDefault={() => {
+                                        if (draggedTag) dragOverScope = group.scope;
+                                    }}
+                                    on:dragleave={(e) => {
+                                        const rel = e.relatedTarget as Node | null;
+                                        if (!rel || !e.currentTarget.contains(rel)) {
+                                            if (dragOverScope === group.scope) dragOverScope = null;
+                                        }
+                                    }}
+                                    on:drop|preventDefault={() => handleDropOnGroup(group.scope)}
                                 >
-                                    <div class="card-top">
-                                        <span class="supertag-pill">#{tag.typeName}</span>
-                                        <span class="count-pill">{count}</span>
+                                    <div class="scope-group-header">
+                                        <span class="scope-group-title">{group.label}</span>
+                                        <span class="scope-group-count">{group.items.length}</span>
                                     </div>
-                                    <div class="card-actions">
-                                        <button
-                                            class="card-btn primary"
-                                            on:click|stopPropagation={() => handleCopySupertagLink(tag.typeName)}
-                                        >
-                                            📋 复制
-                                        </button>
-                                        <button
-                                            class="card-btn"
-                                            on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
-                                        >
-                                            🗄️ 数据
-                                        </button>
-                                    </div>
-                                    {#if subs.length > 0}
-                                        <div class="subtag-chips">
-                                            {#each subs as sub}
-                                                {@const suffix = sub.slice(tag.typeName.length)}
-                                                <button
-                                                    type="button"
-                                                    class="subtag-chip"
-                                                    title={`点击复制 #${sub}`}
-                                                    on:click|stopPropagation={() => handleCopySupertagLink(sub)}
+
+                                    {#if group.items.length === 0}
+                                        <div class="scope-empty-drop">
+                                            {draggedTag ? "松手移入此分组" : "暂无标签（可拖拽至此）"}
+                                        </div>
+                                    {:else}
+                                        <div class="card-list">
+                                            {#each group.items as tag (tag.typeName)}
+                                                {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
+                                                {@const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || []}
+                                                <div
+                                                    class="workbench-card"
+                                                    class:behavior-card={tag.hasBehavior}
+                                                    class:disabled-card={!tag.enabled}
+                                                    class:dragging-card={draggedTag === tag.typeName}
+                                                    class:drag-over-card={dragOverTag === tag.typeName && draggedTag !== tag.typeName}
+                                                    draggable="true"
+                                                    on:dragstart={(e) => handleTagDragStart(e, tag.typeName)}
+                                                    on:dragend={handleTagDragEnd}
+                                                    on:dragover|preventDefault={() => {
+                                                        if (draggedTag && draggedTag !== tag.typeName) {
+                                                            dragOverTag = tag.typeName;
+                                                            dragOverScope = group.scope;
+                                                        }
+                                                    }}
+                                                    on:dragleave={() => {
+                                                        if (dragOverTag === tag.typeName) dragOverTag = null;
+                                                    }}
+                                                    on:drop|preventDefault|stopPropagation={() => handleDropOnTag(tag.typeName, group.scope)}
+                                                    on:mouseenter={(e) => showCardTooltip(e, `#${tag.typeName}`, tagRuleSummary(tag), `已打标 ${count} 个块 · 可拖拽调序/跨栏改分类`)}
+                                                    on:mouseleave={hideCardTooltip}
                                                 >
-                                                    📋 {suffix}
-                                                </button>
+                                                    <div class="card-top">
+                                                        <span class="supertag-pill">#{tag.typeName}</span>
+                                                        <span class="count-pill">{count}</span>
+                                                    </div>
+                                                    <div class="card-actions">
+                                                        <button
+                                                            class="card-btn primary"
+                                                            on:click|stopPropagation={() => handleCopySupertagLink(tag.typeName)}
+                                                        >
+                                                            📋 复制
+                                                        </button>
+                                                        <button
+                                                            class="card-btn"
+                                                            on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
+                                                        >
+                                                            🗄️ 数据
+                                                        </button>
+                                                    </div>
+                                                    {#if subs.length > 0}
+                                                        <div class="subtag-chips">
+                                                            {#each subs as sub}
+                                                                {@const suffix = sub.slice(tag.typeName.length)}
+                                                                <button
+                                                                    type="button"
+                                                                    class="subtag-chip"
+                                                                    title={`点击复制 #${sub}`}
+                                                                    on:click|stopPropagation={() => handleCopySupertagLink(sub)}
+                                                                >
+                                                                    📋 {suffix}
+                                                                </button>
+                                                            {/each}
+                                                        </div>
+                                                    {/if}
+                                                </div>
                                             {/each}
                                         </div>
                                     {/if}
@@ -783,5 +932,73 @@
     .subtag-chip:hover {
         background: var(--indexos-accent-badge-bg);
         border-color: var(--indexos-accent-primary);
+    }
+
+    .scope-sections {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .scope-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-radius: 6px;
+        transition: background 0.12s ease;
+    }
+
+    .scope-group.has-divider {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--indexos-border-light, rgba(161, 196, 230, 0.55));
+    }
+
+    .scope-group.drag-over-group {
+        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.12));
+    }
+
+    .scope-group-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 2px;
+    }
+
+    .scope-group-title {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--indexos-text-muted);
+        letter-spacing: 0.02em;
+    }
+
+    .scope-group-count {
+        font-family: ui-monospace, monospace;
+        font-size: 10px;
+        color: var(--indexos-text-muted);
+        opacity: 0.8;
+    }
+
+    .scope-empty-drop {
+        font-size: 11px;
+        color: var(--indexos-text-muted);
+        text-align: center;
+        padding: 8px 6px;
+        border: 1px dashed var(--indexos-border-subtle);
+        border-radius: 5px;
+        opacity: 0.75;
+    }
+
+    .workbench-card[draggable="true"] {
+        cursor: grab;
+    }
+
+    .workbench-card.dragging-card {
+        opacity: 0.45;
+        cursor: grabbing;
+    }
+
+    .workbench-card.drag-over-card {
+        border-color: var(--indexos-accent-primary) !important;
+        box-shadow: 0 0 0 1px var(--indexos-accent-primary);
     }
 </style>

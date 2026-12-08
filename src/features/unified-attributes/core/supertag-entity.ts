@@ -9,7 +9,7 @@
  */
 
 import { type SupertagCommand } from "../../command/registration";
-import { BUILTIN_SUPERTAGS, getSeedSupertagRows } from "../../command/indexos/seed-data";
+import { BUILTIN_SUPERTAGS, getSeedSupertagRows, type SupertagScope } from "../../command/indexos/seed-data";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseConditionalString } from "./supertag-trigger";
@@ -63,6 +63,10 @@ export interface UnifiedSupertagDefinition {
     conditionalScript?: string;
     /** 是否存在待同步的内置种子更新 */
     hasSeedUpdate?: boolean;
+    /** 推荐适用范围：entity(实体) | both(通用) | block(捕捉) */
+    scope: SupertagScope;
+    /** 自定义排序权重 */
+    sortOrder: number;
 }
 
 export interface SupertagDbRecord {
@@ -71,6 +75,8 @@ export interface SupertagDbRecord {
     manual: string;
     auto: string;
     relatedAv: string;
+    scope?: SupertagScope;
+    sortOrder?: number;
 }
 
 export const isIdLike = (str: string): boolean => {
@@ -111,7 +117,7 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
 
         const sysCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='supertag-db';`);
         if (sysCheck.length > 0 && sysCheck[0].values.length > 0) {
-            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av" FROM "supertag-db";`);
+            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder" FROM "supertag-db";`);
             if (rows.length > 0 && rows[0].values.length > 0) {
                 for (const r of rows[0].values) {
                     const rowId = String(r[0] || "");
@@ -119,8 +125,13 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
                     const manual = String(r[2] || "").trim();
                     const auto = String(r[3] || "").trim();
                     const relatedAv = String(r[4] || "").trim();
+                    const rawScope = String(r[5] || "").trim();
+                    const scope: SupertagScope = (rawScope === "block" || rawScope === "both" || rawScope === "entity")
+                        ? rawScope
+                        : "entity";
+                    const sortOrder = Number(r[6] ?? 1000);
                     if (typeTag && !isIdLike(typeTag) && !SYSTEM_EXCLUDED.has(typeTag)) {
-                        records.push({ rowId, typeTag, manual, auto, relatedAv });
+                        records.push({ rowId, typeTag, manual, auto, relatedAv, scope, sortOrder });
                     }
                 }
                 if (records.length > 0) {
@@ -264,6 +275,15 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         const pref = supertagBinder.getPref(cleanTag);
         const isEnabled = pref !== "disabled";
 
+        const inferDefaultScope = (tag: string): SupertagScope => {
+            if (["quote", "mistake", "question", "waiting"].includes(tag)) return "block";
+            if (["task", "idea", "decision", "howto"].includes(tag)) return "both";
+            return "entity";
+        };
+
+        const scope: SupertagScope = rec?.scope || inferDefaultScope(cleanTag);
+        const sortOrder = typeof rec?.sortOrder === "number" ? rec.sortOrder : 1000;
+
         result.push({
             typeName: cleanTag,
             displayName: `#${cleanTag}`,
@@ -281,11 +301,14 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
             rulesCount,
             hasVirtualButton,
             conditionalScript,
-            hasSeedUpdate: hasSupertagSeedUpdate(cleanTag)
+            hasSeedUpdate: hasSupertagSeedUpdate(cleanTag),
+            scope,
+            sortOrder
         });
     }
 
     return result.sort((a, b) => {
+        if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
         if (a.isReady && !b.isReady) return -1;
         if (!a.isReady && b.isReady) return 1;
         if (a.isBuiltin && !b.isBuiltin) return -1;

@@ -1,6 +1,6 @@
 import { getSqliteEngine, saveDatabaseToDisk } from "../../sqlite/sqlite-manager";
 import commandsData from "../registry/builtin";
-import { getSeedCommandRows, getSeedSupertagRows } from "./seed-data";
+import { getSeedCommandRows, getSeedSupertagRows, type SupertagScope } from "./seed-data";
 import { plugin } from "../../../shared/utils";
 import type { TagDefaultRule, InheritanceRule, AvConfig } from "../../av/av-setting/types";
 
@@ -124,6 +124,8 @@ export async function initSystemTables(): Promise<void> {
         "Related av" TEXT,
         "Schema" TEXT DEFAULT '[]',
         "Defaults" TEXT DEFAULT '[]',
+        "Scope" TEXT DEFAULT 'entity',
+        "SortOrder" INTEGER DEFAULT 1000,
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
@@ -136,6 +138,12 @@ export async function initSystemTables(): Promise<void> {
         }
         if (!cols.includes("Defaults")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Defaults" TEXT DEFAULT '[]';`);
+        }
+        if (!cols.includes("Scope")) {
+            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Scope" TEXT DEFAULT 'entity';`);
+        }
+        if (!cols.includes("SortOrder")) {
+            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "SortOrder" INTEGER DEFAULT 1000;`);
         }
         if (!cols.includes("_seedHash")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
@@ -280,6 +288,7 @@ export async function initSystemTables(): Promise<void> {
 
         if (loadedMeta?.supertags && Array.isArray(loadedMeta.supertags) && loadedMeta.supertags.length > 0) {
             for (const raw of loadedMeta.supertags) {
+                const seed = seedTagMap.get(raw.rowID);
                 const normalized = {
                     rowID: String(raw.rowID || ""),
                     supertag: String(raw.supertag || raw["主键"] || ""),
@@ -288,11 +297,12 @@ export async function initSystemTables(): Promise<void> {
                     relatedAv: String(raw.relatedAv || raw["Related av"] || ""),
                     schema: String(raw.schema || raw["Schema"] || "[]"),
                     defaults: String(raw.defaults || raw["Defaults"] || "[]"),
+                    scope: (raw.scope || raw["Scope"] || seed?.scope || "entity") as SupertagScope,
+                    sortOrder: Number(raw.sortOrder ?? raw["SortOrder"] ?? seed?.sortOrder ?? 1000),
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
                 const currentHash = hashSupertagRow(normalized);
-                const seed = seedTagMap.get(normalized.rowID);
 
                 if (seed) {
                     const seedNorm = {
@@ -303,6 +313,8 @@ export async function initSystemTables(): Promise<void> {
                         relatedAv: normalized.relatedAv,
                         schema: seed.schema || "[]",
                         defaults: seed.defaults || "[]",
+                        scope: normalized.scope,
+                        sortOrder: normalized.sortOrder,
                         seedHash: "",
                         _updated: Date.now()
                     };
@@ -336,6 +348,8 @@ export async function initSystemTables(): Promise<void> {
                     relatedAv: "",
                     schema: seed.schema || "[]",
                     defaults: seed.defaults || "[]",
+                    scope: (seed.scope || "entity") as SupertagScope,
+                    sortOrder: seed.sortOrder ?? 1000,
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -353,6 +367,8 @@ export async function initSystemTables(): Promise<void> {
                     relatedAv: "",
                     schema: seed.schema || "[]",
                     defaults: seed.defaults || "[]",
+                    scope: (seed.scope || "entity") as SupertagScope,
+                    sortOrder: seed.sortOrder ?? 1000,
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -361,9 +377,9 @@ export async function initSystemTables(): Promise<void> {
             }
         }
 
-        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const r of mergedTags) {
-            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.seedHash, r._updated]);
+            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.scope, r.sortOrder, r.seedHash, r._updated]);
         }
         insTag.free();
     }
@@ -425,7 +441,7 @@ export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
         const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
-        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
+        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
         const avCfgRes = db.exec(`SELECT avId, inheritanceRules, linkedListIds, _updated FROM "${TABLE_AV_CONFIGS}"`);
 
@@ -448,8 +464,10 @@ export async function saveMetaToStorage() {
             relatedAv: String(v[4] || ""),
             schema: String(v[5] || "[]"),
             defaults: String(v[6] || "[]"),
-            seedHash: String(v[7] || ""),
-            _updated: Number(v[8] || Date.now())
+            scope: (v[7] || "entity") as SupertagScope,
+            sortOrder: Number(v[8] ?? 1000),
+            seedHash: String(v[9] || ""),
+            _updated: Number(v[10] || Date.now())
         }));
 
         const backgroundTasks = (bgRes[0]?.values || []).map((v: any[]) => ({
@@ -650,6 +668,37 @@ export async function saveAvConfig(
     );
     await saveMetaToStorage();
     return next;
+}
+
+/** 批量更新 Supertag 的推荐分类 (Scope) 与排序权重 (SortOrder) */
+export async function updateSupertagLayout(
+    updates: Array<{ tagName: string; scope: SupertagScope; sortOrder: number }>
+): Promise<void> {
+    if (!Array.isArray(updates) || updates.length === 0) return;
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const now = Date.now();
+
+    for (const item of updates) {
+        const cleanTag = (item.tagName || "").replace(/^#+/, "").trim().toLowerCase();
+        if (!cleanTag) continue;
+        const existing = db.exec(
+            `SELECT rowID FROM "${TABLE_SUPERTAGS}" WHERE lower("主键") = ? OR lower("主键") = ? LIMIT 1`,
+            [cleanTag, `#${cleanTag}`]
+        );
+        if (existing?.[0]?.values?.length) {
+            db.run(
+                `UPDATE "${TABLE_SUPERTAGS}" SET "Scope" = ?, "SortOrder" = ?, _updated = ? WHERE lower("主键") = ? OR lower("主键") = ?`,
+                [item.scope, item.sortOrder, now, cleanTag, `#${cleanTag}`]
+            );
+        } else {
+            db.run(
+                `INSERT INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated) VALUES (?, ?, '', '', '', '[]', '[]', ?, ?, '', ?)`,
+                [`tag_${now}_${cleanTag}`, cleanTag, item.scope, item.sortOrder, now]
+            );
+        }
+    }
+    await saveMetaToStorage();
 }
 
 /**

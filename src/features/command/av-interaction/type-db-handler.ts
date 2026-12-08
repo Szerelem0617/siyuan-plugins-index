@@ -33,7 +33,7 @@ export function openPresetSupertagImportDialog(onImportedCallback?: () => void) 
  */
 export async function insertOrUpdateSupertagDbRecord(
     tag: string,
-    options?: { manual?: string; auto?: string; relatedAv?: string }
+    options?: { manual?: string; auto?: string; relatedAv?: string; scope?: "entity" | "both" | "block"; sortOrder?: number }
 ): Promise<void> {
     const cleanTag = tag.replace(/^#+/, "").trim().toLowerCase();
     if (!cleanTag) return;
@@ -44,18 +44,20 @@ export async function insertOrUpdateSupertagDbRecord(
     const manualVal = options?.manual || "";
     const autoVal = options?.auto || "";
     const relatedAvVal = options?.relatedAv || "";
+    const scopeVal = options?.scope || "entity";
+    const sortOrderVal = options?.sortOrder ?? 1000;
 
     const rowCheck = db.exec(`SELECT rowID FROM "supertag-db" WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`, [cleanTag, '#' + cleanTag]);
     if (rowCheck.length > 0 && rowCheck[0].values.length > 0) {
         db.run(
-            `UPDATE "supertag-db" SET "Manual" = ?, "Auto" = ?, "Related av" = COALESCE(NULLIF(?, ''), "Related av"), _updated = ? WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`,
-            [manualVal, autoVal, relatedAvVal, Date.now(), cleanTag, '#' + cleanTag]
+            `UPDATE "supertag-db" SET "Manual" = ?, "Auto" = ?, "Related av" = COALESCE(NULLIF(?, ''), "Related av"), "Scope" = ?, _updated = ? WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`,
+            [manualVal, autoVal, relatedAvVal, scopeVal, Date.now(), cleanTag, '#' + cleanTag]
         );
     } else {
         const newRowId = `tag_${Date.now()}_${cleanTag}`;
         db.run(
-            `INSERT INTO "supertag-db" (rowID, "主键", "Manual", "Auto", "Related av", _updated) VALUES (?, ?, ?, ?, ?, ?);`,
-            [newRowId, cleanTag, manualVal, autoVal, relatedAvVal, Date.now()]
+            `INSERT INTO "supertag-db" (rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder", _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+            [newRowId, cleanTag, manualVal, autoVal, relatedAvVal, scopeVal, sortOrderVal, Date.now()]
         );
     }
 

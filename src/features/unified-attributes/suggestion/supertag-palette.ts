@@ -330,6 +330,19 @@ async function renderList(query: string) {
             activeBlock = parentLi;
         }
     }
+    const isDocTitle = Boolean(activeBlock?.classList?.contains("protyle-title"));
+    const scopeRank = (scope: string) => {
+        if (isDocTitle) {
+            return scope === "entity" ? 0 : scope === "both" ? 1 : 2;
+        }
+        return scope === "block" ? 0 : scope === "both" ? 1 : 2;
+    };
+    matched.sort((a, b) => {
+        const ra = scopeRank(a.scope);
+        const rb = scopeRank(b.scope);
+        if (ra !== rb) return ra - rb;
+        return a.sortOrder - b.sortOrder;
+    });
     const currentBlockType = activeBlock ? getBlockType(activeBlock) : null;
 
     const incompatibleTags = new Set<string>();

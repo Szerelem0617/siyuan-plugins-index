@@ -13,6 +13,8 @@ export interface SeedCommandRow {
     composite?: string;
 }
 
+export type SupertagScope = "entity" | "both" | "block";
+
 export interface SeedSupertagRow {
     rowID: string;
     supertag: string;
@@ -24,6 +26,10 @@ export interface SeedSupertagRow {
     schema?: string;
     /** 原标签与子标签默认属性值规则（JSON 数组） */
     defaults?: string;
+    /** 推荐适用范围：entity(实体/页面) | both(通用) | block(捕捉/块级) */
+    scope?: SupertagScope;
+    /** 排序权重 */
+    sortOrder?: number;
     /** 兼容旧字段 */
     iconMenu?: string;
     conditional?: string;
@@ -166,6 +172,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
         {
             rowID: "20260526204605-v11e2ta",
             supertag: "task",
+            scope: "both",
+            sortOrder: 50,
             manual: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -180,6 +188,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
         {
             rowID: "20260821113000-project",
             supertag: "project",
+            scope: "entity",
+            sortOrder: 10,
             manual: JSON.stringify([
                 { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -197,6 +207,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
         {
             rowID: "20261130000001-meeting",
             supertag: "meeting",
+            scope: "entity",
+            sortOrder: 30,
             manual: JSON.stringify([
                 { id: "index.insertContentBelow", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -214,6 +226,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
         {
             rowID: "20261130000002-source",
             supertag: "source",
+            scope: "entity",
+            sortOrder: 20,
             manual: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -234,6 +248,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
         {
             rowID: "20261130000003-card",
             supertag: "card",
+            scope: "entity",
+            sortOrder: 40,
             manual: JSON.stringify([
                 { id: "index.toggleFlashcard", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },

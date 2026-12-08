@@ -108,9 +108,10 @@ export async function initAvVaultTreeHider(): Promise<void> {
         const lsRes = await post("/api/notebook/lsNotebooks", {});
         const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
         const vaultBox = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME)?.id || "";
+        if (!vaultBox) return;
 
         const res = await post("/api/query/sql", {
-            stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
+            stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND box = '${vaultBox}' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
         });
         const rows = Array.isArray(res) ? res : (res?.data || []);
         const rootRow = rows.length > 0 ? rows[0] : null;
@@ -118,14 +119,12 @@ export async function initAvVaultTreeHider(): Promise<void> {
         if (rootRow?.id) {
             cachedVaultRoot = {
                 docId: rootRow.id,
-                box: vaultBox || rootRow.box,
+                box: vaultBox,
                 hpath: rootRow.hpath
             };
         }
 
-        if (vaultBox || rootRow?.id) {
-            applyVaultHideStyle(rootRow?.id, vaultBox || rootRow?.box);
-        }
+        applyVaultHideStyle(rootRow?.id, vaultBox);
 
         if (rootRow?.id) {
             const subRes = await post("/api/query/sql", {
