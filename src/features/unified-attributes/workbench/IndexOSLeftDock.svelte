@@ -211,10 +211,31 @@
 
     let draggedTag: string | null = null;
     let dragOverTag: string | null = null;
+    let dragOverPos: "before" | "after" = "before";
+    let dragOverAxis: "vertical" | "horizontal" = "vertical";
     let dragOverScope: SupertagScope | null = null;
+
+    let openCopyMenuTag: string | null = null;
+    let copyMenuCloseTimer: any = null;
+
+    function showCopySubtagMenu(tagName: string) {
+        if (copyMenuCloseTimer) {
+            clearTimeout(copyMenuCloseTimer);
+            copyMenuCloseTimer = null;
+        }
+        openCopyMenuTag = tagName;
+    }
+
+    function scheduleCloseCopySubtagMenu(tagName: string) {
+        if (copyMenuCloseTimer) clearTimeout(copyMenuCloseTimer);
+        copyMenuCloseTimer = setTimeout(() => {
+            if (openCopyMenuTag === tagName) openCopyMenuTag = null;
+        }, 120);
+    }
 
     function handleTagDragStart(e: DragEvent, tagName: string) {
         draggedTag = tagName;
+        openCopyMenuTag = null;
         if (e.dataTransfer) {
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("text/plain", tagName);
@@ -225,6 +246,29 @@
         draggedTag = null;
         dragOverTag = null;
         dragOverScope = null;
+        dragOverPos = "before";
+        dragOverAxis = "vertical";
+    }
+
+    function handleCardDragOver(e: DragEvent, tagName: string, scope: SupertagScope) {
+        if (!draggedTag || draggedTag === tagName) return;
+        const el = e.currentTarget as HTMLElement | null;
+        if (el) {
+            const rect = el.getBoundingClientRect();
+            const grid = el.parentElement;
+            const colCount = grid
+                ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
+                : 1;
+            if (colCount > 1) {
+                dragOverAxis = "horizontal";
+                dragOverPos = e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+            } else {
+                dragOverAxis = "vertical";
+                dragOverPos = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+            }
+        }
+        dragOverTag = tagName;
+        dragOverScope = scope;
     }
 
     async function commitSupertagOrder(nextList: UnifiedSupertagDefinition[]) {
@@ -248,6 +292,7 @@
             handleTagDragEnd();
             return;
         }
+        const pos = dragOverPos;
         const list = [...supertags];
         const fromIdx = list.findIndex(t => t.typeName === draggedTag);
         if (fromIdx === -1) {
@@ -257,8 +302,11 @@
         const [moved] = list.splice(fromIdx, 1);
         moved.scope = targetScope;
         const toIdx = list.findIndex(t => t.typeName === targetTagName);
-        if (toIdx === -1) list.push(moved);
-        else list.splice(toIdx, 0, moved);
+        if (toIdx === -1) {
+            list.push(moved);
+        } else {
+            list.splice(pos === "after" ? toIdx + 1 : toIdx, 0, moved);
+        }
 
         handleTagDragEnd();
         await commitSupertagOrder(list);
@@ -289,6 +337,14 @@
 
         handleTagDragEnd();
         await commitSupertagOrder(list);
+    }
+
+    function handleGroupDragLeave(e: DragEvent, scope: SupertagScope) {
+        const rel = e.relatedTarget as Node | null;
+        const cur = e.currentTarget as HTMLElement | null;
+        if (!rel || !cur?.contains(rel)) {
+            if (dragOverScope === scope) dragOverScope = null;
+        }
     }
 
     $: groupedSupertags = SCOPE_GROUPS.map(g => ({
@@ -423,12 +479,7 @@
                                     on:dragover|preventDefault={() => {
                                         if (draggedTag) dragOverScope = group.scope;
                                     }}
-                                    on:dragleave={(e) => {
-                                        const rel = e.relatedTarget as Node | null;
-                                        if (!rel || !e.currentTarget.contains(rel)) {
-                                            if (dragOverScope === group.scope) dragOverScope = null;
-                                        }
-                                    }}
+                                    on:dragleave={(e) => handleGroupDragLeave(e, group.scope)}
                                     on:drop|preventDefault={() => handleDropOnGroup(group.scope)}
                                 >
                                     <div class="scope-group-header">
@@ -437,11 +488,11 @@
                                     </div>
 
                                     {#if group.items.length === 0}
-                                        <div class="scope-empty-drop">
-                                            {draggedTag ? "松手移入此分组" : "暂无标签（可拖拽至此）"}
+                                        <div class="scope-empty-drop" class:is-active={draggedTag && dragOverScope === group.scope}>
+                                            {draggedTag ? "松手移入" : "空（可拖入）"}
                                         </div>
                                     {:else}
-                                        <div class="card-list">
+                                        <div class="scope-card-grid">
                                             {#each group.items as tag (tag.typeName)}
                                                 {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
                                                 {@const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || []}
@@ -450,34 +501,74 @@
                                                     class:behavior-card={tag.hasBehavior}
                                                     class:disabled-card={!tag.enabled}
                                                     class:dragging-card={draggedTag === tag.typeName}
-                                                    class:drag-over-card={dragOverTag === tag.typeName && draggedTag !== tag.typeName}
+                                                    class:drag-over-top={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "vertical" && dragOverPos === "before"}
+                                                    class:drag-over-bottom={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "vertical" && dragOverPos === "after"}
+                                                    class:drag-over-left={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "horizontal" && dragOverPos === "before"}
+                                                    class:drag-over-right={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "horizontal" && dragOverPos === "after"}
                                                     draggable="true"
                                                     on:dragstart={(e) => handleTagDragStart(e, tag.typeName)}
                                                     on:dragend={handleTagDragEnd}
-                                                    on:dragover|preventDefault={() => {
-                                                        if (draggedTag && draggedTag !== tag.typeName) {
-                                                            dragOverTag = tag.typeName;
-                                                            dragOverScope = group.scope;
-                                                        }
-                                                    }}
+                                                    on:dragover|preventDefault={(e) => handleCardDragOver(e, tag.typeName, group.scope)}
                                                     on:dragleave={() => {
                                                         if (dragOverTag === tag.typeName) dragOverTag = null;
                                                     }}
                                                     on:drop|preventDefault|stopPropagation={() => handleDropOnTag(tag.typeName, group.scope)}
-                                                    on:mouseenter={(e) => showCardTooltip(e, `#${tag.typeName}`, tagRuleSummary(tag), `已打标 ${count} 个块 · 可拖拽调序/跨栏改分类`)}
-                                                    on:mouseleave={hideCardTooltip}
                                                 >
                                                     <div class="card-top">
                                                         <span class="supertag-pill">#{tag.typeName}</span>
                                                         <span class="count-pill">{count}</span>
                                                     </div>
                                                     <div class="card-actions">
-                                                        <button
-                                                            class="card-btn primary"
-                                                            on:click|stopPropagation={() => handleCopySupertagLink(tag.typeName)}
+                                                        <div
+                                                            class="copy-btn-wrap"
+                                                            on:mouseenter={() => {
+                                                                if (subs.length > 0) showCopySubtagMenu(tag.typeName);
+                                                            }}
+                                                            on:mouseleave={() => {
+                                                                if (subs.length > 0) scheduleCloseCopySubtagMenu(tag.typeName);
+                                                            }}
                                                         >
-                                                            📋 复制
-                                                        </button>
+                                                            <button
+                                                                class="card-btn primary"
+                                                                style="width: 100%;"
+                                                                on:click|stopPropagation={() => {
+                                                                    openCopyMenuTag = null;
+                                                                    void handleCopySupertagLink(tag.typeName);
+                                                                }}
+                                                            >
+                                                                📋 复制{subs.length > 0 ? " ▾" : ""}
+                                                            </button>
+                                                            {#if subs.length > 0 && openCopyMenuTag === tag.typeName}
+                                                                <div
+                                                                    class="copy-subtag-popover"
+                                                                    on:mouseenter={() => showCopySubtagMenu(tag.typeName)}
+                                                                    on:mouseleave={() => scheduleCloseCopySubtagMenu(tag.typeName)}
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        class="copy-subtag-item"
+                                                                        on:click|stopPropagation={() => {
+                                                                            openCopyMenuTag = null;
+                                                                            void handleCopySupertagLink(tag.typeName);
+                                                                        }}
+                                                                    >
+                                                                        <span>📋 #{tag.typeName}</span>
+                                                                    </button>
+                                                                    {#each subs as sub}
+                                                                        <button
+                                                                            type="button"
+                                                                            class="copy-subtag-item"
+                                                                            on:click|stopPropagation={() => {
+                                                                                openCopyMenuTag = null;
+                                                                                void handleCopySupertagLink(sub);
+                                                                            }}
+                                                                        >
+                                                                            <span>📋 #{sub}</span>
+                                                                        </button>
+                                                                    {/each}
+                                                                </div>
+                                                            {/if}
+                                                        </div>
                                                         <button
                                                             class="card-btn"
                                                             on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
@@ -485,21 +576,6 @@
                                                             🗄️ 数据
                                                         </button>
                                                     </div>
-                                                    {#if subs.length > 0}
-                                                        <div class="subtag-chips">
-                                                            {#each subs as sub}
-                                                                {@const suffix = sub.slice(tag.typeName.length)}
-                                                                <button
-                                                                    type="button"
-                                                                    class="subtag-chip"
-                                                                    title={`点击复制 #${sub}`}
-                                                                    on:click|stopPropagation={() => handleCopySupertagLink(sub)}
-                                                                >
-                                                                    📋 {suffix}
-                                                                </button>
-                                                            {/each}
-                                                        </div>
-                                                    {/if}
                                                 </div>
                                             {/each}
                                         </div>
@@ -907,85 +983,85 @@
         word-break: break-all;
     }
 
-    .subtag-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-top: 2px;
-        padding-top: 4px;
-        border-top: 1px dashed var(--indexos-border-subtle, rgba(0, 0, 0, 0.08));
-    }
-
-    .subtag-chip {
-        font-size: 10px;
-        font-family: ui-monospace, monospace;
-        padding: 1px 6px;
-        border-radius: 3px;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-text-accent);
-        cursor: pointer;
-        line-height: 1.4;
-        transition: all 0.12s ease;
-    }
-
-    .subtag-chip:hover {
-        background: var(--indexos-accent-badge-bg);
-        border-color: var(--indexos-accent-primary);
-    }
-
     .scope-sections {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: stretch;
     }
 
     .scope-group {
         display: flex;
         flex-direction: column;
         gap: 6px;
-        border-radius: 6px;
-        transition: background 0.12s ease;
+        min-width: 0;
+        border-radius: 5px;
+        padding: 2px;
+        transition: background 0.12s ease, box-shadow 0.12s ease;
     }
 
     .scope-group.has-divider {
-        margin-top: 10px;
-        padding-top: 10px;
-        border-top: 1px dashed var(--indexos-border-light, rgba(161, 196, 230, 0.55));
+        margin-left: 5px;
+        padding-left: 6px;
+        border-left: 1px dashed var(--indexos-border-light, rgba(161, 196, 230, 0.65));
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
     }
 
     .scope-group.drag-over-group {
-        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.12));
+        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.14));
+        box-shadow: inset 0 0 0 1px var(--indexos-index-blue, #A1C4E6);
+    }
+
+    .scope-card-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 6px;
+        min-width: 0;
     }
 
     .scope-group-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 0 2px;
+        padding: 0 2px 3px;
+        border-bottom: 1px solid var(--indexos-border-divider, rgba(161, 196, 230, 0.25));
     }
 
     .scope-group-title {
-        font-size: 11px;
-        font-weight: 600;
+        font-size: 10.5px;
+        font-weight: 700;
         color: var(--indexos-text-muted);
-        letter-spacing: 0.02em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .scope-group-count {
         font-family: ui-monospace, monospace;
-        font-size: 10px;
+        font-size: 9.5px;
         color: var(--indexos-text-muted);
         opacity: 0.8;
     }
 
     .scope-empty-drop {
-        font-size: 11px;
+        font-size: 10px;
         color: var(--indexos-text-muted);
         text-align: center;
-        padding: 8px 6px;
+        padding: 14px 4px;
         border: 1px dashed var(--indexos-border-subtle);
         border-radius: 5px;
         opacity: 0.75;
+    }
+
+    .scope-empty-drop.is-active {
+        border-color: var(--indexos-accent-primary);
+        color: var(--indexos-accent-primary);
+        background: var(--indexos-accent-badge-bg);
+        opacity: 1;
+    }
+
+    .workbench-card {
+        position: relative;
     }
 
     .workbench-card[draggable="true"] {
@@ -993,12 +1069,100 @@
     }
 
     .workbench-card.dragging-card {
-        opacity: 0.45;
+        opacity: 0.38;
         cursor: grabbing;
     }
 
-    .workbench-card.drag-over-card {
-        border-color: var(--indexos-accent-primary) !important;
-        box-shadow: 0 0 0 1px var(--indexos-accent-primary);
+    /* 仿思源块拖拽插入指示线（支持单列上下 / 多列左右） */
+    .workbench-card.drag-over-top::before,
+    .workbench-card.drag-over-bottom::after {
+        content: "";
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        height: 2px;
+        border-radius: 999px;
+        background: var(--indexos-accent-primary, #28517F);
+        box-shadow: 0 0 0 1px rgba(40, 81, 127, 0.12);
+        z-index: 15;
+        pointer-events: none;
+    }
+
+    .workbench-card.drag-over-top::before {
+        top: -4px;
+    }
+
+    .workbench-card.drag-over-bottom::after {
+        bottom: -4px;
+    }
+
+    .workbench-card.drag-over-left::before,
+    .workbench-card.drag-over-right::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        width: 2px;
+        border-radius: 999px;
+        background: var(--indexos-accent-primary, #28517F);
+        box-shadow: 0 0 0 1px rgba(40, 81, 127, 0.12);
+        z-index: 15;
+        pointer-events: none;
+    }
+
+    .workbench-card.drag-over-left::before {
+        left: -4px;
+    }
+
+    .workbench-card.drag-over-right::after {
+        right: -4px;
+    }
+
+    .copy-btn-wrap {
+        position: relative;
+        min-width: 0;
+        display: flex;
+    }
+
+    .copy-subtag-popover {
+        position: absolute;
+        top: calc(100% + 5px);
+        left: 0;
+        min-width: 118px;
+        max-width: 180px;
+        padding: 4px;
+        border-radius: 7px;
+        background: var(--indexos-bg-container, #fff);
+        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.55));
+        box-shadow: 0 8px 24px rgba(15, 36, 59, 0.14), 0 1px 3px rgba(15, 36, 59, 0.06);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        z-index: 40;
+    }
+
+    .copy-subtag-item {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        padding: 5px 7px;
+        border: none;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--indexos-text-main);
+        font-family: ui-monospace, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .copy-subtag-item:hover {
+        background: var(--indexos-accent-badge-bg);
+        color: var(--indexos-accent-badge-text);
     }
 </style>
