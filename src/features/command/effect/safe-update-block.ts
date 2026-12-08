@@ -39,6 +39,7 @@ export async function triggerSafeUpdateBlock(
 
     const { content: rawContent, dataType } = resolveContentPayload(params);
     const data = rawContent ? await resolveTemplate(rawContent, ctx) : "";
+    const mode = String(params?.mode || "replace").trim().toLowerCase();
 
     if (!data) {
         return dispatchFailure("[SafeUpdateBlock] 缺失更新内容 (content/data)");
@@ -49,6 +50,19 @@ export async function triggerSafeUpdateBlock(
         const isDoc = await isDocEntity(id, ctx.blockEl);
 
         if (isDoc) {
+            let finalTitle = data;
+            if (mode === "append" || mode === "prepend") {
+                const titleRes = await post("/api/query/sql", {
+                    stmt: `SELECT content FROM blocks WHERE id = '${id}' LIMIT 1`
+                });
+                const rows = Array.isArray(titleRes) ? titleRes : (titleRes?.data || []);
+                const currentTitle = String(rows[0]?.content || "").trim();
+                const sep = currentTitle && !/\s$/.test(currentTitle) && !/^\s/.test(data) ? " " : "";
+                finalTitle = mode === "append"
+                    ? `${currentTitle}${sep}${data}`.trim()
+                    : `${data}${sep}${currentTitle}`.trim();
+            }
+
             let renamed = false;
             // 策略 A: 优先使用当前活动 Protyle 的 notebook 与 path
             const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
@@ -57,7 +71,7 @@ export async function triggerSafeUpdateBlock(
                     await post("/api/filetree/renameDoc", {
                         notebook: activeProtyle.notebookId,
                         path: activeProtyle.path,
-                        title: data
+                        title: finalTitle
                     });
                     renamed = true;
                 } catch (_) {}
@@ -72,7 +86,7 @@ export async function triggerSafeUpdateBlock(
                         await post("/api/filetree/renameDoc", {
                             notebook: meta.box,
                             path: meta.path,
-                            title: data
+                            title: finalTitle
                         });
                         renamed = true;
                     }
@@ -84,7 +98,7 @@ export async function triggerSafeUpdateBlock(
                 try {
                     await post("/api/block/getBlockInfo", { id });
                 } catch (_) {}
-                await post("/api/filetree/renameDocByID", { id, title: data });
+                await post("/api/filetree/renameDocByID", { id, title: finalTitle });
             }
 
             // 实时同步当前打开编辑器的标题 DOM 与左侧页签标题
@@ -92,18 +106,18 @@ export async function triggerSafeUpdateBlock(
             if (titleEl) {
                 const titleInput = titleEl.querySelector(".protyle-title__input") as HTMLElement | null;
                 if (titleInput) {
-                    titleInput.textContent = data;
+                    titleInput.textContent = finalTitle;
                 }
             }
             if (activeProtyle?.model?.parent?.updateTitle) {
                 try {
-                    activeProtyle.model.parent.updateTitle(data);
+                    activeProtyle.model.parent.updateTitle(finalTitle);
                 } catch (_) {}
             }
 
-            return dispatchSuccess(`Renamed document ${id} title to "${data}"`, {
-                data: { id, title: data },
-                value: data,
+            return dispatchSuccess(`Renamed document ${id} title to "${finalTitle}"`, {
+                data: { id, title: finalTitle },
+                value: finalTitle,
                 id
             });
         }
@@ -131,8 +145,29 @@ export async function triggerSafeUpdateBlock(
             }
         }
 
+        let finalData = data;
+        if ((mode === "append" || mode === "prepend") && dataType === "markdown") {
+            let existingMd = "";
+            try {
+                const kdRes = await post("/api/block/getBlockKramdown", { id });
+                const rawKd = String(kdRes?.kramdown || kdRes?.data?.kramdown || "");
+                existingMd = rawKd.replace(/\n\{:[^}]*\}\s*$/, "").trimEnd();
+            } catch (_) {}
+
+            if (mode === "append") {
+                const sep = existingMd && !/\s$/.test(existingMd) && !/^\s/.test(data) ? " " : "";
+                finalData = `${existingMd}${sep}${data}`;
+            } else {
+                const prefixMatch = existingMd.match(/^(#{1,6}\s+|>\s+|[-*+]\s+(?:\[[ xX]\]\s+)?)/);
+                const prefix = prefixMatch ? prefixMatch[1] : "";
+                const body = prefix ? existingMd.slice(prefix.length) : existingMd;
+                const sep = body && !/^\s/.test(body) && !/\s$/.test(data) ? " " : "";
+                finalData = `${prefix}${data}${sep}${body}`;
+            }
+        }
+
         // 2. 调用思源原生接口更新块内容
-        const updateRes = await post("/api/block/updateBlock", { id, data, dataType });
+        const updateRes = await post("/api/block/updateBlock", { id, data: finalData, dataType });
 
         // 3. 还原保留的自定义属性与数据库关联属性
         if (Object.keys(preserveAttrs).length > 0) {

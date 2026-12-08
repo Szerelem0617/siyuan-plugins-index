@@ -1,7 +1,7 @@
 {
     "id": "index.insertContentBelow",
     "name": "在下方新建内容",
-    "description": "在指定的目标块/页面下方新建内容 (普通块在正下方插入，页面在末尾追加或新建子页面)，支持段落/标题/代码块/列表/表格等原生短码与模板占位符。",
+    "description": "在指定的目标块/页面中插入内容块 (普通块在正下方插入，页面在顶部或尾部追加)，支持段落/标题/代码块/列表/表格等原生短码与 .md 模板。",
     "dispatch": {
         "method": "custom"
     },
@@ -18,7 +18,7 @@
             "type": "string",
             "paramMode": "template",
             "default": "",
-            "description": "新块 Markdown 内容、子页面标题，或 .md 模板文件名（如 template-example.md，自动调用思源模板引擎渲染）"
+            "description": "新块 Markdown 内容，或 .md 模板文件名（如 template-example.md，自动调用思源模板引擎渲染）"
         },
         {
             "key": "insertType",
@@ -41,12 +41,11 @@
             "type": "enum",
             "values": [
                 "bottom",
-                "top",
-                "child_doc"
+                "top"
             ],
             "paramMode": "template",
             "default": "bottom",
-            "description": "页面专有插入策略 (bottom:页面尾部, top:页面顶部, child_doc:创建子页面)"
+            "description": "页面专有插入策略 (bottom:页面尾部, top:页面顶部)"
         }
     ],
     "outputs": [
@@ -66,7 +65,7 @@
     "constraints": {
         "environment": "universal",
         "targetScope": "any",
-        "comment": "双端多态通用：支持在任意块正下方新建或在页面下建子页面"
+        "comment": "双端多态通用：支持在任意块正下方或页面首尾插入内容块"
     },
     "meta": {
         "contextNeed": "block",

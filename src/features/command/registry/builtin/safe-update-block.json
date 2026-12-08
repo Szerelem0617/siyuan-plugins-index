@@ -26,6 +26,14 @@
             "paramMode": "template",
             "default": "markdown",
             "description": "内容格式 (markdown / dom)。仅在更新普通块时生效。"
+        },
+        {
+            "key": "mode",
+            "type": "enum",
+            "values": ["replace", "append", "prepend"],
+            "paramMode": "template",
+            "default": "replace",
+            "description": "更新模式：replace(整块替换，默认)、append(追加到末尾)、prepend(插入到开头)。"
         }
     ],
     "constraints": {

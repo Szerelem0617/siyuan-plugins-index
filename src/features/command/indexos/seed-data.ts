@@ -100,9 +100,9 @@ async ({ dispatch, state, eventName, context }) => {
             window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
         );
         if (isPage) {
-            await dispatch("index.insertContentBelow", {
-                pageInsertMode: "child_doc",
-                data: "📊 项目复盘与资料"
+            await dispatch("index.createPage", {
+                parent: "{{doc.id}}",
+                title: "📊 项目复盘与资料"
             });
         }
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });

@@ -12,6 +12,7 @@
 
 import { dispatchCommand, type CommandContext, type DispatchResult } from "../command-dispatcher";
 import { TransactionBatcher } from "../dispatcher/tx-batcher";
+import { getBlockId } from "../utils/context-extractor";
 import { COMMAND_BINDINGS } from "../registration";
 
 /** 按 commandRef 在 COMMAND_BINDINGS 中反查 inputMapping（Command-DB 配置） */
@@ -79,6 +80,10 @@ export async function runRuleScript(
     const txBatcher = context.txBatcher || ownedBatcher!;
     try {
         const vars: Record<string, any> = { ...(context.vars || {}) };
+        const initialBlockId = context.blockId || getBlockId(context);
+        if (initialBlockId && !vars.block_id) {
+            vars.block_id = initialBlockId;
+        }
 
         const dispatch = async (commandId: string, params?: any): Promise<DispatchResult> => {
             if (params && params.delayMs) {

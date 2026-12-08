@@ -1,0 +1,54 @@
+{
+    "id": "index.createPage",
+    "name": "新建页面",
+    "description": "在指定父页面下或笔记本根目录创建新页面，并返回新建页面的文档 ID 供后续命令编排。",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "parent",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{doc.id}}",
+            "description": "父页面或笔记本 ID（支持 {{doc.id}}、{{doc.parent.id}}、{{notebook.id}} 或指定页面 ID；传入普通块时自动取其所属页面）。"
+        },
+        {
+            "key": "title",
+            "type": "string",
+            "paramMode": "template",
+            "default": "",
+            "description": "新页面标题（支持 {{prompt:输入页面名}} 等模板变量；留空自动使用日期命名）。"
+        }
+    ],
+    "outputs": [
+        {
+            "key": "createdblock",
+            "type": "blockid",
+            "default": "var.createdblock",
+            "description": "成功新建页面的文档 ID"
+        },
+        {
+            "key": "id",
+            "type": "blockid",
+            "default": "var.id",
+            "description": "成功新建页面的文档 ID"
+        }
+    ],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "双端多态通用：专注文档树建页，与插块命令正交"
+    },
+    "meta": {
+        "contextNeed": "none",
+        "category": "edit",
+        "source": "builtin",
+        "tier": "core"
+    },
+    "seed": {
+        "rowID": "20261208141800-crtpag1",
+        "label": "📄 新建页面",
+        "paramMapping": "{\"parent\":\"{{doc.id}}\"}"
+    }
+}

@@ -11,6 +11,7 @@ import { renderTemplate, formatDate, formatTime } from "../utils/template-engine
 import { promptUserModal } from "../utils/prompt-modal";
 import { navigateTopology, fetchNodeMeta } from "../utils/topology-navigator";
 import { COMMAND_BINDINGS } from "../registration";
+import { post } from "../../../shared/api-client/request";
 import type { CommandContext, ParamSources } from "./types";
 
 export function parseParam(raw: string | Record<string, unknown> | null | undefined): Record<string, unknown> {
@@ -555,5 +556,42 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
         }
     }
 
-    return renderTemplate(normalizedText, variables);
+    const rendered = renderTemplate(normalizedText, variables);
+    if (!rendered.includes("{{ref:") && !rendered.includes("{{title:")) {
+        return rendered;
+    }
+
+    const matches = Array.from(rendered.matchAll(/\{\{(ref|title):([^{}]+)\}\}/g));
+    if (matches.length === 0) return rendered;
+
+    let output = rendered;
+    for (const m of matches) {
+        const full = m[0];
+        const kind = m[1];
+        const targetId = m[2].trim();
+        if (!targetId) continue;
+
+        let targetTitle = "";
+        try {
+            const res = await post("/api/query/sql", {
+                stmt: `SELECT content FROM blocks WHERE id = '${targetId}' LIMIT 1`
+            });
+            const rows = Array.isArray(res) ? res : (res?.data || []);
+            targetTitle = String(rows[0]?.content || "").replace(/\r?\n/g, " ").trim();
+        } catch (_) {}
+
+        if (!targetTitle) {
+            try {
+                const infoRes = await post("/api/block/getBlockInfo", { id: targetId });
+                targetTitle = String(infoRes?.rootTitle || infoRes?.data?.rootTitle || "").trim();
+            } catch (_) {}
+        }
+
+        const safeTitle = (targetTitle || "引用").replace(/'/g, "&#39;");
+        const replacement = kind === "title"
+            ? (targetTitle || "")
+            : `((${targetId} '${safeTitle}'))`;
+        output = output.split(full).join(replacement);
+    }
+    return output;
 }
