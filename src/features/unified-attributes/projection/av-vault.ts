@@ -45,6 +45,7 @@ async function postRaw(url: string, data: any) {
 function refreshFileTreeDock() {
     if (typeof window === "undefined") return;
     const siyuan = (window as any).siyuan;
+    if (!Array.isArray(rawNotebooks) || rawNotebooks.length === 0) return;
     siyuan?.layout?.leftDock?.data?.file?.init?.(false);
     siyuan?.mobile?.docks?.file?.init?.(false);
 }
@@ -159,26 +160,21 @@ export function isHostedAvContext(blockId?: string, docId?: string): boolean {
 }
 
 /**
- * 更新左侧文档树隐藏样式：隐藏插件专属托管笔记本（notebook:${boxId}）及系统托管根文档
+ * 更新左侧文档树隐藏样式：仅针对插件专属托管笔记本（name === IndexOS_AV_Vault 的 boxId）
  */
-function applyVaultHideStyle(rootDocId?: string, boxId?: string) {
-    if (typeof document === "undefined" || (!rootDocId && !boxId)) return;
+function applyVaultHideStyle(boxId?: string) {
+    if (typeof document === "undefined" || !boxId) return;
     let styleEl = document.getElementById(VAULT_STYLE_ID) as HTMLStyleElement | null;
     if (!styleEl) {
         styleEl = document.createElement("style");
         styleEl.id = VAULT_STYLE_ID;
         document.head.appendChild(styleEl);
     }
-    const selectors: string[] = [];
-    if (boxId) {
-        selectors.push(`.file-tree__row[data-tree-key^="notebook:${boxId}"]`);
-        selectors.push(`ul[data-url="${boxId}"]`);
-        selectors.push(`.b3-list-item[data-url="${boxId}"]`);
-    }
-    if (rootDocId) {
-        selectors.push(`.b3-list-item[data-node-id="${rootDocId}"]`);
-        selectors.push(`.b3-list-item[data-node-id="${rootDocId}"] + ul`);
-    }
+    const selectors = [
+        `.file-tree__row[data-tree-key^="notebook:${boxId}"]`,
+        `ul[data-url="${boxId}"]`,
+        `.b3-list-item[data-url="${boxId}"]`
+    ];
     styleEl.textContent = `${selectors.join(", ")} { display: none !important; }`;
 }
 
@@ -207,7 +203,7 @@ async function ensureVaultNotebook(): Promise<string | null> {
     const existing = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
     if (existing?.id) {
         cachedVaultBoxId = existing.id;
-        applyVaultHideStyle(undefined, existing.id);
+        applyVaultHideStyle(existing.id);
         if (existing.closed) {
             await post("/api/notebook/openNotebook", { notebook: existing.id });
             await new Promise(r => setTimeout(r, 200));
@@ -219,7 +215,7 @@ async function ensureVaultNotebook(): Promise<string | null> {
     const createdBox = createRes?.notebook?.id || createRes?.data?.notebook?.id || createRes?.id || "";
     if (createdBox) {
         cachedVaultBoxId = createdBox;
-        applyVaultHideStyle(undefined, createdBox);
+        applyVaultHideStyle(createdBox);
         await new Promise(r => setTimeout(r, 250));
     }
     return createdBox || null;
@@ -248,15 +244,21 @@ async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8
 export async function initAvVaultTreeHider(): Promise<void> {
     installVaultFetchHook();
     installNotebooksGuard();
-    refreshFileTreeDock();
+    if (cachedVaultBoxId) {
+        refreshFileTreeDock();
+    }
 
     try {
         const lsRes = await postRaw("/api/notebook/lsNotebooks", {});
         const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
+        if (notebooks.length > 0 && rawNotebooks.length === 0) {
+            rawNotebooks = notebooks;
+        }
         const vaultBox = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME)?.id || "";
         if (!vaultBox) return;
 
         cachedVaultBoxId = vaultBox;
+        applyVaultHideStyle(vaultBox);
         refreshFileTreeDock();
 
         const res = await post("/api/query/sql", {
@@ -272,8 +274,6 @@ export async function initAvVaultTreeHider(): Promise<void> {
                 hpath: rootRow.hpath
             };
         }
-
-        applyVaultHideStyle(rootRow?.id, vaultBox);
 
         if (rootRow?.id) {
             const subRes = await post("/api/query/sql", {
@@ -311,7 +311,7 @@ async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath
     if (!vaultBox) return null;
 
     if (cachedVaultRoot && cachedVaultRoot.box === vaultBox) {
-        applyVaultHideStyle(cachedVaultRoot.docId, vaultBox);
+        applyVaultHideStyle(vaultBox);
         return cachedVaultRoot;
     }
 
@@ -325,7 +325,7 @@ async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath
             box: vaultBox,
             hpath: rows[0].hpath
         };
-        applyVaultHideStyle(cachedVaultRoot.docId, vaultBox);
+        applyVaultHideStyle(vaultBox);
         return cachedVaultRoot;
     }
 
@@ -340,7 +340,7 @@ async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath
     await setBlockAttrsWithRetry(docId, { [VAULT_ROOT_ATTR]: "root" });
 
     cachedVaultRoot = { docId, box: vaultBox, hpath };
-    applyVaultHideStyle(docId, vaultBox);
+    applyVaultHideStyle(vaultBox);
     return cachedVaultRoot;
 }
 
