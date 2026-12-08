@@ -57,6 +57,7 @@ export class FloatingPalette {
     private renderSeq = 0;
     private isComposing = false;
     private lastCompositionEndTime = 0;
+    private dismissedTrigger: { node: Text; pos: number } | null = null;
 
     constructor(options: FloatingPaletteOptions) {
         this.opts = options;
@@ -108,7 +109,7 @@ export class FloatingPalette {
             el.className = "protyle-hint indexos-weak-floating-panel fn__none";
             el.id = this.opts.id;
             el.setAttribute("data-close", "false");
-            el.style.cssText = "position:fixed;z-index:9999;width:480px;max-width:90vw;max-height:min(420px,50vh);overflow-y:auto;background:var(--indexos-bg-base);border:1px solid var(--indexos-border-light);border-radius:6px;box-shadow:0 16px 48px rgba(0,0,0,0.18), 0 0 12px var(--indexos-accent-glow);padding:0;";
+            el.style.cssText = "position:fixed;z-index:9999;width:720px;max-width:92vw;max-height:min(420px,50vh);overflow-y:auto;background:var(--indexos-bg-base);border:1px solid var(--indexos-border-light);border-radius:6px;box-shadow:0 16px 48px rgba(0,0,0,0.18), 0 0 12px var(--indexos-accent-glow);padding:0;";
             document.body.appendChild(el);
 
             el.addEventListener("mousedown", (e) => {
@@ -182,15 +183,21 @@ export class FloatingPalette {
         const hit = this.findTriggerInText(textBefore);
 
         if (hit) {
-            const query = textBefore.substring(hit.pos + hit.len);
-            if (query.includes("\n") || (this.opts.stopOnSpace && /\s/.test(query)) || query.length > 32) {
+            if (this.dismissedTrigger && this.dismissedTrigger.node === textNode && this.dismissedTrigger.pos === hit.pos) {
                 if (this.isOpen) this.close();
                 return;
             }
+            const query = textBefore.substring(hit.pos + hit.len);
+            if (query.includes("\n") || (this.opts.stopOnSpace !== false && /\s/.test(query)) || query.length > 32) {
+                if (this.isOpen) this.close();
+                return;
+            }
+            this.dismissedTrigger = null;
             this.triggerTextNode = textNode;
             void this.open(query, range);
-        } else if (this.isOpen) {
-            this.close();
+        } else {
+            this.dismissedTrigger = null;
+            if (this.isOpen) this.close();
         }
     };
 
@@ -202,35 +209,38 @@ export class FloatingPalette {
             return;
         }
 
-        const cols = this.opts.gridCols ?? 2;
         if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
-            this.close();
+            this.dismissCurrentTrigger();
+            return;
+        }
+        if (e.key === " " && this.opts.stopOnSpace !== false) {
+            this.dismissCurrentTrigger();
             return;
         }
         if (e.key === "ArrowDown") {
             e.preventDefault();
             e.stopPropagation();
-            this.navigate(cols);
+            this.navigateVertical(1);
             return;
         }
         if (e.key === "ArrowUp") {
             e.preventDefault();
             e.stopPropagation();
-            this.navigate(-cols);
+            this.navigateVertical(-1);
             return;
         }
         if (e.key === "ArrowRight") {
             e.preventDefault();
             e.stopPropagation();
-            this.navigate(1);
+            this.navigateHorizontal(1);
             return;
         }
         if (e.key === "ArrowLeft") {
             e.preventDefault();
             e.stopPropagation();
-            this.navigate(-1);
+            this.navigateHorizontal(-1);
             return;
         }
         if (e.key === "Enter") {
@@ -311,20 +321,77 @@ export class FloatingPalette {
         this.reposition(range);
     }
 
-    private navigate(delta: number): void {
+    private dismissCurrentTrigger(): void {
+        if (this.triggerTextNode) {
+            const sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                const range = sel.getRangeAt(0);
+                if (range.startContainer === this.triggerTextNode) {
+                    const textBefore = (this.triggerTextNode.textContent || "").substring(0, range.startOffset);
+                    const hit = this.findTriggerInText(textBefore);
+                    if (hit) {
+                        this.dismissedTrigger = { node: this.triggerTextNode, pos: hit.pos };
+                    }
+                }
+            }
+        }
+        this.close();
+    }
+
+    private setFocusedItem(items: HTMLElement[], currentIdx: number, nextIdx: number): void {
+        items[currentIdx]?.classList.remove("b3-list-item--focus");
+        items[nextIdx].classList.add("b3-list-item--focus");
+        items[nextIdx].scrollIntoView({ block: "nearest" });
+    }
+
+    private navigateHorizontal(delta: number): void {
         if (!this.paletteEl) return;
         const items = Array.from(this.paletteEl.querySelectorAll("button[data-palette-id]")) as HTMLElement[];
         if (items.length === 0) return;
-        const currentIdx = items.findIndex(el => el.classList.contains("b3-list-item--focus"));
-        const startIdx = currentIdx >= 0 ? currentIdx : 0;
-
-        items[startIdx]?.classList.remove("b3-list-item--focus");
-        let nextIdx = startIdx + delta;
+        const currentIdx = Math.max(0, items.findIndex(el => el.classList.contains("b3-list-item--focus")));
+        let nextIdx = currentIdx + delta;
         if (nextIdx < 0) nextIdx = items.length - 1;
         if (nextIdx >= items.length) nextIdx = 0;
+        this.setFocusedItem(items, currentIdx, nextIdx);
+    }
 
-        items[nextIdx].classList.add("b3-list-item--focus");
-        items[nextIdx].scrollIntoView({ block: "nearest" });
+    private navigateVertical(dir: 1 | -1): void {
+        if (!this.paletteEl) return;
+        const items = Array.from(this.paletteEl.querySelectorAll("button[data-palette-id]")) as HTMLElement[];
+        if (items.length === 0) return;
+        const currentIdx = Math.max(0, items.findIndex(el => el.classList.contains("b3-list-item--focus")));
+        const currentEl = items[currentIdx];
+        const currentRect = currentEl.getBoundingClientRect();
+        const currentCenterX = currentRect.left + currentRect.width / 2;
+
+        // 按实际渲染的视觉行（top 坐标误差 8px 内）分组，避免跨分组缺口行时索引乱跳
+        const rows: { top: number; els: HTMLElement[] }[] = [];
+        for (const el of items) {
+            const top = el.getBoundingClientRect().top;
+            const row = rows.find(r => Math.abs(r.top - top) < 8);
+            if (row) row.els.push(el);
+            else rows.push({ top, els: [el] });
+        }
+
+        const currentRowIdx = rows.findIndex(r => r.els.includes(currentEl));
+        if (currentRowIdx === -1 || rows.length <= 1) return;
+
+        const targetRowIdx = (currentRowIdx + dir + rows.length) % rows.length;
+        const targetRow = rows[targetRowIdx].els;
+        let bestEl = targetRow[0];
+        let bestDist = Infinity;
+        for (const el of targetRow) {
+            const r = el.getBoundingClientRect();
+            const dist = Math.abs((r.left + r.width / 2) - currentCenterX);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestEl = el;
+            }
+        }
+        const nextIdx = items.indexOf(bestEl);
+        if (nextIdx !== -1) {
+            this.setFocusedItem(items, currentIdx, nextIdx);
+        }
     }
 
     private reposition(range: Range): void {

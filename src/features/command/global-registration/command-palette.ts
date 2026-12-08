@@ -28,7 +28,7 @@ const commandPalette = new FloatingPalette({
     triggers: [";;", "；；"],
     headerTitle: "COMMAND PALETTE",
     emptyText: "没有匹配的快捷命令",
-    gridCols: 2,
+    gridCols: 4,
     onRender: (query, { triggerTextNode }) => {
         const { blockCmds, pageCmds } = resolveContextualSupertagCommands(triggerTextNode);
         const generalCmds: PaletteCommand[] = registeredCommands.map((c, idx) => ({

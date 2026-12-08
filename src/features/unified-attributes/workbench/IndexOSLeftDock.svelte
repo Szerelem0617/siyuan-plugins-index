@@ -14,7 +14,6 @@
     let commandsExpanded = true;
     let supertagsExpanded = true;
     let searchQuery = "";
-    let cmdFilter: "all" | "composite" | "builtin" = "all";
 
     let commands: CommandDef[] = [];
     let supertags: UnifiedSupertagDefinition[] = [];
@@ -175,15 +174,9 @@
         }
     }
 
-    function isComposite(cmd: CommandDef): boolean {
-        return cmd.id.startsWith("composite.") || cmd.meta?.source === "composite";
-    }
-
     $: normalizedQuery = searchQuery.trim().toLowerCase();
 
     $: filteredCommands = commands.filter(cmd => {
-        if (cmdFilter === "composite" && !isComposite(cmd)) return false;
-        if (cmdFilter === "builtin" && isComposite(cmd)) return false;
         if (!normalizedQuery) return true;
         return (
             cmd.name.toLowerCase().includes(normalizedQuery) ||
@@ -408,12 +401,6 @@
 
             {#if commandsExpanded}
                 <div class="section-content">
-                    <div class="filter-pills">
-                        <button class="filter-pill" class:active={cmdFilter === "all"} on:click={() => cmdFilter = "all"}>全部</button>
-                        <button class="filter-pill" class:active={cmdFilter === "composite"} on:click={() => cmdFilter = "composite"}>复合</button>
-                        <button class="filter-pill" class:active={cmdFilter === "builtin"} on:click={() => cmdFilter = "builtin"}>内置</button>
-                    </div>
-
                     {#if filteredCommands.length === 0}
                         <div class="empty-state">
                             <span>🔍 没有匹配的命令</span>
@@ -423,15 +410,11 @@
                             {#each filteredCommands as cmd (cmd.id)}
                                 <div
                                     class="workbench-card"
-                                    class:composite-card={isComposite(cmd)}
                                     on:mouseenter={(e) => showCardTooltip(e, cmd.name, cmd.description || "暂无描述", cmd.id)}
                                     on:mouseleave={hideCardTooltip}
                                 >
                                     <div class="card-top">
                                         <span class="card-name">{cmd.name}</span>
-                                        {#if isComposite(cmd)}
-                                            <span class="type-tag gold-tag">复合</span>
-                                        {/if}
                                     </div>
                                     <div class="card-actions single-action">
                                         <button

@@ -21,7 +21,7 @@ const supertagPalette = new FloatingPalette({
     triggers: ["@", "＠"],
     headerTitle: "SUPERTAG PALETTE",
     emptyText: "无匹配的超级标签 (@)",
-    gridCols: 2,
+    gridCols: 4,
     stopOnSpace: true,
     onRender: async (query, { protyle }) => {
         const [baseSupertags, defaultsMap] = await Promise.all([
