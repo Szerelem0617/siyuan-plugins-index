@@ -8,9 +8,149 @@ const VAULT_AV_ATTR = "custom-index-av-vault-av";
 const VAULT_STYLE_ID = "indexos-av-vault-hide-style";
 
 let cachedVaultRoot: { docId: string; box: string; hpath: string } | null = null;
+let cachedVaultBoxId = "";
 const inFlightSubdocs = new Map<string, Promise<{ docId: string; blockId: string } | null>>();
 const hostedDocIds = new Set<string>();
 const hostedBlockIds = new Set<string>();
+
+let rawFetch: typeof window.fetch | null = null;
+let vaultFetchWrapper: typeof window.fetch | null = null;
+let notebooksGuardInstalled = false;
+let savedNotebooksDescriptor: PropertyDescriptor | undefined;
+let rawNotebooks: any[] = [];
+
+function isVaultNotebook(item: any): boolean {
+    if (!item) return false;
+    return Boolean((cachedVaultBoxId && item.id === cachedVaultBoxId) || item.name === VAULT_NOTEBOOK_NAME);
+}
+
+function filterVaultNotebooks<T>(list: T[]): T[] {
+    return Array.isArray(list) ? list.filter(item => !isVaultNotebook(item)) : list;
+}
+
+async function postRaw(url: string, data: any) {
+    const fetchFn = rawFetch || window.fetch;
+    const response = await fetchFn(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data)
+    });
+    const text = await response.text();
+    if (!text) return {};
+    const res = JSON.parse(text);
+    if (res.code !== 0 && res.code !== undefined) throw new Error(`API Error ${res.code}: ${res.msg}`);
+    return res.data || res;
+}
+
+function refreshFileTreeDock() {
+    if (typeof window === "undefined") return;
+    const siyuan = (window as any).siyuan;
+    siyuan?.layout?.leftDock?.data?.file?.init?.(false);
+    siyuan?.mobile?.docks?.file?.init?.(false);
+}
+
+function installNotebooksGuard() {
+    if (notebooksGuardInstalled || typeof window === "undefined") return;
+    const siyuan = (window as any).siyuan;
+    if (!siyuan) return;
+
+    savedNotebooksDescriptor = Object.getOwnPropertyDescriptor(siyuan, "notebooks");
+    if (savedNotebooksDescriptor && savedNotebooksDescriptor.configurable === false) return;
+
+    rawNotebooks = Array.isArray(siyuan.notebooks) ? siyuan.notebooks : [];
+    const found = rawNotebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
+    if (found?.id) {
+        cachedVaultBoxId = found.id;
+    }
+
+    Object.defineProperty(siyuan, "notebooks", {
+        configurable: true,
+        enumerable: true,
+        get() {
+            return filterVaultNotebooks(rawNotebooks);
+        },
+        set(value: any) {
+            rawNotebooks = Array.isArray(value) ? value : [];
+            const vaultItem = rawNotebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
+            if (vaultItem?.id) {
+                cachedVaultBoxId = vaultItem.id;
+            }
+        }
+    });
+    notebooksGuardInstalled = true;
+}
+
+function uninstallNotebooksGuard() {
+    if (!notebooksGuardInstalled || typeof window === "undefined") return;
+    const siyuan = (window as any).siyuan;
+    if (siyuan) {
+        if (savedNotebooksDescriptor) {
+            Object.defineProperty(siyuan, "notebooks", savedNotebooksDescriptor);
+            if ("value" in savedNotebooksDescriptor) {
+                siyuan.notebooks = rawNotebooks;
+            }
+        } else {
+            delete siyuan.notebooks;
+            siyuan.notebooks = rawNotebooks;
+        }
+    }
+    notebooksGuardInstalled = false;
+    savedNotebooksDescriptor = undefined;
+}
+
+function installVaultFetchHook() {
+    if (vaultFetchWrapper || typeof window === "undefined") return;
+    const prevFetch = window.fetch;
+    rawFetch = prevFetch;
+
+    vaultFetchWrapper = async function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+        const url = typeof input === "string" ? input : (input instanceof Request ? input.url : input.toString());
+        const isLsNotebooks = url.includes("/api/notebook/lsNotebooks");
+        const isSearchDocs = !isLsNotebooks && url.includes("/api/filetree/searchDocs");
+        if (!isLsNotebooks && !isSearchDocs) {
+            return prevFetch.apply(this, arguments as any);
+        }
+
+        const resp = await prevFetch.apply(this, arguments as any);
+        if (!resp.ok) return resp;
+
+        const json = await resp.clone().json().catch(() => null);
+        if (isLsNotebooks && json?.code === 0 && Array.isArray(json?.data?.notebooks)) {
+            const vaultItem = json.data.notebooks.find((n: any) => n?.name === VAULT_NOTEBOOK_NAME);
+            if (vaultItem?.id) {
+                cachedVaultBoxId = vaultItem.id;
+            }
+            json.data.notebooks = filterVaultNotebooks(json.data.notebooks);
+            return new Response(JSON.stringify(json), {
+                status: resp.status,
+                statusText: resp.statusText,
+                headers: resp.headers
+            });
+        }
+
+        if (isSearchDocs && json?.code === 0 && Array.isArray(json?.data) && cachedVaultBoxId) {
+            json.data = json.data.filter((item: any) => item?.box !== cachedVaultBoxId);
+            return new Response(JSON.stringify(json), {
+                status: resp.status,
+                statusText: resp.statusText,
+                headers: resp.headers
+            });
+        }
+
+        return resp;
+    };
+
+    window.fetch = vaultFetchWrapper;
+}
+
+function uninstallVaultFetchHook() {
+    if (!vaultFetchWrapper || typeof window === "undefined") return;
+    if (window.fetch === vaultFetchWrapper && rawFetch) {
+        window.fetch = rawFetch;
+    }
+    vaultFetchWrapper = null;
+    rawFetch = null;
+}
 
 export function isHostedAvContext(blockId?: string, docId?: string): boolean {
     if (blockId && hostedBlockIds.has(blockId)) return true;
@@ -62,10 +202,11 @@ async function setBlockAttrsWithRetry(id: string, attrs: Record<string, string>,
  * 确保插件专属托管笔记本存在且已打开（独立于用户笔记本，避免用户误删）
  */
 async function ensureVaultNotebook(): Promise<string | null> {
-    const lsRes = await post("/api/notebook/lsNotebooks", {});
+    const lsRes = await postRaw("/api/notebook/lsNotebooks", {});
     const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
     const existing = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
     if (existing?.id) {
+        cachedVaultBoxId = existing.id;
         applyVaultHideStyle(undefined, existing.id);
         if (existing.closed) {
             await post("/api/notebook/openNotebook", { notebook: existing.id });
@@ -77,6 +218,7 @@ async function ensureVaultNotebook(): Promise<string | null> {
     const createRes = await post("/api/notebook/createNotebook", { name: VAULT_NOTEBOOK_NAME });
     const createdBox = createRes?.notebook?.id || createRes?.data?.notebook?.id || createRes?.id || "";
     if (createdBox) {
+        cachedVaultBoxId = createdBox;
         applyVaultHideStyle(undefined, createdBox);
         await new Promise(r => setTimeout(r, 250));
     }
@@ -104,11 +246,18 @@ async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8
  * 初始化隐藏插件专属托管笔记本与根文档的文档树隐藏样式
  */
 export async function initAvVaultTreeHider(): Promise<void> {
+    installVaultFetchHook();
+    installNotebooksGuard();
+    refreshFileTreeDock();
+
     try {
-        const lsRes = await post("/api/notebook/lsNotebooks", {});
+        const lsRes = await postRaw("/api/notebook/lsNotebooks", {});
         const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
         const vaultBox = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME)?.id || "";
         if (!vaultBox) return;
+
+        cachedVaultBoxId = vaultBox;
+        refreshFileTreeDock();
 
         const res = await post("/api/query/sql", {
             stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND box = '${vaultBox}' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
@@ -147,6 +296,9 @@ export async function initAvVaultTreeHider(): Promise<void> {
 }
 
 export function destroyAvVaultTreeHider(): void {
+    uninstallNotebooksGuard();
+    uninstallVaultFetchHook();
+    refreshFileTreeDock();
     if (typeof document === "undefined") return;
     document.getElementById(VAULT_STYLE_ID)?.remove();
 }

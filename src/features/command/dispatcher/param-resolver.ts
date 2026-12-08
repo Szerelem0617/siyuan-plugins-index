@@ -11,6 +11,7 @@ import { renderTemplate, formatDate, formatTime } from "../utils/template-engine
 import { promptUserModal } from "../utils/prompt-modal";
 import { navigateTopology, fetchNodeMeta } from "../utils/topology-navigator";
 import { COMMAND_BINDINGS } from "../registration";
+import { post } from "../../../shared/api-client/request";
 import type { CommandContext, ParamSources } from "./types";
 
 export function parseParam(raw: string | Record<string, unknown> | null | undefined): Record<string, unknown> {
@@ -387,6 +388,19 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
             variables["root.id"] = rootId;
             variables["parent_id"] = parentId;
             variables["parent.id"] = parentId;
+        } catch (_) {}
+    }
+
+    if (blockId && (normalizedText.includes("{{self.content}}") || normalizedText.includes("{{block.content}}") || normalizedText.includes("{{this.content}}"))) {
+        try {
+            const contentRes = await post("/api/query/sql", {
+                stmt: `SELECT content FROM blocks WHERE id = '${blockId}' LIMIT 1`
+            });
+            const rows = Array.isArray(contentRes) ? contentRes : (contentRes?.data || []);
+            const blockContent = String(rows[0]?.content ?? "").trim();
+            variables["self.content"] = blockContent;
+            variables["block.content"] = blockContent;
+            variables["this.content"] = blockContent;
         } catch (_) {}
     }
 

@@ -108,7 +108,8 @@ export async function triggerInsertBlockBelow(
                 console.warn("[InsertBlockBelow] 获取父页面 HPath 警告", e);
             }
 
-            const docTitle = dataContent || `新页面-${formatDate(new Date())}`;
+            const rawTitle = (dataContent || `新页面-${formatDate(new Date())}`).replace(/[\\/]/g, "／").trim();
+            const docTitle = rawTitle || `新页面-${formatDate(new Date())}`;
             const childHPath = parentHPath ? `${parentHPath}/${docTitle}` : `/${docTitle}`;
 
             const docRes = await post("/api/filetree/createDocWithMd", {

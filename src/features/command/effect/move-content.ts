@@ -18,6 +18,34 @@ import {
     dispatchFailure
 } from "../utils/command-helpers";
 
+async function moveBlocksInOrder(
+    blockIds: string[],
+    firstPayload: Record<string, string>,
+    targetParentId?: string
+): Promise<void> {
+    if (blockIds.length === 0) return;
+    await post("/api/block/moveBlock", { id: blockIds[0], ...firstPayload });
+    let prevId = blockIds[0];
+    for (let i = 1; i < blockIds.length; i++) {
+        const nextId = blockIds[i];
+        await post("/api/block/moveBlock", targetParentId
+            ? { id: nextId, parentID: targetParentId, previousID: prevId }
+            : { id: nextId, previousID: prevId });
+        prevId = nextId;
+    }
+}
+
+async function findEmptyPlaceholderBlockId(docId: string): Promise<string | null> {
+    const res = await post("/api/query/sql", {
+        stmt: `SELECT id, type, content FROM blocks WHERE root_id = '${docId}' AND parent_id = '${docId}' AND type != 'd' LIMIT 2`
+    });
+    const rows = Array.isArray(res) ? res : (res?.data || []);
+    if (rows.length !== 1) return null;
+    const row = rows[0];
+    const clean = String(row.content || "").replace(/\u200B/g, "").trim();
+    return row.type === "p" && clean === "" ? row.id : null;
+}
+
 export async function triggerMoveContent(
     resolvedParams: Record<string, unknown>,
     context?: CommandContext
@@ -26,6 +54,9 @@ export async function triggerMoveContent(
     const sourceId = normalizeListItemTarget(resolveTargetId(resolvedParams, ctx), ctx);
     const targetId = String(resolvedParams?.target ?? "").trim();
     const position = String(resolvedParams?.position || "bottom").toLowerCase().trim();
+    const includeHeadingChildren =
+        resolvedParams?.includeHeadingChildren === true ||
+        String(resolvedParams?.includeHeadingChildren || "").toLowerCase().trim() === "true";
 
     if (!sourceId) {
         return dispatchFailure("[MoveContent] 缺失必要的源实体 ID (id)");
@@ -35,6 +66,10 @@ export async function triggerMoveContent(
     }
 
     try {
+        if (ctx.txBatcher?.hasPending()) {
+            await ctx.txBatcher.flush();
+        }
+
         // 1. 查询源实体与目标实体的统一多态元数据
         const sourceMeta = await resolveEntityMetadata(sourceId, ctx.blockEl);
         if (!sourceMeta) {
@@ -62,13 +97,25 @@ export async function triggerMoveContent(
                 });
             }
         } else {
+            const blockIdsToMove = [sourceId];
+            if (includeHeadingChildren && sourceMeta.type === "h") {
+                const headingRes = await post("/api/block/getHeadingChildrenIDs", { id: sourceId });
+                const childIds: string[] = Array.isArray(headingRes)
+                    ? headingRes
+                    : (Array.isArray(headingRes?.data) ? headingRes.data : []);
+                for (const cid of childIds) {
+                    if (cid && cid !== sourceId) blockIdsToMove.push(cid);
+                }
+            }
+
             if (targetMeta && targetMeta.isDoc) {
                 // 目标为文档
                 if (position === "top") {
-                    await post("/api/block/moveBlock", {
-                        id: sourceId,
-                        parentID: targetId
-                    });
+                    const emptyPlaceholderId = await findEmptyPlaceholderBlockId(targetId);
+                    await moveBlocksInOrder(blockIdsToMove, { parentID: targetId }, targetId);
+                    if (emptyPlaceholderId) {
+                        await post("/api/block/deleteBlock", { id: emptyPlaceholderId });
+                    }
                 } else {
                     // 默认 bottom: 查出目标文档底部的最后一个直接子块
                     const lastChildRes = await post("/api/query/sql", {
@@ -78,30 +125,18 @@ export async function triggerMoveContent(
                     const lastBlockId = lastChildRows.length > 0 ? lastChildRows[0].id : null;
 
                     if (lastBlockId && lastBlockId !== sourceId) {
-                        await post("/api/block/moveBlock", {
-                            id: sourceId,
-                            previousID: lastBlockId
-                        });
+                        await moveBlocksInOrder(blockIdsToMove, { previousID: lastBlockId }, targetId);
                     } else {
-                        await post("/api/block/moveBlock", {
-                            id: sourceId,
-                            parentID: targetId
-                        });
+                        await moveBlocksInOrder(blockIdsToMove, { parentID: targetId }, targetId);
                     }
                 }
             } else {
                 // 目标为普通块
                 if (position === "inside") {
-                    await post("/api/block/moveBlock", {
-                        id: sourceId,
-                        parentID: targetId
-                    });
+                    await moveBlocksInOrder(blockIdsToMove, { parentID: targetId }, targetId);
                 } else {
                     // 默认 after: 移动到目标块同级正下方
-                    await post("/api/block/moveBlock", {
-                        id: sourceId,
-                        previousID: targetId
-                    });
+                    await moveBlocksInOrder(blockIdsToMove, { previousID: targetId });
                 }
             }
         }
