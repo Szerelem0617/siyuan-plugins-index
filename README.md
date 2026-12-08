@@ -50,7 +50,7 @@
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 Entry &amp; Common Actions</div>
-        <div style="font-size: 12px; color: #5A7A95;">Open Command &amp; Supertag Manager from the top-bar icon or context menu; copy a command link and paste it into any note to create a clickable button.</div>
+        <div style="font-size: 12px; color: #5A7A95;">Open the left sidebar <strong>▶</strong> button (IndexOS Quick Panel) to copy commands or supertags and paste them into notes; click ⚙️ in the panel to open Command &amp; Supertag Manager.</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
@@ -59,13 +59,13 @@
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
-        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ Supertags &amp; Reactive Rules</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ Supertags</div>
         <div style="font-size: 12px; color: #5A7A95;">Type <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> to tag blocks or pages. Built-in <code>#task</code>, <code>#project</code>, <code>#meeting</code>, <code>#source</code>, and <code>#card</code> support outline cascades, fireworks, and Riff flashcards.</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🤖 Attribute Inspector &amp; Native Agent</div>
-        <div style="font-size: 12px; color: #5A7A95;">Manage block attributes in the right dock, and let SiYuan Native Agent query supertag blocks, apply tags, run commands, and insert buttons.</div>
+        <div style="font-size: 12px; color: #5A7A95;">Open the right sidebar <strong>❖</strong> icon (Attribute Manager) to manage block attributes in real time; SiYuan Native Agent can query supertag data, apply tags, run commands, and insert buttons.</div>
       </div>
     </div>
     <div style="margin-top: 8px; font-size: 11px; color: #5A7A95;">
@@ -76,7 +76,7 @@
   <div style="background: #F4F8FA; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
     <div>
       <div style="font-size: 14px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">Support &amp; Acknowledgments</div>
-      <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">If you find this plugin helpful, consider starring on GitHub, sponsoring, or scanning WeChat below.</div>
+      <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">If you find this plugin helpful, please leave a 5🌟 review on the SiYuan Marketplace, star on GitHub, sponsor, or scan WeChat below.</div>
       <div style="display: flex; gap: 12px; flex-wrap: wrap;">
         <a href="https://github.com/sponsors/Szerelem0617" target="_blank" rel="noopener noreferrer"
            style="font-size: 12px; color: #28517F; font-weight: 600; text-decoration: none;">

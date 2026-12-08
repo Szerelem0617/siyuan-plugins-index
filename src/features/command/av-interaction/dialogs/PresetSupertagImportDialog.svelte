@@ -11,9 +11,40 @@
         desc: string;
         defaultCommands?: string;
         defaultConditional?: string;
+        schema?: Array<{ name: string; type: string; options?: Array<{ id: string; name: string; color: string }> }>;
+        defaults?: Array<{ tagPattern: string; defaults: Record<string, string> }>;
     }
 
-    const PRESET_SUPERTAGS: PresetSupertag[] = [];
+    const PRESET_SUPERTAGS: PresetSupertag[] = [
+        {
+            title: "名言摘录",
+            icon: "💬",
+            tag: "quote",
+            desc: "块级金句与书摘聚合：记录 author、topic、source 与收录日期，自动汇聚至 #quote 数据库",
+            defaultCommands: JSON.stringify([
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+            ]),
+            schema: [
+                { name: "author", type: "text" },
+                {
+                    name: "topic",
+                    type: "mSelect",
+                    options: [
+                        { id: "opt_q_cog", name: "认知", color: "5" },
+                        { id: "opt_q_eng", name: "工程", color: "4" },
+                        { id: "opt_q_edu", name: "教学", color: "3" },
+                        { id: "opt_q_life", name: "生活", color: "8" },
+                        { id: "opt_q_aes", name: "审美", color: "6" }
+                    ]
+                },
+                { name: "source", type: "text" },
+                { name: "collected-at", type: "date" }
+            ],
+            defaults: [
+                { tagPattern: "", defaults: { "collected-at": "{{date}}" } }
+            ]
+        }
+    ];
 
     async function importPreset(preset: PresetSupertag) {
         try {
@@ -33,7 +64,7 @@
                 supertagAVProjector.bindTagToAV(cleanTag, subAvId);
             }
 
-            // 2. 原生 AV 属性写入 supertag-db 系统库 (绝不走 SQL DML)
+            // 2. 写入 supertag-db (Manual / Auto / Related av / Schema / Defaults)
             const { insertOrUpdateSupertagDbRecord } = await import("../type-db-handler");
             await insertOrUpdateSupertagDbRecord(cleanTag, {
                 manual: iconMenuCmd,
@@ -41,9 +72,22 @@
                 relatedAv: subAvId || ""
             });
 
-            // 3. 全局刷新超级标签管理界面与缓存
+            if (Array.isArray(preset.schema) && preset.schema.length > 0) {
+                const { replaceSupertagCommandSchema } = await import("../../../unified-attributes/core/supertag-schema");
+                await replaceSupertagCommandSchema(cleanTag, preset.schema);
+            }
+
+            if (Array.isArray(preset.defaults) && preset.defaults.length > 0) {
+                const { saveSupertagDefaults } = await import("../../indexos/command-sqlite");
+                await saveSupertagDefaults(cleanTag, preset.defaults, subAvId || undefined);
+            }
+
+            // 3. 全局刷新注册表与超级标签管理界面
+            const { refreshSupertagRegistry } = await import("../../utils/sync-service");
+            await refreshSupertagRegistry();
             const { refreshSupertagManager } = await import("../../../unified-attributes/manager/supertag-manager");
             await refreshSupertagManager();
+            window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
 
             showMessage(`✓ 成功导入超级标签: #${cleanTag}`);
             onImported();

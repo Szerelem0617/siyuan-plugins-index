@@ -50,7 +50,7 @@
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 入口与常用操作</div>
-        <div style="font-size: 12px; color: #5A7A95;">点击顶栏图标或右键菜单进入「命令与超级标签管理」；复制命令链接后直接粘贴到正文，即可生成可点击执行的行内按钮。</div>
+        <div style="font-size: 12px; color: #5A7A95;">打开左侧边栏 <strong>▶</strong> 图标（IndexOS 快捷面板），可一键复制命令或超级标签并粘贴到正文；点击面板右上角 ⚙️ 可进入「命令与超级标签管理」。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
@@ -59,13 +59,13 @@
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
-        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ 超级标签与自动反应堆</div>
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ 超级标签</div>
         <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> 为块或页面打标；内置 <code>#task</code>、<code>#project</code>、<code>#meeting</code>、<code>#source</code>、<code>#card</code>，支持大纲级联、任务烟花与闪卡联动。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🤖 属性面板与原生 Agent 联动</div>
-        <div style="font-size: 12px; color: #5A7A95;">右侧边栏实时管理块属性；思源原生 Agent 可直接查询标签数据、打标、执行命令与插入命令按钮。</div>
+        <div style="font-size: 12px; color: #5A7A95;">打开右侧边栏 <strong>❖</strong> 图标即可实时管理块属性；思源原生 Agent 可直接查询标签数据、打标、执行命令与插入命令按钮。</div>
       </div>
     </div>
     <div style="margin-top: 8px; font-size: 11px; color: #5A7A95;">
@@ -76,7 +76,7 @@
   <div style="background: #F4F8FA; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
     <div>
       <div style="font-size: 14px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">支持开发者 &amp; 致谢</div>
-      <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">如果这个插件对你有帮助，欢迎给 GitHub 点个 Star，或微信扫码赞赏支持（可备注微信号）。</div>
+      <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">如果这个插件对你有帮助，欢迎在思源插件集市给予 5🌟 好评、给 GitHub 点个 Star，或微信扫码赞赏支持（可备注微信号）。</div>
       <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/acknowledgments.md" target="_blank" rel="noopener noreferrer"
          style="font-size: 12px; color: #28517F; font-weight: 600; text-decoration: none;">
         查看致谢名单 →
