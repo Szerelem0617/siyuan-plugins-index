@@ -40,10 +40,8 @@ export type DispatchMethod = "keyboard" | "global" | "api" | "custom";
  */
 export type ContextNeed = "none" | "block" | "doc";
 
-/** 命令所属功能分类 */
-export type CommandCategory =
-    | "navigation" | "view" | "edit"
-    | "clipboard" | "attribute" | "custom" | "user";
+/** 命令所属功能分类：内容 | 属性 | 交互 */
+export type CommandCategory = "content" | "attribute" | "view";
 
 /** 命令可作用的思源块类型（建议性声明） */
 export type BlockTarget =

@@ -1,10 +1,10 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
     import { showMessage } from "siyuan";
-    import { commandRegistry, type CommandDef } from "../../command/registry/command-registry";
+    import { commandRegistry, type CommandDef, type CommandCategory } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-    import { getAllSupertagDefaultsMap, updateSupertagLayout } from "../../command/indexos/command-sqlite";
+    import { getAllSupertagDefaultsMap, updateSupertagLayout, getCommandLayoutMap, updateCommandLayout, normalizeCommandCategory } from "../../command/indexos/command-sqlite";
     import type { SupertagScope } from "../../command/indexos/seed-data";
     import { parseSupertags } from "../core/supertag-diff";
     import { openSupertagManagerDialog } from "../manager/supertag-manager";
@@ -15,7 +15,13 @@
     let supertagsExpanded = true;
     let searchQuery = "";
 
-    let commands: CommandDef[] = [];
+    type WorkbenchCommandItem = {
+        cmd: CommandDef;
+        category: CommandCategory;
+        sortOrder: number;
+    };
+
+    let commands: WorkbenchCommandItem[] = [];
     let supertags: UnifiedSupertagDefinition[] = [];
     let subtagsByRoot = new Map<string, string[]>();
     let tagCounts = new Map<string, number>();
@@ -61,7 +67,18 @@
     });
 
     async function reloadAll() {
-        commands = commandRegistry.getAllCommands();
+        const rawCmds = commandRegistry.getAllCommands();
+        const layoutMap = await getCommandLayoutMap().catch(() => new Map());
+        commands = rawCmds
+            .map((cmd, idx) => {
+                const saved = layoutMap.get(cmd.id.toLowerCase());
+                const category = saved?.category
+                    ? normalizeCommandCategory(saved.category)
+                    : normalizeCommandCategory(cmd.meta?.category);
+                const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
+                return { cmd, category, sortOrder };
+            })
+            .sort((a, b) => a.sortOrder - b.sortOrder);
         await reloadSupertags();
     }
 
@@ -176,7 +193,7 @@
 
     $: normalizedQuery = searchQuery.trim().toLowerCase();
 
-    $: filteredCommands = commands.filter(cmd => {
+    $: filteredCommands = commands.filter(({ cmd }) => {
         if (!normalizedQuery) return true;
         return (
             cmd.name.toLowerCase().includes(normalizedQuery) ||
@@ -184,6 +201,134 @@
             (cmd.description || "").toLowerCase().includes(normalizedQuery)
         );
     });
+
+    const CMD_CATEGORY_GROUPS: Array<{ category: CommandCategory; label: string }> = [
+        { category: "content", label: "📝 内容" },
+        { category: "attribute", label: "🏷️ 属性" },
+        { category: "view", label: "✨ 交互" }
+    ];
+
+    let draggedCmdId: string | null = null;
+    let dragOverCmdId: string | null = null;
+    let cmdDragOverPos: "before" | "after" = "before";
+    let cmdDragOverAxis: "vertical" | "horizontal" = "vertical";
+    let dragOverCategory: CommandCategory | null = null;
+
+    function detectDropAxisAndPos(e: DragEvent): { axis: "vertical" | "horizontal"; pos: "before" | "after" } {
+        const el = e.currentTarget as HTMLElement | null;
+        if (!el) return { axis: "vertical", pos: "before" };
+        const rect = el.getBoundingClientRect();
+        const grid = el.parentElement;
+        const colCount = grid
+            ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
+            : 1;
+        if (colCount > 1) {
+            return { axis: "horizontal", pos: e.clientX < rect.left + rect.width / 2 ? "before" : "after" };
+        }
+        return { axis: "vertical", pos: e.clientY < rect.top + rect.height / 2 ? "before" : "after" };
+    }
+
+    function handleCmdDragStart(e: DragEvent, cmdId: string) {
+        draggedCmdId = cmdId;
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", cmdId);
+        }
+    }
+
+    function handleCmdDragEnd() {
+        draggedCmdId = null;
+        dragOverCmdId = null;
+        dragOverCategory = null;
+        cmdDragOverPos = "before";
+        cmdDragOverAxis = "vertical";
+    }
+
+    function handleCmdCardDragOver(e: DragEvent, cmdId: string, category: CommandCategory) {
+        if (!draggedCmdId || draggedCmdId === cmdId) return;
+        const { axis, pos } = detectDropAxisAndPos(e);
+        cmdDragOverAxis = axis;
+        cmdDragOverPos = pos;
+        dragOverCmdId = cmdId;
+        dragOverCategory = category;
+    }
+
+    async function commitCommandOrder(nextList: WorkbenchCommandItem[]) {
+        const reindexed = nextList.map((item, idx) => ({
+            ...item,
+            sortOrder: (idx + 1) * 10
+        }));
+        commands = reindexed;
+        await updateCommandLayout(
+            reindexed.map(item => ({
+                commandId: item.cmd.id,
+                category: item.category,
+                sortOrder: item.sortOrder
+            }))
+        );
+    }
+
+    async function handleDropOnCmd(targetCmdId: string, targetCategory: CommandCategory) {
+        if (!draggedCmdId || draggedCmdId === targetCmdId) {
+            handleCmdDragEnd();
+            return;
+        }
+        const pos = cmdDragOverPos;
+        const list = [...commands];
+        const fromIdx = list.findIndex(item => item.cmd.id === draggedCmdId);
+        if (fromIdx === -1) {
+            handleCmdDragEnd();
+            return;
+        }
+        const [moved] = list.splice(fromIdx, 1);
+        moved.category = targetCategory;
+        const toIdx = list.findIndex(item => item.cmd.id === targetCmdId);
+        if (toIdx === -1) {
+            list.push(moved);
+        } else {
+            list.splice(pos === "after" ? toIdx + 1 : toIdx, 0, moved);
+        }
+        handleCmdDragEnd();
+        await commitCommandOrder(list);
+    }
+
+    async function handleDropOnCmdGroup(targetCategory: CommandCategory) {
+        if (!draggedCmdId) {
+            handleCmdDragEnd();
+            return;
+        }
+        const list = [...commands];
+        const fromIdx = list.findIndex(item => item.cmd.id === draggedCmdId);
+        if (fromIdx === -1) {
+            handleCmdDragEnd();
+            return;
+        }
+        const [moved] = list.splice(fromIdx, 1);
+        moved.category = targetCategory;
+        let insertIdx = list.length;
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].category === targetCategory) {
+                insertIdx = i + 1;
+                break;
+            }
+        }
+        list.splice(insertIdx, 0, moved);
+        handleCmdDragEnd();
+        await commitCommandOrder(list);
+    }
+
+    function handleCmdGroupDragLeave(e: DragEvent, category: CommandCategory) {
+        const rel = e.relatedTarget as Node | null;
+        const cur = e.currentTarget as HTMLElement | null;
+        if (!rel || !cur?.contains(rel)) {
+            if (dragOverCategory === category) dragOverCategory = null;
+        }
+    }
+
+    $: groupedCommands = CMD_CATEGORY_GROUPS.map(g => ({
+        ...g,
+        items: filteredCommands.filter(item => item.category === g.category)
+    }));
 
     $: filteredSupertags = supertags.filter(tag => {
         if (!tag.enabled) return false;
@@ -406,24 +551,63 @@
                             <span>🔍 没有匹配的命令</span>
                         </div>
                     {:else}
-                        <div class="card-list">
-                            {#each filteredCommands as cmd (cmd.id)}
+                        <div class="scope-sections">
+                            {#each groupedCommands as group, idx (group.category)}
                                 <div
-                                    class="workbench-card"
-                                    on:mouseenter={(e) => showCardTooltip(e, cmd.name, cmd.description || "暂无描述", cmd.id)}
-                                    on:mouseleave={hideCardTooltip}
+                                    class="scope-group"
+                                    class:has-divider={idx > 0}
+                                    class:drag-over-group={draggedCmdId && dragOverCategory === group.category}
+                                    on:dragover|preventDefault={() => {
+                                        if (draggedCmdId) dragOverCategory = group.category;
+                                    }}
+                                    on:dragleave={(e) => handleCmdGroupDragLeave(e, group.category)}
+                                    on:drop|preventDefault={() => handleDropOnCmdGroup(group.category)}
                                 >
-                                    <div class="card-top">
-                                        <span class="card-name">{cmd.name}</span>
+                                    <div class="scope-group-header">
+                                        <span class="scope-group-title">{group.label}</span>
+                                        <span class="scope-group-count">{group.items.length}</span>
                                     </div>
-                                    <div class="card-actions single-action">
-                                        <button
-                                            class="card-btn primary"
-                                            on:click|stopPropagation={() => handleCopyCommandLink(cmd)}
-                                        >
-                                            🔗 复制
-                                        </button>
-                                    </div>
+
+                                    {#if group.items.length === 0}
+                                        <div class="scope-empty-drop" class:is-active={draggedCmdId && dragOverCategory === group.category}>
+                                            {draggedCmdId ? "松手移入" : "空（可拖入）"}
+                                        </div>
+                                    {:else}
+                                        <div class="scope-card-grid">
+                                            {#each group.items as item (item.cmd.id)}
+                                                <div
+                                                    class="workbench-card"
+                                                    class:dragging-card={draggedCmdId === item.cmd.id}
+                                                    class:drag-over-top={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "before"}
+                                                    class:drag-over-bottom={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "after"}
+                                                    class:drag-over-left={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "horizontal" && cmdDragOverPos === "before"}
+                                                    class:drag-over-right={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "horizontal" && cmdDragOverPos === "after"}
+                                                    draggable="true"
+                                                    on:dragstart={(e) => handleCmdDragStart(e, item.cmd.id)}
+                                                    on:dragend={handleCmdDragEnd}
+                                                    on:dragover|preventDefault={(e) => handleCmdCardDragOver(e, item.cmd.id, group.category)}
+                                                    on:dragleave={() => {
+                                                        if (dragOverCmdId === item.cmd.id) dragOverCmdId = null;
+                                                    }}
+                                                    on:drop|preventDefault|stopPropagation={() => handleDropOnCmd(item.cmd.id, group.category)}
+                                                    on:mouseenter={(e) => showCardTooltip(e, item.cmd.name, item.cmd.description || "暂无描述", item.cmd.id)}
+                                                    on:mouseleave={hideCardTooltip}
+                                                >
+                                                    <div class="card-top">
+                                                        <span class="card-name">{item.cmd.name}</span>
+                                                    </div>
+                                                    <div class="card-actions single-action">
+                                                        <button
+                                                            class="card-btn primary"
+                                                            on:click|stopPropagation={() => handleCopyCommandLink(item.cmd)}
+                                                        >
+                                                            🔗 复制
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            {/each}
+                                        </div>
+                                    {/if}
                                 </div>
                             {/each}
                         </div>

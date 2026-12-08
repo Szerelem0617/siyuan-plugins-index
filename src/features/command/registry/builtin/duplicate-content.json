@@ -29,7 +29,7 @@
     },
     "meta": {
         "contextNeed": "block",
-        "category": "edit",
+        "category": "content",
         "source": "builtin",
         "tier": "library"
     }

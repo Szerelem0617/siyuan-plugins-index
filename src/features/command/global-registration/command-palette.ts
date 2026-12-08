@@ -5,6 +5,7 @@
 import { dispatchCommand } from "../command-dispatcher";
 import { SUPERTAG_REGISTRY, globalSupertagsCache, getLayer2CommandDisplayName } from "../registration";
 import { commandRegistry } from "../registry/command-registry";
+import { getCommandLayoutMap, normalizeCommandCategory } from "../indexos/command-sqlite";
 import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
 import { FloatingPalette, type PaletteCardItem, type PaletteSection } from "../../../ui/components/floating-palette";
 
@@ -29,13 +30,24 @@ const commandPalette = new FloatingPalette({
     headerTitle: "COMMAND PALETTE",
     emptyText: "没有匹配的快捷命令",
     gridCols: 4,
-    onRender: (query, { triggerTextNode }) => {
-        const { blockCmds, pageCmds } = resolveContextualSupertagCommands(triggerTextNode);
-        const generalCmds: PaletteCommand[] = registeredCommands.map((c, idx) => ({
-            ...c,
-            id: `general:${idx}:${c.id}`,
-            section: "general"
-        }));
+    onRender: async (query, { triggerTextNode }) => {
+        const [{ blockCmds, pageCmds }, layoutMap] = await Promise.all([
+            Promise.resolve(resolveContextualSupertagCommands(triggerTextNode)),
+            getCommandLayoutMap().catch(() => new Map())
+        ]);
+        const generalCmds = registeredCommands.map((c, idx) => {
+            const def = commandRegistry.getCommand(c.commandId);
+            const saved = layoutMap.get(c.commandId.toLowerCase()) || layoutMap.get(c.id.toLowerCase());
+            const category = saved?.category
+                ? normalizeCommandCategory(saved.category)
+                : normalizeCommandCategory(def?.meta?.category);
+            const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
+            return {
+                cmd: { ...c, id: `general:${idx}:${c.id}`, section: "general" as const },
+                category,
+                sortOrder
+            };
+        }).sort((a, b) => a.sortOrder - b.sortOrder);
 
         const q = query.trim().toLowerCase();
         const filterFn = (cmd: PaletteCommand) => !q
@@ -53,10 +65,16 @@ const commandPalette = new FloatingPalette({
                 meta: cmd
             }));
 
+        const contentCmds = generalCmds.filter(x => x.category === "content").map(x => x.cmd);
+        const attrCmds = generalCmds.filter(x => x.category === "attribute").map(x => x.cmd);
+        const viewCmds = generalCmds.filter(x => x.category === "view").map(x => x.cmd);
+
         const sections: PaletteSection[] = [
-            { title: "🧱 块绑定命令", items: toCards(blockCmds, "当前块") },
-            { title: "📄 页面绑定命令", items: toCards(pageCmds, "当前页面") },
-            { title: "⚡ 普通命令", items: toCards(generalCmds, ";;菜单") }
+            { title: "🧱 块绑定", items: toCards(blockCmds, "当前块") },
+            { title: "📄 页面绑定", items: toCards(pageCmds, "当前页面") },
+            { title: "📝 内容", items: toCards(contentCmds, "内容") },
+            { title: "🏷️ 属性", items: toCards(attrCmds, "属性") },
+            { title: "✨ 交互", items: toCards(viewCmds, "交互") }
         ];
         return sections;
     },

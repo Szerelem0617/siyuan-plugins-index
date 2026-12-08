@@ -1,6 +1,7 @@
 import { getSqliteEngine, saveDatabaseToDisk } from "../../sqlite/sqlite-manager";
 import commandsData from "../registry/builtin";
 import { getSeedCommandRows, getSeedSupertagRows, type SupertagScope } from "./seed-data";
+import type { CommandCategory } from "../registry/command-registry";
 import { plugin } from "../../../shared/utils";
 import type { TagDefaultRule, InheritanceRule, AvConfig } from "../../av/av-setting/types";
 
@@ -100,6 +101,8 @@ export async function initSystemTables(): Promise<void> {
         "Input" TEXT,
         "Output" TEXT,
         "Composite" TEXT DEFAULT '',
+        "Category" TEXT DEFAULT '',
+        "SortOrder" INTEGER DEFAULT 1000,
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
@@ -109,6 +112,12 @@ export async function initSystemTables(): Promise<void> {
         const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
         if (!cols.includes("Composite")) {
             db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Composite" TEXT DEFAULT '';`);
+        }
+        if (!cols.includes("Category")) {
+            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Category" TEXT DEFAULT '';`);
+        }
+        if (!cols.includes("SortOrder")) {
+            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "SortOrder" INTEGER DEFAULT 1000;`);
         }
         if (!cols.includes("_seedHash")) {
             db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
@@ -201,6 +210,8 @@ export async function initSystemTables(): Promise<void> {
                     inputMapping: String(raw.inputMapping || raw["Input"] || "{}"),
                     outputMapping: String(raw.outputMapping || raw["Output"] || "{}"),
                     composite: String(raw.composite || raw["Composite"] || ""),
+                    category: String(raw.category || raw["Category"] || ""),
+                    sortOrder: typeof raw.sortOrder === "number" ? raw.sortOrder : Number(raw["SortOrder"] ?? 1000),
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
@@ -223,7 +234,11 @@ export async function initSystemTables(): Promise<void> {
                     seedCmdMap.delete(normalized.rowID);
 
                     if (!normalized.seedHash || (normalized.seedHash === currentHash && latestHash !== currentHash)) {
-                        mergedCmds.push(seedNorm);
+                        mergedCmds.push({
+                            ...seedNorm,
+                            category: normalized.category,
+                            sortOrder: normalized.sortOrder
+                        });
                         metaNeedsPersist = true;
                         continue;
                     }
@@ -272,9 +287,9 @@ export async function initSystemTables(): Promise<void> {
             }
         }
 
-        const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const r of mergedCmds) {
-            insCmd.run([r.rowID, r.label, r.commandID, r.inputMapping, r.outputMapping, r.composite, r.seedHash, r._updated]);
+            insCmd.run([r.rowID, r.label, r.commandID, r.inputMapping, r.outputMapping, r.composite, r.category || "", Number(r.sortOrder ?? 1000), r.seedHash, r._updated]);
         }
         insCmd.free();
     }
@@ -440,7 +455,7 @@ export async function initSystemTables(): Promise<void> {
 export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
-        const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
+        const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
         const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
         const avCfgRes = db.exec(`SELECT avId, inheritanceRules, linkedListIds, _updated FROM "${TABLE_AV_CONFIGS}"`);
@@ -452,8 +467,10 @@ export async function saveMetaToStorage() {
             inputMapping: String(v[3] || "{}"),
             outputMapping: String(v[4] || "{}"),
             composite: String(v[5] || ""),
-            seedHash: String(v[6] || ""),
-            _updated: Number(v[7] || Date.now())
+            category: String(v[6] || ""),
+            sortOrder: Number(v[7] ?? 1000),
+            seedHash: String(v[8] || ""),
+            _updated: Number(v[9] || Date.now())
         }));
 
         const supertags = (tagRes[0]?.values || []).map((v: any[]) => ({
@@ -695,6 +712,59 @@ export async function updateSupertagLayout(
             db.run(
                 `INSERT INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated) VALUES (?, ?, '', '', '', '[]', '[]', ?, ?, '', ?)`,
                 [`tag_${now}_${cleanTag}`, cleanTag, item.scope, item.sortOrder, now]
+            );
+        }
+    }
+    await saveMetaToStorage();
+}
+
+export function normalizeCommandCategory(raw?: string): CommandCategory {
+    if (raw === "attribute") return "attribute";
+    if (raw === "view") return "view";
+    return "content";
+}
+
+export async function getCommandLayoutMap(): Promise<Map<string, { category: CommandCategory; sortOrder: number }>> {
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const res = db.exec(`SELECT rowID, "Command ID", "Category", "SortOrder" FROM "${TABLE_COMMANDS}"`);
+    const map = new Map<string, { category: CommandCategory; sortOrder: number }>();
+    for (const v of (res[0]?.values || [])) {
+        const rowId = String(v[0] || "").trim();
+        const cmdId = String(v[1] || "").trim();
+        const rawCat = String(v[2] || "").trim();
+        const sortOrder = Number(v[3] ?? 1000);
+        if (!rawCat && sortOrder === 1000) continue;
+        const entry = {
+            category: rawCat ? normalizeCommandCategory(rawCat) : ("" as any),
+            sortOrder
+        };
+        if (cmdId) map.set(cmdId.toLowerCase(), entry);
+        if (rowId) map.set(rowId.toLowerCase(), entry);
+    }
+    return map;
+}
+
+/** 批量更新命令的展示分类 (Category) 与排序权重 (SortOrder) */
+export async function updateCommandLayout(
+    updates: Array<{ commandId: string; category: CommandCategory; sortOrder: number }>
+): Promise<void> {
+    if (!Array.isArray(updates) || updates.length === 0) return;
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const now = Date.now();
+
+    for (const item of updates) {
+        const cleanId = (item.commandId || "").trim().toLowerCase();
+        if (!cleanId) continue;
+        const existing = db.exec(
+            `SELECT rowID FROM "${TABLE_COMMANDS}" WHERE lower("Command ID") = ? OR lower(rowID) = ? LIMIT 1`,
+            [cleanId, cleanId]
+        );
+        if (existing?.[0]?.values?.length) {
+            db.run(
+                `UPDATE "${TABLE_COMMANDS}" SET "Category" = ?, "SortOrder" = ?, _updated = ? WHERE lower("Command ID") = ? OR lower(rowID) = ?`,
+                [item.category, item.sortOrder, now, cleanId, cleanId]
             );
         }
     }

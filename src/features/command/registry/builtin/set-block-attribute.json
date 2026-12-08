@@ -28,7 +28,7 @@
     },
     "meta": {
         "contextNeed": "block",
-        "category": "manipulation",
+        "category": "attribute",
         "source": "builtin",
         "tier": "core"
     },

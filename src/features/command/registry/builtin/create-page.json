@@ -42,7 +42,7 @@
     },
     "meta": {
         "contextNeed": "none",
-        "category": "edit",
+        "category": "content",
         "source": "builtin",
         "tier": "core"
     },

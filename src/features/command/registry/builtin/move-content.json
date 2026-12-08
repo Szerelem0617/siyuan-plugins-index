@@ -2,7 +2,7 @@
     "id": "index.moveContent",
     "name": "将内容移动到",
     "description": "多态移动：将当前块或页面移动到指定的目标位置（支持文档移动为子文档、移动到笔记本根目录、或块级移动到目标文档顶部/底部/指定块之后）。",
-    "category": "block",
+    "category": "content",
     "icon": "iconMove",
     "dispatch": {
         "method": "custom"
@@ -37,7 +37,7 @@
     },
     "meta": {
         "contextNeed": "block",
-        "category": "block",
+        "category": "content",
         "source": "builtin",
         "tier": "core"
     },

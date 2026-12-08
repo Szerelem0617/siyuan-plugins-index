@@ -53,7 +53,7 @@
     },
     "meta": {
         "contextNeed": "block",
-        "category": "edit",
+        "category": "attribute",
         "source": "builtin",
         "tier": "core"
     },
