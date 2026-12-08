@@ -29,13 +29,6 @@
             "default": "bottom",
             "description": "位置策略：目标为文档时(bottom末尾追加, top首行插入)；目标为块时(after正下方, inside作为子块)。",
             "values": ["bottom", "top", "after", "inside"]
-        },
-        {
-            "key": "includeHeadingChildren",
-            "type": "boolean",
-            "paramMode": "template",
-            "default": false,
-            "description": "若源块为标题块，是否按思源原生折叠范围连同其下辖内容一并迁移（容器块如列表项/超级块默认整体迁移）。"
         }
     ],
     "constraints": {

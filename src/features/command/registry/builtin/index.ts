@@ -17,6 +17,7 @@ import visualEffect from "./visual-effect.json";
 import safeUpdateBlock from "./safe-update-block.json";
 import setBlockAttribute from "./set-block-attribute.json";
 import moveContent from "./move-content.json";
+import extractToPage from "./extract-to-page.json";
 
 export const BUILTIN_COMMANDS = [
     open,
@@ -30,7 +31,8 @@ export const BUILTIN_COMMANDS = [
     visualEffect,
     safeUpdateBlock,
     setBlockAttribute,
-    moveContent
+    moveContent,
+    extractToPage
 ];
 
 /** 单一真理源：获取所有标记为 core 的默认核心命令 ID */

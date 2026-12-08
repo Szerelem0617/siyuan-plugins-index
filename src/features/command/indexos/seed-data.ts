@@ -70,39 +70,8 @@ export function getSeedCommandRows(): SeedCommandRow[] {
             });
         }
     }
-
-    rows.push({
-        rowID: "20261208123800-blk2pag",
-        label: "📄 块页面化并原位嵌入",
-        commandID: "index.composite.blockToPageEmbed",
-        inputMapping: "{}",
-        outputMapping: "{}",
-        composite: defaultBlockToPageEmbedComposite
-    });
-
     return rows;
 }
-
-const defaultBlockToPageEmbedComposite = `// 名称: 块页面化并原位嵌入
-async ({ dispatch, state }) => {
-    const pageStep = await dispatch("index.insertContentBelow", {
-        "id": "{{doc.id}}",
-        "data": "{{self.content}}",
-        "pageInsertMode": "child_doc"
-    });
-    const targetDocId = pageStep?.id || state.vars?.id;
-    if (!targetDocId) return;
-    await dispatch("index.insertContentBelow", {
-        "id": "{{block_id}}",
-        "data": "{{select * from blocks where id='{{block_id}}'}}"
-    });
-    await dispatch("index.moveContent", {
-        "id": "{{block_id}}",
-        "target": targetDocId,
-        "position": "top",
-        "includeHeadingChildren": true
-    });
-}`;
 
 const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务
 // [移除标签时] -> ☑ 清空任务状态

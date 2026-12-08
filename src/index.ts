@@ -158,6 +158,12 @@ export default class IndexPlugin extends Plugin {
             removeSupertagCmd.dispatch.executor = triggerRemoveSupertag;
         }
 
+        const extractToPageCmd = commandRegistry.getCommand("index.extractToPage");
+        if (extractToPageCmd) {
+            const { triggerExtractToPage } = await import("./features/command/effect/extract-to-page");
+            extractToPageCmd.dispatch.executor = triggerExtractToPage;
+        }
+
         // 注册 IndexOS Agentic Capabilities 到思源原生 Agent
         registerAllAgentCapabilities(this);
 
