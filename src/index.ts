@@ -66,6 +66,7 @@ export default class IndexPlugin extends Plugin {
     private settingChangeHandler?: ((e: CustomEvent) => void) | null = null;
     private protyleLoadedHandler?: (event: any) => void;
     private isDevFeaturesEnabled = false;
+    private isDevRuntimeInitialized = false;
     private searchObserver: MutationObserver | null = null;
 
     //加载插件
@@ -73,9 +74,68 @@ export default class IndexPlugin extends Plugin {
         console.log(`IndexPlugin onload v${version}`);
         setI18n(this.i18n);
         setPlugin(this);
+        this.init();
+        await settings.initData();
+        addSlash(); // Rebuild slash items after settings are loaded
+        await initTopbar();
+
+        // 基础稳定功能：目录构建与自动更新（完全独立于实验性 IndexOS 功能）
+        this.eventBus.on("click-blockicon", buildDocNew);
+        this.eventBus.on("loaded-protyle-static", updateIndex);
+
+        this.switchHandler = this.onTabSwitch.bind(this);
+        this.eventBus.on("switch-protyle", this.switchHandler);
+
+        initEmojiEvent();
+
+        this.protyleLoadedHandler = (event: any) => {
+            const protyle = event?.detail?.protyle;
+            if (protyle) {
+                (window as any).activeProtyleInstance = protyle;
+                if (this.isDevFeaturesEnabled) {
+                    SupertagRenderer.render(protyle);
+                }
+            }
+        };
+
+        // 严格根据开发者模式（默认关闭）加载高级实验功能
+        if (isDevInitSysEnabled()) {
+            await this.enableDevFeatures();
+        }
+
+        // 兜底：仅在开发者模式开启时同步 Dock 显隐状态
+        this.onLayoutReady = () => {
+            if (this.isDevFeaturesEnabled) {
+                updateDockDom(this);
+                updateWorkbenchDockDom(this);
+            }
+        };
+
+        // 监听设置变化事件，实现开发者模式开关实时双向生效
+        this.settingChangeHandler = (e: CustomEvent) => {
+            if (e.detail?.key === "devMode") {
+                if (e.detail.value) {
+                    void this.enableDevFeatures();
+                } else {
+                    this.disableDevFeatures();
+                }
+            }
+        };
+        window.addEventListener("index-plugin-setting-changed", this.settingChangeHandler);
+
+        // paste 钩子始终激活：只对 siyuan-btn:// 链接生效，与实验模式无关
+        this.eventBus.on("paste", handleBtnPaste);
+    }
+
+    /**
+     * 仅在开发者模式首次开启时初始化 IndexOS 底层运行时（命令注册表、Agent、SQLite 底座与协议监听）
+     */
+    private async ensureDevRuntimeInitialized() {
+        if (this.isDevRuntimeInitialized) return;
+        this.isDevRuntimeInitialized = true;
+
         await supertagBinder.loadPrefs();
-        
-        // Expose global database SQL API & Command API
+
         (window as any).indexOS = {
             db: {
                 runQuery,
@@ -94,38 +154,26 @@ export default class IndexPlugin extends Plugin {
                 bindToAV: (tagName: string, avId: string) => supertagAVProjector.bindTagToAV(tagName, avId)
             }
         };
-        // 内置命令表先行加载，其他所有模块（Dispatcher、第三方插件）均可安全地调用 getCommand()
+
         commandRegistry.loadBuiltins();
-        
+
         const visualEffectCmd = commandRegistry.getCommand("index.visualEffect");
-        if (visualEffectCmd) {
-            visualEffectCmd.dispatch.executor = triggerVisualEffect;
-        }
+        if (visualEffectCmd) visualEffectCmd.dispatch.executor = triggerVisualEffect;
 
         const showMsgCmd = commandRegistry.getCommand("index.showToast");
-        if (showMsgCmd) {
-            showMsgCmd.dispatch.executor = triggerShowMessage;
-        }
+        if (showMsgCmd) showMsgCmd.dispatch.executor = triggerShowMessage;
 
         const safeUpdateCmd = commandRegistry.getCommand("index.safeUpdateBlock");
-        if (safeUpdateCmd) {
-            safeUpdateCmd.dispatch.executor = triggerSafeUpdateBlock;
-        }
+        if (safeUpdateCmd) safeUpdateCmd.dispatch.executor = triggerSafeUpdateBlock;
 
         const addSupertagCmd = commandRegistry.getCommand("index.addSupertag");
-        if (addSupertagCmd) {
-            addSupertagCmd.dispatch.executor = triggerAddSupertag;
-        }
+        if (addSupertagCmd) addSupertagCmd.dispatch.executor = triggerAddSupertag;
 
         const openCmd = commandRegistry.getCommand("index.openTarget");
-        if (openCmd) {
-            openCmd.dispatch.executor = handleOpenTargetCommand;
-        }
+        if (openCmd) openCmd.dispatch.executor = handleOpenTargetCommand;
 
         const insertContentBelowCmd = commandRegistry.getCommand("index.insertContentBelow") || commandRegistry.getCommand("index.insertBlockBelow");
-        if (insertContentBelowCmd) {
-            insertContentBelowCmd.dispatch.executor = triggerInsertBlockBelow;
-        }
+        if (insertContentBelowCmd) insertContentBelowCmd.dispatch.executor = triggerInsertBlockBelow;
 
         const updateAttrCmd = commandRegistry.getCommand("index.updateBlockAttribute");
         if (updateAttrCmd) {
@@ -134,29 +182,19 @@ export default class IndexPlugin extends Plugin {
         }
 
         const moveContentCmd = commandRegistry.getCommand("index.moveContent");
-        if (moveContentCmd) {
-            moveContentCmd.dispatch.executor = triggerMoveContent;
-        }
+        if (moveContentCmd) moveContentCmd.dispatch.executor = triggerMoveContent;
 
         const deleteContentCmd = commandRegistry.getCommand("index.deleteContent");
-        if (deleteContentCmd) {
-            deleteContentCmd.dispatch.executor = triggerDeleteContent;
-        }
+        if (deleteContentCmd) deleteContentCmd.dispatch.executor = triggerDeleteContent;
 
         const toggleFlashcardCmd = commandRegistry.getCommand("index.toggleFlashcard");
-        if (toggleFlashcardCmd) {
-            toggleFlashcardCmd.dispatch.executor = triggerToggleFlashcard;
-        }
+        if (toggleFlashcardCmd) toggleFlashcardCmd.dispatch.executor = triggerToggleFlashcard;
 
         const duplicateContentCmd = commandRegistry.getCommand("index.duplicateContent");
-        if (duplicateContentCmd) {
-            duplicateContentCmd.dispatch.executor = triggerDuplicateContent;
-        }
+        if (duplicateContentCmd) duplicateContentCmd.dispatch.executor = triggerDuplicateContent;
 
         const removeSupertagCmd = commandRegistry.getCommand("index.removeSupertag");
-        if (removeSupertagCmd) {
-            removeSupertagCmd.dispatch.executor = triggerRemoveSupertag;
-        }
+        if (removeSupertagCmd) removeSupertagCmd.dispatch.executor = triggerRemoveSupertag;
 
         const createPageCmd = commandRegistry.getCommand("index.createPage");
         if (createPageCmd) {
@@ -164,69 +202,12 @@ export default class IndexPlugin extends Plugin {
             createPageCmd.dispatch.executor = triggerCreatePage;
         }
 
-        // 注册 IndexOS Agentic Capabilities 到思源原生 Agent
         registerAllAgentCapabilities(this);
 
-        this.init();
-        await settings.initData();
-        addSlash(); // Rebuild slash items after settings are loaded
-        await initTopbar();
-
-        // 基础稳定功能：目录构建与自动更新
-        this.eventBus.on("click-blockicon", buildDocNew);
-        this.eventBus.on("loaded-protyle-static", updateIndex);
-
-        this.switchHandler = this.onTabSwitch.bind(this);
-        this.eventBus.on("switch-protyle", this.switchHandler);
-
-        initEmojiEvent();
-        initDockInspector(this); // 注册 dock 类型，内部自动受 devMode 开关控制显隐
-        initDockWorkbench(this);
-
-        this.protyleLoadedHandler = (event: any) => {
-            const protyle = event?.detail?.protyle;
-            if (protyle) {
-                (window as any).activeProtyleInstance = protyle;
-                if (this.isDevFeaturesEnabled) {
-                    SupertagRenderer.render(protyle);
-                }
-            }
-        };
-
-        // 严格根据开发者模式加载高级实验功能
-        if (isDevInitSysEnabled()) {
-            await this.enableDevFeatures();
-        } else {
-            updateDockDom(this);
-            updateWorkbenchDockDom(this);
-        }
-
-        // 兜底：等思源 Dock 栏 DOM 渲染完成后再次同步显隐状态
-        this.onLayoutReady = () => {
-            updateDockDom(this);
-            updateWorkbenchDockDom(this);
-        };
-
-        // 监听设置变化事件，实现开发者模式开关实时双向生效
-        this.settingChangeHandler = (e: CustomEvent) => {
-            if (e.detail?.key === "devMode") {
-                if (e.detail.value) {
-                    this.enableDevFeatures();
-                } else {
-                    this.disableDevFeatures();
-                }
-            }
-        };
-        window.addEventListener("index-plugin-setting-changed", this.settingChangeHandler);
-
-        // paste 钩子始终激活：只对 siyuan-btn:// 链接生效，与实验模式无关
-        this.eventBus.on("paste", handleBtnPaste);
-
-        // 思源 3.7.3 官方 siyuan://plugins/siyuan-plugins-index/ 协议监听处理
         this.openUrlPluginHandler = (event: any) => {
+            if (!this.isDevFeaturesEnabled) return;
             const url = event?.detail?.url || event?.url;
             if (url) {
-                console.log("[IndexOS] Received open-siyuan-url-plugin event:", url);
                 const payload = decodeBtnHref(url);
                 if (payload && payload.command) {
                     const commandRef = COMMAND_BINDINGS[payload.command]?.commandRef || payload.command;
@@ -242,18 +223,14 @@ export default class IndexPlugin extends Plugin {
         };
         this.eventBus.on("open-siyuan-url-plugin", this.openUrlPluginHandler);
 
-        // 初始化 IndexOS 核心 SQLite 引擎与系统元数据底座
         getSqliteEngine().then(async () => {
             await initSystemTables();
-            // Reload command registry from SQLite (Layer 1)
             await commandRegistry.loadFromDatabase();
             if (this.isDevFeaturesEnabled) {
                 await refreshSupertagRegistry();
                 await refreshEntryRegistrations();
                 await syncGlobalSupertagsCache();
             }
-            
-            // 广播 indexos-ready 全局事件通知第三方插件
             window.dispatchEvent(new CustomEvent("indexos-ready", { detail: (window as any).indexOS }));
         }).catch(e => console.error("[SQLite] Preload failed", e));
     }
@@ -265,7 +242,11 @@ export default class IndexPlugin extends Plugin {
         if (this.isDevFeaturesEnabled) return;
         this.isDevFeaturesEnabled = true;
 
-        // 1. Supertag 系统
+        await this.ensureDevRuntimeInitialized();
+
+        // 1. Supertag 系统与侧边栏 Dock（仅在 devMode 开启时注册）
+        initDockInspector(this);
+        initDockWorkbench(this);
         supertagMonitor.init(this);
         supertagManager.updateState();
         SupertagRenderer.initAutoObserver();

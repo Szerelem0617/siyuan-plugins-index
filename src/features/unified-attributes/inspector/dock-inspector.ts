@@ -12,6 +12,7 @@ import { settings } from "../../../core/settings";
 export const DOCK_TYPE = "indexos_inspector_dock";
 
 let inspectorSvelteInstance: any = null;
+let isInspectorDockRegistered = false;
 
 export function updateDockDom(plugin: Plugin) {
     try {
@@ -59,13 +60,21 @@ export function updateDockDom(plugin: Plugin) {
 export function destroyDockInspector(plugin: Plugin) {
     activeBlockTracker.destroy();
     activeBlockTracker.clearHighlight();
+    if (inspectorSvelteInstance) {
+        inspectorSvelteInstance.$destroy();
+        inspectorSvelteInstance = null;
+    }
     updateDockDom(plugin);
 }
 
 export function initDockInspector(plugin: Plugin) {
-    if (settings.get("devMode")) {
-        activeBlockTracker.init();
+    if (!settings.get("devMode")) return;
+    activeBlockTracker.init();
+    if (isInspectorDockRegistered) {
+        updateDockDom(plugin);
+        return;
     }
+    isInspectorDockRegistered = true;
 
     plugin.addDock({
         config: {

@@ -11,6 +11,7 @@ import { settings } from "../../../core/settings";
 export const WORKBENCH_DOCK_TYPE = "indexos_workbench_dock";
 
 let workbenchSvelteInstance: any = null;
+let isWorkbenchDockRegistered = false;
 
 export function updateWorkbenchDockDom(plugin: Plugin) {
     try {
@@ -56,10 +57,21 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
 }
 
 export function destroyDockWorkbench(plugin: Plugin) {
+    if (workbenchSvelteInstance) {
+        workbenchSvelteInstance.$destroy();
+        workbenchSvelteInstance = null;
+    }
     updateWorkbenchDockDom(plugin);
 }
 
 export function initDockWorkbench(plugin: Plugin) {
+    if (!settings.get("devMode")) return;
+    if (isWorkbenchDockRegistered) {
+        updateWorkbenchDockDom(plugin);
+        return;
+    }
+    isWorkbenchDockRegistered = true;
+
     plugin.addDock({
         config: {
             position: "LeftTop",

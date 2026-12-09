@@ -1,6 +1,7 @@
 import { openTab } from "siyuan";
 import { post } from "../../../shared/api-client/request";
 import { plugin } from "../../../shared/utils";
+import { isDevInitSysEnabled } from "../../command/registration";
 
 const VAULT_NOTEBOOK_NAME = "IndexOS_AV_Vault";
 const VAULT_ROOT_ATTR = "custom-index-av-vault";
@@ -9,6 +10,8 @@ const VAULT_STYLE_ID = "indexos-av-vault-hide-style";
 
 let cachedVaultRoot: { docId: string; box: string; hpath: string } | null = null;
 let cachedVaultBoxId = "";
+let inFlightVaultNotebook: Promise<string | null> | null = null;
+let inFlightVaultRootDoc: Promise<{ docId: string; box: string; hpath: string } | null> | null = null;
 const inFlightSubdocs = new Map<string, Promise<{ docId: string; blockId: string } | null>>();
 const hostedDocIds = new Set<string>();
 const hostedBlockIds = new Set<string>();
@@ -196,29 +199,42 @@ async function setBlockAttrsWithRetry(id: string, attrs: Record<string, string>,
 
 /**
  * 确保插件专属托管笔记本存在且已打开（独立于用户笔记本，避免用户误删）
+ * 内置并发单飞锁与 devMode 门禁，杜绝重复创建多个 IndexOS_AV_Vault 笔记本
  */
 async function ensureVaultNotebook(): Promise<string | null> {
-    const lsRes = await postRaw("/api/notebook/lsNotebooks", {});
-    const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
-    const existing = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
-    if (existing?.id) {
-        cachedVaultBoxId = existing.id;
-        applyVaultHideStyle(existing.id);
-        if (existing.closed) {
-            await post("/api/notebook/openNotebook", { notebook: existing.id });
-            await new Promise(r => setTimeout(r, 200));
-        }
-        return existing.id;
-    }
+    if (!isDevInitSysEnabled()) return null;
+    if (inFlightVaultNotebook) return inFlightVaultNotebook;
 
-    const createRes = await post("/api/notebook/createNotebook", { name: VAULT_NOTEBOOK_NAME });
-    const createdBox = createRes?.notebook?.id || createRes?.data?.notebook?.id || createRes?.id || "";
-    if (createdBox) {
-        cachedVaultBoxId = createdBox;
-        applyVaultHideStyle(createdBox);
-        await new Promise(r => setTimeout(r, 250));
+    const task = (async () => {
+        const lsRes = await postRaw("/api/notebook/lsNotebooks", {});
+        const notebooks: any[] = lsRes?.notebooks || lsRes?.data?.notebooks || [];
+        const existing = notebooks.find(n => n?.name === VAULT_NOTEBOOK_NAME);
+        if (existing?.id) {
+            cachedVaultBoxId = existing.id;
+            applyVaultHideStyle(existing.id);
+            if (existing.closed) {
+                await post("/api/notebook/openNotebook", { notebook: existing.id });
+                await new Promise(r => setTimeout(r, 200));
+            }
+            return existing.id;
+        }
+
+        const createRes = await post("/api/notebook/createNotebook", { name: VAULT_NOTEBOOK_NAME });
+        const createdBox = createRes?.notebook?.id || createRes?.data?.notebook?.id || createRes?.id || "";
+        if (createdBox) {
+            cachedVaultBoxId = createdBox;
+            applyVaultHideStyle(createdBox);
+            await new Promise(r => setTimeout(r, 250));
+        }
+        return createdBox || null;
+    })();
+
+    inFlightVaultNotebook = task;
+    try {
+        return await task;
+    } finally {
+        inFlightVaultNotebook = null;
     }
-    return createdBox || null;
 }
 
 async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8): Promise<string> {
@@ -242,6 +258,7 @@ async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8
  * 初始化隐藏插件专属托管笔记本与根文档的文档树隐藏样式
  */
 export async function initAvVaultTreeHider(): Promise<void> {
+    if (!isDevInitSysEnabled()) return;
     installVaultFetchHook();
     installNotebooksGuard();
     if (cachedVaultBoxId) {
@@ -307,41 +324,53 @@ export function destroyAvVaultTreeHider(): void {
  * 确保隐藏的系统托管根文档存在（位于插件专属笔记本 IndexOS_AV_Vault 内）
  */
 async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath: string } | null> {
-    const vaultBox = await ensureVaultNotebook();
-    if (!vaultBox) return null;
+    if (!isDevInitSysEnabled()) return null;
+    if (inFlightVaultRootDoc) return inFlightVaultRootDoc;
 
-    if (cachedVaultRoot && cachedVaultRoot.box === vaultBox) {
+    const task = (async () => {
+        const vaultBox = await ensureVaultNotebook();
+        if (!vaultBox) return null;
+
+        if (cachedVaultRoot && cachedVaultRoot.box === vaultBox) {
+            applyVaultHideStyle(vaultBox);
+            return cachedVaultRoot;
+        }
+
+        const res = await post("/api/query/sql", {
+            stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND box = '${vaultBox}' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
+        });
+        const rows = Array.isArray(res) ? res : (res?.data || []);
+        if (rows.length > 0 && rows[0]?.id) {
+            cachedVaultRoot = {
+                docId: rows[0].id,
+                box: vaultBox,
+                hpath: rows[0].hpath
+            };
+            applyVaultHideStyle(vaultBox);
+            return cachedVaultRoot;
+        }
+
+        const hpath = "/IndexOS_AV_Vault";
+        const docId = await createDocWithMdRetry({
+            notebook: vaultBox,
+            path: hpath,
+            markdown: ""
+        });
+        if (!docId) return null;
+
+        await setBlockAttrsWithRetry(docId, { [VAULT_ROOT_ATTR]: "root" });
+
+        cachedVaultRoot = { docId, box: vaultBox, hpath };
         applyVaultHideStyle(vaultBox);
         return cachedVaultRoot;
+    })();
+
+    inFlightVaultRootDoc = task;
+    try {
+        return await task;
+    } finally {
+        inFlightVaultRootDoc = null;
     }
-
-    const res = await post("/api/query/sql", {
-        stmt: `SELECT id, box, hpath FROM blocks WHERE type = 'd' AND box = '${vaultBox}' AND ial LIKE '%${VAULT_ROOT_ATTR}="root"%' LIMIT 1`
-    });
-    const rows = Array.isArray(res) ? res : (res?.data || []);
-    if (rows.length > 0 && rows[0]?.id) {
-        cachedVaultRoot = {
-            docId: rows[0].id,
-            box: vaultBox,
-            hpath: rows[0].hpath
-        };
-        applyVaultHideStyle(vaultBox);
-        return cachedVaultRoot;
-    }
-
-    const hpath = "/IndexOS_AV_Vault";
-    const docId = await createDocWithMdRetry({
-        notebook: vaultBox,
-        path: hpath,
-        markdown: ""
-    });
-    if (!docId) return null;
-
-    await setBlockAttrsWithRetry(docId, { [VAULT_ROOT_ATTR]: "root" });
-
-    cachedVaultRoot = { docId, box: vaultBox, hpath };
-    applyVaultHideStyle(vaultBox);
-    return cachedVaultRoot;
 }
 
 /**
@@ -351,6 +380,7 @@ export async function ensureHostedAvSubdoc(
     avId: string,
     title?: string
 ): Promise<{ docId: string; blockId: string } | null> {
+    if (!isDevInitSysEnabled()) return null;
     const cleanAvId = (avId || "").trim();
     if (!cleanAvId) return null;
 
@@ -451,6 +481,7 @@ export async function openHostedAvSubdoc(avId: string, title?: string, knownDocI
  * 在隐藏托管库中直接为 Supertag 创建独立子文档与全新真实 AV（无需当前打开编辑器）
  */
 export async function createHostedAvForTag(tagName: string): Promise<{ avId: string; docId: string; blockId: string } | null> {
+    if (!isDevInitSysEnabled()) return null;
     const cleanTag = (tagName || "").replace(/^#+/, "").trim();
     if (!cleanTag) return null;
 
@@ -524,6 +555,7 @@ const inFlightTagCreations = new Map<string, Promise<{ avId: string; docId: stri
  * 若尚未建立则在 IndexOS_AV_Vault 中静默建库、同步 Schema 列并激活虚拟投影。
  */
 export async function ensureHostedDatabaseForTag(tagName: string): Promise<{ avId: string; docId: string; blockId: string } | null> {
+    if (!isDevInitSysEnabled()) return null;
     const clean = (tagName || "").replace(/^#+/, "").trim().toLowerCase();
     const rootTag = clean.split(/[\.\/]/)[0];
     if (!rootTag) return null;

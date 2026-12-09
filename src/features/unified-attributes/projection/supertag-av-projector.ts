@@ -163,6 +163,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
      * 建立 Tag 与 AV 的内存绑定映射
      */
     public bindTagToAV(tagName: string, avId: string) {
+        if (!isDevInitSysEnabled()) return;
         const cleanTag = tagName.replace(/^#/, "").trim();
         const cleanAvId = avId.trim();
         if (!cleanAvId || isSystemDatabase(cleanAvId, cleanTag)) {
