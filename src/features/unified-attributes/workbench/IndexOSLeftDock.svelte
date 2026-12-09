@@ -2,6 +2,7 @@
     import { onMount, onDestroy } from "svelte";
     import { showMessage } from "siyuan";
     import { commandRegistry, type CommandDef, type CommandCategory } from "../../command/registry/command-registry";
+    import { getLayer2CommandDisplayName } from "../../command/registration";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
     import { getAllSupertagDefaultsMap, updateSupertagLayout, getCommandLayoutMap, updateCommandLayout, normalizeCommandCategory } from "../../command/indexos/command-sqlite";
@@ -57,16 +58,31 @@
         void reloadSupertags();
     };
 
+    const handleCommandsRefresh = () => {
+        void reloadCommands();
+    };
+
     onMount(async () => {
         window.addEventListener("index-plugin-refresh-supertags", handleExternalRefresh);
+        window.addEventListener("index-plugin-refresh-commands", handleCommandsRefresh);
         await reloadAll();
     });
 
     onDestroy(() => {
         window.removeEventListener("index-plugin-refresh-supertags", handleExternalRefresh);
+        window.removeEventListener("index-plugin-refresh-commands", handleCommandsRefresh);
     });
 
-    async function reloadAll() {
+    type WorkbenchCommandItem = {
+        cmd: CommandDef;
+        displayName: string;
+        category: CommandCategory;
+        sortOrder: number;
+    };
+
+    let commands: WorkbenchCommandItem[] = [];
+
+    async function reloadCommands() {
         const rawCmds = commandRegistry.getAllCommands();
         const layoutMap = await getCommandLayoutMap().catch(() => new Map());
         commands = rawCmds
@@ -76,9 +92,14 @@
                     ? normalizeCommandCategory(saved.category)
                     : normalizeCommandCategory(cmd.meta?.category);
                 const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
-                return { cmd, category, sortOrder };
+                const displayName = getLayer2CommandDisplayName(cmd.id, cmd.name);
+                return { cmd, displayName, category, sortOrder };
             })
             .sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+
+    async function reloadAll() {
+        await reloadCommands();
         await reloadSupertags();
     }
 
@@ -132,12 +153,17 @@
         }
     }
 
-    async function handleCopyCommandLink(cmd: CommandDef) {
-        const href = encodeBtnHref({ command: cmd.id });
-        const markdown = `[⚡ ${cmd.name}](${href})`;
+    function formatCmdLinkLabel(name: string): string {
+        const clean = name.trim();
+        return /^[\p{Extended_Pictographic}\u2600-\u27BF]/u.test(clean) ? clean : `⚡ ${clean}`;
+    }
+
+    async function handleCopyCommandLink(item: WorkbenchCommandItem) {
+        const href = encodeBtnHref({ command: item.cmd.id });
+        const markdown = `[${formatCmdLinkLabel(item.displayName)}](${href})`;
         try {
             await navigator.clipboard.writeText(markdown);
-            showMessage(`🔗 已复制「${cmd.name}」命令链接，在正文粘贴即可`);
+            showMessage(`🔗 已复制「${item.displayName}」命令链接，在正文粘贴即可`);
         } catch {
             showMessage("复制失败，请检查剪贴板权限", 3000, "error");
         }
@@ -174,9 +200,10 @@
 
     $: normalizedQuery = searchQuery.trim().toLowerCase();
 
-    $: filteredCommands = commands.filter(({ cmd }) => {
+    $: filteredCommands = commands.filter(({ cmd, displayName }) => {
         if (!normalizedQuery) return true;
         return (
+            displayName.toLowerCase().includes(normalizedQuery) ||
             cmd.name.toLowerCase().includes(normalizedQuery) ||
             cmd.id.toLowerCase().includes(normalizedQuery) ||
             (cmd.description || "").toLowerCase().includes(normalizedQuery)
@@ -489,7 +516,6 @@
                 <span class="brand-text">快捷面板</span>
             </div>
             <div class="header-actions">
-                <button class="icon-btn" title="刷新列表" on:click={reloadAll}>🔄</button>
                 <button class="icon-btn" title="打开命令与超级标签管理" on:click={() => openSupertagManagerDialog("commands")}>⚙️</button>
             </div>
         </div>
@@ -571,16 +597,16 @@
                                                         if (dragOverCmdId === item.cmd.id) dragOverCmdId = null;
                                                     }}
                                                     on:drop|preventDefault|stopPropagation={() => handleDropOnCmd(item.cmd.id, group.category)}
-                                                    on:mouseenter={(e) => showCardTooltip(e, item.cmd.name, item.cmd.description || "暂无描述", item.cmd.id)}
+                                                    on:mouseenter={(e) => showCardTooltip(e, item.displayName, item.cmd.description || "暂无描述", item.cmd.id)}
                                                     on:mouseleave={hideCardTooltip}
                                                 >
                                                     <div class="card-top">
-                                                        <span class="card-name">{item.cmd.name}</span>
+                                                        <span class="card-name">{item.displayName}</span>
                                                     </div>
                                                     <div class="card-actions single-action">
                                                         <button
                                                             class="card-btn primary"
-                                                            on:click|stopPropagation={() => handleCopyCommandLink(item.cmd)}
+                                                            on:click|stopPropagation={() => handleCopyCommandLink(item)}
                                                         >
                                                             🔗 复制
                                                         </button>

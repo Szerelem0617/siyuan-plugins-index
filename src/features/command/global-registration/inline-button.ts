@@ -1,7 +1,7 @@
 import { dispatchCommand } from "../command-dispatcher";
 import { commandRegistry } from "../registry/command-registry";
 import { showMessage, Dialog } from "siyuan";
-import { isDevInitSysEnabled, SUPERTAG_REGISTRY, COMMAND_BINDINGS } from "../registration";
+import { isDevInitSysEnabled, SUPERTAG_REGISTRY, COMMAND_BINDINGS, getLayer2CommandDisplayName } from "../registration";
 import { refreshSupertagRegistry } from "../utils/sync-service";
 import { openIndexDropdown } from "../../../ui/components/index-dropdown";
 
@@ -572,7 +572,7 @@ function handleInlineButtonHover(event: MouseEvent) {
         label = "配置命令";
     } else {
         const def = commandRegistry.findByNameOrId(payload.command);
-        if (def) label = def.name;
+        label = getLayer2CommandDisplayName(payload.command, def?.name || payload.command);
     }
 
     // data-btn-label → CSS ::before tooltip

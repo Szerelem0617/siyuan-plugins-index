@@ -131,11 +131,17 @@
         }
     }
 
+    function formatCmdLinkLabel(name: string): string {
+        const clean = name.trim();
+        return /^[\p{Extended_Pictographic}\u2600-\u27BF]/u.test(clean) ? clean : `⚡ ${clean}`;
+    }
+
     function copyButtonLink(card: CmdCard) {
         if (!card.id) return;
         try {
             const href = encodeBtnHref({ command: card.id });
-            navigator.clipboard.writeText(href).then(() => {
+            const markdown = `[${formatCmdLinkLabel(card.name)}](${href})`;
+            navigator.clipboard.writeText(markdown).then(() => {
                 showMessage(`📋 已复制命令按钮链接: ${card.name}`);
             }).catch(err => {
                 console.error("Failed to copy link:", err);
@@ -222,6 +228,7 @@
 
             await saveMetaToStorage();
             await refreshSupertagRegistry();
+            window.dispatchEvent(new CustomEvent("index-plugin-refresh-commands"));
             await loadData();
             showMessage(`✓ 已重命名为: ${trimmed}`);
         } catch (e: any) {
