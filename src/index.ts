@@ -87,6 +87,7 @@ export default class IndexPlugin extends Plugin {
         this.eventBus.on("switch-protyle", this.switchHandler);
 
         initEmojiEvent();
+        void initAvVaultTreeHider(); // 始终对已存在的 IndexOS_AV_Vault 保持隔离与隐藏（只读，不主动创建）
 
         this.protyleLoadedHandler = (event: any) => {
             const protyle = event?.detail?.protyle;
@@ -260,7 +261,6 @@ export default class IndexPlugin extends Plugin {
         supertagAVProjector.installFetchHook();
         avProjectionToggle.init();
         avEventHandler.init();
-        void initAvVaultTreeHider();
 
         // 3. 命令系统与 SQLite
         refreshSupertagRegistry();
@@ -325,7 +325,6 @@ export default class IndexPlugin extends Plugin {
         backgroundScheduler.stop();
 
         // 3. 数据库与投影系统清理
-        destroyAvVaultTreeHider();
         avProjectionToggle.destroy();
         supertagAVProjector.uninstallFetchHook();
         avEventHandler.destroy();
@@ -342,8 +341,9 @@ export default class IndexPlugin extends Plugin {
     }
 
     onunload() {
-        // 1. 彻底禁用与清理所有开发者模式功能
+        // 1. 彻底禁用与清理所有开发者模式功能及托管库屏蔽器
         this.disableDevFeatures();
+        destroyAvVaultTreeHider();
 
         // 2. 清理基础功能监听器
         this.eventBus.off("click-blockicon", buildDocNew);

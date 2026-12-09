@@ -258,7 +258,6 @@ async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8
  * 初始化隐藏插件专属托管笔记本与根文档的文档树隐藏样式
  */
 export async function initAvVaultTreeHider(): Promise<void> {
-    if (!isDevInitSysEnabled()) return;
     installVaultFetchHook();
     installNotebooksGuard();
     if (cachedVaultBoxId) {
