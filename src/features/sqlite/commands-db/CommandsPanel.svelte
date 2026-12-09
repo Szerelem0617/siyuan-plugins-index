@@ -3,11 +3,9 @@
     import { refreshSupertagRegistry } from "../../command/utils/sync-service";
     import { showMessage, confirm } from "siyuan";
     import { commandRegistry } from "../../command/registry/command-registry";
-    import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { openConfigForCommand, openRegistryCommandSelectorDialog, openCustomUserCommandDialog } from "../../command/av-interaction/command-db-handler";
     import { openCompositeEditor, openCompositeEditorForRow } from "../../command/composite/manager";
     import { i18n } from "../../../shared/utils";
-    import { dispatchCommand } from "../../command/command-dispatcher";
     import { getSeedCommandRows } from "../../command/indexos/seed-data";
     import { COMMAND_BINDINGS } from "../../command/registration";
 
@@ -47,10 +45,17 @@
                 const pragma = db.exec(`PRAGMA table_info("command-db");`);
                 const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
                 const hasComposite = cols.includes("Composite");
-                const selectSql = hasComposite
-                    ? `SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite" FROM "command-db";`
-                    : `SELECT rowID, "主键", "Command ID", "Input", "Output" FROM "command-db";`;
-                const sqlRes = db.exec(selectSql);
+                const hasDesc = cols.includes("Description");
+                const selectCols = [
+                    "rowID",
+                    `"主键"`,
+                    `"Command ID"`,
+                    `"Input"`,
+                    `"Output"`,
+                    hasComposite ? `"Composite"` : `'' AS "Composite"`,
+                    hasDesc ? `"Description"` : `'' AS "Description"`
+                ].join(", ");
+                const sqlRes = db.exec(`SELECT ${selectCols} FROM "command-db";`);
                 if (sqlRes.length > 0 && sqlRes[0].values.length > 0) {
                     hasDbRows = true;
                     for (const r of sqlRes[0].values) {
@@ -59,14 +64,15 @@
                         const commandID = String(r[2] || "");
                         const inputMapping = String(r[3] || "");
                         const outputMapping = String(r[4] || "");
-                        const script = hasComposite ? String(r[5] || "") : "";
+                        const script = String(r[5] || "");
+                        const customDesc = String(r[6] || "");
                         if (commandID) {
                             const isComposite = commandID.startsWith("composite.") || commandID.startsWith("pipeline.") || Boolean(script && script.trim());
                             const def = commandRegistry.getCommand(commandID);
                             map.set(commandID, {
                                 id: commandID,
                                 name: label || def?.name || commandID,
-                                description: def?.description || (isComposite ? "多步骤工作流与管道编排" : "原生原子系统操作"),
+                                description: customDesc || def?.description || (isComposite ? "多步骤工作流与管道编排" : "原生原子系统操作"),
                                 category: isComposite ? "composite" : "atomic",
                                 isDefault: seedMap.has(commandID),
                                 params: def?.params || [],
@@ -131,39 +137,6 @@
         }
     }
 
-    function formatCmdLinkLabel(name: string): string {
-        const clean = name.trim();
-        return /^[\p{Extended_Pictographic}\u2600-\u27BF]/u.test(clean) ? clean : `⚡ ${clean}`;
-    }
-
-    function copyButtonLink(card: CmdCard) {
-        if (!card.id) return;
-        try {
-            const href = encodeBtnHref({ command: card.id });
-            const markdown = `[${formatCmdLinkLabel(card.name)}](${href})`;
-            navigator.clipboard.writeText(markdown).then(() => {
-                showMessage(`📋 已复制命令按钮链接: ${card.name}`);
-            }).catch(err => {
-                console.error("Failed to copy link:", err);
-                showMessage("复制链接失败", 5000, "error");
-            });
-        } catch (e: any) {
-            console.error("Failed to copy button link:", e);
-            showMessage(`复制出错: ${e.message}`, 5000, "error");
-        }
-    }
-
-    async function handleRunCommand(card: CmdCard) {
-        try {
-            showMessage(`⚡ 正在执行命令: ${card.name}...`, 2000, "info");
-            await dispatchCommand(card.id, {}, { blockEl: document.body, protyleEl: null });
-            showMessage(`✓ 命令 "${card.name}" 执行成功`, 3000);
-        } catch (e: any) {
-            console.error("Execute command test error:", e);
-            showMessage(`执行失败: ${e.message || e}`, 4000, "error");
-        }
-    }
-
     function handleConfigureCommand(card: CmdCard) {
         if (card.category === "composite") {
             if (card.rowId) {
@@ -191,9 +164,10 @@
 
     let editingCardId: string | null = null;
     let editingName = "";
+    let editingDescCardId: string | null = null;
+    let editingDesc = "";
 
     function startRename(card: CmdCard) {
-        if (card.isDefault) return;
         editingCardId = card.id;
         editingName = card.name;
     }
@@ -203,6 +177,40 @@
         editingName = "";
     }
 
+    function startEditDesc(card: CmdCard) {
+        editingDescCardId = card.id;
+        editingDesc = card.description;
+    }
+
+    function cancelEditDesc() {
+        editingDescCardId = null;
+        editingDesc = "";
+    }
+
+    async function persistCommandField(card: CmdCard, column: "主键" | "Description", value: string) {
+        const { initSystemTables, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
+        await initSystemTables();
+        const { getSqliteEngine } = await import("../sqlite-manager");
+        const { db } = await getSqliteEngine();
+
+        if (card.rowId) {
+            db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE rowID = ?;`, [value, Date.now(), card.rowId]);
+        } else {
+            db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE "Command ID" = ?;`, [value, Date.now(), card.id]);
+        }
+
+        const def = commandRegistry.getCommand(card.id);
+        if (def) {
+            if (column === "主键") def.name = value;
+            else def.description = value;
+        }
+
+        await saveMetaToStorage();
+        await refreshSupertagRegistry();
+        window.dispatchEvent(new CustomEvent("index-plugin-refresh-commands"));
+        await loadData();
+    }
+
     async function commitRename(card: CmdCard) {
         if (editingCardId !== card.id) return;
         const trimmed = editingName.trim();
@@ -210,30 +218,26 @@
         if (!trimmed || trimmed === card.name) return;
 
         try {
-            const { initSystemTables, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-            await initSystemTables();
-            const { getSqliteEngine } = await import("../sqlite-manager");
-            const { db } = await getSqliteEngine();
-
-            if (card.rowId) {
-                db.run(`UPDATE "command-db" SET "主键" = ?, _updated = ? WHERE rowID = ?;`, [trimmed, Date.now(), card.rowId]);
-            } else {
-                db.run(`UPDATE "command-db" SET "主键" = ?, _updated = ? WHERE "Command ID" = ?;`, [trimmed, Date.now(), card.id]);
-            }
-
-            const def = commandRegistry.getCommand(card.id);
-            if (def) {
-                def.name = trimmed;
-            }
-
-            await saveMetaToStorage();
-            await refreshSupertagRegistry();
-            window.dispatchEvent(new CustomEvent("index-plugin-refresh-commands"));
-            await loadData();
+            await persistCommandField(card, "主键", trimmed);
             showMessage(`✓ 已重命名为: ${trimmed}`);
         } catch (e: any) {
             console.error("[CommandsPanel] 重命名命令失败:", e);
             showMessage(`重命名失败: ${e.message || e}`, 4000, "error");
+        }
+    }
+
+    async function commitEditDesc(card: CmdCard) {
+        if (editingDescCardId !== card.id) return;
+        const trimmed = editingDesc.trim();
+        editingDescCardId = null;
+        if (trimmed === card.description) return;
+
+        try {
+            await persistCommandField(card, "Description", trimmed);
+            showMessage("✓ 已更新命令描述");
+        } catch (e: any) {
+            console.error("[CommandsPanel] 更新命令描述失败:", e);
+            showMessage(`更新描述失败: ${e.message || e}`, 4000, "error");
         }
     }
 
@@ -378,21 +382,19 @@
                                 {:else}
                                     <span
                                         class="cmd-name-label"
-                                        title={card.isDefault ? card.name : `${card.name}（双击可重命名）`}
+                                        title={`${card.name}（双击可重命名）`}
                                         on:dblclick={() => startRename(card)}
                                     >
                                         {card.name}
                                     </span>
-                                    {#if !card.isDefault}
-                                        <button
-                                            type="button"
-                                            class="cmd-rename-btn"
-                                            title="重命名命令"
-                                            on:click|stopPropagation={() => startRename(card)}
-                                        >
-                                            <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
-                                        </button>
-                                    {/if}
+                                    <button
+                                        type="button"
+                                        class="cmd-rename-btn"
+                                        title="重命名命令"
+                                        on:click|stopPropagation={() => startRename(card)}
+                                    >
+                                        <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
+                                    </button>
                                 {/if}
                             </div>
 
@@ -410,38 +412,45 @@
                             {/if}
                         </div>
 
-                        <!-- 卡片中部：ID + 描述 -->
+                        <!-- 卡片中部：仅保留可编辑描述 -->
                         <div class="cmd-card-body">
-                            <div class="cmd-id-code" title={card.id}>
-                                {card.id}
-                            </div>
-                            <div class="cmd-desc-text" title={card.description}>
-                                {card.description}
-                            </div>
-                            
-                            <!-- 参数提示 -->
-                            {#if card.params && card.params.length > 0}
-                                <div class="fn__flex" style="gap: 4px; flex-wrap: wrap; margin-top: 2px;">
-                                    <span class="param-chip" title="支持参数自定义配置">
-                                        ⚙️ {card.params.length} 个参数
-                                    </span>
+                            {#if editingDescCardId === card.id}
+                                <!-- svelte-ignore a11y-autofocus -->
+                                <textarea
+                                    class="cmd-desc-input"
+                                    rows="2"
+                                    bind:value={editingDesc}
+                                    autofocus
+                                    on:keydown={(e) => {
+                                        if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            commitEditDesc(card);
+                                        } else if (e.key === 'Escape') {
+                                            cancelEditDesc();
+                                        }
+                                    }}
+                                    on:blur={() => commitEditDesc(card)}
+                                />
+                            {:else}
+                                <div class="cmd-desc-row" on:dblclick={() => startEditDesc(card)}>
+                                    <div class="cmd-desc-text" title={`${card.description}（双击可编辑描述）`}>
+                                        {card.description}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="cmd-rename-btn cmd-desc-edit-btn"
+                                        title="编辑命令描述"
+                                        on:click|stopPropagation={() => startEditDesc(card)}
+                                    >
+                                        <svg style="width: 10px; height: 10px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
+                                    </button>
                                 </div>
                             {/if}
                         </div>
 
                         <!-- 卡片底部操作栏 -->
-                        <div class="cmd-card-actions">
-                            <button
-                                class="indexos-btn-bordered"
-                                style="font-size: 11px; padding: 2px 7px;"
-                                title="复制可粘贴于笔记中的 Markdown 命令按钮链接"
-                                on:click={() => copyButtonLink(card)}
-                            >
-                                <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconLink"></use></svg>
-                                <span>复制链接</span>
-                            </button>
-
-                            {#if (card.params && card.params.length > 0) || card.category === 'composite'}
+                        {#if (card.params && card.params.length > 0) || card.category === 'composite'}
+                            <div class="cmd-card-actions">
                                 <button
                                     class="indexos-btn-bordered"
                                     style="font-size: 11px; padding: 2px 7px;"
@@ -451,18 +460,8 @@
                                     <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
                                     <span>配置</span>
                                 </button>
-                            {/if}
-
-                            <button
-                                class="indexos-btn-bordered"
-                                style="font-size: 11px; padding: 2px 7px; color: var(--indexos-accent-primary); border-color: rgba(59, 130, 246, 0.4);"
-                                title="在当前环境测试执行此命令"
-                                on:click={() => handleRunCommand(card)}
-                            >
-                                <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconPlay"></use></svg>
-                                <span>运行</span>
-                            </button>
-                        </div>
+                            </div>
+                        {/if}
                     </div>
                 {/each}
             </div>
@@ -613,16 +612,39 @@
         gap: 4px;
         flex: 1;
     }
-    .cmd-id-code {
-        font-family: var(--b3-font-family-code, monospace);
-        font-size: 10px;
-        color: var(--indexos-text-muted, #5A6D82);
-        opacity: 0.8;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+    .cmd-desc-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 4px;
+    }
+    .cmd-desc-edit-btn {
+        opacity: 0;
+        transition: opacity 0.15s ease;
+    }
+    .cmd-item-card:hover .cmd-desc-edit-btn {
+        opacity: 0.55;
+    }
+    .cmd-item-card:hover .cmd-desc-edit-btn:hover {
+        opacity: 1;
+    }
+    .cmd-desc-input {
+        width: 100%;
+        box-sizing: border-box;
+        font-size: 11px;
+        line-height: 1.4;
+        padding: 4px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-bg-card, var(--b3-theme-background));
+        color: var(--indexos-text-main, var(--b3-theme-on-background));
+        outline: none;
+        resize: none;
+        font-family: inherit;
     }
     .cmd-desc-text {
+        flex: 1;
+        min-width: 0;
         font-size: 11px;
         color: var(--indexos-text-muted, #5A6D82);
         line-height: 1.4;
@@ -630,13 +652,7 @@
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
-    }
-    .param-chip {
-        font-size: 10px;
-        padding: 1px 5px;
-        border-radius: 3px;
-        background: var(--indexos-bg-container, rgba(0, 0, 0, 0.04));
-        color: var(--indexos-text-muted, #5A6D82);
+        cursor: text;
     }
     .cmd-card-actions {
         display: flex;

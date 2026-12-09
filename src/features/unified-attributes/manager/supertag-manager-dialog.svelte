@@ -321,28 +321,6 @@
         <!-- 右侧：Tab 对应操作按钮 -->
         {#if activeTab === 'supertags'}
             <div class="fn__flex" style="align-items: center; gap: 8px;">
-                <!-- 预设导入 -->
-                <button
-                    class="indexos-btn-bordered"
-                    style="font-size: 11px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 4px;"
-                    title="从特色预设模板一键导入 Supertag"
-                    on:click={handleOpenPresetImport}
-                >
-                    <svg style="width: 12px; height: 12px; fill: currentColor;"><use xlink:href="#iconInbox"></use></svg>
-                    <span>导入预设</span>
-                </button>
-
-                <!-- 新建超级标签 -->
-                <button
-                    class="indexos-btn-bordered"
-                    style="font-size: 11px; padding: 4px 10px; color: var(--indexos-accent-primary); border-color: rgba(59, 130, 246, 0.4); background: rgba(59, 130, 246, 0.06); font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"
-                    title="新建自定义超级标签"
-                    on:click={() => { showCreateInput = !showCreateInput; newTagName = ''; }}
-                >
-                    <svg style="width: 12px; height: 12px; fill: currentColor;"><use xlink:href="#iconAdd"></use></svg>
-                    <span>新建标签</span>
-                </button>
-
                 <!-- 搜索框 -->
                 <div style="position: relative; display: flex; align-items: center; width: 170px;">
                     <input
@@ -424,154 +402,141 @@
                         >
                     </span>
                 </div>
-            {:else if filteredList.length === 0}
-                <div
-                    class="fn__flex-column fn__flex-center"
-                    style="height: 200px; color: var(--b3-theme-on-surface-light);"
-                >
-                    <svg
-                        style="width: 64px; height: 64px; margin-bottom: 16px; opacity: 0.5;"
-                        ><use xlink:href="#iconTags"></use></svg
-                    >
-                    <p>未找到匹配的超级标签</p>
-                    <p style="font-size: 0.9em; opacity: 0.6;">可通过上方【新建标签】、【导入预设】或在正文中输入 @ 快速创建</p>
-                </div>
             {:else}
-                <div class="tag-list-container b3-list b3-list--background" style="display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0;">
-                    <!-- Header row (4 列极简结构) -->
-                    <div
-                        class="b3-list-item b3-list-item--hide-action"
-                        style="cursor: default; background: transparent; padding: 6px 16px; align-items: center; flex-shrink: 0;"
+                <div class="tag-grid-subbar">
+                    <span class="tag-grid-count">共 {filteredList.length} 个超级标签</span>
+                    <button
+                        class="indexos-btn-bordered"
+                        style="font-size: 11px; padding: 2px 8px; display: inline-flex; align-items: center; gap: 4px;"
+                        title="批量切换所有 Supertag 的推荐状态"
+                        on:click={handleToggleAllSmart}
                     >
-                        <div
-                            class="b3-list-item__text fn__flex"
-                            style="font-weight: bold; opacity: 0.7; flex: 2.8; min-width: 140px; align-items: center;"
-                        >
-                            <span>超级标签 (Tag)</span>
+                        <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconRefresh"></use></svg>
+                        <span>批量切换开关</span>
+                    </button>
+                </div>
+
+                <div class="tag-cards-grid">
+                    <!-- 左上角第一张卡片：操作卡片 (Action Card) -->
+                    <div class="tag-card tag-action-card--gold">
+                        <div class="tag-card-header">
+                            <div class="tag-card-title-group">
+                                <span class="tag-card-icon tag-card-icon--gold" title="标签管理控制台">
+                                    <svg style="width: 13px; height: 13px; fill: currentColor;"><use xlink:href="#iconTags"></use></svg>
+                                </span>
+                                <span class="tag-card-name" style="font-family: inherit;">标签管理</span>
+                            </div>
                         </div>
-                        <div
-                            class="b3-list-item__text fn__flex"
-                            style="font-weight: bold; opacity: 0.7; flex: 3.0; min-width: 160px; align-items: center;"
-                        >
-                            <span>数据库 (Database)</span>
+                        <div class="tag-action-desc">
+                            从特色预设模板一键导入 Supertag，或新建自定义超级标签。
                         </div>
-                        <div
-                            class="b3-list-item__text fn__flex"
-                            style="font-weight: bold; opacity: 0.7; flex: 2.2; min-width: 120px; align-items: center;"
-                        >
-                            <span>命令 (Commands)</span>
-                        </div>
-                        <div
-                            class="b3-list-item__text fn__flex"
-                            style="font-weight: bold; opacity: 0.8; flex: 0 0 80px; justify-content: center; align-items: center;"
-                        >
+                        <div class="tag-card-actions tag-action-card-footer">
                             <button
-                                class="indexos-btn-bordered"
-                                title="批量切换所有 Supertag 的推荐状态"
-                                on:click={handleToggleAllSmart}
+                                class="indexos-btn-bordered tag-action-btn tag-action-btn--gold"
+                                title="从特色预设模板一键导入 Supertag"
+                                on:click={handleOpenPresetImport}
                             >
-                                <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconRefresh"></use></svg>
-                                <span>开关</span>
+                                <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconInbox"></use></svg>
+                                <span>导入预设</span>
+                            </button>
+                            <button
+                                class="indexos-btn-bordered tag-action-btn tag-action-btn--gold"
+                                title="新建自定义超级标签"
+                                on:click={() => { showCreateInput = !showCreateInput; newTagName = ''; }}
+                            >
+                                <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconAdd"></use></svg>
+                                <span>新建标签</span>
                             </button>
                         </div>
                     </div>
 
+                    {#if filteredList.length === 0}
+                        <div
+                            class="fn__flex-column fn__flex-center"
+                            style="grid-column: 1 / -1; height: 140px; color: var(--b3-theme-on-surface-light);"
+                        >
+                            <p style="font-size: 13px; margin: 0 0 4px;">未找到匹配的超级标签</p>
+                            <p style="font-size: 12px; opacity: 0.65; margin: 0;">可通过左上角【导入预设】、【新建标签】或在正文中输入 @ 快速创建</p>
+                        </div>
+                    {/if}
+
                     {#each filteredList as group (group.typeName)}
                         <div
-                            class="b3-list-item {group.hasDataSchema || group.hasBehavior ? 'supertag-row--ready' : 'supertag-row--pending'}"
-                            style="display: flex; align-items: center; padding: 10px 16px; min-height: 52px; box-sizing: border-box; flex-shrink: 0; {group.hasDataSchema || group.hasBehavior ? '' : 'opacity: 0.72;'}"
+                            class="tag-card {group.hasDataSchema || group.hasBehavior ? 'tag-card--ready' : 'tag-card--pending'}"
+                            class:tag-card--disabled={!group.enabled}
                         >
-                            <!-- 1. Tag Column (2.8 flex) -->
-                            <div
-                                class="b3-list-item__text fn__flex"
-                                style="flex: 2.8; min-width: 140px; align-items: center; gap: 6px; overflow: hidden; padding-right: 8px;"
-                            >
-                                <svg
-                                    class="b3-list-item__graphic"
-                                    style="color: {group.hasDataSchema || group.hasBehavior ? 'var(--indexos-accent-primary)' : 'var(--indexos-text-muted)'}; width: 14px; height: 14px; flex-shrink: 0; margin: 0;"
-                                    ><use xlink:href="#iconTags"></use></svg
-                                >
-                                <span
-                                    style="font-weight: 600; font-family: ui-monospace, monospace; line-height: 1.2; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: var(--indexos-text-main); font-size: 13px; max-width: 170px; flex-shrink: 1;"
-                                    title="#{group.typeName}"
-                                >
-                                    #{group.typeName}
-                                </span>
+                            <!-- Card Header: Icon + Tag Name + Enable Switch -->
+                            <div class="tag-card-header">
+                                <div class="tag-card-title-group">
+                                    <span
+                                        class="tag-card-icon"
+                                        class:tag-card-icon--active={group.hasDataSchema || group.hasBehavior}
+                                    >
+                                        <svg style="width: 14px; height: 14px;"><use xlink:href="#iconTags"></use></svg>
+                                    </span>
+                                    <span class="tag-card-name" title="#{group.typeName}">
+                                        #{group.typeName}
+                                    </span>
+                                </div>
+                                <input
+                                    class="b3-switch"
+                                    type="checkbox"
+                                    checked={group.enabled}
+                                    title={group.enabled ? "已启用" : "已禁用"}
+                                    on:change={(e) => handleToggleEnable(group, e.currentTarget.checked)}
+                                />
                             </div>
 
-                            <!-- 2. Database Column (3.0 flex) - 统一打开数据库入口 -->
-                            <div
-                                class="b3-list-item__text fn__flex"
-                                style="flex: 3.0; min-width: 160px; align-items: center; gap: 8px; overflow: hidden; padding-right: 8px;"
-                            >
-                                {#if group.isDuplicateName}
+                            <!-- 仅在存在重名冲突时展示告警徽标 -->
+                            {#if group.isDuplicateName}
+                                <div class="tag-card-badges">
                                     <span
-                                        class="indexos-tag-badge"
-                                        style="color: var(--indexos-danger, #EF4444) !important; font-size: 11px; flex-shrink: 0;"
+                                        class="indexos-tag-badge tag-badge--danger"
                                         title="工作区内存在多个同名数据库，请在思源中重命名以消除歧义"
                                     >
                                         <span class="badge-dot" style="background-color: var(--indexos-danger, #EF4444) !important;"></span>重名 ({group.matchedCount})
                                     </span>
-                                {/if}
+                                </div>
+                            {/if}
 
+                            <!-- Card Actions -->
+                            <div class="tag-card-actions">
                                 <button
-                                    class="indexos-btn-bordered"
-                                    style="font-size: 11px; padding: 3px 10px; flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;"
+                                    class="indexos-btn-bordered tag-action-btn"
                                     title="打开 #{group.typeName} 专属数据库视图（未创建时将自动在托管库建立）"
                                     on:click={() => openOrCreateDatabase(group)}
                                 >
                                     <svg style="width: 12px; height: 12px; fill: currentColor;"><use xlink:href="#iconDatabase"></use></svg>
-                                    <span>打开数据库</span>
+                                    <span>数据库</span>
                                 </button>
 
                                 <button
-                                    class="indexos-btn-bordered"
-                                    style="font-size: 11px; padding: 2px 7px; flex-shrink: 0;"
+                                    class="indexos-btn-bordered tag-action-btn"
                                     title="配置字段默认值、子标签规则与数据库映射（若数据库缺失将自动补建）"
                                     on:click={() => openOrCreateDatabaseSettings(group)}
                                 >
                                     <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
-                                    <span>设置</span>
+                                    <span>字段</span>
                                 </button>
-                            </div>
 
-                            <!-- 3. Commands Column (2.2 flex) -->
-                            <div
-                                class="b3-list-item__text fn__flex"
-                                style="flex: 2.2; min-width: 120px; align-items: center; gap: 6px; overflow: hidden; padding-right: 8px;"
-                            >
                                 <button
-                                    class="indexos-btn-bordered"
-                                    style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; {group.hasBehavior ? 'color: var(--indexos-detached-gold, #D9A74A) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.08)) !important; font-weight: 600;' : 'color: var(--indexos-accent-primary); border: 1px solid var(--indexos-index-blue, #A1C4E6) !important;'}"
+                                    class="indexos-btn-bordered tag-action-btn {group.hasBehavior ? 'tag-action-btn--gold' : 'tag-action-btn--blue'}"
                                     title="配置该标签的手动命令与自动触发规则"
                                     on:click={() => openTriggerConfig(group)}
                                 >
                                     <svg style="width: 11px; height: 11px; fill: currentColor;"><use xlink:href="#iconSettings"></use></svg>
-                                    <span>命令设置</span>
+                                    <span>命令</span>
                                 </button>
+
                                 {#if group.hasSeedUpdate}
                                     <button
-                                        class="indexos-btn-bordered"
-                                        style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; color: var(--indexos-detached-gold, #D9A74A) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.12)) !important; font-weight: 600;"
+                                        class="indexos-btn-bordered tag-action-btn tag-action-btn--gold"
                                         title="检测到插件内置脚本与字段有新版本，点击覆盖更新为最新内置定义（保留绑定数据库）"
                                         on:click={() => handleApplySeedUpdate(group)}
                                     >
                                         🔄 更新内置
                                     </button>
                                 {/if}
-                            </div>
-
-                            <!-- 4. Switch Column (fixed 80px centered) -->
-                            <div
-                                class="fn__flex"
-                                style="flex: 0 0 80px; justify-content: center; align-items: center;"
-                            >
-                                <input
-                                    class="b3-switch"
-                                    type="checkbox"
-                                    checked={group.enabled}
-                                    on:change={(e) => handleToggleEnable(group, e.currentTarget.checked)}
-                                />
                             </div>
                         </div>
                     {/each}
@@ -627,17 +592,151 @@
         background: var(--indexos-bg-container, rgba(0, 0, 0, 0.06));
         color: inherit;
     }
-    .b3-list-item {
-        padding: 8px 12px;
+    .tag-grid-subbar {
         display: flex;
         align-items: center;
-        border-bottom: 1px solid var(--indexos-border-subtle);
-        min-height: 48px;
-        color: var(--indexos-text-main);
-        background: transparent;
+        justify-content: space-between;
+        padding: 4px 4px 8px;
+        flex-shrink: 0;
     }
-    .b3-list-item:last-child {
-        border-bottom: none;
+    .tag-grid-count {
+        font-size: 12px;
+        color: var(--indexos-text-muted);
+    }
+    .tag-cards-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 12px;
+        align-content: start;
+        padding: 2px;
+        flex: 1 1 0%;
+        min-height: 0;
+        overflow-y: auto;
+    }
+    .tag-card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 12px;
+        background: var(--indexos-bg-base, var(--b3-theme-surface));
+        border: 1px solid var(--indexos-border-subtle, var(--b3-border-color));
+        border-radius: var(--indexos-radius-md, 8px);
+        transition: all 0.2s ease;
+        gap: 10px;
+        min-height: 116px;
+        box-sizing: border-box;
+    }
+    .tag-card:hover {
+        border-color: var(--indexos-accent-primary, #3B82F6);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        transform: translateY(-1px);
+    }
+    .tag-action-card--gold {
+        border: 1.5px solid var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60)) !important;
+        background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important;
+        box-shadow: 0 2px 10px var(--indexos-detached-gold-glow, rgba(217, 167, 74, 0.15));
+    }
+    .tag-action-card--gold:hover {
+        border-color: var(--indexos-detached-gold, #D9A74A) !important;
+        box-shadow: 0 4px 14px var(--indexos-detached-gold-glow, rgba(217, 167, 74, 0.28));
+    }
+    .tag-card-icon--gold {
+        background: rgba(217, 167, 74, 0.16);
+        color: var(--indexos-detached-gold, #D9A74A);
+    }
+    .tag-action-desc {
+        font-size: 12px;
+        color: var(--indexos-text-muted);
+        line-height: 1.45;
+    }
+    .tag-action-card-footer {
+        border-top-color: rgba(217, 167, 74, 0.3);
+    }
+    .tag-card--pending {
+        opacity: 0.85;
+    }
+    .tag-card--disabled {
+        opacity: 0.55;
+    }
+    .tag-card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .tag-card-title-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1;
+    }
+    .tag-card-icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        background: var(--indexos-bg-container, rgba(0, 0, 0, 0.05));
+        color: var(--indexos-text-muted);
+    }
+    .tag-card-icon--active {
+        background: var(--indexos-accent-light, rgba(59, 130, 246, 0.12));
+        color: var(--indexos-accent-primary, #3B82F6);
+    }
+    .tag-card-name {
+        font-weight: 600;
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+        color: var(--indexos-text-main);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .tag-card-badges {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+    }
+    .tag-badge--muted {
+        color: var(--indexos-text-muted) !important;
+    }
+    .tag-badge--gold {
+        background: rgba(217, 167, 74, 0.14);
+        color: var(--indexos-detached-gold, #D9A74A) !important;
+        border: 1px solid rgba(217, 167, 74, 0.4);
+    }
+    .tag-badge--danger {
+        color: var(--indexos-danger, #EF4444) !important;
+    }
+    .tag-card-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed var(--indexos-border-subtle);
+    }
+    .tag-action-btn {
+        font-size: 11px;
+        padding: 3px 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+    }
+    .tag-action-btn--blue {
+        color: var(--indexos-accent-primary) !important;
+        border-color: var(--indexos-index-blue, #A1C4E6) !important;
+    }
+    .tag-action-btn--gold {
+        color: var(--indexos-detached-gold, #D9A74A) !important;
+        border-color: var(--indexos-detached-gold, #D9A74A) !important;
+        background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.08)) !important;
+        font-weight: 600;
     }
     :global(.indexos-tab-bar) {
         background: var(--indexos-bg-base) !important;

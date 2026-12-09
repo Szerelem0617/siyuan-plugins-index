@@ -15,14 +15,6 @@
     let commandsExpanded = true;
     let supertagsExpanded = true;
     let searchQuery = "";
-
-    type WorkbenchCommandItem = {
-        cmd: CommandDef;
-        category: CommandCategory;
-        sortOrder: number;
-    };
-
-    let commands: WorkbenchCommandItem[] = [];
     let supertags: UnifiedSupertagDefinition[] = [];
     let subtagsByRoot = new Map<string, string[]>();
     let tagCounts = new Map<string, number>();
@@ -608,7 +600,8 @@
                                                             class="card-btn primary"
                                                             on:click|stopPropagation={() => handleCopyCommandLink(item)}
                                                         >
-                                                            🔗 复制
+                                                            <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
+                                                            <span>复制</span>
                                                         </button>
                                                     </div>
                                                 </div>
@@ -710,7 +703,8 @@
                                                                     void handleCopySupertagLink(tag.typeName);
                                                                 }}
                                                             >
-                                                                📋 复制{subs.length > 0 ? " ▾" : ""}
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
+                                                                <span>复制{subs.length > 0 ? " ▾" : ""}</span>
                                                             </button>
                                                             {#if subs.length > 0 && openCopyMenuTag === tag.typeName}
                                                                 <div
@@ -747,7 +741,8 @@
                                                             class="card-btn"
                                                             on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
                                                         >
-                                                            🗄️ 数据
+                                                            <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconDatabase"></use></svg>
+                                                            <span>数据</span>
                                                         </button>
                                                     </div>
                                                 </div>

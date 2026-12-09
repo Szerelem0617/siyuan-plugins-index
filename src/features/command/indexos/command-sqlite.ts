@@ -103,6 +103,7 @@ export async function initSystemTables(): Promise<void> {
         "Composite" TEXT DEFAULT '',
         "Category" TEXT DEFAULT '',
         "SortOrder" INTEGER DEFAULT 1000,
+        "Description" TEXT DEFAULT '',
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
@@ -118,6 +119,9 @@ export async function initSystemTables(): Promise<void> {
         }
         if (!cols.includes("SortOrder")) {
             db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "SortOrder" INTEGER DEFAULT 1000;`);
+        }
+        if (!cols.includes("Description")) {
+            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Description" TEXT DEFAULT '';`);
         }
         if (!cols.includes("_seedHash")) {
             db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
@@ -212,6 +216,7 @@ export async function initSystemTables(): Promise<void> {
                     composite: String(raw.composite || raw["Composite"] || ""),
                     category: String(raw.category || raw["Category"] || ""),
                     sortOrder: typeof raw.sortOrder === "number" ? raw.sortOrder : Number(raw["SortOrder"] ?? 1000),
+                    description: String(raw.description || raw["Description"] || ""),
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
@@ -237,7 +242,8 @@ export async function initSystemTables(): Promise<void> {
                         mergedCmds.push({
                             ...seedNorm,
                             category: normalized.category,
-                            sortOrder: normalized.sortOrder
+                            sortOrder: normalized.sortOrder,
+                            description: normalized.description
                         });
                         metaNeedsPersist = true;
                         continue;
@@ -287,9 +293,9 @@ export async function initSystemTables(): Promise<void> {
             }
         }
 
-        const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insCmd = db.prepare(`INSERT OR REPLACE INTO "${TABLE_COMMANDS}" (rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", "Description", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const r of mergedCmds) {
-            insCmd.run([r.rowID, r.label, r.commandID, r.inputMapping, r.outputMapping, r.composite, r.category || "", Number(r.sortOrder ?? 1000), r.seedHash, r._updated]);
+            insCmd.run([r.rowID, r.label, r.commandID, r.inputMapping, r.outputMapping, r.composite, r.category || "", Number(r.sortOrder ?? 1000), r.description || "", r.seedHash, r._updated]);
         }
         insCmd.free();
     }
@@ -455,7 +461,7 @@ export async function initSystemTables(): Promise<void> {
 export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
-        const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
+        const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", "Description", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
         const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
         const avCfgRes = db.exec(`SELECT avId, inheritanceRules, linkedListIds, _updated FROM "${TABLE_AV_CONFIGS}"`);
@@ -469,8 +475,9 @@ export async function saveMetaToStorage() {
             composite: String(v[5] || ""),
             category: String(v[6] || ""),
             sortOrder: Number(v[7] ?? 1000),
-            seedHash: String(v[8] || ""),
-            _updated: Number(v[9] || Date.now())
+            description: String(v[8] || ""),
+            seedHash: String(v[9] || ""),
+            _updated: Number(v[10] || Date.now())
         }));
 
         const supertags = (tagRes[0]?.values || []).map((v: any[]) => ({
