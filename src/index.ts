@@ -37,7 +37,7 @@ import {
     activeBlockTracker
 } from "./features/unified-attributes";
 import { refreshEntryRegistrations, destroyEntryRegistrations } from "./features/command/global-registration/entry-registration";
-import { initInlineButtonListener, destroyInlineButtonListener, handleBtnPaste } from "./features/command/global-registration/inline-button";
+import { initInlineButtonListener, destroyInlineButtonListener, handleBtnPaste, handleTitleTagPaste } from "./features/command/global-registration/inline-button";
 import { initCommandPalette, destroyCommandPalette } from "./features/command/global-registration/command-palette";
 import { backgroundScheduler } from "./features/command/background/background-scheduler";
 import { initButtonLinkListener, destroyButtonLinkListener } from "./features/command/av-interaction";
@@ -126,6 +126,7 @@ export default class IndexPlugin extends Plugin {
 
         // paste 钩子始终激活：只对 siyuan-btn:// 链接生效，与实验模式无关
         this.eventBus.on("paste", handleBtnPaste);
+        window.addEventListener("paste", handleTitleTagPaste, true);
     }
 
     /**
@@ -351,6 +352,7 @@ export default class IndexPlugin extends Plugin {
         this.eventBus.off("switch-protyle", this.switchHandler);
         removeEmojiEvent();
         this.eventBus.off("paste", handleBtnPaste);
+        window.removeEventListener("paste", handleTitleTagPaste, true);
         if (this.openUrlPluginHandler) {
             this.eventBus.off("open-siyuan-url-plugin", this.openUrlPluginHandler);
         }

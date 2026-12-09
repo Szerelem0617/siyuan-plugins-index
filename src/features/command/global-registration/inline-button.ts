@@ -414,6 +414,42 @@ export async function handleInlineButtonClick(event: MouseEvent) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
+ * 捕获页面标题行 (.protyle-title) 的粘贴事件：
+ * 思源 Title.ts 不触发 plugin.eventBus("paste")，因此通过捕获阶段拦截 tag 链接，避免被当成纯文本粘贴进标题。
+ */
+export function handleTitleTagPaste(event: ClipboardEvent) {
+    if (!isDevInitSysEnabled()) return;
+    const target = event.target as HTMLElement | null;
+    const titleEl = target?.closest?.(".protyle-title") as HTMLElement | null;
+    if (!titleEl) return;
+
+    const textPlain = event.clipboardData?.getData("text/plain")?.trim() || "";
+    const tagPrefix = `${PROTOCOL}tag/`;
+    if (!textPlain.startsWith(tagPrefix)) return;
+
+    const rawTag = textPlain.slice(tagPrefix.length).split(/[?#]/)[0];
+    const tagName = decodeURIComponent(rawTag).replace(/^#/, "").trim();
+    if (!tagName) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
+    const docId = titleEl.getAttribute("data-node-id") || activeProtyle?.block?.rootID || activeProtyle?.block?.id || "";
+    if (!docId) {
+        showMessage("未找到目标页面，无法粘贴打标", 2500, "info");
+        return;
+    }
+
+    void dispatchCommand("index.addSupertag", { tag: tagName, id: docId }, {
+        blockEl: titleEl,
+        protyleEl: (titleEl.closest(".protyle") as HTMLElement | null) || activeProtyle?.element || null,
+        targetBlockId: docId,
+        vars: { target_id: docId, tag: tagName }
+    });
+}
+
+/**
  * 注册到 SiYuan 的 paste 事件。
  * 当用户粘贴纯文本是 siyuan-btn:// 链接时，自动转为带友好名称的行内按钮。
  */
