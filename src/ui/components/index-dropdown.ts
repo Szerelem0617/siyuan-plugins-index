@@ -20,7 +20,6 @@ let activeCleanup: (() => void) | null = null;
 
 export function closeActiveDropdown() {
     if (activePanel) {
-        console.log("[IndexOS-Debug] Closing active custom dropdown panel.");
         activePanel.remove();
         activePanel = null;
     }
@@ -36,15 +35,8 @@ export function openIndexDropdown(opts: {
     selectedValue?: string;
     onSelect: (value: string) => void;
 }) {
-    console.log("[IndexOS-Debug] openIndexDropdown triggered:", {
-        target: opts.event.currentTarget,
-        selectedValue: opts.selectedValue,
-        optionsCount: opts.options.length
-    });
-
     const trigger = opts.event.currentTarget as HTMLElement;
     if (!trigger) {
-        console.warn("[IndexOS-Debug] openIndexDropdown failed: trigger element is null");
         return;
     }
 
@@ -88,7 +80,6 @@ export function openIndexDropdown(opts: {
         }
         item.textContent = opt.label;
         item.addEventListener("click", (e) => {
-            console.log("[IndexOS-Debug] Dropdown option selected:", opt);
             e.stopPropagation();
             e.preventDefault();
             opts.onSelect(opt.value);
@@ -123,7 +114,6 @@ export function openIndexDropdown(opts: {
     // 6. 外部点击关闭：使用常规冒泡阶段 (false)，绝对不抢占/干扰思源本体原生的捕获阶段！
     const onDocClick = (e: MouseEvent) => {
         if (panel && !panel.contains(e.target as Node) && !trigger.contains(e.target as Node)) {
-            console.log("[IndexOS-Debug] Outside click, closing custom dropdown.");
             trigger.classList.remove("is-active");
             closeActiveDropdown();
         }
@@ -133,7 +123,6 @@ export function openIndexDropdown(opts: {
     // 7. Escape 关闭
     const onKeydown = (e: KeyboardEvent) => {
         if (e.key === "Escape") {
-            console.log("[IndexOS-Debug] Escape pressed, closing custom dropdown.");
             trigger.classList.remove("is-active");
             closeActiveDropdown();
         }

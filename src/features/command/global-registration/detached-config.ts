@@ -1,6 +1,7 @@
 import { Dialog, showMessage } from "siyuan";
 import { commandRegistry } from "../registry/command-registry";
 import { decodeBtnHref, encodeBtnHref } from "./inline-button";
+import { TransactionBatcher } from "../dispatcher/tx-batcher";
 import InputConfigDialog from "../av-interaction/dialogs/InputConfigDialog.svelte";
 
 export function configureDetachedCommand(linkEl: HTMLElement) {
@@ -63,23 +64,32 @@ export function configureDetachedCommand(linkEl: HTMLElement) {
                     command: cmdDef.id,
                     param: JSON.stringify(updatedInput)
                 });
-                
-                // 替换编辑器中的 DOM 节点，确保思源自动持久化变更
-                const range = document.createRange();
-                range.selectNode(linkEl);
-                const selection = window.getSelection();
-                if (selection) {
-                    selection.removeAllRanges();
-                    selection.addRange(range);
-                    
-                    const labelText = linkEl.textContent || cmdDef.name;
-                    const newInlineDOM = `<span data-type="a" data-href="${newHref}">${labelText}</span>&#8203;`;
-                    document.execCommand("insertHTML", false, newInlineDOM);
-                    showMessage("已成功更新并保存脱钩按钮独立参数 👑");
-                } else {
-                    linkEl.setAttribute("data-href", newHref);
-                    showMessage("已更新底层属性");
+
+                // 直接更新 DOM 属性并通过思源事务持久化所属块，避免弹窗抢占焦点导致 execCommand 失效或退化为纯文本
+                linkEl.setAttribute("data-href", newHref);
+
+                const blockEl = linkEl.closest(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+                const blockId = blockEl?.getAttribute("data-node-id");
+                if (blockEl && blockId) {
+                    try {
+                        const cleanClone = blockEl.cloneNode(true) as HTMLElement;
+                        cleanClone.querySelectorAll(".index-block-meta-container").forEach(el => el.remove());
+                        const batcher = new TransactionBatcher({ suppressEcho: true });
+                        batcher.addOperation({
+                            action: "update",
+                            id: blockId,
+                            data: cleanClone.outerHTML
+                        }, blockId);
+                        await batcher.flush();
+                        showMessage("已成功更新并保存脱钩按钮独立参数 👑");
+                        return;
+                    } catch (e) {
+                        console.error("[DetachedConfig] 持久化按钮参数失败:", e);
+                        showMessage("按钮参数保存失败，请重试", 3000, "error");
+                        return;
+                    }
                 }
+                showMessage("已更新底层属性");
             }
         }
     });
