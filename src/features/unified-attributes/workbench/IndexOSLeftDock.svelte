@@ -1,17 +1,36 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
-    import { showMessage } from "siyuan";
+    import { showMessage, confirm, getActiveEditor } from "siyuan";
     import { commandRegistry, type CommandDef, type CommandCategory } from "../../command/registry/command-registry";
     import { getLayer2CommandDisplayName } from "../../command/registration";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
+    import { dispatchCommand } from "../../command/command-dispatcher";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-    import { getAllSupertagDefaultsMap, updateSupertagLayout, getCommandLayoutMap, updateCommandLayout, normalizeCommandCategory } from "../../command/indexos/command-sqlite";
-    import type { SupertagScope } from "../../command/indexos/seed-data";
+    import {
+        getAllSupertagDefaultsMap,
+        updateSupertagLayout,
+        getCommandLayoutMap,
+        updateCommandLayout,
+        normalizeCommandCategory,
+        initSystemTables,
+        saveMetaToStorage,
+        applySupertagSeedUpdate
+    } from "../../command/indexos/command-sqlite";
+    import { getSeedCommandRows, type SupertagScope } from "../../command/indexos/seed-data";
     import { parseSupertags } from "../core/supertag-diff";
-    import { openSupertagManagerDialog } from "../manager/supertag-manager";
-    import { openHostedAvSubdoc, ensureHostedDatabaseForTag } from "../projection/av-vault";
+    import { openHostedAvSubdoc, ensureHostedDatabaseForTag, createHostedAvForTag, deleteHostedAvSubdoc, hasExternalAvBlock } from "../projection/av-vault";
     import { post } from "../../../shared/api-client/request";
+    import { supertagBinder } from "../core/supertag-binder";
+    import { supertagAVProjector } from "../projection/supertag-av-projector";
+    import { getSqliteEngine } from "../../sqlite/sqlite-manager";
+    import { refreshSupertagRegistry } from "../../command/utils/sync-service";
+    import { openDbConfigDialog } from "../../av/av-setting/db-config";
+    import { openSupertagUnifiedConfigByTag, openPresetSupertagImportDialog, insertOrUpdateSupertagDbRecord } from "../../command/av-interaction/type-db-handler";
+    import { openGlobalAutomationDialog, openConfigForCommand, openRegistryCommandSelectorDialog, openCustomUserCommandDialog } from "../../command/av-interaction/command-db-handler";
+    import { openEntryConfigDialog } from "../../command/entry-config-ui";
+    import { openCompositeEditor, openCompositeEditorForRow } from "../../command/composite/manager";
 
+    let isManageMode = false;
     let commandsExpanded = true;
     let supertagsExpanded = true;
     let searchQuery = "";
@@ -19,6 +38,14 @@
     let subtagsByRoot = new Map<string, string[]>();
     let tagCounts = new Map<string, number>();
     let loadingTags = false;
+
+    let showCreateTagInput = false;
+    let newTagName = "";
+
+    let editingCmdId: string | null = null;
+    let editingCmdName = "";
+    let editingCmdDescId: string | null = null;
+    let editingCmdDesc = "";
 
     let tooltipVisible = false;
     let tooltipX = 0;
@@ -68,8 +95,12 @@
     type WorkbenchCommandItem = {
         cmd: CommandDef;
         displayName: string;
+        description: string;
         category: CommandCategory;
         sortOrder: number;
+        isDefault: boolean;
+        rowId?: string;
+        script?: string;
     };
 
     let commands: WorkbenchCommandItem[] = [];
@@ -77,15 +108,52 @@
     async function reloadCommands() {
         const rawCmds = commandRegistry.getAllCommands();
         const layoutMap = await getCommandLayoutMap().catch(() => new Map());
+        const seedIds = new Set(getSeedCommandRows().map(s => s.commandID));
+        const dbMeta = new Map<string, { rowId: string; label: string; script: string; description: string }>();
+        try {
+            await initSystemTables();
+            const { db } = await getSqliteEngine();
+            const pragma = db.exec(`PRAGMA table_info("command-db");`);
+            const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
+            const hasComposite = cols.includes("Composite");
+            const hasDesc = cols.includes("Description");
+            const sql = `SELECT rowID, "主键", "Command ID", ${hasComposite ? '"Composite"' : "''"}, ${hasDesc ? '"Description"' : "''"} FROM "command-db";`;
+            const res = db.exec(sql);
+            for (const r of (res[0]?.values || [])) {
+                const cmdId = String(r[2] || "").toLowerCase();
+                if (!cmdId) continue;
+                dbMeta.set(cmdId, {
+                    rowId: String(r[0] || ""),
+                    label: String(r[1] || ""),
+                    script: String(r[3] || ""),
+                    description: String(r[4] || "")
+                });
+            }
+        } catch {
+            // 忽略 sqlite 尚未就绪时的读取异常
+        }
+
         commands = rawCmds
             .map((cmd, idx) => {
-                const saved = layoutMap.get(cmd.id.toLowerCase());
+                const key = cmd.id.toLowerCase();
+                const saved = layoutMap.get(key);
+                const meta = dbMeta.get(key);
                 const category = saved?.category
                     ? normalizeCommandCategory(saved.category)
                     : normalizeCommandCategory(cmd.meta?.category);
                 const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
-                const displayName = getLayer2CommandDisplayName(cmd.id, cmd.name);
-                return { cmd, displayName, category, sortOrder };
+                const displayName = meta?.label || getLayer2CommandDisplayName(cmd.id, cmd.name);
+                const description = meta?.description || cmd.description || (category === "interactive" ? "交互命令" : "系统命令");
+                return {
+                    cmd,
+                    displayName,
+                    description,
+                    category,
+                    sortOrder,
+                    isDefault: seedIds.has(cmd.id),
+                    rowId: meta?.rowId,
+                    script: meta?.script || undefined
+                };
             })
             .sort((a, b) => a.sortOrder - b.sortOrder);
     }
@@ -172,6 +240,72 @@
         }
     }
 
+    /**
+     * 解析当前激活编辑器与光标所在块上下文（配合 mousedown|preventDefault 保持正文光标不丢失）
+     */
+    function resolveActiveEditorContext() {
+        const editor = getActiveEditor();
+        const protyleEl = (editor?.protyle?.element as HTMLElement | undefined) || null;
+        const docId = editor?.protyle?.block?.rootID || "";
+        let blockEl: HTMLElement | null = null;
+
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && protyleEl) {
+            const anchor = sel.anchorNode;
+            const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement;
+            if (anchorEl && protyleEl.contains(anchorEl)) {
+                blockEl = anchorEl.closest("[data-node-id]") as HTMLElement | null;
+            }
+        }
+        if (!blockEl && protyleEl) {
+            blockEl = protyleEl.querySelector(".protyle-wysiwyg [data-node-id].protyle-wysiwyg--select") as HTMLElement | null;
+        }
+        const blockId = blockEl?.getAttribute("data-node-id") || docId;
+        return { editor, protyleEl, blockEl, blockId, docId };
+    }
+
+    async function handleExecuteCommand(item: WorkbenchCommandItem) {
+        const ctx = resolveActiveEditorContext();
+        if (!ctx.protyleEl && !ctx.blockId) {
+            showMessage("请先将光标置于笔记正文中再执行命令", 2500, "info");
+            return;
+        }
+        try {
+            await dispatchCommand(item.cmd.id, {}, {
+                blockEl: ctx.blockEl || ctx.protyleEl,
+                protyleEl: ctx.protyleEl,
+                blockId: ctx.blockId || undefined,
+                docId: ctx.docId || undefined
+            });
+        } catch (err: any) {
+            console.error("[IndexOSLeftDock] 执行命令失败:", err);
+            showMessage(`执行失败: ${err?.message || err}`, 3500, "error");
+        }
+    }
+
+    async function handleApplySupertagToCursor(tagName: string) {
+        const cleanTag = tagName.replace(/^#+/, "").trim();
+        const ctx = resolveActiveEditorContext();
+        const targetId = ctx.blockId || ctx.docId;
+        if (!targetId) {
+            showMessage("请先将光标置于笔记块或标题中再打标", 2500, "info");
+            return;
+        }
+        try {
+            await dispatchCommand("index.addSupertag", { tag: cleanTag, id: targetId }, {
+                blockEl: ctx.blockEl || ctx.protyleEl,
+                protyleEl: ctx.protyleEl,
+                blockId: targetId,
+                docId: ctx.docId || undefined
+            });
+            showMessage(`🏷️ 已为当前位置添加 #${cleanTag}`);
+            void refreshTagCounts();
+        } catch (err: any) {
+            console.error("[IndexOSLeftDock] 打标失败:", err);
+            showMessage(`打标失败: ${err?.message || err}`, 3500, "error");
+        }
+    }
+
     async function handleOpenSupertagDb(tag: UnifiedSupertagDefinition) {
         try {
             if (tag.selectedAvId) {
@@ -187,6 +321,252 @@
         } catch (err) {
             console.error("[IndexOSLeftDock] 打开标签数据库失败:", err);
             showMessage("打开标签数据库失败", 3000, "error");
+        }
+    }
+
+    // ==================== 管理模式：命令操作 ====================
+    function startCmdRename(item: WorkbenchCommandItem) {
+        editingCmdId = item.cmd.id;
+        editingCmdName = item.displayName;
+    }
+
+    function cancelCmdRename() {
+        editingCmdId = null;
+        editingCmdName = "";
+    }
+
+    function startCmdDescEdit(item: WorkbenchCommandItem) {
+        editingCmdDescId = item.cmd.id;
+        editingCmdDesc = item.description;
+    }
+
+    function cancelCmdDescEdit() {
+        editingCmdDescId = null;
+        editingCmdDesc = "";
+    }
+
+    async function persistCommandField(item: WorkbenchCommandItem, column: "主键" | "Description", value: string) {
+        await initSystemTables();
+        const { db } = await getSqliteEngine();
+        if (item.rowId) {
+            db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE rowID = ?;`, [value, Date.now(), item.rowId]);
+        } else {
+            db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE "Command ID" = ?;`, [value, Date.now(), item.cmd.id]);
+        }
+        const def = commandRegistry.getCommand(item.cmd.id);
+        if (def) {
+            if (column === "主键") def.name = value;
+            else def.description = value;
+        }
+        await saveMetaToStorage();
+        await refreshSupertagRegistry();
+        await reloadCommands();
+    }
+
+    async function commitCmdRename(item: WorkbenchCommandItem) {
+        if (editingCmdId !== item.cmd.id) return;
+        const trimmed = editingCmdName.trim();
+        editingCmdId = null;
+        if (!trimmed || trimmed === item.displayName) return;
+        try {
+            await persistCommandField(item, "主键", trimmed);
+            showMessage(`✓ 已重命名为: ${trimmed}`);
+        } catch (e: any) {
+            showMessage(`重命名失败: ${e?.message || e}`, 3500, "error");
+        }
+    }
+
+    async function commitCmdDesc(item: WorkbenchCommandItem) {
+        if (editingCmdDescId !== item.cmd.id) return;
+        const trimmed = editingCmdDesc.trim();
+        editingCmdDescId = null;
+        if (trimmed === item.description) return;
+        try {
+            await persistCommandField(item, "Description", trimmed);
+            showMessage("✓ 已更新命令描述");
+        } catch (e: any) {
+            showMessage(`更新描述失败: ${e?.message || e}`, 3500, "error");
+        }
+    }
+
+    function handleConfigureCommand(item: WorkbenchCommandItem) {
+        const isComposite = item.cmd.id.startsWith("composite.") || item.cmd.id.startsWith("pipeline.") || Boolean(item.script);
+        if (isComposite) {
+            if (item.rowId) {
+                openCompositeEditorForRow(item.rowId, item.script || "", "steps", () => void reloadCommands());
+            } else {
+                openCompositeEditor("steps", () => void reloadCommands());
+            }
+        } else {
+            openConfigForCommand(item.cmd, item.displayName);
+        }
+    }
+
+    function handleDeleteCommand(item: WorkbenchCommandItem) {
+        if (item.isDefault) return;
+        confirm(
+            "确认删除命令",
+            `确定要删除「${item.displayName}」(${item.cmd.id}) 吗？删除后将从命令管理与快捷入口中移除。`,
+            async () => {
+                try {
+                    const { db } = await getSqliteEngine();
+                    if (item.rowId) {
+                        db.run(`DELETE FROM "command-db" WHERE rowID = ?;`, [item.rowId]);
+                    }
+                    db.run(`DELETE FROM "command-db" WHERE "Command ID" = ?;`, [item.cmd.id]);
+                    if (item.cmd.id.startsWith("composite.") || item.cmd.id.startsWith("pipeline.") || item.cmd.id.startsWith("user.")) {
+                        commandRegistry.unregisterCommand(item.cmd.id);
+                    }
+                    await saveMetaToStorage();
+                    await refreshSupertagRegistry();
+                    await reloadCommands();
+                    showMessage(`✓ 已删除命令: ${item.displayName}`);
+                } catch (e: any) {
+                    showMessage(`删除失败: ${e?.message || e}`, 3500, "error");
+                }
+            }
+        );
+    }
+
+    // ==================== 管理模式：Supertag 操作 ====================
+    async function openOrCreateDatabaseSettings(tag: UnifiedSupertagDefinition) {
+        const tagName = tag.typeName;
+        let avId = tag.selectedAvId;
+        let avBlockId = tag.matchedAvBlocks?.find(b => b.id === avId)?.blockId || tag.matchedAvBlocks?.[0]?.blockId || "";
+
+        if (avId && !avBlockId) {
+            try {
+                const checkRes = await post("/api/query/sql", {
+                    stmt: `SELECT id FROM blocks WHERE type = 'av' AND (id = '${avId}' OR markdown LIKE '%data-av-id="${avId}"%') LIMIT 1`
+                });
+                const rows = Array.isArray(checkRes) ? checkRes : (checkRes?.data || []);
+                if (rows.length > 0 && rows[0]?.id) {
+                    avBlockId = rows[0].id;
+                } else {
+                    avId = "";
+                }
+            } catch {
+                avId = "";
+            }
+        }
+
+        if (!avId || !avBlockId) {
+            const created = await createHostedAvForTag(tagName);
+            if (!created?.avId) {
+                showMessage(`无法为 #${tagName} 创建数据库`, 3000, "error");
+                return;
+            }
+            avId = created.avId;
+            avBlockId = created.blockId || created.avId;
+            await supertagBinder.setPref(tagName, avId);
+            const { SupertagAVProjector } = await import("../projection/supertag-av-projector");
+            await SupertagAVProjector.getInstance().projectSupertagToAV(tagName, avId);
+            await reloadSupertags();
+        }
+        openDbConfigDialog(avId, avBlockId);
+    }
+
+    async function handleApplySeedUpdate(tag: UnifiedSupertagDefinition) {
+        confirm(
+            "确认更新内置定义",
+            `确定要将 #${tag.typeName} 更新为最新内置定义吗？这会覆盖当前的脚本与字段配置（保留已绑定的数据库）。`,
+            async () => {
+                const ok = await applySupertagSeedUpdate(tag.typeName);
+                if (ok) {
+                    showMessage(`✓ 已将 #${tag.typeName} 更新为最新内置定义`);
+                    await reloadSupertags();
+                } else {
+                    showMessage(`未找到 #${tag.typeName} 的内置更新`, 3000, "info");
+                }
+            }
+        );
+    }
+
+    async function deleteCustomSupertag(tag: UnifiedSupertagDefinition) {
+        const clean = tag.typeName.toLowerCase().trim();
+        await initSystemTables();
+        const { db } = await getSqliteEngine();
+        db.run(`DELETE FROM "supertag-db" WHERE lower("主键") = ?;`, [clean]);
+        await supertagBinder.setPref(clean, "");
+        if (tag.selectedAvId) {
+            if (supertagAVProjector.isVirtualProjection(tag.selectedAvId)) {
+                await supertagAVProjector.unbindTagFromAV(tag.selectedAvId);
+            }
+            await deleteHostedAvSubdoc(tag.selectedAvId);
+        }
+        await saveMetaToStorage();
+        await refreshSupertagRegistry();
+        await reloadSupertags();
+        showMessage(`✓ 已删除超级标签 #${tag.typeName}`);
+    }
+
+    async function handleToggleEnable(tag: UnifiedSupertagDefinition, checked: boolean) {
+        try {
+            await supertagBinder.setPref(tag.typeName, checked ? "enabled" : "disabled");
+            tag.enabled = checked;
+            supertags = [...supertags];
+            if (checked) {
+                showMessage(`✓ 超级标签 #${tag.typeName} 推荐已启用`);
+                return;
+            }
+            showMessage(`✗ 超级标签 #${tag.typeName} 已关闭`);
+            if (!tag.isBuiltin) {
+                const hasExternal = tag.selectedAvId ? await hasExternalAvBlock(tag.selectedAvId) : false;
+                if (!hasExternal) {
+                    confirm(
+                        "是否删除该超级标签",
+                        `#${tag.typeName} 在普通笔记中没有关联的外部数据库，是否直接彻底删除？（取消则仅关闭）`,
+                        async () => {
+                            await deleteCustomSupertag(tag);
+                        }
+                    );
+                }
+            }
+        } catch (e: any) {
+            showMessage(`保存配置失败: ${e?.message || e}`, 4000, "error");
+        }
+    }
+
+    async function handleToggleAllSmart() {
+        try {
+            const allEnabled = filteredSupertags.every(t => t.enabled);
+            const targetState = !allEnabled;
+            for (const tag of filteredSupertags) {
+                await supertagBinder.setPref(tag.typeName, targetState ? "enabled" : "disabled");
+                tag.enabled = targetState;
+            }
+            supertags = [...supertags];
+            showMessage(targetState ? "✓ 已一键开启所有 Supertag 推荐" : "✗ 已一键关闭所有 Supertag 推荐");
+        } catch (e: any) {
+            showMessage(`一键开关切换失败: ${e?.message || e}`, 4000, "error");
+        }
+    }
+
+    async function handleCreateNewTag() {
+        const clean = newTagName.replace(/^#+/, "").trim().toLowerCase();
+        if (!clean) {
+            showMessage("请输入有效的超级标签名称", 3000, "error");
+            return;
+        }
+        if (supertags.some(item => item.typeName.toLowerCase() === clean)) {
+            showMessage(`超级标签 #${clean} 已存在`, 3000, "info");
+            searchQuery = clean;
+            showCreateTagInput = false;
+            newTagName = "";
+            return;
+        }
+        try {
+            showMessage(`正在创建超级标签 #${clean}...`, 1500, "info");
+            await supertagBinder.setPref(clean, "enabled");
+            await insertOrUpdateSupertagDbRecord(clean);
+            await createHostedAvForTag(clean);
+            await refreshSupertagRegistry();
+            showMessage(`✓ 成功创建超级标签 #${clean}！`, 3000);
+            showCreateTagInput = false;
+            newTagName = "";
+            await reloadSupertags();
+        } catch (e: any) {
+            showMessage(`创建失败: ${e?.message || e}`, 4000, "error");
         }
     }
 
@@ -505,10 +885,20 @@
         <div class="header-top">
             <div class="brand-title">
                 <span class="brand-badge">INDEXOS</span>
-                <span class="brand-text">快捷面板</span>
+                <span class="brand-text">{isManageMode ? "管理模式" : "快捷面板"}</span>
             </div>
             <div class="header-actions">
-                <button class="icon-btn" title="打开命令与超级标签管理" on:click={() => openSupertagManagerDialog("commands")}>⚙️</button>
+                <button
+                    class="icon-btn"
+                    class:is-active={isManageMode}
+                    title={isManageMode ? "退出设置模式" : "切换到设置模式"}
+                    on:click={() => {
+                        isManageMode = !isManageMode;
+                        showCreateTagInput = false;
+                        editingCmdId = null;
+                        editingCmdDescId = null;
+                    }}
+                >⚙️</button>
             </div>
         </div>
 
@@ -525,6 +915,27 @@
                 <button class="clear-btn" title="清空" on:click={() => searchQuery = ""}>✕</button>
             {/if}
         </div>
+
+        {#if isManageMode}
+            <div class="manage-console-bar">
+                <button
+                    type="button"
+                    class="manage-pill-btn"
+                    title="配置顶栏、底栏、侧栏与右键快捷菜单入口"
+                    on:click={openEntryConfigDialog}
+                >
+                    <span>🧭 UI 入口</span>
+                </button>
+                <button
+                    type="button"
+                    class="manage-pill-btn"
+                    title="后台自动化定时与事件触发引擎"
+                    on:click={openGlobalAutomationDialog}
+                >
+                    <span>⏰ 后台执行</span>
+                </button>
+            </div>
+        {/if}
     </div>
 
     <!-- 列表主体（上半区命令，下半区 Supertag，均支持折叠） -->
@@ -545,6 +956,35 @@
 
             {#if commandsExpanded}
                 <div class="section-content">
+                    {#if isManageMode}
+                        <div class="manage-subbar">
+                            <button
+                                type="button"
+                                class="manage-pill-btn gold"
+                                title="从系统内置注册表导入命令"
+                                on:click={() => openRegistryCommandSelectorDialog(() => void reloadCommands())}
+                            >
+                                <span>+ 导入</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="manage-pill-btn gold"
+                                title="创建新的原子命令"
+                                on:click={() => openCustomUserCommandDialog(() => void reloadCommands())}
+                            >
+                                <span>+ 创建</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="manage-pill-btn gold"
+                                title="创建多步骤流式复合命令管道"
+                                on:click={() => openCompositeEditor("steps", () => void reloadCommands())}
+                            >
+                                <span>+ 复合</span>
+                            </button>
+                        </div>
+                    {/if}
+
                     {#if filteredCommands.length === 0}
                         <div class="empty-state">
                             <span>🔍 没有匹配的命令</span>
@@ -574,6 +1014,8 @@
                                     {:else}
                                         <div class="scope-card-grid">
                                             {#each group.items as item (item.cmd.id)}
+                                                {@const isComposite = item.cmd.id.startsWith("composite.") || item.cmd.id.startsWith("pipeline.") || Boolean(item.script)}
+                                                {@const hasConfig = (item.cmd.params && item.cmd.params.length > 0) || isComposite}
                                                 <div
                                                     class="workbench-card"
                                                     class:dragging-card={draggedCmdId === item.cmd.id}
@@ -581,7 +1023,7 @@
                                                     class:drag-over-bottom={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "after"}
                                                     class:drag-over-left={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "horizontal" && cmdDragOverPos === "before"}
                                                     class:drag-over-right={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "horizontal" && cmdDragOverPos === "after"}
-                                                    draggable="true"
+                                                    draggable={editingCmdId !== item.cmd.id && editingCmdDescId !== item.cmd.id}
                                                     on:dragstart={(e) => handleCmdDragStart(e, item.cmd.id)}
                                                     on:dragend={handleCmdDragEnd}
                                                     on:dragover|preventDefault={(e) => handleCmdCardDragOver(e, item.cmd.id, group.category)}
@@ -589,21 +1031,118 @@
                                                         if (dragOverCmdId === item.cmd.id) dragOverCmdId = null;
                                                     }}
                                                     on:drop|preventDefault|stopPropagation={() => handleDropOnCmd(item.cmd.id, group.category)}
-                                                    on:mouseenter={(e) => showCardTooltip(e, item.displayName, item.cmd.description || "暂无描述", item.cmd.id)}
+                                                    on:mouseenter={(e) => {
+                                                        if (!isManageMode) showCardTooltip(e, item.displayName, item.description || "暂无描述", item.cmd.id);
+                                                    }}
                                                     on:mouseleave={hideCardTooltip}
                                                 >
                                                     <div class="card-top">
-                                                        <span class="card-name">{item.displayName}</span>
+                                                        {#if isManageMode && editingCmdId === item.cmd.id}
+                                                            <!-- svelte-ignore a11y-autofocus -->
+                                                            <input
+                                                                type="text"
+                                                                class="inline-edit-input"
+                                                                bind:value={editingCmdName}
+                                                                autofocus
+                                                                on:keydown={(e) => {
+                                                                    if (e.key === "Enter") commitCmdRename(item);
+                                                                    else if (e.key === "Escape") cancelCmdRename();
+                                                                }}
+                                                                on:blur={() => commitCmdRename(item)}
+                                                            />
+                                                        {:else}
+                                                            <span
+                                                                class="card-name"
+                                                                title={isManageMode ? `${item.displayName}（双击可重命名）` : item.displayName}
+                                                                on:dblclick={() => { if (isManageMode) startCmdRename(item); }}
+                                                            >{item.displayName}</span>
+                                                            {#if isManageMode}
+                                                                <div class="inline-card-tools">
+                                                                    <button
+                                                                        type="button"
+                                                                        class="mini-icon-btn"
+                                                                        title="重命名命令"
+                                                                        on:click|stopPropagation={() => startCmdRename(item)}
+                                                                    >
+                                                                        <svg style="width: 10px; height: 10px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
+                                                                    </button>
+                                                                    {#if !item.isDefault}
+                                                                        <button
+                                                                            type="button"
+                                                                            class="mini-icon-btn danger"
+                                                                            title="删除命令"
+                                                                            on:click|stopPropagation={() => handleDeleteCommand(item)}
+                                                                        >✕</button>
+                                                                    {/if}
+                                                                </div>
+                                                            {/if}
+                                                        {/if}
                                                     </div>
-                                                    <div class="card-actions single-action">
-                                                        <button
-                                                            class="card-btn primary"
-                                                            on:click|stopPropagation={() => handleCopyCommandLink(item)}
-                                                        >
-                                                            <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
-                                                            <span>复制</span>
-                                                        </button>
-                                                    </div>
+
+                                                    {#if isManageMode}
+                                                        <div class="manage-desc-box">
+                                                            {#if editingCmdDescId === item.cmd.id}
+                                                                <!-- svelte-ignore a11y-autofocus -->
+                                                                <textarea
+                                                                    class="inline-edit-textarea"
+                                                                    rows="2"
+                                                                    bind:value={editingCmdDesc}
+                                                                    autofocus
+                                                                    on:keydown={(e) => {
+                                                                        if (e.key === "Enter" && !e.shiftKey) {
+                                                                            e.preventDefault();
+                                                                            commitCmdDesc(item);
+                                                                        } else if (e.key === "Escape") {
+                                                                            cancelCmdDescEdit();
+                                                                        }
+                                                                    }}
+                                                                    on:blur={() => commitCmdDesc(item)}
+                                                                />
+                                                            {:else}
+                                                                <div
+                                                                    class="manage-desc-text"
+                                                                    title={`${item.description}（双击可编辑描述）`}
+                                                                    on:dblclick={() => startCmdDescEdit(item)}
+                                                                >
+                                                                    {item.description}
+                                                                </div>
+                                                            {/if}
+                                                        </div>
+                                                        {#if hasConfig}
+                                                            <div class="card-actions single-action">
+                                                                <button
+                                                                    type="button"
+                                                                    class="card-btn"
+                                                                    on:click|stopPropagation={() => handleConfigureCommand(item)}
+                                                                >
+                                                                    <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSettings"></use></svg>
+                                                                    <span>配置</span>
+                                                                </button>
+                                                            </div>
+                                                        {/if}
+                                                    {:else}
+                                                        <div class="card-actions">
+                                                            <button
+                                                                type="button"
+                                                                class="card-btn primary"
+                                                                title="直接对当前光标位置执行"
+                                                                on:mousedown|preventDefault
+                                                                on:click|stopPropagation={() => handleExecuteCommand(item)}
+                                                            >
+                                                                <span>⚡ 执行</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                class="card-btn"
+                                                                title="复制命令链接"
+                                                                on:mousedown|preventDefault
+                                                                on:click|stopPropagation={() => handleCopyCommandLink(item)}
+                                                            >
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
+                                                                <span>复制</span>
+                                                            </button>
+                                                        </div>
+                                                    {/if}
                                                 </div>
                                             {/each}
                                         </div>
@@ -632,6 +1171,54 @@
 
             {#if supertagsExpanded}
                 <div class="section-content">
+                    {#if isManageMode}
+                        <div class="manage-subbar">
+                            <button
+                                type="button"
+                                class="manage-pill-btn gold"
+                                title="从特色预设模板一键导入 Supertag"
+                                on:click={() => openPresetSupertagImportDialog(() => void reloadSupertags())}
+                            >
+                                <span>+ 导入预设</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="manage-pill-btn gold"
+                                title="新建自定义超级标签"
+                                on:click={() => { showCreateTagInput = !showCreateTagInput; newTagName = ""; }}
+                            >
+                                <span>+ 新建标签</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="manage-pill-btn"
+                                title="批量切换当前所有 Supertag 的启用状态"
+                                on:click={handleToggleAllSmart}
+                            >
+                                <span>批量开关</span>
+                            </button>
+                        </div>
+
+                        {#if showCreateTagInput}
+                            <div class="inline-create-tag-box">
+                                <span style="font-weight: 700; color: var(--indexos-accent-primary);">#</span>
+                                <!-- svelte-ignore a11y-autofocus -->
+                                <input
+                                    type="text"
+                                    class="inline-edit-input"
+                                    placeholder="输入标签名 (如 book, todo)..."
+                                    bind:value={newTagName}
+                                    autofocus
+                                    on:keydown={(e) => {
+                                        if (e.key === "Enter") handleCreateNewTag();
+                                        if (e.key === "Escape") showCreateTagInput = false;
+                                    }}
+                                />
+                                <button type="button" class="manage-pill-btn gold" on:click={handleCreateNewTag}>创建</button>
+                            </div>
+                        {/if}
+                    {/if}
+
                     {#if loadingTags && supertags.length === 0}
                         <div class="empty-state"><span>⏳ 加载标签中...</span></div>
                     {:else if filteredSupertags.length === 0}
@@ -683,68 +1270,143 @@
                                                 >
                                                     <div class="card-top">
                                                         <span class="supertag-pill">#{tag.typeName}</span>
-                                                        <span class="count-pill">{count}</span>
+                                                        {#if isManageMode}
+                                                            <input
+                                                                class="b3-switch"
+                                                                style="transform: scale(0.82);"
+                                                                type="checkbox"
+                                                                checked={tag.enabled}
+                                                                title={tag.enabled ? "已启用" : "已禁用"}
+                                                                on:click|stopPropagation
+                                                                on:change={(e) => handleToggleEnable(tag, e.currentTarget.checked)}
+                                                            />
+                                                        {:else}
+                                                            <span class="count-pill">{count}</span>
+                                                        {/if}
                                                     </div>
-                                                    <div class="card-actions">
-                                                        <div
-                                                            class="copy-btn-wrap"
-                                                            on:mouseenter={() => {
-                                                                if (subs.length > 0) showCopySubtagMenu(tag.typeName);
-                                                            }}
-                                                            on:mouseleave={() => {
-                                                                if (subs.length > 0) scheduleCloseCopySubtagMenu(tag.typeName);
-                                                            }}
-                                                        >
+
+                                                    {#if isManageMode}
+                                                        {#if tag.isDuplicateName}
+                                                            <div class="dup-warn-line" title="工作区内存在多个同名数据库">
+                                                                ⚠ 重名 ({tag.matchedCount})
+                                                            </div>
+                                                        {/if}
+                                                        <div class="card-actions manage-wrap-actions">
                                                             <button
+                                                                type="button"
+                                                                class="card-btn"
+                                                                title="打开数据库"
+                                                                on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
+                                                            >
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconDatabase"></use></svg>
+                                                                <span>数据库</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                class="card-btn"
+                                                                title="配置字段与子标签"
+                                                                on:click|stopPropagation={() => openOrCreateDatabaseSettings(tag)}
+                                                            >
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSettings"></use></svg>
+                                                                <span>字段</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                class="card-btn"
+                                                                class:gold={tag.hasBehavior}
+                                                                title="配置触发命令"
+                                                                on:click|stopPropagation={() => openSupertagUnifiedConfigByTag(tag.typeName)}
+                                                            >
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSettings"></use></svg>
+                                                                <span>命令</span>
+                                                            </button>
+                                                            {#if tag.hasSeedUpdate}
+                                                                <button
+                                                                    type="button"
+                                                                    class="card-btn gold"
+                                                                    title="更新内置定义"
+                                                                    on:click|stopPropagation={() => handleApplySeedUpdate(tag)}
+                                                                >
+                                                                    <span>🔄 更新</span>
+                                                                </button>
+                                                            {/if}
+                                                        </div>
+                                                    {:else}
+                                                        <div class="card-actions">
+                                                            <button
+                                                                type="button"
                                                                 class="card-btn primary"
-                                                                style="width: 100%;"
-                                                                on:click|stopPropagation={() => {
-                                                                    openCopyMenuTag = null;
-                                                                    void handleCopySupertagLink(tag.typeName);
+                                                                title="直接为当前光标块/页面打标"
+                                                                on:mousedown|preventDefault
+                                                                on:click|stopPropagation={() => handleApplySupertagToCursor(tag.typeName)}
+                                                            >
+                                                                <span>🏷️ 打标</span>
+                                                            </button>
+                                                            <div
+                                                                class="copy-btn-wrap"
+                                                                on:mouseenter={() => {
+                                                                    if (subs.length > 0) showCopySubtagMenu(tag.typeName);
+                                                                }}
+                                                                on:mouseleave={() => {
+                                                                    if (subs.length > 0) scheduleCloseCopySubtagMenu(tag.typeName);
                                                                 }}
                                                             >
-                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
-                                                                <span>复制{subs.length > 0 ? " ▾" : ""}</span>
-                                                            </button>
-                                                            {#if subs.length > 0 && openCopyMenuTag === tag.typeName}
-                                                                <div
-                                                                    class="copy-subtag-popover"
-                                                                    on:mouseenter={() => showCopySubtagMenu(tag.typeName)}
-                                                                    on:mouseleave={() => scheduleCloseCopySubtagMenu(tag.typeName)}
+                                                                <button
+                                                                    type="button"
+                                                                    class="card-btn"
+                                                                    style="width: 100%;"
+                                                                    on:mousedown|preventDefault
+                                                                    on:click|stopPropagation={() => {
+                                                                        openCopyMenuTag = null;
+                                                                        void handleCopySupertagLink(tag.typeName);
+                                                                    }}
                                                                 >
-                                                                    <button
-                                                                        type="button"
-                                                                        class="copy-subtag-item"
-                                                                        on:click|stopPropagation={() => {
-                                                                            openCopyMenuTag = null;
-                                                                            void handleCopySupertagLink(tag.typeName);
-                                                                        }}
+                                                                    <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
+                                                                    <span>复制{subs.length > 0 ? " ▾" : ""}</span>
+                                                                </button>
+                                                                {#if subs.length > 0 && openCopyMenuTag === tag.typeName}
+                                                                    <div
+                                                                        class="copy-subtag-popover"
+                                                                        on:mouseenter={() => showCopySubtagMenu(tag.typeName)}
+                                                                        on:mouseleave={() => scheduleCloseCopySubtagMenu(tag.typeName)}
                                                                     >
-                                                                        <span>📋 #{tag.typeName}</span>
-                                                                    </button>
-                                                                    {#each subs as sub}
                                                                         <button
                                                                             type="button"
                                                                             class="copy-subtag-item"
+                                                                            on:mousedown|preventDefault
                                                                             on:click|stopPropagation={() => {
                                                                                 openCopyMenuTag = null;
-                                                                                void handleCopySupertagLink(sub);
+                                                                                void handleCopySupertagLink(tag.typeName);
                                                                             }}
                                                                         >
-                                                                            <span>📋 #{sub}</span>
+                                                                            <span>#{tag.typeName}</span>
                                                                         </button>
-                                                                    {/each}
-                                                                </div>
-                                                            {/if}
+                                                                        {#each subs as sub}
+                                                                            <button
+                                                                                type="button"
+                                                                                class="copy-subtag-item"
+                                                                                on:mousedown|preventDefault
+                                                                                on:click|stopPropagation={() => {
+                                                                                    openCopyMenuTag = null;
+                                                                                    void handleCopySupertagLink(sub);
+                                                                                }}
+                                                                            >
+                                                                                <span>#{sub}</span>
+                                                                            </button>
+                                                                        {/each}
+                                                                    </div>
+                                                                {/if}
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                class="card-btn"
+                                                                on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
+                                                            >
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconDatabase"></use></svg>
+                                                                <span>数据</span>
+                                                            </button>
                                                         </div>
-                                                        <button
-                                                            class="card-btn"
-                                                            on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
-                                                        >
-                                                            <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconDatabase"></use></svg>
-                                                            <span>数据</span>
-                                                        </button>
-                                                    </div>
+                                                    {/if}
                                                 </div>
                                             {/each}
                                         </div>
@@ -842,6 +1504,150 @@
     .icon-btn:hover {
         opacity: 1;
         background: var(--indexos-bg-highlight);
+    }
+
+    .icon-btn.is-active {
+        opacity: 1;
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.14));
+        box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.35);
+    }
+
+    .manage-console-bar,
+    .manage-subbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .manage-subbar {
+        padding-bottom: 6px;
+        border-bottom: 1px dashed var(--indexos-border-light);
+    }
+
+    .manage-pill-btn {
+        appearance: none;
+        border: 1px solid var(--indexos-border-light);
+        background: var(--indexos-bg-card);
+        color: var(--indexos-text-main);
+        border-radius: 5px;
+        padding: 3px 7px;
+        font-size: 11px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        transition: all 0.15s;
+    }
+
+    .manage-pill-btn:hover {
+        border-color: var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-bg-highlight);
+    }
+
+    .manage-pill-btn.gold {
+        color: var(--indexos-detached-gold, #D9A74A);
+        border-color: rgba(217, 167, 74, 0.55);
+        background: rgba(217, 167, 74, 0.08);
+        font-weight: 600;
+    }
+
+    .inline-create-tag-box {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 6px;
+        border-radius: 6px;
+        background: var(--indexos-bg-base);
+        border: 1px dashed var(--indexos-border-light);
+    }
+
+    .inline-edit-input,
+    .inline-edit-textarea {
+        flex: 1;
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+        font-size: 11px;
+        padding: 2px 5px;
+        border-radius: 4px;
+        border: 1px solid var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-bg-card);
+        color: var(--indexos-text-main);
+        outline: none;
+        font-family: inherit;
+    }
+
+    .inline-card-tools {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+    }
+
+    .mini-icon-btn {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--indexos-text-muted);
+        padding: 2px 4px;
+        border-radius: 4px;
+        font-size: 10px;
+        cursor: pointer;
+        opacity: 0.65;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .mini-icon-btn:hover {
+        opacity: 1;
+        background: var(--indexos-bg-highlight);
+        color: var(--indexos-accent-primary);
+    }
+
+    .mini-icon-btn.danger:hover {
+        color: #EF4444;
+        background: rgba(239, 68, 68, 0.12);
+    }
+
+    .manage-desc-box {
+        width: 100%;
+    }
+
+    .manage-desc-text {
+        font-size: 10.5px;
+        color: var(--indexos-text-muted);
+        line-height: 1.35;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        cursor: text;
+    }
+
+    .dup-warn-line {
+        font-size: 10px;
+        color: #EF4444;
+        font-weight: 600;
+    }
+
+    .card-actions.manage-wrap-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    .card-actions.manage-wrap-actions .card-btn {
+        flex: 1 1 auto;
+        padding: 2px 5px;
+    }
+
+    .card-btn.gold {
+        color: var(--indexos-detached-gold, #D9A74A);
+        border-color: rgba(217, 167, 74, 0.55);
+        background: rgba(217, 167, 74, 0.08);
+        font-weight: 600;
     }
 
     .count-pill {
