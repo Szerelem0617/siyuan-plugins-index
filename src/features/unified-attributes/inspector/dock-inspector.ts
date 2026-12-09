@@ -9,7 +9,7 @@ import DockAttributeInspector from "./DockAttributeInspector.svelte";
 import { activeBlockTracker } from "./active-block-tracker";
 import { settings } from "../../../core/settings";
 
-export const DOCK_TYPE = "indexos_inspector_dock";
+export const DOCK_TYPE = "indexos_inspector_right_bottom_dock";
 
 let inspectorSvelteInstance: any = null;
 let isInspectorDockRegistered = false;
@@ -18,7 +18,7 @@ export function updateDockDom(plugin: Plugin) {
     try {
         const isDev = !!settings.get("devMode");
         const dockType = plugin.name + DOCK_TYPE;
-        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${DOCK_TYPE}"], [data-type*="indexos_inspector_dock"]`);
+        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${DOCK_TYPE}"], [data-type*="indexos_inspector_right_bottom_dock"]`);
         dockButtons.forEach((btn: any) => {
             if (!isDev) {
                 btn.style.display = "none";
@@ -37,7 +37,7 @@ export function updateDockDom(plugin: Plugin) {
             }
         });
 
-        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_inspector_dock"]`);
+        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_inspector_right_bottom_dock"]`);
         dockHeaderTitles.forEach((item: any) => {
             if (!isDev) {
                 item.style.display = "none";
@@ -78,7 +78,7 @@ export function initDockInspector(plugin: Plugin) {
 
     plugin.addDock({
         config: {
-            position: "RightTop",
+            position: "RightBottom",
             size: { width: 300, height: 0 },
             icon: "iconAttr",
             title: "属性管理",

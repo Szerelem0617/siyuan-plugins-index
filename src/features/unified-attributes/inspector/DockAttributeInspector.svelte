@@ -18,7 +18,6 @@
     let data: BlockAttributeData | null = null;
     let governedExpanded = true;
     let baseExpanded = false;
-    let isPinned = false;
 
     let saveStatus = "✓ 实时同步就绪";
     let saveStatusTimer: any = null;
@@ -81,21 +80,6 @@
         await updateAVCellAttributeValue(avId, keyId, itemId, newValue, colType);
     }
 
-    function togglePin() {
-        isPinned = !isPinned;
-        activeBlockTracker.setPin(isPinned ? blockId : null);
-        if (isPinned) {
-            showMessage("📌 已锁定检查当前块属性");
-        } else {
-            showMessage("🔓 已解除锁定，恢复跟随光标");
-            activeBlockTracker.detectCurrentActiveBlock();
-        }
-    }
-
-    function inspectDocRoot() {
-        activeBlockTracker.forceInspectDocRoot();
-    }
-
     function copyText(txt: string, tip = "已复制") {
         if (!txt) return;
         navigator.clipboard.writeText(txt).then(() => {
@@ -126,40 +110,19 @@
 </script>
 
 <div class="indexos-dock-inspector">
-    <!-- 智能当前块上下文感知栏 -->
+    <!-- 顶栏：品牌标识 + 当前块上下文感知（与快捷面板同款风格） -->
     <div class="dock-header">
+        <div class="brand-title">
+            <span class="brand-badge">INDEXOS</span>
+            <span class="brand-text">属性面板</span>
+        </div>
         <div class="context-banner">
-            <div class="banner-left">
-                <span class="block-type-chip">{getFriendlyTypeName(currentContext?.blockType || data?.blockType || 'NodeBlock')}</span>
-                {#if currentContext?.textSnippet}
-                    <span class="block-snippet" title={currentContext.textSnippet}>
-                        {currentContext.textSnippet}
-                    </span>
-                {/if}
-            </div>
-            <div class="banner-actions">
-                <button
-                    class="action-icon-btn {isPinned ? 'pinned' : ''}"
-                    title={isPinned ? "解锁跟随光标" : "锁定当前块"}
-                    on:click={togglePin}
-                >
-                    📌
-                </button>
-                <button
-                    class="action-icon-btn"
-                    title="检查整篇文档根属性"
-                    on:click={inspectDocRoot}
-                >
-                    📄
-                </button>
-                <button
-                    class="action-icon-btn"
-                    title="刷新属性"
-                    on:click={reloadData}
-                >
-                    🔄
-                </button>
-            </div>
+            <span class="block-type-chip">{getFriendlyTypeName(currentContext?.blockType || data?.blockType || 'NodeBlock')}</span>
+            {#if currentContext?.textSnippet}
+                <span class="block-snippet" title={currentContext.textSnippet}>
+                    {currentContext.textSnippet}
+                </span>
+            {/if}
         </div>
 
         {#if blockId}
@@ -232,7 +195,7 @@
         {:else}
             <div class="empty-state">
                 <span style="font-size: 20px; opacity: 0.5;">⚠️</span>
-                <span>属性加载失败，请点击右上角刷新重试</span>
+                <span>属性加载失败，请重新选中块或页面</span>
             </div>
         {/if}
     </div>
@@ -248,43 +211,59 @@
         display: flex;
         flex-direction: column;
         height: 100%;
-        background: var(--b3-theme-background);
-        color: var(--b3-theme-on-background);
+        background: var(--indexos-bg-surface, var(--b3-theme-surface));
+        color: var(--indexos-text-main, var(--b3-theme-on-background));
         font-size: 12px;
         overflow: hidden;
         user-select: text;
     }
 
     .dock-header {
-        padding: 8px 10px;
-        background: var(--b3-theme-surface);
-        border-bottom: 1px solid var(--b3-border-color);
+        padding: 8px 8px 7px;
+        background: var(--indexos-bg-base, var(--b3-theme-surface));
+        border-bottom: 1px solid var(--indexos-border-light, var(--b3-border-color));
         display: flex;
         flex-direction: column;
         gap: 6px;
         flex-shrink: 0;
     }
 
-    .context-banner {
+    .brand-title {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 8px;
+        gap: 6px;
     }
 
-    .banner-left {
+    .brand-badge {
+        font-family: ui-monospace, monospace;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: var(--indexos-accent-badge-bg, #DCEEFA);
+        color: var(--indexos-accent-badge-text, #28517F);
+        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.45));
+    }
+
+    .brand-text {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--indexos-text-main);
+    }
+
+    .context-banner {
         display: flex;
         align-items: center;
         gap: 6px;
         overflow: hidden;
-        flex: 1;
     }
 
     .block-type-chip {
         font-size: 11px;
         font-weight: 700;
-        background: rgba(59, 130, 246, 0.15);
-        color: var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.15));
+        color: var(--indexos-accent-badge-text, #28517F);
         padding: 2px 6px;
         border-radius: 4px;
         white-space: nowrap;
@@ -293,39 +272,10 @@
 
     .block-snippet {
         font-size: 11px;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-    }
-
-    .banner-actions {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        flex-shrink: 0;
-    }
-
-    .action-icon-btn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        padding: 3px;
-        border-radius: 4px;
-        font-size: 12px;
-        opacity: 0.6;
-        transition: all 0.15s;
-    }
-
-    .action-icon-btn:hover {
-        opacity: 1;
-        background: var(--b3-theme-background);
-    }
-
-    .action-icon-btn.pinned {
-        opacity: 1;
-        background: rgba(245, 158, 11, 0.18);
-        border: 1px solid rgba(245, 158, 11, 0.4);
     }
 
     .meta-subline {
@@ -336,8 +286,8 @@
 
     .meta-block-id {
         font-size: 10px;
-        font-family: monospace;
-        color: var(--b3-theme-on-surface-light);
+        font-family: ui-monospace, monospace;
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         cursor: pointer;
     }
 
@@ -348,7 +298,7 @@
     .meta-proj-badge {
         font-size: 9px;
         background: rgba(16, 185, 129, 0.12);
-        color: #059669;
+        color: var(--indexos-status-success, #059669);
         padding: 1px 4px;
         border-radius: 3px;
         font-weight: 600;
@@ -357,7 +307,7 @@
     .accordion-section {
         border: 1px solid var(--indexos-border-light, var(--b3-border-color));
         border-radius: 6px;
-        background: var(--indexos-bg-surface, var(--b3-theme-surface));
+        background: var(--indexos-bg-card, var(--b3-theme-background));
         overflow: hidden;
         flex-shrink: 0;
     }
@@ -367,18 +317,19 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 6px 10px;
-        background: transparent;
+        padding: 6px 8px;
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.1));
         border: none;
+        border-left: 3px solid var(--indexos-accent-primary, #3B82F6);
         color: var(--indexos-text-main, var(--b3-theme-on-background));
-        font-size: 12px;
-        font-weight: 600;
+        font-size: 11.5px;
+        font-weight: 700;
         cursor: pointer;
         transition: background 0.15s;
     }
 
     .accordion-header:hover {
-        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.12));
+        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.2));
     }
 
     .accordion-arrow {
@@ -389,7 +340,7 @@
     .accordion-content {
         padding: 6px 8px 8px;
         border-top: 1px solid var(--indexos-border-divider, var(--b3-border-color));
-        background: var(--b3-theme-background);
+        background: var(--indexos-bg-card, var(--b3-theme-background));
     }
 
     .dock-body {
@@ -438,8 +389,8 @@
 
     .dock-footer {
         padding: 4px 10px;
-        background: var(--b3-theme-surface);
-        border-top: 1px solid var(--b3-border-color);
+        background: var(--indexos-bg-base, var(--b3-theme-surface));
+        border-top: 1px solid var(--indexos-border-light, var(--b3-border-color));
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -450,5 +401,45 @@
 
     .status-indicator {
         opacity: 0.8;
+    }
+
+    /* 子组件中的原生思源控件统一覆盖为插件配色 */
+    .indexos-dock-inspector :global(.b3-text-field) {
+        background: var(--indexos-bg-card, var(--b3-theme-background));
+        color: var(--indexos-text-main, var(--b3-theme-on-background));
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
+        border-radius: 5px;
+        box-shadow: none;
+    }
+
+    .indexos-dock-inspector :global(.b3-text-field:focus) {
+        border-color: var(--indexos-accent-primary, #3B82F6);
+        box-shadow: 0 0 0 2px var(--indexos-accent-glow, rgba(59, 130, 246, 0.2));
+        outline: none;
+    }
+
+    .indexos-dock-inspector :global(.b3-button--primary) {
+        background: var(--indexos-accent-primary, #28517F);
+        color: var(--indexos-btn-primary-text, #FFFFFF);
+        border: 1px solid var(--indexos-accent-primary, #28517F);
+        border-radius: 5px;
+    }
+
+    .indexos-dock-inspector :global(.b3-button--primary:hover) {
+        background: var(--indexos-accent-hover, #1E40AF);
+        border-color: var(--indexos-accent-hover, #1E40AF);
+    }
+
+    .indexos-dock-inspector :global(.b3-button--text) {
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+    }
+
+    .indexos-dock-inspector :global(.b3-button--text:hover) {
+        color: var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-bg-highlight);
+    }
+
+    .indexos-dock-inspector :global(.b3-switch:checked) {
+        background-color: var(--indexos-accent-primary, #3B82F6);
     }
 </style>

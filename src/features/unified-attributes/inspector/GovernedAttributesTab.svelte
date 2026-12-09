@@ -275,7 +275,7 @@
                                                             : field.value === opt.name}
                                                         <button
                                                             class="capsule-opt {isSelected ? 'selected' : ''}"
-                                                            style="background: {isSelected ? c.bg : 'var(--b3-theme-background)'}; color: {isSelected ? c.text : 'var(--b3-theme-on-background)'}; border-color: {isSelected ? c.border : 'var(--b3-border-color)'};"
+                                                            style="background: {isSelected ? c.bg : 'var(--indexos-bg-card)'}; color: {isSelected ? c.text : 'var(--indexos-text-main)'}; border-color: {isSelected ? c.border : 'var(--indexos-border-light)'};"
                                                             on:click={() => {
                                                                 if (field.type === 'mSelect') {
                                                                     const currentList = (field.value || "").split(/[,;\s]+/).filter(Boolean);
@@ -426,7 +426,7 @@
                                                         {@const c = COLOR_MAP[opt.color] || COLOR_MAP["1"]}
                                                         <button
                                                             class="capsule-opt {avField.displayValue === opt.name ? 'selected' : ''}"
-                                                            style="background: {avField.displayValue === opt.name ? c.bg : 'var(--b3-theme-background)'}; color: {avField.displayValue === opt.name ? c.text : 'var(--b3-theme-on-background)'}; border-color: {avField.displayValue === opt.name ? c.border : 'var(--b3-border-color)'};"
+                                                            style="background: {avField.displayValue === opt.name ? c.bg : 'var(--indexos-bg-card)'}; color: {avField.displayValue === opt.name ? c.text : 'var(--indexos-text-main)'}; border-color: {avField.displayValue === opt.name ? c.border : 'var(--indexos-border-light)'};"
                                                             on:click={() => {
                                                                 avField.displayValue = (avField.displayValue === opt.name ? "" : opt.name);
                                                                 onAVCellChange(avGroup.avId, avField.keyId, avGroup.itemId, avField.displayValue, avField.colType);
@@ -509,14 +509,14 @@
         justify-content: space-between;
         align-items: center;
         padding-bottom: 6px;
-        border-bottom: 1px dashed var(--b3-border-color);
+        border-bottom: 1px dashed var(--indexos-border-light, var(--b3-border-color));
         margin-bottom: 4px;
     }
 
     .governed-top-title {
         font-size: 11px;
         font-weight: 700;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
     }
 
     .header-action-group {
@@ -526,10 +526,10 @@
     }
 
     .header-icon-action-btn {
-        background: var(--b3-theme-surface);
-        border: 1px solid var(--b3-border-color);
-        border-radius: 4px;
-        padding: 2px 6px;
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.1));
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
+        border-radius: 5px;
+        padding: 3px 8px;
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
@@ -538,13 +538,12 @@
         justify-content: center;
         transition: all 0.15s ease;
         line-height: 1.4;
-        color: var(--b3-theme-on-surface);
+        color: var(--indexos-accent-badge-text, #28517F);
     }
 
     .header-icon-action-btn:hover {
-        background: var(--indexos-ice-highlight, rgba(59, 130, 246, 0.1));
-        border-color: var(--indexos-index-blue, #A1C4E6);
-        transform: translateY(-1px);
+        background: var(--indexos-bg-highlight, rgba(59, 130, 246, 0.1));
+        border-color: var(--indexos-accent-primary, #3B82F6);
     }
 
     .btn-plus-char {
@@ -574,7 +573,7 @@
         width: 12px;
         height: 12px;
         fill: currentColor;
-        color: #059669;
+        color: var(--indexos-accent-primary, #3B82F6);
         flex-shrink: 0;
     }
 
@@ -591,14 +590,14 @@
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        background: rgba(16, 185, 129, 0.10);
-        color: #059669;
-        border-color: rgba(16, 185, 129, 0.30);
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.12));
+        color: var(--indexos-accent-badge-text, #28517F);
+        border-color: var(--indexos-border-light, rgba(161, 196, 230, 0.45));
     }
 
     .status-dot {
         font-size: 8px;
-        color: #10B981;
+        color: var(--indexos-status-success, #10B981);
     }
 
     .empty-icon-banner {
@@ -610,7 +609,7 @@
     .empty-main-text {
         font-size: 12px;
         font-weight: 600;
-        color: var(--b3-theme-on-surface);
+        color: var(--indexos-text-main, var(--b3-theme-on-surface));
     }
 
     .empty-sub-tip {
@@ -621,8 +620,9 @@
     }
 
     .group-card {
-        background: var(--b3-theme-surface);
-        border: 1px solid var(--b3-border-color);
+        background: var(--indexos-bg-card, var(--b3-theme-surface));
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
+        border-top: 2px solid var(--indexos-index-blue, #A1C4E6);
         border-radius: 6px;
         padding: 8px;
         display: flex;
@@ -635,7 +635,7 @@
     }
 
     .av-card {
-        border-left: 3px solid #059669;
+        border-top: 2px solid var(--indexos-accent-primary, #3B82F6);
     }
 
     .group-header {
@@ -643,7 +643,7 @@
         align-items: center;
         justify-content: space-between;
         padding-bottom: 4px;
-        border-bottom: 1px dashed var(--b3-border-color);
+        border-bottom: 1px dashed var(--indexos-border-light, var(--b3-border-color));
     }
 
     .group-header--clickable {
@@ -656,7 +656,7 @@
     }
 
     .group-header--clickable:hover {
-        background: var(--b3-theme-background-hover, rgba(0, 0, 0, 0.04));
+        background: var(--indexos-bg-highlight, rgba(0, 0, 0, 0.04));
     }
 
     .group-header-left {
@@ -670,7 +670,7 @@
 
     .collapse-icon {
         flex-shrink: 0;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         transition: transform 0.2s ease;
     }
 
@@ -680,12 +680,12 @@
 
     .group-count-badge {
         font-size: 10px;
-        opacity: 0.65;
         font-family: ui-monospace, monospace;
-        background: var(--b3-theme-background);
-        padding: 1px 5px;
-        border-radius: 8px;
-        border: 1px solid var(--b3-border-color);
+        font-weight: 700;
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.12));
+        color: var(--indexos-accent-badge-text, #28517F);
+        padding: 1px 6px;
+        border-radius: 999px;
         flex-shrink: 0;
     }
 
@@ -701,7 +701,7 @@
     .group-av-name {
         font-size: 11px;
         font-weight: 700;
-        color: #059669;
+        color: var(--indexos-accent-primary, #3B82F6);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -726,11 +726,11 @@
 
     .group-pill {
         font-size: 9px;
-        background: var(--b3-theme-background);
-        padding: 1px 4px;
-        border-radius: 3px;
-        color: var(--b3-theme-on-surface-light);
-        border: 1px solid var(--b3-border-color);
+        background: var(--indexos-bg-surface, var(--b3-theme-background));
+        padding: 1px 5px;
+        border-radius: 4px;
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
     }
 
     .group-fields {
@@ -741,16 +741,16 @@
 
     .sub-empty-tip {
         font-size: 11px;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         opacity: 0.6;
         text-align: center;
         padding: 8px 0;
     }
 
     .field-item {
-        background: var(--b3-theme-background);
-        border: 1px solid var(--b3-border-color);
-        border-radius: 4px;
+        background: var(--indexos-bg-surface, var(--b3-theme-background));
+        border: 1px solid var(--indexos-border-subtle, var(--b3-border-color));
+        border-radius: 5px;
         padding: 6px;
         display: flex;
         flex-direction: column;
@@ -773,13 +773,13 @@
     .field-label-text {
         font-size: 11px;
         font-weight: 600;
-        color: var(--b3-theme-on-background);
+        color: var(--indexos-text-main, var(--b3-theme-on-background));
     }
 
     .field-scoped-key {
         font-size: 9px;
         font-family: monospace;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         opacity: 0.6;
     }
 
@@ -793,11 +793,11 @@
 
     .field-pill {
         font-size: 9px;
-        background: var(--b3-theme-surface);
-        padding: 1px 4px;
-        border-radius: 3px;
-        color: var(--b3-theme-on-surface-light);
-        border: 1px solid var(--b3-border-color);
+        background: var(--indexos-accent-badge-bg, var(--b3-theme-surface));
+        padding: 1px 5px;
+        border-radius: 4px;
+        color: var(--indexos-accent-badge-text, var(--b3-theme-on-surface-light));
+        border: none;
     }
 
     .field-control-wrap {
@@ -834,10 +834,10 @@
     .readonly-display-box {
         font-size: 11px;
         padding: 4px 6px;
-        background: var(--b3-theme-surface);
-        border: 1px solid var(--b3-border-color);
+        background: var(--indexos-bg-base, var(--b3-theme-surface));
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
         border-radius: 4px;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         font-style: italic;
     }
 
@@ -848,11 +848,11 @@
     .add-tag-field-btn {
         width: 100%;
         background: transparent;
-        border: 1px dashed var(--b3-border-color);
+        border: 1px dashed var(--indexos-border-light, var(--b3-border-color));
         border-radius: 4px;
         padding: 3px;
         font-size: 10px;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         cursor: pointer;
         transition: all 0.15s;
     }
@@ -865,8 +865,8 @@
     .inline-add-field-box {
         display: flex;
         gap: 4px;
-        background: var(--b3-theme-background);
-        border: 1px solid var(--b3-border-color);
+        background: var(--indexos-bg-surface, var(--b3-theme-background));
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
         border-radius: 4px;
         padding: 4px;
     }
@@ -878,7 +878,7 @@
         justify-content: center;
         padding: 24px 12px;
         gap: 6px;
-        color: var(--b3-theme-on-surface-light);
+        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
         text-align: center;
         font-size: 12px;
     }

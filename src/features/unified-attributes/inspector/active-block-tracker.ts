@@ -22,7 +22,6 @@ type BlockChangeCallback = (ctx: ActiveBlockContext | null) => void;
 export class ActiveBlockTracker {
     private listeners: Set<BlockChangeCallback> = new Set();
     private currentCtx: ActiveBlockContext | null = null;
-    private pinnedBlockId: string | null = null;
     private debounceTimer: any = null;
     private isInitialized = false;
     private highlightedEl: HTMLElement | null = null;
@@ -77,38 +76,37 @@ export class ActiveBlockTracker {
             return true;
         }
 
-        // 2. 检查右侧 Dock 属性管理面板是否挂载且处于真实激活/可见状态
-        const dockRoot = document.querySelector("#indexos-dock-inspector-root") as HTMLElement | null;
-        if (dockRoot) {
-            // 排除被 fn__none 隐藏的情况
-            if (dockRoot.closest(".fn__none")) return false;
+        // 2. 属性面板与快捷面板任一处于可见状态，即视为需要追踪并框选当前块/页面
+        return (
+            this.isDockPanelVisible("#indexos-dock-inspector-root", "indexos_inspector_right_bottom_dock") ||
+            this.isDockPanelVisible("#indexos-dock-workbench-root", "indexos_workbench_right_top_dock")
+        );
+    }
 
-            // 检查右侧栏 Dock 按钮是否处于 active 状态 (SiYuan 侧边栏折叠时该 class 会被移除)
-            const dockBtn = document.querySelector('.dock__item[data-type*="indexos_inspector_dock"]');
-            if (dockBtn && !dockBtn.classList.contains("dock__item--active")) {
+    private isDockPanelVisible(rootSelector: string, dockTypeKey: string): boolean {
+        const dockRoot = document.querySelector(rootSelector) as HTMLElement | null;
+        if (!dockRoot) return false;
+        if (dockRoot.closest(".fn__none")) return false;
+
+        // 检查 Dock 按钮是否处于 active 状态 (SiYuan 侧边栏折叠时该 class 会被移除)
+        const dockBtn = document.querySelector(`.dock__item[data-type*="${dockTypeKey}"]`);
+        if (dockBtn && !dockBtn.classList.contains("dock__item--active")) {
+            return false;
+        }
+
+        // 检查对应 Tab 是否为激活 Tab
+        const parentTab = dockRoot.closest(`.dockPanel, [class*="${dockTypeKey}"], [data-type*="${dockTypeKey}"]`);
+        if (parentTab) {
+            if (parentTab.classList.contains("fn__none")) return false;
+            const siblings = parentTab.parentElement?.querySelectorAll(".layout__tab--active");
+            if (siblings && siblings.length > 0 && !parentTab.classList.contains("layout__tab--active")) {
                 return false;
-            }
-
-            // 检查对应 Tab 是否为激活 Tab
-            const parentTab = dockRoot.closest(".dockPanel, .sy__indexos_inspector_dock, [data-type*='indexos_inspector_dock']");
-            if (parentTab) {
-                if (parentTab.classList.contains("fn__none")) {
-                    return false;
-                }
-                const siblings = parentTab.parentElement?.querySelectorAll(".layout__tab--active");
-                if (siblings && siblings.length > 0 && !parentTab.classList.contains("layout__tab--active")) {
-                    return false;
-                }
-            }
-
-            // 检查实际渲染几何尺寸是否大于 0 (侧栏折叠或宽度归 0 时不可见)
-            const rect = dockRoot.getBoundingClientRect();
-            if (rect.width > 20 && rect.height > 20) {
-                return true;
             }
         }
 
-        return false;
+        // 检查实际渲染几何尺寸是否大于 0 (侧栏折叠或宽度归 0 时不可见)
+        const rect = dockRoot.getBoundingClientRect();
+        return rect.width > 20 && rect.height > 20;
     }
 
     public clearHighlight() {
@@ -133,21 +131,6 @@ export class ActiveBlockTracker {
                 this.clearHighlight();
             }
         };
-    }
-
-    public setPin(blockId: string | null) {
-        this.pinnedBlockId = blockId;
-        if (!blockId && this.isInspectorVisible()) {
-            this.detectCurrentActiveBlock();
-        }
-    }
-
-    public isPinned(): boolean {
-        return !!this.pinnedBlockId;
-    }
-
-    public getPinnedId(): string | null {
-        return this.pinnedBlockId;
     }
 
     public getCurrentContext(): ActiveBlockContext | null {
@@ -238,7 +221,7 @@ export class ActiveBlockTracker {
         if (
             active && (
                 active.closest(".sy__indexos_inspector_dock") || 
-                active.closest(".indexos-dock-inspector") || 
+                active.closest(".indexos-dock-inspector") || active.closest(".indexos-left-workbench") || 
                 active.closest(".b3-dialog") ||
                 active.closest(".b3-menu") ||
                 active.closest(".indexos-dropdown")
@@ -259,7 +242,7 @@ export class ActiveBlockTracker {
         const target = e.target as HTMLElement;
         if (
             target.closest(".sy__indexos_inspector_dock") || 
-            target.closest(".indexos-dock-inspector") || 
+            target.closest(".indexos-dock-inspector") || target.closest(".indexos-left-workbench") || 
             target.closest(".b3-dialog") ||
             target.closest(".b3-menu") ||
             target.closest(".indexos-dropdown") ||
@@ -314,7 +297,7 @@ export class ActiveBlockTracker {
         const target = e.target as HTMLElement;
         if (
             target.closest(".sy__indexos_inspector_dock") || 
-            target.closest(".indexos-dock-inspector") || 
+            target.closest(".indexos-dock-inspector") || target.closest(".indexos-left-workbench") || 
             target.closest(".b3-dialog")
         ) {
             return;
@@ -339,13 +322,11 @@ export class ActiveBlockTracker {
             return;
         }
 
-        if (this.pinnedBlockId) return;
-
         const active = document.activeElement as HTMLElement | null;
         if (
             active && (
                 active.closest(".sy__indexos_inspector_dock") || 
-                active.closest(".indexos-dock-inspector") || 
+                active.closest(".indexos-dock-inspector") || active.closest(".indexos-left-workbench") || 
                 active.closest(".b3-dialog") ||
                 active.closest(".b3-menu") ||
                 active.closest(".indexos-dropdown")

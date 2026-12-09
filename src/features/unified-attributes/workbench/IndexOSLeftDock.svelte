@@ -28,6 +28,7 @@
     import { openGlobalAutomationDialog, openConfigForCommand, openRegistryCommandSelectorDialog, openCustomUserCommandDialog } from "../../command/av-interaction/command-db-handler";
     import { openEntryConfigDialog } from "../../command/entry-config-ui";
     import { openCompositeEditor, openCompositeEditorForRow } from "../../command/composite/manager";
+    import { activeBlockTracker } from "../inspector/active-block-tracker";
 
     let isManageMode = false;
     let commandsExpanded = true;
@@ -79,13 +80,19 @@
         void reloadCommands();
     };
 
+    let unsubscribeTracker: (() => void) | null = null;
+
     onMount(async () => {
+        activeBlockTracker.init();
+        // 订阅当前块/页面追踪器：快捷面板打开时同样框选被选中的块或页面（与属性面板共用同一套逻辑）
+        unsubscribeTracker = activeBlockTracker.subscribe(() => {});
         window.addEventListener("index-plugin-refresh-supertags", handleExternalRefresh);
         window.addEventListener("index-plugin-refresh-commands", handleCommandsRefresh);
         await reloadAll();
     });
 
     onDestroy(() => {
+        unsubscribeTracker?.();
         window.removeEventListener("index-plugin-refresh-supertags", handleExternalRefresh);
         window.removeEventListener("index-plugin-refresh-commands", handleCommandsRefresh);
     });
