@@ -132,27 +132,8 @@
         }
     }
 
-    function buildDefaultParams(cmd: CommandDef): Record<string, any> {
-        const params: Record<string, any> = {};
-        for (const p of cmd.params || []) {
-            if (p.default !== undefined && p.default !== "") {
-                params[p.key] = p.default;
-            }
-        }
-        return params;
-    }
-
-    function buildCommandHref(cmd: CommandDef): string {
-        const defaults = buildDefaultParams(cmd);
-        const hasParams = Object.keys(defaults).length > 0;
-        return encodeBtnHref({
-            command: cmd.id,
-            param: hasParams ? JSON.stringify(defaults) : undefined
-        });
-    }
-
     async function handleCopyCommandLink(cmd: CommandDef) {
-        const href = buildCommandHref(cmd);
+        const href = encodeBtnHref({ command: cmd.id });
         const markdown = `[⚡ ${cmd.name}](${href})`;
         try {
             await navigator.clipboard.writeText(markdown);
