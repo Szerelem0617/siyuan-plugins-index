@@ -95,13 +95,7 @@ export {
     WORKBENCH_DOCK_TYPE
 } from "./workbench/dock-workbench";
 
-// 4. Manager
-export {
-    SupertagManager,
-    supertagManager
-} from "./manager/supertag-manager";
-
-// 5. Renderer
+// 4. Renderer
 export {
     SupertagRenderer
 } from "./renderer/SupertagRenderer";

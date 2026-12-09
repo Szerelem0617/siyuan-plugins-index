@@ -19,7 +19,6 @@ import { commandRegistry } from "./features/command/registry/command-registry";
 import { dispatchCommand } from "./features/command/command-dispatcher";
 import { 
     supertagMonitor, 
-    supertagManager, 
     supertagBinder,
     initSupertagPalette, 
     destroySupertagPalette,
@@ -250,7 +249,6 @@ export default class IndexPlugin extends Plugin {
         initDockInspector(this);
         initDockWorkbench(this);
         supertagMonitor.init(this);
-        supertagManager.updateState();
         SupertagRenderer.initAutoObserver();
         await initSupertagPalette(this);
         initTagMenuInterceptor();
@@ -336,7 +334,6 @@ export default class IndexPlugin extends Plugin {
         SupertagRenderer.destroyAutoObserver();
         SupertagRenderer.clearAllPills();
         supertagMonitor.destroy();
-        supertagManager.destroy();
         destroyDockInspector(this);
         destroyDockWorkbench(this);
     }

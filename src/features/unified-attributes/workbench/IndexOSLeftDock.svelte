@@ -7,7 +7,6 @@
     import { dispatchCommand } from "../../command/command-dispatcher";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
     import {
-        getAllSupertagDefaultsMap,
         updateSupertagLayout,
         getCommandLayoutMap,
         updateCommandLayout,
@@ -35,7 +34,6 @@
     let supertagsExpanded = true;
     let searchQuery = "";
     let supertags: UnifiedSupertagDefinition[] = [];
-    let subtagsByRoot = new Map<string, string[]>();
     let tagCounts = new Map<string, number>();
     let loadingTags = false;
 
@@ -166,23 +164,7 @@
     async function reloadSupertags() {
         loadingTags = true;
         try {
-            const [list, defaultsMap] = await Promise.all([
-                getUnifiedSupertagList(),
-                getAllSupertagDefaultsMap()
-            ]);
-            supertags = list;
-            const map = new Map<string, string[]>();
-            for (const [rootTag, info] of defaultsMap.entries()) {
-                const subs: string[] = [];
-                for (const rule of info.rules) {
-                    const pat = (rule.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
-                    if (!pat) continue;
-                    const full = pat.includes(".") ? pat : `${rootTag}.${pat}`;
-                    if (!subs.includes(full)) subs.push(full);
-                }
-                if (subs.length > 0) map.set(rootTag, subs);
-            }
-            subtagsByRoot = map;
+            supertags = await getUnifiedSupertagList();
             await refreshTagCounts();
         } catch (err) {
             console.error("[IndexOSLeftDock] 加载 Supertag 列表失败:", err);
@@ -224,17 +206,6 @@
         try {
             await navigator.clipboard.writeText(markdown);
             showMessage(`🔗 已复制「${item.displayName}」命令链接，在正文粘贴即可`);
-        } catch {
-            showMessage("复制失败，请检查剪贴板权限", 3000, "error");
-        }
-    }
-
-    async function handleCopySupertagLink(tagName: string) {
-        const cleanTag = tagName.replace(/^#+/, "").trim();
-        const tagHref = `siyuan://plugins/siyuan-plugins-index/tag/${encodeURIComponent(cleanTag)}`;
-        try {
-            await navigator.clipboard.writeText(tagHref);
-            showMessage(`📋 已复制 #${cleanTag}，在正文块中粘贴即可静默打标`);
         } catch {
             showMessage("复制失败，请检查剪贴板权限", 3000, "error");
         }
@@ -711,13 +682,11 @@
     }));
 
     $: filteredSupertags = supertags.filter(tag => {
-        if (!tag.enabled) return false;
+        if (!isManageMode && !tag.enabled) return false;
         if (!normalizedQuery) return true;
-        const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || [];
         return (
             tag.typeName.toLowerCase().includes(normalizedQuery) ||
-            (tag.description || "").toLowerCase().includes(normalizedQuery) ||
-            subs.some(s => s.includes(normalizedQuery))
+            (tag.description || "").toLowerCase().includes(normalizedQuery)
         );
     });
 
@@ -733,27 +702,8 @@
     let dragOverAxis: "vertical" | "horizontal" = "vertical";
     let dragOverScope: SupertagScope | null = null;
 
-    let openCopyMenuTag: string | null = null;
-    let copyMenuCloseTimer: any = null;
-
-    function showCopySubtagMenu(tagName: string) {
-        if (copyMenuCloseTimer) {
-            clearTimeout(copyMenuCloseTimer);
-            copyMenuCloseTimer = null;
-        }
-        openCopyMenuTag = tagName;
-    }
-
-    function scheduleCloseCopySubtagMenu(tagName: string) {
-        if (copyMenuCloseTimer) clearTimeout(copyMenuCloseTimer);
-        copyMenuCloseTimer = setTimeout(() => {
-            if (openCopyMenuTag === tagName) openCopyMenuTag = null;
-        }, 120);
-    }
-
     function handleTagDragStart(e: DragEvent, tagName: string) {
         draggedTag = tagName;
-        openCopyMenuTag = null;
         if (e.dataTransfer) {
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("text/plain", tagName);
@@ -879,7 +829,7 @@
     }
 </script>
 
-<div class="indexos-left-workbench">
+<div class="indexos-left-workbench" class:is-manage-mode={isManageMode}>
     <!-- 顶部品牌标题与快捷管理入口 -->
     <div class="workbench-header">
         <div class="header-top">
@@ -915,27 +865,6 @@
                 <button class="clear-btn" title="清空" on:click={() => searchQuery = ""}>✕</button>
             {/if}
         </div>
-
-        {#if isManageMode}
-            <div class="manage-console-bar">
-                <button
-                    type="button"
-                    class="manage-pill-btn"
-                    title="配置顶栏、底栏、侧栏与右键快捷菜单入口"
-                    on:click={openEntryConfigDialog}
-                >
-                    <span>🧭 UI 入口</span>
-                </button>
-                <button
-                    type="button"
-                    class="manage-pill-btn"
-                    title="后台自动化定时与事件触发引擎"
-                    on:click={openGlobalAutomationDialog}
-                >
-                    <span>⏰ 后台执行</span>
-                </button>
-            </div>
-        {/if}
     </div>
 
     <!-- 列表主体（上半区命令，下半区 Supertag，均支持折叠） -->
@@ -981,6 +910,22 @@
                                 on:click={() => openCompositeEditor("steps", () => void reloadCommands())}
                             >
                                 <span>+ 复合</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="manage-pill-btn"
+                                title="配置顶栏、底栏、侧栏与右键快捷菜单入口"
+                                on:click={openEntryConfigDialog}
+                            >
+                                <span>🧭 UI 入口</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="manage-pill-btn"
+                                title="后台自动化定时与事件触发引擎"
+                                on:click={openGlobalAutomationDialog}
+                            >
+                                <span>⏰ 后台执行</span>
                             </button>
                         </div>
                     {/if}
@@ -1179,7 +1124,7 @@
                                 title="从特色预设模板一键导入 Supertag"
                                 on:click={() => openPresetSupertagImportDialog(() => void reloadSupertags())}
                             >
-                                <span>+ 导入预设</span>
+                                <span>+ 导入</span>
                             </button>
                             <button
                                 type="button"
@@ -1187,7 +1132,7 @@
                                 title="新建自定义超级标签"
                                 on:click={() => { showCreateTagInput = !showCreateTagInput; newTagName = ""; }}
                             >
-                                <span>+ 新建标签</span>
+                                <span>+ 创建</span>
                             </button>
                             <button
                                 type="button"
@@ -1249,7 +1194,6 @@
                                         <div class="scope-card-grid">
                                             {#each group.items as tag (tag.typeName)}
                                                 {@const count = tagCounts.get(tag.typeName.toLowerCase()) || 0}
-                                                {@const subs = subtagsByRoot.get(tag.typeName.toLowerCase()) || []}
                                                 <div
                                                     class="workbench-card"
                                                     class:behavior-card={tag.hasBehavior}
@@ -1342,61 +1286,6 @@
                                                             >
                                                                 <span>🏷️ 打标</span>
                                                             </button>
-                                                            <div
-                                                                class="copy-btn-wrap"
-                                                                on:mouseenter={() => {
-                                                                    if (subs.length > 0) showCopySubtagMenu(tag.typeName);
-                                                                }}
-                                                                on:mouseleave={() => {
-                                                                    if (subs.length > 0) scheduleCloseCopySubtagMenu(tag.typeName);
-                                                                }}
-                                                            >
-                                                                <button
-                                                                    type="button"
-                                                                    class="card-btn"
-                                                                    style="width: 100%;"
-                                                                    on:mousedown|preventDefault
-                                                                    on:click|stopPropagation={() => {
-                                                                        openCopyMenuTag = null;
-                                                                        void handleCopySupertagLink(tag.typeName);
-                                                                    }}
-                                                                >
-                                                                    <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconLink"></use></svg>
-                                                                    <span>复制{subs.length > 0 ? " ▾" : ""}</span>
-                                                                </button>
-                                                                {#if subs.length > 0 && openCopyMenuTag === tag.typeName}
-                                                                    <div
-                                                                        class="copy-subtag-popover"
-                                                                        on:mouseenter={() => showCopySubtagMenu(tag.typeName)}
-                                                                        on:mouseleave={() => scheduleCloseCopySubtagMenu(tag.typeName)}
-                                                                    >
-                                                                        <button
-                                                                            type="button"
-                                                                            class="copy-subtag-item"
-                                                                            on:mousedown|preventDefault
-                                                                            on:click|stopPropagation={() => {
-                                                                                openCopyMenuTag = null;
-                                                                                void handleCopySupertagLink(tag.typeName);
-                                                                            }}
-                                                                        >
-                                                                            <span>#{tag.typeName}</span>
-                                                                        </button>
-                                                                        {#each subs as sub}
-                                                                            <button
-                                                                                type="button"
-                                                                                class="copy-subtag-item"
-                                                                                on:mousedown|preventDefault
-                                                                                on:click|stopPropagation={() => {
-                                                                                    openCopyMenuTag = null;
-                                                                                    void handleCopySupertagLink(sub);
-                                                                                }}
-                                                                            >
-                                                                                <span>#{sub}</span>
-                                                                            </button>
-                                                                        {/each}
-                                                                    </div>
-                                                                {/if}
-                                                            </div>
                                                             <button
                                                                 type="button"
                                                                 class="card-btn"
@@ -1501,6 +1390,26 @@
         transition: all 0.15s;
     }
 
+    .indexos-left-workbench.is-manage-mode .workbench-header {
+        background: linear-gradient(180deg, rgba(217, 167, 74, 0.14) 0%, var(--indexos-bg-base, var(--b3-theme-surface)) 100%);
+        border-bottom-color: rgba(217, 167, 74, 0.45);
+    }
+
+    .indexos-left-workbench.is-manage-mode .brand-badge {
+        background: rgba(217, 167, 74, 0.18);
+        color: var(--indexos-detached-gold, #B7791F);
+        border-color: rgba(217, 167, 74, 0.55);
+    }
+
+    .indexos-left-workbench.is-manage-mode .brand-text {
+        color: var(--indexos-detached-gold, #B7791F);
+    }
+
+    .indexos-left-workbench.is-manage-mode .section-header {
+        border-left-color: var(--indexos-detached-gold, #D9A74A);
+        background: rgba(217, 167, 74, 0.12);
+    }
+
     .icon-btn:hover {
         opacity: 1;
         background: var(--indexos-bg-highlight);
@@ -1508,8 +1417,8 @@
 
     .icon-btn.is-active {
         opacity: 1;
-        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.14));
-        box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.35);
+        background: rgba(217, 167, 74, 0.2);
+        box-shadow: inset 0 0 0 1px rgba(217, 167, 74, 0.55);
     }
 
     .manage-console-bar,
@@ -1742,19 +1651,20 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 4px 6px;
-        border-radius: 5px;
+        padding: 6px 8px;
+        border-radius: 6px;
         border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-base);
+        border-left: 3px solid var(--indexos-accent-primary, #3B82F6);
+        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.1));
         color: var(--indexos-text-main);
-        font-size: 11px;
-        font-weight: 600;
+        font-size: 11.5px;
+        font-weight: 700;
         cursor: pointer;
-        transition: background 0.15s;
+        transition: background 0.15s, border-color 0.15s;
     }
 
     .section-header:hover {
-        background: var(--indexos-bg-highlight);
+        background: var(--indexos-bg-highlight, rgba(59, 130, 246, 0.18));
     }
 
     .section-title {
@@ -2091,53 +2001,5 @@
 
     .workbench-card.drag-over-right::after {
         right: -4px;
-    }
-
-    .copy-btn-wrap {
-        position: relative;
-        min-width: 0;
-        display: flex;
-    }
-
-    .copy-subtag-popover {
-        position: absolute;
-        top: calc(100% + 5px);
-        left: 0;
-        min-width: 118px;
-        max-width: 180px;
-        padding: 4px;
-        border-radius: 7px;
-        background: var(--indexos-bg-container, #fff);
-        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.55));
-        box-shadow: 0 8px 24px rgba(15, 36, 59, 0.14), 0 1px 3px rgba(15, 36, 59, 0.06);
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        z-index: 40;
-    }
-
-    .copy-subtag-item {
-        display: flex;
-        align-items: center;
-        width: 100%;
-        padding: 5px 7px;
-        border: none;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--indexos-text-main);
-        font-family: ui-monospace, monospace;
-        font-size: 11px;
-        font-weight: 600;
-        text-align: left;
-        cursor: pointer;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        transition: background 0.12s ease, color 0.12s ease;
-    }
-
-    .copy-subtag-item:hover {
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
     }
 </style>

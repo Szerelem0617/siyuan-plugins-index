@@ -172,11 +172,9 @@
                 await saveSupertagDefaults(cleanTag, preset.defaults, subAvId || undefined);
             }
 
-            // 3. 全局刷新注册表与超级标签管理界面
+            // 3. 全局刷新注册表与快捷面板
             const { refreshSupertagRegistry } = await import("../../utils/sync-service");
             await refreshSupertagRegistry();
-            const { refreshSupertagManager } = await import("../../../unified-attributes/manager/supertag-manager");
-            await refreshSupertagManager();
             window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
 
             showMessage(`✓ 成功导入超级标签: #${cleanTag}`);

@@ -20,8 +20,9 @@ export function openPresetSupertagImportDialog(onImportedCallback?: () => void) 
         props: {
             dialog,
             onImported: async () => {
-                const { refreshSupertagManager } = await import("../../unified-attributes/manager/supertag-manager");
-                await refreshSupertagManager();
+                const { refreshSupertagRegistry } = await import("../utils/sync-service");
+                await refreshSupertagRegistry();
+                window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
                 if (onImportedCallback) onImportedCallback();
             }
         }
