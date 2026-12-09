@@ -212,9 +212,36 @@
     }
 
     /**
-     * 解析当前激活编辑器与光标所在块上下文（配合 mousedown|preventDefault 保持正文光标不丢失）
+     * 解析当前操作目标：
+     * 1. 若焦点在文档树 (.file-tree / .b3-list--files)，返回文档树中选中的文档节点（支持多选）
+     * 2. 否则解析当前激活编辑器的光标所在块/标题上下文（配合 mousedown|preventDefault 保持光标不丢失）
      */
-    function resolveActiveEditorContext() {
+    function resolveExecutionTargets(): Array<{
+        protyleEl: HTMLElement | null;
+        blockEl: HTMLElement | null;
+        blockId: string;
+        docId: string;
+        source: "filetree" | "editor";
+    }> {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const fileTreeContainer = activeEl?.closest(".file-tree, .b3-list--files") as HTMLElement | null;
+        if (fileTreeContainer) {
+            const selectedFiles = Array.from(
+                fileTreeContainer.querySelectorAll('.b3-list-item--focus[data-type="navigation-file"][data-node-id]')
+            ) as HTMLElement[];
+            if (selectedFiles.length > 0) {
+                return selectedFiles
+                    .map(el => ({
+                        protyleEl: null,
+                        blockEl: el,
+                        blockId: el.getAttribute("data-node-id") || "",
+                        docId: el.getAttribute("data-node-id") || "",
+                        source: "filetree" as const
+                    }))
+                    .filter(t => Boolean(t.blockId));
+            }
+        }
+
         const editor = getActiveEditor();
         const protyleEl = (editor?.protyle?.element as HTMLElement | undefined) || null;
         const docId = editor?.protyle?.block?.rootID || "";
@@ -232,22 +259,25 @@
             blockEl = protyleEl.querySelector(".protyle-wysiwyg [data-node-id].protyle-wysiwyg--select") as HTMLElement | null;
         }
         const blockId = blockEl?.getAttribute("data-node-id") || docId;
-        return { editor, protyleEl, blockEl, blockId, docId };
+        if (!protyleEl && !blockId) return [];
+        return [{ protyleEl, blockEl, blockId, docId, source: "editor" }];
     }
 
     async function handleExecuteCommand(item: WorkbenchCommandItem) {
-        const ctx = resolveActiveEditorContext();
-        if (!ctx.protyleEl && !ctx.blockId) {
-            showMessage("请先将光标置于笔记正文中再执行命令", 2500, "info");
+        const targets = resolveExecutionTargets();
+        if (targets.length === 0) {
+            showMessage("请先将光标置于笔记正文，或在文档树中选择页面", 2500, "info");
             return;
         }
         try {
-            await dispatchCommand(item.cmd.id, {}, {
-                blockEl: ctx.blockEl || ctx.protyleEl,
-                protyleEl: ctx.protyleEl,
-                blockId: ctx.blockId || undefined,
-                docId: ctx.docId || undefined
-            });
+            for (const ctx of targets) {
+                await dispatchCommand(item.cmd.id, {}, {
+                    blockEl: ctx.blockEl || ctx.protyleEl,
+                    protyleEl: ctx.protyleEl,
+                    blockId: ctx.blockId || undefined,
+                    docId: ctx.docId || undefined
+                });
+            }
         } catch (err: any) {
             console.error("[IndexOSLeftDock] 执行命令失败:", err);
             showMessage(`执行失败: ${err?.message || err}`, 3500, "error");
@@ -256,20 +286,24 @@
 
     async function handleApplySupertagToCursor(tagName: string) {
         const cleanTag = tagName.replace(/^#+/, "").trim();
-        const ctx = resolveActiveEditorContext();
-        const targetId = ctx.blockId || ctx.docId;
-        if (!targetId) {
-            showMessage("请先将光标置于笔记块或标题中再打标", 2500, "info");
+        const targets = resolveExecutionTargets();
+        if (targets.length === 0) {
+            showMessage("请先将光标置于笔记块/标题，或在文档树中选择页面", 2500, "info");
             return;
         }
         try {
-            await dispatchCommand("index.addSupertag", { tag: cleanTag, id: targetId }, {
-                blockEl: ctx.blockEl || ctx.protyleEl,
-                protyleEl: ctx.protyleEl,
-                blockId: targetId,
-                docId: ctx.docId || undefined
-            });
-            showMessage(`🏷️ 已为当前位置添加 #${cleanTag}`);
+            for (const ctx of targets) {
+                const targetId = ctx.blockId || ctx.docId;
+                if (!targetId) continue;
+                await dispatchCommand("index.addSupertag", { tag: cleanTag, id: targetId }, {
+                    blockEl: ctx.blockEl || ctx.protyleEl,
+                    protyleEl: ctx.protyleEl,
+                    blockId: targetId,
+                    docId: ctx.docId || undefined
+                });
+            }
+            const suffix = targets.length > 1 ? `（共 ${targets.length} 项）` : "";
+            showMessage(`🏷️ 已添加 #${cleanTag}${suffix}`);
             void refreshTagCounts();
         } catch (err: any) {
             console.error("[IndexOSLeftDock] 打标失败:", err);
@@ -841,14 +875,20 @@
                 <button
                     class="icon-btn"
                     class:is-active={isManageMode}
-                    title={isManageMode ? "退出设置模式" : "切换到设置模式"}
+                    title={isManageMode ? "退出管理模式" : "切换到管理模式"}
                     on:click={() => {
                         isManageMode = !isManageMode;
                         showCreateTagInput = false;
                         editingCmdId = null;
                         editingCmdDescId = null;
                     }}
-                >⚙️</button>
+                >
+                    {#if isManageMode}
+                        <span class="manage-exit-label">完成</span>
+                    {:else}
+                        <svg style="width: 14px; height: 14px; fill: currentColor; display: block;"><use xlink:href="#iconSettings"></use></svg>
+                    {/if}
+                </button>
             </div>
         </div>
 
@@ -889,7 +929,7 @@
                         <div class="manage-subbar">
                             <button
                                 type="button"
-                                class="manage-pill-btn gold"
+                                class="manage-pill-btn"
                                 title="从系统内置注册表导入命令"
                                 on:click={() => openRegistryCommandSelectorDialog(() => void reloadCommands())}
                             >
@@ -897,7 +937,7 @@
                             </button>
                             <button
                                 type="button"
-                                class="manage-pill-btn gold"
+                                class="manage-pill-btn"
                                 title="创建新的原子命令"
                                 on:click={() => openCustomUserCommandDialog(() => void reloadCommands())}
                             >
@@ -905,7 +945,7 @@
                             </button>
                             <button
                                 type="button"
-                                class="manage-pill-btn gold"
+                                class="manage-pill-btn"
                                 title="创建多步骤流式复合命令管道"
                                 on:click={() => openCompositeEditor("steps", () => void reloadCommands())}
                             >
@@ -1044,12 +1084,21 @@
                                                                     on:blur={() => commitCmdDesc(item)}
                                                                 />
                                                             {:else}
-                                                                <div
-                                                                    class="manage-desc-text"
-                                                                    title={`${item.description}（双击可编辑描述）`}
-                                                                    on:dblclick={() => startCmdDescEdit(item)}
-                                                                >
-                                                                    {item.description}
+                                                                <div class="manage-desc-row" on:dblclick={() => startCmdDescEdit(item)}>
+                                                                    <div
+                                                                        class="manage-desc-text"
+                                                                        title={`${item.description}（双击可编辑描述）`}
+                                                                    >
+                                                                        {item.description}
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="mini-icon-btn"
+                                                                        title="编辑命令描述"
+                                                                        on:click|stopPropagation={() => startCmdDescEdit(item)}
+                                                                    >
+                                                                        <svg style="width: 10px; height: 10px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
+                                                                    </button>
                                                                 </div>
                                                             {/if}
                                                         </div>
@@ -1120,7 +1169,7 @@
                         <div class="manage-subbar">
                             <button
                                 type="button"
-                                class="manage-pill-btn gold"
+                                class="manage-pill-btn"
                                 title="从特色预设模板一键导入 Supertag"
                                 on:click={() => openPresetSupertagImportDialog(() => void reloadSupertags())}
                             >
@@ -1128,7 +1177,7 @@
                             </button>
                             <button
                                 type="button"
-                                class="manage-pill-btn gold"
+                                class="manage-pill-btn"
                                 title="新建自定义超级标签"
                                 on:click={() => { showCreateTagInput = !showCreateTagInput; newTagName = ""; }}
                             >
@@ -1236,15 +1285,6 @@
                                                             </div>
                                                         {/if}
                                                         <div class="card-actions manage-wrap-actions">
-                                                            <button
-                                                                type="button"
-                                                                class="card-btn"
-                                                                title="打开数据库"
-                                                                on:click|stopPropagation={() => handleOpenSupertagDb(tag)}
-                                                            >
-                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconDatabase"></use></svg>
-                                                                <span>数据库</span>
-                                                            </button>
                                                             <button
                                                                 type="button"
                                                                 class="card-btn"
@@ -1390,35 +1430,89 @@
         transition: all 0.15s;
     }
 
+    .indexos-left-workbench.is-manage-mode {
+        background: #E4EDF7;
+    }
+
+    :global(html[data-theme-mode="dark"]) .indexos-left-workbench.is-manage-mode,
+    :global(.theme-dark) .indexos-left-workbench.is-manage-mode {
+        background: #0B1526;
+    }
+
     .indexos-left-workbench.is-manage-mode .workbench-header {
-        background: linear-gradient(180deg, rgba(217, 167, 74, 0.14) 0%, var(--indexos-bg-base, var(--b3-theme-surface)) 100%);
-        border-bottom-color: rgba(217, 167, 74, 0.45);
+        background: #1E3A5F;
+        border-bottom-color: #162C49;
+    }
+
+    :global(html[data-theme-mode="dark"]) .indexos-left-workbench.is-manage-mode .workbench-header,
+    :global(.theme-dark) .indexos-left-workbench.is-manage-mode .workbench-header {
+        background: #0F2744;
+        border-bottom-color: rgba(56, 189, 248, 0.25);
     }
 
     .indexos-left-workbench.is-manage-mode .brand-badge {
-        background: rgba(217, 167, 74, 0.18);
-        color: var(--indexos-detached-gold, #B7791F);
-        border-color: rgba(217, 167, 74, 0.55);
+        background: rgba(255, 255, 255, 0.16);
+        color: #FFFFFF;
+        border-color: rgba(255, 255, 255, 0.28);
     }
 
     .indexos-left-workbench.is-manage-mode .brand-text {
-        color: var(--indexos-detached-gold, #B7791F);
+        color: #FFFFFF;
+    }
+
+    .indexos-left-workbench.is-manage-mode .search-box {
+        background: var(--indexos-bg-card, #FFFFFF);
+        border-color: rgba(255, 255, 255, 0.22);
     }
 
     .indexos-left-workbench.is-manage-mode .section-header {
-        border-left-color: var(--indexos-detached-gold, #D9A74A);
-        background: rgba(217, 167, 74, 0.12);
+        border-color: rgba(40, 81, 127, 0.18);
+        border-left: 3px solid #28517F;
+        background: #D6E3F1;
+    }
+
+    :global(html[data-theme-mode="dark"]) .indexos-left-workbench.is-manage-mode .section-header,
+    :global(.theme-dark) .indexos-left-workbench.is-manage-mode .section-header {
+        border-color: rgba(56, 189, 248, 0.22);
+        border-left: 3px solid #38BDF8;
+        background: #15253B;
+    }
+
+    .icon-btn {
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        padding: 4px 6px;
+        border-radius: 5px;
+        font-size: 12px;
+        color: var(--indexos-text-muted);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.15s;
     }
 
     .icon-btn:hover {
-        opacity: 1;
+        color: var(--indexos-text-main);
         background: var(--indexos-bg-highlight);
     }
 
     .icon-btn.is-active {
-        opacity: 1;
-        background: rgba(217, 167, 74, 0.2);
-        box-shadow: inset 0 0 0 1px rgba(217, 167, 74, 0.55);
+        background: rgba(255, 255, 255, 0.18);
+        color: #FFFFFF;
+        border: 1px solid rgba(255, 255, 255, 0.32);
+        padding: 2px 8px;
+    }
+
+    .icon-btn.is-active:hover {
+        background: rgba(255, 255, 255, 0.28);
+        color: #FFFFFF;
+    }
+
+    .manage-exit-label {
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.4;
     }
 
     .manage-console-bar,
@@ -1522,6 +1616,13 @@
 
     .manage-desc-box {
         width: 100%;
+    }
+
+    .manage-desc-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 4px;
     }
 
     .manage-desc-text {

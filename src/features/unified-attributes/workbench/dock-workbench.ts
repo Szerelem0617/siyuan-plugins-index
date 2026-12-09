@@ -8,7 +8,7 @@ import type { Plugin } from "siyuan";
 import IndexOSLeftDock from "./IndexOSLeftDock.svelte";
 import { settings } from "../../../core/settings";
 
-export const WORKBENCH_DOCK_TYPE = "indexos_workbench_dock";
+export const WORKBENCH_DOCK_TYPE = "indexos_workbench_bottom_dock";
 
 let workbenchSvelteInstance: any = null;
 let isWorkbenchDockRegistered = false;
@@ -17,7 +17,7 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
     try {
         const isDev = !!settings.get("devMode");
         const dockType = plugin.name + WORKBENCH_DOCK_TYPE;
-        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${WORKBENCH_DOCK_TYPE}"], [data-type*="indexos_workbench_dock"]`);
+        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${WORKBENCH_DOCK_TYPE}"], [data-type*="indexos_workbench_bottom_dock"]`);
         dockButtons.forEach((btn: any) => {
             if (!isDev) {
                 btn.style.display = "none";
@@ -36,7 +36,7 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             }
         });
 
-        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_workbench_dock"]`);
+        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_workbench_bottom_dock"]`);
         dockHeaderTitles.forEach((item: any) => {
             if (!isDev) {
                 item.style.display = "none";
@@ -74,7 +74,7 @@ export function initDockWorkbench(plugin: Plugin) {
 
     plugin.addDock({
         config: {
-            position: "LeftTop",
+            position: "LeftBottom",
             size: { width: 290, height: 0 },
             icon: "iconPlay",
             title: "IndexOS 快捷面板",
