@@ -5,6 +5,7 @@
  */
 
 import { post } from "../../../shared/api-client/request";
+import { scheduleRefreshVisibleProjectPills } from "./project-progress";
 import { SUPERTAG_REGISTRY, globalSupertagsCache } from "../../command/registration";
 import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
@@ -374,6 +375,9 @@ export class SupertagMonitor {
 
             await triggerConditionalCommands(blockId, cleanTag, "tag_created");
             await this.ensureCommandButtons(blockId, cleanTag);
+            if (cleanTag === "task" || cleanTag === "project") {
+                scheduleRefreshVisibleProjectPills();
+            }
         } catch (e) {
             console.error("[Supertag] Failed to process new tag:", blockId, e);
         }
@@ -435,6 +439,9 @@ export class SupertagMonitor {
             await supertagAVProjector.removeBlockFromVirtualTable(blockId, cleanTag);
 
             await triggerConditionalCommands(blockId, cleanTag, "tag_removed");
+            if (cleanTag === "task" || cleanTag === "project") {
+                scheduleRefreshVisibleProjectPills();
+            }
         } catch (e) {
             console.error("[Supertag] Failed to process removed tag:", blockId, e);
         }
@@ -475,6 +482,7 @@ export class SupertagMonitor {
 
             // 4. 级联广播触发同文档或祖先树中监听了 task_completed 的组件 (如 #player 或 #project)
             await dispatchScopeEvents(blockId, "task_completed");
+            scheduleRefreshVisibleProjectPills();
         } catch (e) {
             console.error("[Supertag] Failed to process task completed:", blockId, e);
         }

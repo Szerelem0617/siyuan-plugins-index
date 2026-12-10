@@ -1,6 +1,7 @@
 import { post } from "../../../shared/api-client/request";
 import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
+import { syncAndRenderProjectPill, scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import { globalSupertagsCache, SUPERTAG_REGISTRY, getLayer2CommandDisplayName, isDevInitSysEnabled } from "../../command/registration";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
 import { evaluateCondition } from "../core/condition-evaluator";
@@ -273,6 +274,7 @@ export class SupertagRenderer {
         };
 
         tags.forEach(tag => {
+            const cleanTag = tag.replace(/^#/, "").trim().toLowerCase();
             const pill = this.createTagPill(
                 tag,
                 async () => {
@@ -283,9 +285,17 @@ export class SupertagRenderer {
             );
             container.appendChild(pill);
 
+            if (cleanTag === "project") {
+                void syncAndRenderProjectPill(canonicalBlockId, blockEl, pill);
+            }
+
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
+
+        if (cleanTagList.includes("task")) {
+            scheduleRefreshVisibleProjectPills();
+        }
     }
 
     /**
@@ -482,6 +492,7 @@ export class SupertagRenderer {
                     const block = (editorEl?.querySelector?.(`[data-node-id="${blockId}"]`) || document.querySelector(`[data-node-id="${blockId}"]`)) as HTMLElement;
                     if (block) SupertagRenderer.renderSingleBlockElement(block);
                 }
+                scheduleRefreshVisibleProjectPills();
             } catch (err) {
                 console.error("[SupertagRenderer] Failed to toggle virtual task status:", err);
                 showMessage("更新任务状态失败", 3000, "error");
@@ -500,6 +511,7 @@ export class SupertagRenderer {
     ): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-supertag-pill indexos-supertag-chip";
+        pill.setAttribute("data-supertag", tagName.replace(/^#/, "").trim().toLowerCase());
         
         pill.style.cssText = `
             display: inline-flex;
