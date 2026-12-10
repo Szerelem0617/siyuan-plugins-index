@@ -33,6 +33,7 @@ export function openIndexDropdown(opts: {
     event: MouseEvent;
     options: DropdownOption[];
     selectedValue?: string;
+    minWidth?: number;
     onSelect: (value: string) => void;
 }) {
     const trigger = opts.event.currentTarget as HTMLElement;
@@ -68,7 +69,7 @@ export function openIndexDropdown(opts: {
 
     panel.style.position = "fixed";
     panel.style.left = rect.left + "px";
-    panel.style.width = rect.width + "px";
+    panel.style.width = Math.max(rect.width, opts.minWidth || 0) + "px";
     panel.style.boxSizing = "border-box";
 
     // 2. 填充选项

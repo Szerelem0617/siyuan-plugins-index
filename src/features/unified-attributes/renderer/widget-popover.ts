@@ -2,12 +2,13 @@
  * widget-popover.ts
  *
  * 第二种展示形态：点击胶囊/进度徽标后弹出的微型聚合与快捷编辑浮层
- * 支持：checklist（清单勾选）、grouped_list（按字段分组）、quick_attrs（快捷属性表单）、
+ * 支持：checklist（清单勾选）、quick_attrs（快捷属性表单）、
  *       以及行内 select_pill / mselect_pills 下拉与 date_badge 日期选择器。
  */
 
 import { openTab } from "siyuan";
 import { plugin } from "../../../shared/utils";
+import { parsePhysicalAttrKey } from "../core/supertag-schema";
 import {
     resolveWidgetItems,
     toggleWidgetItemStatus,
@@ -19,8 +20,6 @@ import {
 
 let activePopoverEl: HTMLElement | null = null;
 let cleanupListeners: (() => void) | null = null;
-
-const PRIORITY_CYCLE = ["", "P0", "P1", "P2", "P3"];
 
 export function closeWidgetChecklistPopover() {
     if (cleanupListeners) {
@@ -143,36 +142,6 @@ function renderTaskRow(
     });
     rowEl.appendChild(titleBtn);
 
-    if (config.editableAttrs && config.editableAttrs.includes("custom-task-priority")) {
-        const curP = item.attrs["custom-task-priority"] || "";
-        const prioBtn = document.createElement("button");
-        prioBtn.type = "button";
-        prioBtn.textContent = curP || "P?";
-        prioBtn.title = "点击切换优先级";
-        prioBtn.style.cssText = `
-            appearance: none;
-            border: 1px solid var(--indexos-border-light);
-            background: ${curP ? "var(--indexos-accent-badge-bg)" : "transparent"};
-            color: ${curP ? "var(--indexos-accent-badge-text)" : "var(--indexos-text-muted)"};
-            border-radius: 4px;
-            padding: 1px 5px;
-            font-size: 10px;
-            font-weight: 700;
-            font-family: ui-monospace, monospace;
-            cursor: pointer;
-            flex-shrink: 0;
-        `;
-        prioBtn.addEventListener("click", async (e) => {
-            e.stopPropagation();
-            const idx = PRIORITY_CYCLE.indexOf(curP);
-            const nextP = PRIORITY_CYCLE[(idx + 1) % PRIORITY_CYCLE.length];
-            item.attrs["custom-task-priority"] = nextP;
-            await updateWidgetItemAttr(item.id, "custom-task-priority", nextP);
-            rerender();
-        });
-        rowEl.appendChild(prioBtn);
-    }
-
     return rowEl;
 }
 
@@ -232,28 +201,9 @@ export async function openWidgetChecklistPopover(
             return;
         }
 
-        if (config.popoverMode === "grouped_list") {
-            const groupKey = config.groupByAttr || config.editableAttrs?.[0] || config.statusAttr;
-            const groups = new Map<string, WidgetRowItem[]>();
-            for (const r of rows) {
-                const gVal = (groupKey === config.statusAttr ? r.status : r.attrs[groupKey]) || "未分组";
-                if (!groups.has(gVal)) groups.set(gVal, []);
-                groups.get(gVal)!.push(r);
-            }
-            for (const [gName, gRows] of groups.entries()) {
-                const gHeader = document.createElement("div");
-                gHeader.style.cssText = "font-size: 10.5px; font-weight: 700; color: var(--indexos-text-muted); padding: 4px 4px 2px; display: flex; justify-content: space-between;";
-                gHeader.innerHTML = `<span>${gName}</span><span>${gRows.length}</span>`;
-                listEl.appendChild(gHeader);
-                for (const item of gRows) {
-                    listEl.appendChild(renderTaskRow(item, rows, config, () => renderList(rows), onMutated));
-                }
-            }
-        } else {
-            const sorted = [...rows].sort((a, b) => Number(a.isDone) - Number(b.isDone));
-            for (const item of sorted) {
-                listEl.appendChild(renderTaskRow(item, rows, config, () => renderList(rows), onMutated));
-            }
+        const sorted = [...rows].sort((a, b) => Number(a.isDone) - Number(b.isDone));
+        for (const item of sorted) {
+            listEl.appendChild(renderTaskRow(item, rows, config, () => renderList(rows), onMutated));
         }
 
         popover.appendChild(listEl);
@@ -289,7 +239,7 @@ async function renderQuickAttrsPopover(
         const fieldWrap = document.createElement("div");
         fieldWrap.style.cssText = "display: flex; flex-direction: column; gap: 4px;";
         const label = document.createElement("div");
-        label.textContent = schema?.name || attrKey.replace(/^custom-/, "");
+        label.textContent = schema?.label || parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
         label.style.cssText = "font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);";
         fieldWrap.appendChild(label);
 

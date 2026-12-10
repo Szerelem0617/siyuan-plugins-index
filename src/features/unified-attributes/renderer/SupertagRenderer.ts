@@ -7,6 +7,7 @@ import {
     resolveWidgetItems,
     isWidgetValueDone,
     updateWidgetItemAttr,
+    resolveFieldSchemaFromBlock,
     type DisplayWidgetConfig
 } from "./display-widget";
 import {
@@ -16,6 +17,7 @@ import {
 } from "./widget-popover";
 import { globalSupertagsCache, SUPERTAG_REGISTRY, getLayer2CommandDisplayName, isDevInitSysEnabled } from "../../command/registration";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
+import { parsePhysicalAttrKey } from "../core/supertag-schema";
 import { evaluateCondition } from "../core/condition-evaluator";
 import { dispatchCommand } from "../../command/command-dispatcher";
 import { commandRegistry } from "../../command/registry/command-registry";
@@ -65,10 +67,10 @@ export class SupertagRenderer {
                     hasCustomChange = true;
                     m.addedNodes.forEach((node) => {
                         if (node instanceof HTMLElement) {
-                            if (node.hasAttribute("custom-supertags") || node.hasAttribute("custom-index-widget") || node.hasAttribute("custom-task") || node.hasAttribute("custom-index-task")) {
+                            if (node.hasAttribute("custom-supertags") || node.hasAttribute("custom-index-widget")) {
                                 pendingBlocks.add(node);
                             }
-                            node.querySelectorAll?.("[custom-supertags], [custom-index-widget], [custom-task], [custom-index-task]").forEach((child) => {
+                            node.querySelectorAll?.("[custom-supertags], [custom-index-widget]").forEach((child) => {
                                 pendingBlocks.add(child as HTMLElement);
                             });
                         }
@@ -187,10 +189,6 @@ export class SupertagRenderer {
             if (rawTags) titleEl.setAttribute("custom-supertags", rawTags);
             else titleEl.removeAttribute("custom-supertags");
 
-            const taskStatus = attrs["custom-task"] || attrs["custom-index-task"] || attrs["custom-task-status"] || "";
-            if (taskStatus) titleEl.setAttribute("custom-task", taskStatus);
-            else titleEl.removeAttribute("custom-task");
-
             const widgetAttr = attrs["custom-index-widget"] || "";
             if (widgetAttr) titleEl.setAttribute("custom-index-widget", widgetAttr);
             else titleEl.removeAttribute("custom-index-widget");
@@ -250,7 +248,7 @@ export class SupertagRenderer {
         const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
         const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
         const widgetSig = customWidgets.map(w => {
-            const val = blockEl.getAttribute(w.statusAttr || "custom-task") || "";
+            const val = blockEl.getAttribute(w.statusAttr) || "";
             return `${w.key || w.id}:${w.inlineMode}:${w.sourceType}:${val}`;
         }).join(";");
         const renderedKey = `${tags.join(",")}|${vBtnSig}|${widgetSig}`;
@@ -276,7 +274,7 @@ export class SupertagRenderer {
         }
 
         for (const cbWidget of checkboxWidgets) {
-            const status = blockEl.getAttribute(cbWidget.statusAttr || "custom-task") || cbWidget.toggleValues[0] || "pending";
+            const status = blockEl.getAttribute(cbWidget.statusAttr) || cbWidget.toggleValues[0] || "";
             const checkboxPill = this.createCheckboxPill(canonicalBlockId, status, editorEl, cbWidget);
             container.appendChild(checkboxPill);
         }
@@ -413,7 +411,7 @@ export class SupertagRenderer {
         const wysiwygEl = editorEl.classList?.contains("protyle-wysiwyg")
             ? editorEl
             : (editorEl.querySelector?.(".protyle-wysiwyg") as HTMLElement | null) || editorEl;
-        const blocks = wysiwygEl.querySelectorAll("[custom-supertags], [custom-task], [custom-index-task], [custom-index-widget]");
+        const blocks = wysiwygEl.querySelectorAll("[custom-supertags], [custom-index-widget]");
         blocks.forEach((block: any) => {
             this.renderSingleBlockElement(block);
         });
@@ -454,15 +452,57 @@ export class SupertagRenderer {
             user-select: none;
         `;
 
+        // 0. 快捷属性表单触发胶囊
+        if (config.popoverMode === "quick_attrs") {
+            const shortNames = (config.editableAttrs || [])
+                .map(k => parsePhysicalAttrKey(k).originalName || k.replace(/^custom-/, ""))
+                .filter(Boolean);
+            pill.textContent = config.title || (shortNames.length > 0 ? shortNames.join(" · ") : "快捷属性");
+            pill.title = "点击打开快捷属性编辑面板";
+            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+            pill.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void openWidgetChecklistPopover(pill, config, blockId, blockEl);
+            });
+            return pill;
+        }
+
+        // 0.5 auto_pill：根据 Supertag Schema 字段类型自动分派渲染
+        if (config.inlineMode === "auto_pill") {
+            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
+            pill.textContent = blockEl.getAttribute(attrKey) || shortName;
+            queueMicrotask(async () => {
+                if (!pill.isConnected) return;
+                const schema = await resolveFieldSchemaFromBlock(blockEl, attrKey, config.targetTag);
+                if (!pill.isConnected) return;
+                const detectedMode = schema?.type === "mSelect"
+                    ? "mselect_pills"
+                    : schema?.type === "date"
+                        ? "date_badge"
+                        : schema?.type === "number"
+                            ? "rating"
+                            : "select_pill";
+                const resolvedPill = this.createCustomWidgetPill(blockId, blockEl, {
+                    ...config,
+                    inlineMode: detectedMode
+                });
+                pill.replaceWith(resolvedPill);
+            });
+            return pill;
+        }
+
         // 1. 单选 / 多选下拉胶囊
         if (config.inlineMode === "select_pill" || config.inlineMode === "mselect_pills") {
             const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
             const isMulti = config.inlineMode === "mselect_pills";
             const renderAttr = (val: string) => {
                 const clean = (val || "").trim();
-                pill.textContent = clean || (config.title || attrKey.replace(/^custom-/, ""));
+                pill.textContent = clean || (config.title || shortName);
                 pill.style.opacity = clean ? "1" : "0.65";
-                pill.title = `点击选择 ${attrKey.replace(/^custom-/, "")}`;
+                pill.title = `点击选择 ${shortName}`;
             };
             renderAttr(blockEl.getAttribute(attrKey) || "");
             pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
@@ -535,7 +575,7 @@ export class SupertagRenderer {
             return pill;
         }
 
-        // 4. 聚合型行内展示：progress / count / sum
+        // 4. 聚合型行内展示：progress
         const renderProgressHtml = (percent: number) => `
             <span>进度</span>
             <span style="display:inline-flex;align-items:center;width:46px;height:5px;border-radius:999px;background:rgba(40,81,127,0.16);overflow:hidden;">
@@ -543,11 +583,7 @@ export class SupertagRenderer {
             </span>
         `;
 
-        if (config.inlineMode === "progress") {
-            pill.innerHTML = renderProgressHtml(0);
-        } else {
-            pill.textContent = `${this.escapeHtml(config.title || "汇总")} 0`;
-        }
+        pill.innerHTML = renderProgressHtml(0);
 
         const refresh = async () => {
             if (!blockEl.isConnected) return;
@@ -557,20 +593,8 @@ export class SupertagRenderer {
             const done = items.filter(i => i.isDone).length;
             const percent = total > 0 ? Math.round((done / total) * 100) : 0;
 
-            if (config.inlineMode === "count") {
-                pill.textContent = `${config.title || "汇总"} ${total}`;
-                pill.title = `共 ${total} 项`;
-            } else if (config.inlineMode === "sum") {
-                const sumVal = items.reduce((acc, it) => {
-                    const n = Number(it.status || it.attrs?.[config.statusAttr] || 0);
-                    return acc + (isNaN(n) ? 0 : n);
-                }, 0);
-                pill.textContent = `${config.title || "合计"} ${Number.isInteger(sumVal) ? sumVal : sumVal.toFixed(1)}`;
-                pill.title = `共 ${total} 项，合计 ${sumVal}`;
-            } else {
-                pill.innerHTML = renderProgressHtml(percent);
-                pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)`;
-            }
+            pill.innerHTML = renderProgressHtml(percent);
+            pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)`;
 
             if (config.syncProgressAttr) {
                 const nextStr = String(percent);
@@ -645,7 +669,8 @@ export class SupertagRenderer {
         const toggleTask = async (e: Event) => {
             e.preventDefault();
             e.stopPropagation();
-            const attrKey = config.statusAttr || "custom-task";
+            const attrKey = config.statusAttr;
+            if (!attrKey) return;
             const newStatus = isCompleted ? config.toggleValues[0] : config.toggleValues[1];
 
             try {
@@ -691,8 +716,7 @@ export class SupertagRenderer {
                     });
                 }
 
-                // Trigger task completed event if transitioned to completed
-                if (!isCompleted && attrKey === "custom-task") {
+                if (!isCompleted && attrKey === "custom-tag--task--status") {
                     await supertagMonitor.processTaskCompleted(blockId);
                 }
 

@@ -75,27 +75,29 @@ export function getSeedCommandRows(): SeedCommandRow[] {
     return rows;
 }
 
-const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务并启用复选框组件
+const defaultTaskConditional = `// [打上标签时] -> ☑ 初始化任务状态并启用复选框组件
 // [移除标签时] -> ☑ 清空任务状态并关闭展示组件
-// [任务完成时] -> 🎆 视觉特效 (烟花)
+// [任务完成时] -> 🎆 视觉特效 (烟花) 并记录完成时间
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "global.task: pending" });
+        await dispatch("index.updateBlockAttribute", { attrs: "task.status: pending" });
         await dispatch("index.enableDisplayWidget", {
             _force: "enable",
             widgetType: "checkbox",
-            attr: "custom-task",
+            attr: "custom-tag--task--status",
+            doneValue: "completed",
+            undoneValue: "pending",
             title: "任务状态"
         });
     }
     if (eventName === "tag_removed") {
-        await dispatch("index.updateBlockAttribute", { attrs: "global.task: " });
-        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "checkbox", attr: "custom-task" });
+        await dispatch("index.updateBlockAttribute", { attrs: "task.status: " });
+        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "checkbox", attr: "custom-tag--task--status" });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
-        await dispatch("index.updateBlockAttribute", { attrs: "completed-at: {{date}} {{time}}" });
+        await dispatch("index.updateBlockAttribute", { attrs: "task.completed-at: {{date}} {{time}}" });
     }
 }`;
 
@@ -107,10 +109,11 @@ async ({ dispatch, state, eventName, context }) => {
         await dispatch("index.enableDisplayWidget", {
             _force: "enable",
             widgetType: "progress_checklist",
-            attr: "custom-task",
-            extraAttr: "custom-task-priority",
+            targetTag: "task",
+            attr: "custom-tag--task--status",
+            doneValue: "completed",
             title: "项目任务汇总",
-            syncProgressAttr: "custom-project-progress"
+            syncProgressAttr: "custom-tag--project--progress"
         });
         const isPage = Boolean(
             context?.blockEl?.classList?.contains("protyle-title") ||
@@ -125,7 +128,7 @@ async ({ dispatch, state, eventName, context }) => {
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "tag_removed") {
-        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "progress_checklist", attr: "custom-task" });
+        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "progress_checklist", targetTag: "task", attr: "custom-tag--task--status" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]
@@ -177,6 +180,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ]),
             auto: defaultTaskConditional,
             schema: JSON.stringify([
+                { name: "status", type: "select", options: [{ id: "opt_pending", name: "pending", color: "7" }, { id: "opt_completed", name: "completed", color: "8" }] },
                 { name: "priority", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
                 { name: "due", type: "date" },
                 { name: "completed-at", type: "text" }

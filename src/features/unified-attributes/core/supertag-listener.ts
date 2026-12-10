@@ -460,8 +460,8 @@ export class SupertagMonitor {
             const attrsRes = await post("/api/attr/getBlockAttrs", { id: blockId });
             const attrs = attrsRes?.data || attrsRes || {};
 
-            // 1. 严格只检查全局 task 变量是否更新为了 completed
-            const taskStatus = attrs["custom-task"] || attrs["custom-index-task"];
+            // 检查 #task 的 status 字段是否更新为了 completed
+            const taskStatus = attrs["custom-tag--task--status"];
             if (taskStatus !== "completed") {
                 return;
             }

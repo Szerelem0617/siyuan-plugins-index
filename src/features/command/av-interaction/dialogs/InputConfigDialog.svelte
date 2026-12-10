@@ -2,6 +2,14 @@
     import { onMount } from "svelte";
     import { openIndexDropdown } from "../../../../ui/components/index-dropdown";
     import { getCommandDbTokens, getCommandDbPlaceholder } from "../command-db-auto-context";
+    import {
+        isDisplayWidgetParamVisible,
+        getDisplayWidgetParamPlaceholder,
+        loadDisplayWidgetSchemaCatalog,
+        detectDefaultScopeTag,
+        getFieldPickerOptions,
+        type DisplayWidgetSchemaCatalog
+    } from "./display-widget-form-helper";
 
     export let dialog: any;
     export let commandName: string;
@@ -12,11 +20,14 @@
 
     let values: Record<string, any> = {};
     let showHidden = false;
+    let widgetCatalog: DisplayWidgetSchemaCatalog | null = null;
+    let selectedScopeTag = "";
 
     $: hasHiddenParams = paramsSchema.some(p => p.hidden);
-    $: visibleParams = showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden);
+    $: visibleParams = (showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden))
+        .filter(p => isDisplayWidgetParamVisible(commandId, p.key, values));
 
-    onMount(() => {
+    onMount(async () => {
         paramsSchema.forEach(param => {
             if (currentInputParams && currentInputParams[param.key] !== undefined) {
                 if (param.type === "boolean") {
@@ -32,6 +43,10 @@
                 }
             }
         });
+        if (commandId === "index.enableDisplayWidget") {
+            widgetCatalog = await loadDisplayWidgetSchemaCatalog();
+            selectedScopeTag = detectDefaultScopeTag(widgetCatalog, values);
+        }
     });
 
     function normalizeSelectOptions(param: any): Array<{ value: string; label: string }> {
@@ -52,6 +67,7 @@
     async function handleSave() {
         const inputResult: Record<string, any> = {};
         paramsSchema.forEach(param => {
+            if (!isDisplayWidgetParamVisible(commandId, param.key, values)) return;
             if (values[param.key] !== undefined && values[param.key] !== "") {
                 inputResult[param.key] = values[param.key];
             }
@@ -140,13 +156,59 @@
                             </div>
                         {/if}
                     {:else}
-                        <input 
-                            type="text" 
-                            class="b3-input fn__block" 
-                            style="box-sizing: border-box; width: 100%; max-width: 100%;"
-                            placeholder={getCommandDbPlaceholder(param.key, param.type, param.default, param.description)}
-                            bind:value={values[param.key]} 
-                        />
+                        <div style="display: flex; gap: 6px; align-items: center;">
+                            <input 
+                                type="text" 
+                                class="b3-input fn__block" 
+                                style="box-sizing: border-box; flex: 1; min-width: 0;"
+                                placeholder={getDisplayWidgetParamPlaceholder(commandId, param.key, values, getCommandDbPlaceholder(param.key, param.type, param.default, param.description))}
+                                bind:value={values[param.key]} 
+                            />
+                            {#if commandId === "index.enableDisplayWidget" && widgetCatalog && (param.key === "targetTag" || param.key === "attr")}
+                                {#if param.key === "attr" && values.widgetType !== "progress_checklist" && widgetCatalog.tagOptions.length > 0}
+                                    <button
+                                        type="button"
+                                        style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-container); color: var(--indexos-text-main);"
+                                        title="切换要选取字段的所属 Supertag"
+                                        on:click={(e) => openIndexDropdown({
+                                            event: e,
+                                            options: widgetCatalog?.tagOptions || [],
+                                            selectedValue: selectedScopeTag,
+                                            minWidth: 160,
+                                            onSelect: (val) => {
+                                                selectedScopeTag = val;
+                                            }
+                                        })}
+                                    >
+                                        {selectedScopeTag ? `#${selectedScopeTag} ▾` : "所属标签 ▾"}
+                                    </button>
+                                {/if}
+                                {@const pickerOpts = param.key === "targetTag" ? widgetCatalog.tagOptions : getFieldPickerOptions(widgetCatalog, values, selectedScopeTag)}
+                                {#if pickerOpts.length > 0}
+                                    <button
+                                        type="button"
+                                        style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-weight: 600;"
+                                        on:click={(e) => openIndexDropdown({
+                                            event: e,
+                                            options: pickerOpts,
+                                            selectedValue: String(values[param.key] ?? ""),
+                                            minWidth: param.key === "targetTag" ? 180 : 240,
+                                            onSelect: (val) => {
+                                                if (param.key === "attr" && values.widgetType === "quick_attrs") {
+                                                    const list = String(values.attr || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
+                                                    if (!list.includes(val)) list.push(val);
+                                                    values.attr = list.join(", ");
+                                                } else {
+                                                    values[param.key] = val;
+                                                }
+                                            }
+                                        })}
+                                    >
+                                        {param.key === "targetTag" ? "选标签 ▾" : "选字段 ▾"}
+                                    </button>
+                                {/if}
+                            {/if}
+                        </div>
                         <!-- ⚡ Command-DB 专属快捷 Token 胶囊栏 -->
                         {@const tokens = getCommandDbTokens(param.key, param.type)}
                         {#if tokens.length > 0}

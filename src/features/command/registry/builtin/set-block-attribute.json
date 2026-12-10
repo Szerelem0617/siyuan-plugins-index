@@ -43,13 +43,13 @@
             "rowID": "20260526204558-cvttsk9",
             "label": "🔘 转换为任务",
             "commandID": "index.updateBlockAttribute-1",
-            "paramMapping": "{\"attrs\":\"global.task: {{cycle:pending,}}\"}"
+            "paramMapping": "{\"attrs\":\"task.status: {{cycle:pending,}}\"}"
         },
         {
             "rowID": "20260526204558-sw91kl2",
             "label": "☑️ 切换任务状态",
             "commandID": "index.updateBlockAttribute-2",
-            "paramMapping": "{\"attrs\":\"global.task: {{cycle:pending,completed}}\"}"
+            "paramMapping": "{\"attrs\":\"task.status: {{cycle:pending,completed}}\"}"
         }
     ]
 }

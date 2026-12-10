@@ -10,31 +10,37 @@
             "key": "widgetType",
             "type": "select",
             "options": [
-                { "label": "进度条 + 任务清单", "value": "progress_checklist" },
-                { "label": "进度条 + 分组清单", "value": "progress_grouped" },
-                { "label": "任务复选框", "value": "checkbox" },
-                { "label": "单选下拉胶囊", "value": "select_pill" },
-                { "label": "多选下拉胶囊", "value": "mselect_pills" },
-                { "label": "日期倒计时", "value": "date_badge" },
-                { "label": "星级评分", "value": "rating" },
-                { "label": "数量徽标 + 清单", "value": "count_checklist" },
-                { "label": "数值求和 + 清单", "value": "sum_checklist" },
-                { "label": "快捷属性表单", "value": "quick_attrs" }
+                { "label": "属性胶囊（按字段类型自动渲染）", "value": "attr_pill" },
+                { "label": "状态复选框", "value": "checkbox" },
+                { "label": "快捷属性表单", "value": "quick_attrs" },
+                { "label": "进度条 + 清单", "value": "progress_checklist" }
             ],
-            "default": "progress_checklist",
-            "description": "选择展示组件的样式与交互形态"
+            "default": "attr_pill",
+            "description": "选择展示组件的形态（系统会根据后续参数自动匹配渲染）"
+        },
+        {
+            "key": "targetTag",
+            "type": "string",
+            "default": "",
+            "description": "要汇总的目标标签（如 task、chapter）"
         },
         {
             "key": "attr",
             "type": "string",
-            "default": "custom-task",
-            "description": "绑定属性名（单选/日期/评分填如 priority、due、rating；汇总默认 custom-task）"
+            "default": "",
+            "description": "绑定的属性名（多属性请用逗号分隔）"
         },
         {
-            "key": "extraAttr",
+            "key": "doneValue",
             "type": "string",
-            "default": "",
-            "description": "附加编辑或分组字段（可选，如 custom-task-priority）"
+            "default": "completed",
+            "description": "勾选 / 判定为完成时的属性值"
+        },
+        {
+            "key": "undoneValue",
+            "type": "string",
+            "default": "pending",
+            "description": "未勾选时的属性值"
         }
     ],
     "constraints": {

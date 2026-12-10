@@ -618,7 +618,7 @@ export async function updateBlockAttributeValue(blockId: string, attrKey: string
     if (!cleanId || !attrKey) return false;
 
     const normVal = (attrValue || "").trim().toLowerCase();
-    const isTaskCompleted = (attrKey === "custom-task" || attrKey === "custom-index-task") && normVal === "completed";
+    const isTaskCompleted = attrKey === "custom-tag--task--status" && normVal === "completed";
 
     try {
         await post("/api/attr/setBlockAttrs", {
@@ -628,7 +628,7 @@ export async function updateBlockAttributeValue(blockId: string, attrKey: string
             }
         });
 
-        if (typeof document !== "undefined" && (attrKey === "custom-task" || attrKey === "custom-index-task")) {
+        if (typeof document !== "undefined" && attrKey.startsWith("custom-")) {
             const targetEl = document.querySelector(`[data-node-id="${cleanId}"]`) as HTMLElement | null;
             if (targetEl) {
                 if (attrValue) targetEl.setAttribute(attrKey, attrValue);
