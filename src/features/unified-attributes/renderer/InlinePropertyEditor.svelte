@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
-    import { showMessage } from "siyuan";
+    import { openTab, showMessage } from "siyuan";
+    import { plugin } from "../../../shared/utils";
     import {
         loadBlockAttributeData,
         updateBlockAttributeValue,
@@ -9,17 +10,31 @@
     } from "../inspector/attribute-model";
     import { supertagAVProjector } from "../projection/supertag-av-projector";
     import { openHostedAvSubdoc, ensureHostedDatabaseForTag } from "../projection/av-vault";
+    import {
+        getDisplayWidgetForSupertag,
+        resolveWidgetItems,
+        toggleWidgetItemStatus,
+        type DisplayWidgetConfig,
+        type WidgetRowItem
+    } from "./display-widget";
 
     export let blockId: string;
     export let mode: "page" | "popover" = "page";
     export let onClose: (() => void) | undefined = undefined;
     export let onSaved: ((blockId: string, rawKey: string, val: string) => void) | undefined = undefined;
 
+    interface ChecklistSection {
+        tag: string;
+        config: DisplayWidgetConfig;
+        items: WidgetRowItem[];
+    }
+
     let data: BlockAttributeData | null = null;
     let loading = true;
     let collapsed = false;
     let lastLoadedId = "";
     let pendingFlush: (() => Promise<void>) | null = null;
+    let checklistSections: ChecklistSection[] = [];
 
     const OPTION_COLORS: Record<string, { bg: string; fg: string }> = {
         "1": { bg: "rgba(59, 130, 246, 0.14)", fg: "#2563EB" },
@@ -32,17 +47,49 @@
         "8": { bg: "rgba(16, 185, 129, 0.15)", fg: "#059669" }
     };
 
+    async function loadChecklists(groups: BlockAttributeData["supertagGroups"] | undefined) {
+        if (!groups || groups.length === 0 || !blockId) {
+            checklistSections = [];
+            return;
+        }
+        const next: ChecklistSection[] = [];
+        for (const g of groups) {
+            const cfg = getDisplayWidgetForSupertag(g.tag);
+            if (cfg && cfg.inlineMode === "progress") {
+                const items = await resolveWidgetItems(cfg, blockId, null);
+                next.push({ tag: g.tag, config: cfg, items });
+            }
+        }
+        checklistSections = next;
+    }
+
     async function load() {
         if (!blockId) return;
         loading = true;
         lastLoadedId = blockId;
         try {
             data = await loadBlockAttributeData(blockId);
+            await loadChecklists(data?.supertagGroups);
         } catch (err) {
             console.error("[InlinePropertyEditor] 加载属性失败:", err);
         } finally {
             loading = false;
         }
+    }
+
+    async function handleChecklistToggle(section: ChecklistSection, item: WidgetRowItem) {
+        const nextDone = !item.isDone;
+        item.isDone = nextDone;
+        checklistSections = checklistSections;
+        await toggleWidgetItemStatus(item.id, section.config, nextDone);
+    }
+
+    function jumpToChecklistItem(itemId: string) {
+        onClose?.();
+        openTab({
+            app: plugin.app,
+            doc: { id: itemId, action: ["cb-get-focus", "cb-get-hl"] }
+        });
     }
 
     onMount(() => {
@@ -301,6 +348,50 @@
                             </div>
                         </div>
                     {/if}
+                {/each}
+
+                {#each checklistSections as section (section.tag)}
+                    {@const total = section.items.length}
+                    {@const done = section.items.filter(i => i.isDone).length}
+                    {@const percent = total > 0 ? Math.round((done / total) * 100) : 0}
+                    {@const sortedItems = [...section.items].sort((a, b) => Number(a.isDone) - Number(b.isDone))}
+                    <div style="margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--indexos-border-divider, var(--b3-border-color)); display: flex; flex-direction: column; gap: 6px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px;">
+                            <span style="font-weight: 700; color: var(--indexos-text-main);">#{section.tag} 关联清单</span>
+                            <span style="font-family: ui-monospace, monospace; font-weight: 700; color: var(--indexos-accent-primary, #28517F);">
+                                {done}/{total} · {percent}%
+                            </span>
+                        </div>
+                        <div style="height: 4px; border-radius: 999px; background: rgba(40, 81, 127, 0.16); overflow: hidden;">
+                            <div style="height: 100%; width: {percent}%; background: var(--indexos-accent-primary, #28517F); transition: width 0.2s ease;"></div>
+                        </div>
+                        {#if sortedItems.length === 0}
+                            <div style="padding: 8px 4px; text-align: center; font-size: 11px; color: var(--indexos-text-muted);">
+                                暂无属性关联条目
+                            </div>
+                        {:else}
+                            <div style="display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto;">
+                                {#each sortedItems as item (item.id)}
+                                    <div style="display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--indexos-border-subtle, var(--b3-border-color)); background: var(--indexos-bg-surface, var(--b3-theme-surface)); opacity: {item.isDone ? 0.6 : 1};">
+                                        <input
+                                            type="checkbox"
+                                            checked={item.isDone}
+                                            style="cursor: pointer; flex-shrink: 0; accent-color: var(--indexos-accent-primary, #28517F);"
+                                            on:change={() => void handleChecklistToggle(section, item)}
+                                        />
+                                        <button
+                                            type="button"
+                                            title="点击跳转到该块"
+                                            style="flex: 1; min-width: 0; appearance: none; border: none; background: transparent; text-align: left; padding: 0; font-size: 11.5px; color: var(--indexos-text-main); text-decoration: {item.isDone ? 'line-through' : 'none'}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;"
+                                            on:click={() => jumpToChecklistItem(item.id)}
+                                        >
+                                            {item.title || "(无标题)"}
+                                        </button>
+                                    </div>
+                                {/each}
+                            </div>
+                        {/if}
+                    </div>
                 {/each}
             {/if}
         </div>

@@ -10,7 +10,8 @@ import { post } from "../../../shared/api-client/request";
 import { collectScopedTagItems, scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseSupertags } from "../core/supertag-diff";
-import { getSupertagSchema, parsePhysicalAttrKey, type SupertagFieldSchema } from "../core/supertag-schema";
+import { getSupertagSchema, getPhysicalAttrKey, parsePhysicalAttrKey, type SupertagFieldSchema } from "../core/supertag-schema";
+import { getSupertagWidgetSync, type SupertagWidgetSpec } from "../../command/indexos/command-sqlite";
 
 export type WidgetSourceType = "self_attr" | "scoped_items";
 export type WidgetInlineMode =
@@ -54,8 +55,53 @@ export function isWidgetValueDone(status: string, doneValue: string = DEFAULT_DO
     return (status || "").trim().toLowerCase() === doneValue.trim().toLowerCase();
 }
 
-export function computeWidgetKey(widgetType: string, attr: string): string {
-    return `${widgetType.trim().toLowerCase()}:${attr.trim().toLowerCase()}`;
+/**
+ * 根据 Supertag 绑定的唯一 Widget 声明构造标准 DisplayWidgetConfig
+ */
+export function buildWidgetConfigFromSpec(tagName: string, spec: SupertagWidgetSpec | null): DisplayWidgetConfig | null {
+    if (!spec || !spec.attr) return null;
+    const cleanTag = (tagName || "").replace(/^#+/, "").trim().toLowerCase().split(/[\.\/]/)[0];
+    const rawAttr = spec.attr.trim();
+
+    let statusAttr = rawAttr;
+    let targetTag: string | undefined;
+    if (!rawAttr.startsWith("custom-")) {
+        const dotIdx = rawAttr.indexOf(".");
+        if (dotIdx > 0) {
+            const explicitTag = rawAttr.slice(0, dotIdx).replace(/^#+/, "").trim().toLowerCase();
+            const explicitProp = rawAttr.slice(dotIdx + 1).trim();
+            targetTag = explicitTag;
+            statusAttr = getPhysicalAttrKey(explicitTag, explicitProp);
+        } else if (spec.type === "progress_checklist") {
+            statusAttr = getPhysicalAttrKey("", rawAttr);
+        } else if (cleanTag) {
+            statusAttr = getPhysicalAttrKey(cleanTag, rawAttr);
+        } else {
+            statusAttr = getPhysicalAttrKey("", rawAttr);
+        }
+    } else if (spec.type === "progress_checklist") {
+        targetTag = parsePhysicalAttrKey(rawAttr).tag || undefined;
+    }
+
+    const doneVal = spec.doneValue !== undefined ? spec.doneValue : DEFAULT_DONE_VALUE;
+    const undoneVal = spec.undoneValue !== undefined ? spec.undoneValue : "pending";
+
+    return {
+        id: `tag_widget_${cleanTag}`,
+        key: `${spec.type}:${statusAttr}`,
+        title: `#${cleanTag} 关联清单`,
+        targetTag,
+        sourceType: spec.type === "progress_checklist" ? "scoped_items" : "self_attr",
+        statusAttr,
+        doneValue: doneVal,
+        toggleValues: [undoneVal, doneVal],
+        inlineMode: spec.type === "progress_checklist" ? "progress" : (spec.type === "checkbox" ? "checkbox" : "auto_pill"),
+        popoverMode: spec.type === "progress_checklist" ? "checklist" : "none"
+    };
+}
+
+export function getDisplayWidgetForSupertag(tagName: string): DisplayWidgetConfig | null {
+    return buildWidgetConfigFromSpec(tagName, getSupertagWidgetSync(tagName));
 }
 
 function normalizeWidgetConfig(parsed: any): DisplayWidgetConfig | null {

@@ -24,6 +24,8 @@ export interface SeedSupertagRow {
     auto?: string;
     /** 命令侧核心字段模式（JSON 数组） */
     schema?: string;
+    /** 绑定的唯一行内展示组件 JSON */
+    widget?: string;
     /** 原标签与子标签默认属性值规则（JSON 数组） */
     defaults?: string;
     /** 推荐适用范围：entity(实体/页面) | both(通用) | block(捕捉/块级) */
@@ -75,25 +77,16 @@ export function getSeedCommandRows(): SeedCommandRow[] {
     return rows;
 }
 
-const defaultTaskConditional = `// [打上标签时] -> ☑ 初始化任务状态并启用复选框组件
-// [移除标签时] -> ☑ 清空任务状态并关闭展示组件
+const defaultTaskConditional = `// [打上标签时] -> ☑ 初始化任务状态
+// [移除标签时] -> ☑ 清空任务状态
 // [任务完成时] -> 🎆 视觉特效 (烟花) 并记录完成时间
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.updateBlockAttribute", { attrs: "task.status: pending" });
-        await dispatch("index.enableDisplayWidget", {
-            _force: "enable",
-            widgetType: "checkbox",
-            attr: "custom-tag--task--status",
-            doneValue: "completed",
-            undoneValue: "pending",
-            title: "任务状态"
-        });
     }
     if (eventName === "tag_removed") {
         await dispatch("index.updateBlockAttribute", { attrs: "task.status: " });
-        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "checkbox", attr: "custom-tag--task--status" });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
@@ -101,23 +94,12 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultProjectConditional = `// 名称: #project 级联任务标记、进度展示组件与复盘子文档
-// 事件: tag_created, tag_removed, block_created
+const defaultProjectConditional = `// 名称: #project 级联任务标记与自动关联
+// 事件: tag_created, block_created
 
-async ({ dispatch, state, eventName, context }) => {
+async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.enableDisplayWidget", {
-            _force: "enable",
-            widgetType: "progress_checklist",
-            attr: "task.status",
-            doneValue: "completed",
-            title: "项目任务汇总",
-            syncProgressAttr: "custom-tag--project--progress"
-        });
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
-    }
-    if (eventName === "tag_removed") {
-        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "progress_checklist", targetTag: "task", attr: "custom-tag--task--status" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]
@@ -158,26 +140,6 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultIdeaConditional = `// 名称: #idea 打标时自动启用星级评分胶囊
-// 事件: tag_created, tag_removed
-
-async ({ dispatch, eventName }) => {
-    if (eventName === "tag_created") {
-        await dispatch("index.enableDisplayWidget", {
-            _force: "enable",
-            widgetType: "attr_pill",
-            attr: "rating"
-        });
-    }
-    if (eventName === "tag_removed") {
-        await dispatch("index.enableDisplayWidget", {
-            _force: "disable",
-            widgetType: "attr_pill",
-            attr: "rating"
-        });
-    }
-}`;
-
 /** Layer 3 种子行：内置 Supertag 及其绑定 */
 export function getSeedSupertagRows(): SeedSupertagRow[] {
     return [
@@ -192,6 +154,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultTaskConditional,
+            widget: JSON.stringify({ type: "checkbox", attr: "status", doneValue: "completed", undoneValue: "pending" }),
             schema: JSON.stringify([
                 { name: "status", type: "select", options: [{ id: "opt_pending", name: "pending", color: "7" }, { id: "opt_completed", name: "completed", color: "8" }] },
                 { name: "priority", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
@@ -210,6 +173,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
+            widget: JSON.stringify({ type: "progress_checklist", attr: "task.status", doneValue: "completed", undoneValue: "pending" }),
             schema: JSON.stringify([
                 { name: "status", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
                 { name: "progress", type: "number" }
@@ -301,7 +265,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             manual: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
-            auto: defaultIdeaConditional,
+            auto: "",
+            widget: JSON.stringify({ type: "attr_pill", attr: "rating" }),
             schema: JSON.stringify([
                 { name: "domain", type: "text" },
                 {

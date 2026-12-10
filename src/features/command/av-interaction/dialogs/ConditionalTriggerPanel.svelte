@@ -404,7 +404,6 @@
                     initialScript={buildScriptForActiveTab(tabId)}
                     showName={false}
                     allowedCommands={null}
-                    supertagContext={supertag}
                     onScriptChange={(scriptText) => handleScriptChangeForEvent(tabId, scriptText)}
                 />
             </div>

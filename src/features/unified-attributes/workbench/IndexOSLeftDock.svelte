@@ -494,6 +494,29 @@
         openDbConfigDialog(avId, avBlockId);
     }
 
+    async function openSupertagWidgetConfig(tag: UnifiedSupertagDefinition) {
+        const dialog = new Dialog({
+            title: `配置 #${tag.typeName} 展示组件`,
+            content: `<div class="b3-dialog__content" id="indexos-widget-cfg-mount" style="height: 100%; display: flex; flex-direction: column;"></div>`,
+            width: "440px",
+            height: "360px"
+        });
+        dialog.element.classList.add("indexos-dialog");
+        dialog.element.querySelector(".b3-dialog__header")?.remove();
+
+        const { default: SupertagWidgetConfigDialog } = await import("./SupertagWidgetConfigDialog.svelte");
+        new SupertagWidgetConfigDialog({
+            target: dialog.element.querySelector("#indexos-widget-cfg-mount")!,
+            props: {
+                dialog,
+                tagName: tag.typeName,
+                onSaved: async () => {
+                    await reloadSupertags();
+                }
+            }
+        });
+    }
+
     async function handleApplySeedUpdate(tag: UnifiedSupertagDefinition) {
         confirm(
             "确认更新内置定义",
@@ -1371,6 +1394,16 @@
                                                             >
                                                                 <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSettings"></use></svg>
                                                                 <span>字段</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                class="card-btn"
+                                                                class:gold={Boolean(tag.widgetConfig)}
+                                                                title="配置标签内嵌展示组件"
+                                                                on:click|stopPropagation={() => openSupertagWidgetConfig(tag)}
+                                                            >
+                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSparkles"></use></svg>
+                                                                <span>组件</span>
                                                             </button>
                                                             <button
                                                                 type="button"

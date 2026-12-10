@@ -34,7 +34,39 @@ function hashCommandRow(r: { label: string; commandID: string; inputMapping: str
     }));
 }
 
-function hashSupertagRow(r: { supertag: string; manual: string; auto: string; schema: string; defaults?: string }): string {
+export interface SupertagWidgetSpec {
+    type: "attr_pill" | "checkbox" | "progress_checklist";
+    attr: string;
+    doneValue?: string;
+    undoneValue?: string;
+}
+
+const supertagWidgetCache = new Map<string, SupertagWidgetSpec | null>();
+
+function parseWidgetJson(raw: unknown): SupertagWidgetSpec | null {
+    const str = String(raw || "").trim();
+    if (!str) return null;
+    try {
+        const parsed = JSON.parse(str);
+        if (!parsed || typeof parsed !== "object" || !parsed.type || !parsed.attr) return null;
+        return {
+            type: parsed.type,
+            attr: String(parsed.attr).trim(),
+            doneValue: parsed.doneValue !== undefined ? String(parsed.doneValue) : undefined,
+            undoneValue: parsed.undoneValue !== undefined ? String(parsed.undoneValue) : undefined
+        };
+    } catch {
+        return null;
+    }
+}
+
+export function getSupertagWidgetSync(tagName: string): SupertagWidgetSpec | null {
+    const clean = (tagName || "").replace(/^#+/, "").trim().toLowerCase().split(/[\.\/]/)[0];
+    if (!clean) return null;
+    return supertagWidgetCache.get(clean) || null;
+}
+
+function hashSupertagRow(r: { supertag: string; manual: string; auto: string; schema: string; defaults?: string; widget?: string }): string {
     const payload: Record<string, string> = {
         supertag: r.supertag || "",
         manual: r.manual || "",
@@ -43,6 +75,9 @@ function hashSupertagRow(r: { supertag: string; manual: string; auto: string; sc
     };
     if (r.defaults && r.defaults !== "[]") {
         payload.defaults = r.defaults;
+    }
+    if (r.widget) {
+        payload.widget = r.widget;
     }
     return computeSeedHash(JSON.stringify(payload));
 }
@@ -140,6 +175,7 @@ export async function initSystemTables(): Promise<void> {
         "Scope" TEXT DEFAULT 'entity',
         "SortOrder" INTEGER DEFAULT 1000,
         "Description" TEXT DEFAULT '',
+        "Widget" TEXT DEFAULT '',
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
@@ -161,6 +197,9 @@ export async function initSystemTables(): Promise<void> {
         }
         if (!cols.includes("Description")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Description" TEXT DEFAULT '';`);
+        }
+        if (!cols.includes("Widget")) {
+            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Widget" TEXT DEFAULT '';`);
         }
         if (!cols.includes("_seedHash")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
@@ -325,6 +364,7 @@ export async function initSystemTables(): Promise<void> {
                     scope: (raw.scope || raw["Scope"] || seed?.scope || "entity") as SupertagScope,
                     sortOrder: Number(raw.sortOrder ?? raw["SortOrder"] ?? seed?.sortOrder ?? 1000),
                     description: String(raw.description || raw["Description"] || seed?.description || ""),
+                    widget: String(raw.widget || raw["Widget"] || ""),
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
@@ -342,6 +382,7 @@ export async function initSystemTables(): Promise<void> {
                         scope: normalized.scope,
                         sortOrder: normalized.sortOrder,
                         description: normalized.description || seed.description || "",
+                        widget: seed.widget || "",
                         seedHash: "",
                         _updated: Date.now()
                     };
@@ -378,6 +419,7 @@ export async function initSystemTables(): Promise<void> {
                     scope: (seed.scope || "entity") as SupertagScope,
                     sortOrder: seed.sortOrder ?? 1000,
                     description: seed.description || "",
+                    widget: seed.widget || "",
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -398,6 +440,7 @@ export async function initSystemTables(): Promise<void> {
                     scope: (seed.scope || "entity") as SupertagScope,
                     sortOrder: seed.sortOrder ?? 1000,
                     description: seed.description || "",
+                    widget: seed.widget || "",
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -406,11 +449,19 @@ export async function initSystemTables(): Promise<void> {
             }
         }
 
-        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", "Widget", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const r of mergedTags) {
-            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.scope, r.sortOrder, r.description || "", r.seedHash, r._updated]);
+            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.scope, r.sortOrder, r.description || "", r.widget || "", r.seedHash, r._updated]);
+            const cleanT = String(r.supertag || "").replace(/^#+/, "").trim().toLowerCase();
+            if (cleanT) supertagWidgetCache.set(cleanT, parseWidgetJson(r.widget));
         }
         insTag.free();
+    } else {
+        const widgetRows = db.exec(`SELECT "主键", "Widget" FROM "${TABLE_SUPERTAGS}"`);
+        for (const row of (widgetRows[0]?.values || [])) {
+            const cleanT = String(row[0] || "").replace(/^#+/, "").trim().toLowerCase();
+            if (cleanT) supertagWidgetCache.set(cleanT, parseWidgetJson(row[1]));
+        }
     }
 
     // 填充 background-tasks
@@ -470,7 +521,7 @@ export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
         const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", "Description", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
-        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
+        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", "Widget", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
         const avCfgRes = db.exec(`SELECT avId, inheritanceRules, linkedListIds, _updated FROM "${TABLE_AV_CONFIGS}"`);
 
@@ -499,8 +550,9 @@ export async function saveMetaToStorage() {
             scope: (v[7] || "entity") as SupertagScope,
             sortOrder: Number(v[8] ?? 1000),
             description: String(v[9] || ""),
-            seedHash: String(v[10] || ""),
-            _updated: Number(v[11] || Date.now())
+            widget: String(v[10] || ""),
+            seedHash: String(v[11] || ""),
+            _updated: Number(v[12] || Date.now())
         }));
 
         const backgroundTasks = (bgRes[0]?.values || []).map((v: any[]) => ({
@@ -569,14 +621,16 @@ export async function applySupertagSeedUpdate(tagName: string): Promise<boolean>
         relatedAv,
         schema: seed.schema || "[]",
         defaults: seed.defaults || "[]",
+        widget: seed.widget || "",
         seedHash: "",
         _updated: Date.now()
     };
     seedNorm.seedHash = hashSupertagRow(seedNorm);
 
-    const stmt = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    stmt.run([seedNorm.rowID, seedNorm.supertag, seedNorm.manual, seedNorm.auto, seedNorm.relatedAv, seedNorm.schema, seedNorm.defaults, seedNorm.seedHash, seedNorm._updated]);
+    const stmt = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Widget", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    stmt.run([seedNorm.rowID, seedNorm.supertag, seedNorm.manual, seedNorm.auto, seedNorm.relatedAv, seedNorm.schema, seedNorm.defaults, seedNorm.widget, seedNorm.seedHash, seedNorm._updated]);
     stmt.free();
+    supertagWidgetCache.set(cleanTag, parseWidgetJson(seedNorm.widget));
 
     pendingSupertagUpdates.delete(cleanTag);
     await saveMetaToStorage();
@@ -784,6 +838,39 @@ export async function updateCommandLayout(
             );
         }
     }
+    await saveMetaToStorage();
+}
+
+export async function saveSupertagWidget(
+    tagName: string,
+    widget: SupertagWidgetSpec | null
+): Promise<void> {
+    const cleanTag = (tagName || "").replace(/^#+/, "").trim().toLowerCase().split(/[\.\/]/)[0];
+    if (!cleanTag) return;
+
+    await initSystemTables();
+    const { db } = await getSqliteEngine();
+    const widgetJson = widget ? JSON.stringify(widget) : "";
+    const now = Date.now();
+
+    const res = db.exec(
+        `SELECT rowID FROM "${TABLE_SUPERTAGS}" WHERE lower("主键") = ? OR lower("主键") = ? LIMIT 1`,
+        [cleanTag, `#${cleanTag}`]
+    );
+    if (res?.[0]?.values?.length) {
+        db.run(
+            `UPDATE "${TABLE_SUPERTAGS}" SET "Widget" = ?, _updated = ? WHERE lower("主键") = ? OR lower("主键") = ?`,
+            [widgetJson, now, cleanTag, `#${cleanTag}`]
+        );
+    } else {
+        const rowID = `tag_${now}_${cleanTag}`;
+        db.run(
+            `INSERT INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", "Widget", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [rowID, cleanTag, "", "", "", "[]", "[]", "entity", 1000, "", widgetJson, "", now]
+        );
+    }
+
+    supertagWidgetCache.set(cleanTag, widget);
     await saveMetaToStorage();
 }
 

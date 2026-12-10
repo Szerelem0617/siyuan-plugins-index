@@ -1,13 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { openIndexDropdown } from "../../../../ui/components/index-dropdown";
-    import {
-        isDisplayWidgetParamVisible,
-        getDisplayWidgetParamPlaceholder,
-        detectContextSupertag,
-        loadSingleTagFieldOptions,
-        type SchemaFieldOption
-    } from "./display-widget-form-helper";
 
     export let dialog: any;
     export let commandName: string;
@@ -24,13 +17,11 @@
     let outputAliasMap: Record<string, string> = {};
     let showHidden = false;
     let saving = false;
-    let tagFieldOptions: SchemaFieldOption[] = [];
 
     $: hasHiddenParams = paramsSchema.some(p => p.hidden);
-    $: visibleParams = (showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden))
-        .filter(p => isDisplayWidgetParamVisible(commandId, p.key, inputValues));
+    $: visibleParams = showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden);
 
-    onMount(async () => {
+    onMount(() => {
         // 1. 初始化 Input 数据
         paramsSchema.forEach(param => {
             if (currentInputParams && currentInputParams[param.key] !== undefined) {
@@ -57,13 +48,6 @@
             }
             outputAliasMap[out.key] = val;
         });
-
-        if (commandId === "index.enableDisplayWidget") {
-            const ctxTag = detectContextSupertag(inputValues);
-            if (ctxTag) {
-                tagFieldOptions = await loadSingleTagFieldOptions(ctxTag);
-            }
-        }
     });
 
     function normalizeSelectOptions(param: any): Array<{ value: string; label: string }> {
@@ -87,7 +71,6 @@
             // 组装 Input
             const inputResult: Record<string, any> = {};
             paramsSchema.forEach(param => {
-                if (!isDisplayWidgetParamVisible(commandId, param.key, inputValues)) return;
                 if (inputValues[param.key] !== undefined && inputValues[param.key] !== "") {
                     inputResult[param.key] = inputValues[param.key];
                 }
@@ -198,32 +181,13 @@
                                 </span>
                             </label>
                         {:else}
-                            <div style="display: flex; gap: 6px; align-items: center;">
-                                <input 
-                                    type="text" 
-                                    class="b3-input fn__block" 
-                                    style="box-sizing: border-box; flex: 1; min-width: 0; font-family: monospace;"
-                                    placeholder={getDisplayWidgetParamPlaceholder(commandId, param.key, inputValues, param.description || (param.default !== undefined ? String(param.default) : ""))}
-                                    bind:value={inputValues[param.key]} 
-                                />
-                                {#if commandId === "index.enableDisplayWidget" && param.key === "attr" && inputValues.widgetType !== "progress_checklist" && tagFieldOptions.length > 0}
-                                    <button
-                                        type="button"
-                                        style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-weight: 600;"
-                                        on:click={(e) => openIndexDropdown({
-                                            event: e,
-                                            options: tagFieldOptions,
-                                            selectedValue: String(inputValues.attr ?? ""),
-                                            minWidth: 240,
-                                            onSelect: (val) => {
-                                                inputValues.attr = val;
-                                            }
-                                        })}
-                                    >
-                                        选字段 ▾
-                                    </button>
-                                {/if}
-                            </div>
+                            <input 
+                                type="text" 
+                                class="b3-input fn__block" 
+                                style="box-sizing: border-box; width: 100%; font-family: monospace;"
+                                placeholder={param.description || (param.default !== undefined ? String(param.default) : "")}
+                                bind:value={inputValues[param.key]} 
+                            />
                         {/if}
 
                         {#if param.type === "blockid" || param.key === "target" || param.key === "id"}

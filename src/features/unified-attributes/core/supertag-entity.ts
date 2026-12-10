@@ -16,7 +16,7 @@ import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseConditionalString } from "./supertag-trigger";
 import { fetchAllAVBlocks } from "../../sqlite/sqlite-data-fetcher";
 import { getAttrFromIAL } from "../../../shared/utils";
-import { hasSupertagSeedUpdate } from "../../command/indexos/command-sqlite";
+import { hasSupertagSeedUpdate, getSupertagWidgetSync, type SupertagWidgetSpec } from "../../command/indexos/command-sqlite";
 
 export interface SupertagColumnInfo {
     id: string;
@@ -68,6 +68,8 @@ export interface UnifiedSupertagDefinition {
     scope: SupertagScope;
     /** 自定义排序权重 */
     sortOrder: number;
+    /** 绑定的唯一行内展示组件配置 */
+    widgetConfig?: SupertagWidgetSpec | null;
 }
 
 export interface SupertagDbRecord {
@@ -79,6 +81,7 @@ export interface SupertagDbRecord {
     scope?: SupertagScope;
     sortOrder?: number;
     description?: string;
+    widget?: string;
 }
 
 export const isIdLike = (str: string): boolean => {
@@ -122,7 +125,8 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
             const pragma = db.exec(`PRAGMA table_info("supertag-db");`);
             const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
             const hasDesc = cols.includes("Description");
-            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder"${hasDesc ? ', "Description"' : ''} FROM "supertag-db";`);
+            const hasWidget = cols.includes("Widget");
+            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder"${hasDesc ? ', "Description"' : ', ""'}${hasWidget ? ', "Widget"' : ', ""'} FROM "supertag-db";`);
             if (rows.length > 0 && rows[0].values.length > 0) {
                 for (const r of rows[0].values) {
                     const rowId = String(r[0] || "");
@@ -135,9 +139,10 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
                         ? rawScope
                         : "entity";
                     const sortOrder = Number(r[6] ?? 1000);
-                    const description = hasDesc ? String(r[7] || "").trim() : "";
+                    const description = String(r[7] || "").trim();
+                    const widget = String(r[8] || "").trim();
                     if (typeTag && !isIdLike(typeTag) && !SYSTEM_EXCLUDED.has(typeTag)) {
-                        records.push({ rowId, typeTag, manual, auto, relatedAv, scope, sortOrder, description });
+                        records.push({ rowId, typeTag, manual, auto, relatedAv, scope, sortOrder, description, widget });
                     }
                 }
                 if (records.length > 0) {
@@ -328,7 +333,8 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
             conditionalScript,
             hasSeedUpdate: hasSupertagSeedUpdate(cleanTag),
             scope,
-            sortOrder
+            sortOrder,
+            widgetConfig: getSupertagWidgetSync(cleanTag)
         });
     }
 

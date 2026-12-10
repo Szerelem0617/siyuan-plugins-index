@@ -3,16 +3,16 @@ import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
 import { scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import {
-    parseWidgetConfigsFromBlock,
+    getDisplayWidgetForSupertag,
     resolveWidgetItems,
     isWidgetValueDone,
+    toggleWidgetItemStatus,
     updateWidgetItemAttr,
     resolveFieldSchemaFromBlock,
     detectRatingSelectKind,
     type DisplayWidgetConfig
 } from "./display-widget";
 import {
-    openWidgetChecklistPopover,
     openInlineSelectPopover,
     openInlineDatePopover,
     openInlineNumberPopover
@@ -69,10 +69,10 @@ export class SupertagRenderer {
                     hasCustomChange = true;
                     m.addedNodes.forEach((node) => {
                         if (node instanceof HTMLElement) {
-                            if (node.hasAttribute("custom-supertags") || node.hasAttribute("custom-index-widget")) {
+                            if (node.hasAttribute("custom-supertags")) {
                                 pendingBlocks.add(node);
                             }
-                            node.querySelectorAll?.("[custom-supertags], [custom-index-widget]").forEach((child) => {
+                            node.querySelectorAll?.("[custom-supertags]").forEach((child) => {
                                 pendingBlocks.add(child as HTMLElement);
                             });
                         }
@@ -191,10 +191,6 @@ export class SupertagRenderer {
             if (rawTags) titleEl.setAttribute("custom-supertags", rawTags);
             else titleEl.removeAttribute("custom-supertags");
 
-            const widgetAttr = attrs["custom-index-widget"] || "";
-            if (widgetAttr) titleEl.setAttribute("custom-index-widget", widgetAttr);
-            else titleEl.removeAttribute("custom-index-widget");
-
             this.renderSingleBlockElement(titleEl);
             syncPagePropertyPanel(targetDocId, titleEl, tags, (_id, rawKey, val) => {
                 if (val) titleEl.setAttribute(rawKey, val);
@@ -227,9 +223,9 @@ export class SupertagRenderer {
         const cleanTagList = tags.map(t => t.replace(/^#/, "").trim().toLowerCase());
         const canonicalBlockId = blockId;
 
-        const customWidgets = parseWidgetConfigsFromBlock(blockEl);
-        const checkboxWidgets = customWidgets.filter(w => w.inlineMode === "checkbox");
-        const inlineWidgets = customWidgets.filter(w => w.inlineMode !== "checkbox" && w.inlineMode !== "none");
+        const customWidgets = cleanTagList
+            .map(t => getDisplayWidgetForSupertag(t))
+            .filter((w): w is DisplayWidgetConfig => w !== null);
 
         let attrEl = blockEl.querySelector(".protyle-attr") as HTMLElement;
         if (!attrEl) {
@@ -241,7 +237,7 @@ export class SupertagRenderer {
 
         let container = attrEl.querySelector(".index-block-meta-container") as HTMLElement;
         
-        if (tags.length === 0 && customWidgets.length === 0) {
+        if (tags.length === 0) {
             if (container) container.remove();
             return;
         }
@@ -275,12 +271,6 @@ export class SupertagRenderer {
             }
         }
 
-        for (const cbWidget of checkboxWidgets) {
-            const status = blockEl.getAttribute(cbWidget.statusAttr) || cbWidget.toggleValues[0] || "";
-            const checkboxPill = this.createCheckboxPill(canonicalBlockId, status, editorEl, cbWidget);
-            container.appendChild(checkboxPill);
-        }
-
         const openPopover = (anchor: HTMLElement) => {
             openBlockPropertyPopover(canonicalBlockId, anchor, (_id, rawKey, val) => {
                 if (val) blockEl.setAttribute(rawKey, val);
@@ -290,29 +280,25 @@ export class SupertagRenderer {
         };
 
         tags.forEach(tag => {
+            const tagWidget = getDisplayWidgetForSupertag(tag);
+            const inlineWidgetEl = tagWidget
+                ? this.createEmbeddedWidgetEl(canonicalBlockId, blockEl, editorEl, tagWidget, openPopover)
+                : undefined;
+            const allowPopover = !isDocTitle || tagWidget?.inlineMode === "progress";
             const pill = this.createTagPill(
                 tag,
                 async () => {
                     await this.removeTagFromBlock(canonicalBlockId, tag, isDocTitle ? "doc" : "block", editorEl);
                 },
                 true,
-                isDocTitle ? undefined : (el) => openPopover(el)
+                allowPopover ? (el) => openPopover(el) : undefined,
+                inlineWidgetEl
             );
             container.appendChild(pill);
 
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
-
-        // 统一渲染所有由 index.enableDisplayWidget 启用的汇总/属性交互组件
-        for (const w of inlineWidgets) {
-            const customPill = this.createCustomWidgetPill(canonicalBlockId, blockEl, w);
-            container.appendChild(customPill);
-        }
-
-        if (checkboxWidgets.length > 0) {
-            scheduleRefreshVisibleProjectPills();
-        }
     }
 
     /**
@@ -413,7 +399,7 @@ export class SupertagRenderer {
         const wysiwygEl = editorEl.classList?.contains("protyle-wysiwyg")
             ? editorEl
             : (editorEl.querySelector?.(".protyle-wysiwyg") as HTMLElement | null) || editorEl;
-        const blocks = wysiwygEl.querySelectorAll("[custom-supertags], [custom-index-widget]");
+        const blocks = wysiwygEl.querySelectorAll("[custom-supertags]");
         blocks.forEach((block: any) => {
             this.renderSingleBlockElement(block);
         });
@@ -431,26 +417,72 @@ export class SupertagRenderer {
         return { label: `⚠ 逾期 ${Math.abs(diffDays)} 天`, isOverdue: true, isToday: false };
     }
 
-    private static createCustomWidgetPill(blockId: string, blockEl: HTMLElement, config: DisplayWidgetConfig): HTMLElement {
-        const pill = document.createElement("div");
-        pill.className = "index-custom-widget-pill indexos-supertag-chip";
-        const isSelfEditable = ["select_pill", "mselect_pills", "date_badge", "rating"].includes(config.inlineMode);
-        const hasPopover = isSelfEditable || config.popoverMode !== "none";
+    private static createEmbeddedWidgetEl(
+        blockId: string,
+        blockEl: HTMLElement,
+        editorEl: HTMLElement,
+        config: DisplayWidgetConfig,
+        openTagPopover: (anchor: HTMLElement) => void
+    ): HTMLElement {
+        if (config.inlineMode === "checkbox") {
+            const status = blockEl.getAttribute(config.statusAttr) || config.toggleValues[0] || "";
+            const isCompleted = isWidgetValueDone(status, config.doneValue);
+            const btn = document.createElement("span");
+            btn.className = "index-tag-inline-checkbox";
+            btn.textContent = isCompleted ? "☑" : "☐";
+            btn.title = isCompleted ? "已完成（点击取消）" : "待办（点击完成）";
+            btn.style.cssText = `
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 11px;
+                line-height: 1;
+                cursor: pointer;
+                color: ${isCompleted ? "var(--indexos-accent-primary)" : "var(--indexos-text-muted)"};
+                margin: 0 1px;
+            `;
+            btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+            btn.addEventListener("click", async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const nextDone = !isCompleted;
+                await toggleWidgetItemStatus(blockId, config, nextDone);
+                if (nextDone && config.statusAttr === "custom-tag--task--status") {
+                    await supertagMonitor.processTaskCompleted(blockId);
+                }
+                const titleNodeAfter = editorEl?.querySelector?.(".protyle-title");
+                if (titleNodeAfter && titleNodeAfter.getAttribute("data-node-id") === blockId) {
+                    await SupertagRenderer.renderDocumentTags(blockId, editorEl);
+                } else {
+                    SupertagRenderer.renderSingleBlockElement(blockEl);
+                }
+            });
+            return btn;
+        }
+        return this.createCustomWidgetPill(blockId, blockEl, config, openTagPopover);
+    }
 
+    private static createCustomWidgetPill(
+        blockId: string,
+        blockEl: HTMLElement,
+        config: DisplayWidgetConfig,
+        openTagPopover?: (anchor: HTMLElement) => void
+    ): HTMLElement {
+        const pill = document.createElement("span");
+        pill.className = "index-tag-inline-widget";
         pill.style.cssText = `
             display: inline-flex;
             align-items: center;
-            gap: 4px;
-            padding: 0px 6px;
+            gap: 3px;
+            padding: 0 3px;
             border-radius: 3px;
-            background-color: var(--indexos-accent-badge-bg);
-            border: 1px solid var(--indexos-border-light);
+            background: rgba(255, 255, 255, 0.45);
             color: var(--indexos-accent-badge-text);
             font-family: ui-monospace, monospace;
             font-weight: 600;
             font-size: 10px;
             line-height: 1.2;
-            cursor: ${hasPopover ? "pointer" : "default"};
+            cursor: pointer;
             user-select: none;
         `;
 
@@ -591,10 +623,9 @@ export class SupertagRenderer {
             return pill;
         }
 
-        // 4. 聚合型行内展示：progress
+        // 5. 聚合型行内展示：progress (紧凑进度条，点击直接打开融合了清单的超级标签属性面板)
         const renderProgressHtml = (percent: number) => `
-            <span>进度</span>
-            <span style="display:inline-flex;align-items:center;width:46px;height:5px;border-radius:999px;background:rgba(40,81,127,0.16);overflow:hidden;">
+            <span style="display:inline-flex;align-items:center;width:36px;height:5px;border-radius:999px;background:rgba(40,81,127,0.18);overflow:hidden;">
                 <span style="width:${percent}%;height:100%;border-radius:999px;background:var(--indexos-accent-primary,#28517F);transition:width 0.2s ease;"></span>
             </span>
         `;
@@ -610,20 +641,8 @@ export class SupertagRenderer {
             const percent = total > 0 ? Math.round((done / total) * 100) : 0;
 
             pill.innerHTML = renderProgressHtml(percent);
-            pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)`;
-
-            if (config.syncProgressAttr) {
-                const nextStr = String(percent);
-                if ((blockEl.getAttribute(config.syncProgressAttr) ?? "") !== nextStr) {
-                    blockEl.setAttribute(config.syncProgressAttr, nextStr);
-                    void post("/api/attr/setBlockAttrs", {
-                        id: blockId,
-                        attrs: { [config.syncProgressAttr]: nextStr }
-                    });
-                }
-            }
+            pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)，点击展开清单`;
         };
-        // 延后到微任务执行，确保 pill 已挂载到 DOM，避免 !pill.isConnected 提前退出导致卡在初始态
         queueMicrotask(() => void refresh());
 
         const onRefreshEvent = () => {
@@ -635,17 +654,16 @@ export class SupertagRenderer {
         };
         window.addEventListener("index-widget-refresh", onRefreshEvent);
 
-        if (config.popoverMode !== "none") {
-            pill.addEventListener("mousedown", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-            });
-            pill.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                void openWidgetChecklistPopover(pill, config, blockId, blockEl, () => void refresh());
-            });
-        }
+        pill.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        pill.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const hostPill = (pill.closest(".index-supertag-pill") as HTMLElement) || pill;
+            openTagPopover?.(hostPill);
+        });
         return pill;
     }
 
@@ -759,7 +777,8 @@ export class SupertagRenderer {
         tagName: string,
         onRemove: () => Promise<void>,
         isSmall: boolean = false,
-        onClick?: (el: HTMLElement) => void
+        onClick?: (el: HTMLElement) => void,
+        embeddedWidget?: HTMLElement
     ): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-supertag-pill indexos-supertag-chip";
@@ -798,6 +817,10 @@ export class SupertagRenderer {
             });
         }
         pill.appendChild(labelSpan);
+
+        if (embeddedWidget) {
+            pill.appendChild(embeddedWidget);
+        }
 
         const closeBtn = document.createElement("span");
         closeBtn.className = "index-supertag-pill-close";

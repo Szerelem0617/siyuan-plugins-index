@@ -2,13 +2,6 @@
     import { onMount } from "svelte";
     import { openIndexDropdown } from "../../../../ui/components/index-dropdown";
     import { getCommandDbTokens, getCommandDbPlaceholder } from "../command-db-auto-context";
-    import {
-        isDisplayWidgetParamVisible,
-        getDisplayWidgetParamPlaceholder,
-        detectContextSupertag,
-        loadSingleTagFieldOptions,
-        type SchemaFieldOption
-    } from "./display-widget-form-helper";
 
     export let dialog: any;
     export let commandName: string;
@@ -19,13 +12,11 @@
 
     let values: Record<string, any> = {};
     let showHidden = false;
-    let tagFieldOptions: SchemaFieldOption[] = [];
 
     $: hasHiddenParams = paramsSchema.some(p => p.hidden);
-    $: visibleParams = (showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden))
-        .filter(p => isDisplayWidgetParamVisible(commandId, p.key, values));
+    $: visibleParams = showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden);
 
-    onMount(async () => {
+    onMount(() => {
         paramsSchema.forEach(param => {
             if (currentInputParams && currentInputParams[param.key] !== undefined) {
                 if (param.type === "boolean") {
@@ -41,12 +32,6 @@
                 }
             }
         });
-        if (commandId === "index.enableDisplayWidget") {
-            const ctxTag = detectContextSupertag(values);
-            if (ctxTag) {
-                tagFieldOptions = await loadSingleTagFieldOptions(ctxTag);
-            }
-        }
     });
 
     function normalizeSelectOptions(param: any): Array<{ value: string; label: string }> {
@@ -67,7 +52,6 @@
     async function handleSave() {
         const inputResult: Record<string, any> = {};
         paramsSchema.forEach(param => {
-            if (!isDisplayWidgetParamVisible(commandId, param.key, values)) return;
             if (values[param.key] !== undefined && values[param.key] !== "") {
                 inputResult[param.key] = values[param.key];
             }
@@ -156,32 +140,13 @@
                             </div>
                         {/if}
                     {:else}
-                        <div style="display: flex; gap: 6px; align-items: center;">
-                            <input 
-                                type="text" 
-                                class="b3-input fn__block" 
-                                style="box-sizing: border-box; flex: 1; min-width: 0;"
-                                placeholder={getDisplayWidgetParamPlaceholder(commandId, param.key, values, getCommandDbPlaceholder(param.key, param.type, param.default, param.description))}
-                                bind:value={values[param.key]} 
-                            />
-                            {#if commandId === "index.enableDisplayWidget" && param.key === "attr" && values.widgetType !== "progress_checklist" && tagFieldOptions.length > 0}
-                                <button
-                                    type="button"
-                                    style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-weight: 600;"
-                                    on:click={(e) => openIndexDropdown({
-                                        event: e,
-                                        options: tagFieldOptions,
-                                        selectedValue: String(values.attr ?? ""),
-                                        minWidth: 240,
-                                        onSelect: (val) => {
-                                            values.attr = val;
-                                        }
-                                    })}
-                                >
-                                    选字段 ▾
-                                </button>
-                            {/if}
-                        </div>
+                        <input 
+                            type="text" 
+                            class="b3-input fn__block" 
+                            style="box-sizing: border-box; width: 100%; max-width: 100%;"
+                            placeholder={getCommandDbPlaceholder(param.key, param.type, param.default, param.description)}
+                            bind:value={values[param.key]} 
+                        />
                         <!-- ⚡ Command-DB 专属快捷 Token 胶囊栏 -->
                         {@const tokens = getCommandDbTokens(param.key, param.type)}
                         {#if tokens.length > 0}
