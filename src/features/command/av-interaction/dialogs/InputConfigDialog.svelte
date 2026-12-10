@@ -34,6 +34,21 @@
         });
     });
 
+    function normalizeSelectOptions(param: any): Array<{ value: string; label: string }> {
+        const raw = param?.options || param?.values || [];
+        return raw.map((item: any) =>
+            item && typeof item === "object"
+                ? { value: String(item.value ?? item.label ?? ""), label: String(item.label ?? item.value ?? "") }
+                : { value: String(item), label: String(item) }
+        );
+    }
+
+    function getSelectDisplayLabel(param: any, val: unknown): string {
+        const strVal = String(val ?? "");
+        const matched = normalizeSelectOptions(param).find(o => o.value === strVal);
+        return matched ? matched.label : strVal;
+    }
+
     async function handleSave() {
         const inputResult: Record<string, any> = {};
         paramsSchema.forEach(param => {
@@ -77,22 +92,23 @@
                         </span>
                     </div>
 
-                    {#if param.type === "enum"}
+                    {#if param.type === "enum" || param.type === "select"}
+                        {@const selectOpts = normalizeSelectOptions(param)}
                         <div class="b3-form__icon fn__block">
                             <button
                                 class="b3-select fn__block fn__flex"
                                 style="align-items: center; justify-content: space-between; width: 100%; height: 28px; padding: 4px 8px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-container); border-radius: 3px; cursor: pointer; transition: all 0.15s ease;"
                                 on:click={(e) => openIndexDropdown({
                                     event: e,
-                                    options: (param.values || []).map(val => ({ value: String(val), label: String(val) })),
-                                    selectedValue: String(values[param.key]),
+                                    options: selectOpts,
+                                    selectedValue: String(values[param.key] ?? ""),
                                     onSelect: (val) => {
                                         values[param.key] = val;
                                     }
                                 })}
                             >
                                 <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                    {values[param.key] || ""}
+                                    {getSelectDisplayLabel(param, values[param.key])}
                                 </span>
                                 <svg class="dropdown-arrow" style="width: 10px; height: 10px; opacity: 0.5; flex-shrink: 0; margin-left: 4px;"><use xlink:href="#iconDown"></use></svg>
                             </button>

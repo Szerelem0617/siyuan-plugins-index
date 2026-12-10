@@ -6,9 +6,14 @@ import {
     parseWidgetConfigFromBlock,
     resolveWidgetItems,
     isWidgetValueDone,
+    updateWidgetItemAttr,
     type DisplayWidgetConfig
 } from "./display-widget";
-import { openWidgetChecklistPopover } from "./widget-popover";
+import {
+    openWidgetChecklistPopover,
+    openInlineSelectPopover,
+    openInlineDatePopover
+} from "./widget-popover";
 import { globalSupertagsCache, SUPERTAG_REGISTRY, getLayer2CommandDisplayName, isDevInitSysEnabled } from "../../command/registration";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
 import { evaluateCondition } from "../core/condition-evaluator";
@@ -408,9 +413,24 @@ export class SupertagRenderer {
         });
     }
 
+    private static formatDateBadge(dateStr: string): { label: string; isOverdue: boolean; isToday: boolean } {
+        if (!dateStr) return { label: "📅 设置日期", isOverdue: false, isToday: false };
+        const parsed = new Date(`${dateStr}T00:00:00`);
+        if (isNaN(parsed.getTime())) return { label: `📅 ${dateStr}`, isOverdue: false, isToday: false };
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const diffDays = Math.round((parsed.getTime() - today.getTime()) / 86400000);
+        if (diffDays === 0) return { label: "📅 今天", isOverdue: false, isToday: true };
+        if (diffDays > 0) return { label: `📅 剩 ${diffDays} 天`, isOverdue: false, isToday: false };
+        return { label: `⚠ 逾期 ${Math.abs(diffDays)} 天`, isOverdue: true, isToday: false };
+    }
+
     private static createCustomWidgetPill(blockId: string, blockEl: HTMLElement, config: DisplayWidgetConfig): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-custom-widget-pill indexos-supertag-chip";
+        const isSelfEditable = ["select_pill", "mselect_pills", "date_badge", "rating"].includes(config.inlineMode);
+        const hasPopover = isSelfEditable || config.popoverMode !== "none";
+
         pill.style.cssText = `
             display: inline-flex;
             align-items: center;
@@ -424,22 +444,127 @@ export class SupertagRenderer {
             font-weight: 600;
             font-size: 10px;
             line-height: 1.2;
-            cursor: ${config.popoverMode === "checklist" ? "pointer" : "default"};
+            cursor: ${hasPopover ? "pointer" : "default"};
             user-select: none;
         `;
-        pill.textContent = `${config.title || "汇总"} …`;
+
+        // 1. 单选 / 多选下拉胶囊
+        if (config.inlineMode === "select_pill" || config.inlineMode === "mselect_pills") {
+            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            const isMulti = config.inlineMode === "mselect_pills";
+            const renderAttr = (val: string) => {
+                const clean = (val || "").trim();
+                pill.textContent = clean || (config.title || attrKey.replace(/^custom-/, ""));
+                pill.style.opacity = clean ? "1" : "0.65";
+                pill.title = `点击选择 ${attrKey.replace(/^custom-/, "")}`;
+            };
+            renderAttr(blockEl.getAttribute(attrKey) || "");
+            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+            pill.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void openInlineSelectPopover(pill, blockId, blockEl, attrKey, isMulti, renderAttr);
+            });
+            return pill;
+        }
+
+        // 2. 日期倒计时 / 逾期警示胶囊
+        if (config.inlineMode === "date_badge") {
+            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            const renderDate = (val: string) => {
+                const info = this.formatDateBadge(val);
+                pill.textContent = info.label;
+                pill.style.backgroundColor = info.isOverdue
+                    ? "rgba(220, 38, 38, 0.12)"
+                    : info.isToday
+                        ? "rgba(217, 119, 6, 0.14)"
+                        : "var(--indexos-accent-badge-bg)";
+                pill.style.color = info.isOverdue
+                    ? "#DC2626"
+                    : info.isToday
+                        ? "#D97706"
+                        : "var(--indexos-accent-badge-text)";
+                pill.title = val ? `目标日期: ${val}（点击修改）` : "点击设置日期";
+            };
+            renderDate(blockEl.getAttribute(attrKey) || "");
+            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+            pill.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openInlineDatePopover(pill, blockId, blockEl, attrKey, renderDate);
+            });
+            return pill;
+        }
+
+        // 3. 星级评分胶囊 (1~5 星)
+        if (config.inlineMode === "rating") {
+            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            const parseScore = (raw: string) => {
+                const trimmed = (raw || "").trim();
+                const starMatches = trimmed.match(/⭐/g);
+                if (starMatches) return Math.min(5, starMatches.length);
+                const num = Number(trimmed);
+                return !isNaN(num) && num >= 0 ? Math.min(5, Math.round(num)) : 0;
+            };
+            const renderStars = (score: number) => {
+                pill.innerHTML = "";
+                for (let i = 1; i <= 5; i++) {
+                    const star = document.createElement("span");
+                    star.textContent = i <= score ? "★" : "☆";
+                    star.style.cssText = `cursor: pointer; font-size: 11px; color: ${i <= score ? "#D97706" : "var(--indexos-text-muted)"};`;
+                    star.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+                    star.addEventListener("click", async (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const nextScore = score === i ? 0 : i;
+                        const nextVal = nextScore > 0 ? String(nextScore) : "";
+                        await updateWidgetItemAttr(blockId, attrKey, nextVal);
+                        renderStars(nextScore);
+                    });
+                    pill.appendChild(star);
+                }
+                pill.title = score > 0 ? `评分: ${score}/5` : "点击评分";
+            };
+            renderStars(parseScore(blockEl.getAttribute(attrKey) || ""));
+            return pill;
+        }
+
+        // 4. 聚合型行内展示：progress / count / sum
+        const renderProgressHtml = (percent: number) => `
+            <span>进度</span>
+            <span style="display:inline-flex;align-items:center;width:46px;height:5px;border-radius:999px;background:rgba(40,81,127,0.16);overflow:hidden;">
+                <span style="width:${percent}%;height:100%;border-radius:999px;background:var(--indexos-accent-primary,#28517F);transition:width 0.2s ease;"></span>
+            </span>
+        `;
+
+        if (config.inlineMode === "progress") {
+            pill.innerHTML = renderProgressHtml(0);
+        } else {
+            pill.textContent = `${this.escapeHtml(config.title || "汇总")} 0`;
+        }
 
         const refresh = async () => {
-            if (!pill.isConnected || !blockEl.isConnected) return;
+            if (!blockEl.isConnected) return;
             const items = await resolveWidgetItems(config, blockId, blockEl);
             if (!pill.isConnected) return;
             const total = items.length;
             const done = items.filter(i => i.isDone).length;
             const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-            pill.textContent = config.inlineMode === "count"
-                ? `${config.title || "汇总"} ${total}`
-                : `${config.title || "汇总"} ${done}/${total} · ${percent}%`;
-            pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)`;
+
+            if (config.inlineMode === "count") {
+                pill.textContent = `${config.title || "汇总"} ${total}`;
+                pill.title = `共 ${total} 项`;
+            } else if (config.inlineMode === "sum") {
+                const sumVal = items.reduce((acc, it) => {
+                    const n = Number(it.status || it.attrs?.[config.statusAttr] || 0);
+                    return acc + (isNaN(n) ? 0 : n);
+                }, 0);
+                pill.textContent = `${config.title || "合计"} ${Number.isInteger(sumVal) ? sumVal : sumVal.toFixed(1)}`;
+                pill.title = `共 ${total} 项，合计 ${sumVal}`;
+            } else {
+                pill.innerHTML = renderProgressHtml(percent);
+                pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)`;
+            }
 
             if (config.syncProgressAttr) {
                 const nextStr = String(percent);
@@ -452,7 +577,8 @@ export class SupertagRenderer {
                 }
             }
         };
-        void refresh();
+        // 延后到微任务执行，确保 pill 已挂载到 DOM，避免 !pill.isConnected 提前退出导致卡在初始态
+        queueMicrotask(() => void refresh());
 
         const onRefreshEvent = () => {
             if (!pill.isConnected) {
@@ -463,7 +589,7 @@ export class SupertagRenderer {
         };
         window.addEventListener("index-widget-refresh", onRefreshEvent);
 
-        if (config.popoverMode === "checklist") {
+        if (config.popoverMode !== "none") {
             pill.addEventListener("mousedown", (e) => {
                 e.preventDefault();
                 e.stopPropagation();

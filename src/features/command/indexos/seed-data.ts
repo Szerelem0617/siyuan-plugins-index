@@ -83,17 +83,15 @@ async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.updateBlockAttribute", { attrs: "global.task: pending" });
         await dispatch("index.enableDisplayWidget", {
-            sourceType: "self_attr",
-            statusAttr: "custom-task",
-            doneValues: "completed,done,true,1",
-            inlineMode: "checkbox",
-            popoverMode: "none",
+            _force: "enable",
+            widgetType: "checkbox",
+            attr: "custom-task",
             title: "任务状态"
         });
     }
     if (eventName === "tag_removed") {
         await dispatch("index.updateBlockAttribute", { attrs: "global.task: " });
-        await dispatch("index.enableDisplayWidget", { action: "disable" });
+        await dispatch("index.enableDisplayWidget", { _force: "disable" });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
@@ -107,12 +105,10 @@ const defaultProjectConditional = `// 名称: #project 级联任务标记、进�
 async ({ dispatch, state, eventName, context }) => {
     if (eventName === "tag_created") {
         await dispatch("index.enableDisplayWidget", {
-            sourceType: "project_tasks",
-            statusAttr: "custom-task",
-            doneValues: "completed,done,true,1",
-            inlineMode: "progress",
-            popoverMode: "checklist",
-            editableAttrs: "custom-task-priority",
+            _force: "enable",
+            widgetType: "progress_checklist",
+            attr: "custom-task",
+            extraAttr: "custom-task-priority",
             title: "项目任务汇总",
             syncProgressAttr: "custom-project-progress"
         });
@@ -129,7 +125,7 @@ async ({ dispatch, state, eventName, context }) => {
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "tag_removed") {
-        await dispatch("index.enableDisplayWidget", { action: "disable" });
+        await dispatch("index.enableDisplayWidget", { _force: "disable" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]

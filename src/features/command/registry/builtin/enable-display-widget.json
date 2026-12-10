@@ -1,21 +1,11 @@
 {
     "id": "index.enableDisplayWidget",
-    "name": "启用展示组件",
-    "description": "为当前块或文档启用交互式状态/汇总展示组件",
+    "name": "切换展示组件",
+    "description": "为当前块或文档开启/关闭交互式展示组件",
     "dispatch": {
         "method": "custom"
     },
     "params": [
-        {
-            "key": "action",
-            "type": "select",
-            "options": [
-                { "label": "启用组件 (enable)", "value": "enable" },
-                { "label": "关闭组件 (disable)", "value": "disable" }
-            ],
-            "default": "enable",
-            "description": "启用或关闭目标上的展示组件"
-        },
         {
             "key": "id",
             "type": "blockid",
@@ -24,61 +14,40 @@
             "description": "目标块或文档 ID"
         },
         {
-            "key": "sourceType",
+            "key": "widgetType",
             "type": "select",
             "options": [
-                { "label": "项目任务汇总 (project_tasks)", "value": "project_tasks" },
-                { "label": "自身属性状态 (self_attr)", "value": "self_attr" },
-                { "label": "自定义 SQL (sql)", "value": "sql" }
+                { "label": "进度条 + 任务清单", "value": "progress_checklist" },
+                { "label": "进度条 + 分组清单", "value": "progress_grouped" },
+                { "label": "任务复选框", "value": "checkbox" },
+                { "label": "单选下拉胶囊", "value": "select_pill" },
+                { "label": "多选下拉胶囊", "value": "mselect_pills" },
+                { "label": "日期倒计时", "value": "date_badge" },
+                { "label": "星级评分", "value": "rating" },
+                { "label": "数量徽标 + 清单", "value": "count_checklist" },
+                { "label": "数值求和 + 清单", "value": "sum_checklist" },
+                { "label": "快捷属性表单", "value": "quick_attrs" }
             ],
-            "default": "project_tasks",
-            "description": "数据获取方式"
+            "default": "progress_checklist",
+            "description": "选择展示组件的样式与交互形态"
+        },
+        {
+            "key": "attr",
+            "type": "string",
+            "default": "custom-task",
+            "description": "绑定属性名（单选/日期/评分填如 priority、due、rating；汇总默认 custom-task）"
         },
         {
             "key": "sql",
             "type": "string",
             "default": "",
-            "description": "自定义 SQL（支持 {{doc.id}} 与 {{block.id}} 占位符）"
+            "description": "自定义 SQL（可选，留空则按组件样式自动取数；支持 {{doc.id}} 与 {{block.id}}）"
         },
         {
-            "key": "statusAttr",
+            "key": "extraAttr",
             "type": "string",
-            "default": "custom-task",
-            "description": "用于判定完成状态的属性名或 SQL 列名"
-        },
-        {
-            "key": "doneValues",
-            "type": "string",
-            "default": "completed,done,true,1",
-            "description": "视为完成的状态值（逗号分隔）"
-        },
-        {
-            "key": "inlineMode",
-            "type": "select",
-            "options": [
-                { "label": "进度徽标 (progress)", "value": "progress" },
-                { "label": "数量徽标 (count)", "value": "count" },
-                { "label": "复选框 (checkbox)", "value": "checkbox" },
-                { "label": "不显示行内控件 (none)", "value": "none" }
-            ],
-            "default": "progress",
-            "description": "行内胶囊展示方式"
-        },
-        {
-            "key": "popoverMode",
-            "type": "select",
-            "options": [
-                { "label": "可勾选清单浮层 (checklist)", "value": "checklist" },
-                { "label": "不弹出浮层 (none)", "value": "none" }
-            ],
-            "default": "checklist",
-            "description": "点击徽标后弹出的交互面板"
-        },
-        {
-            "key": "editableAttrs",
-            "type": "string",
-            "default": "custom-task-priority",
-            "description": "浮层内支持快捷编辑的属性名（逗号分隔）"
+            "default": "",
+            "description": "附加编辑或分组字段（可选，如 custom-task-priority）"
         }
     ],
     "constraints": {

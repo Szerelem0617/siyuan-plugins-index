@@ -11,10 +11,21 @@ import { post } from "../../../shared/api-client/request";
 import { supertagMonitor } from "../core/supertag-listener";
 import { collectProjectTaskItems, scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
+import { parseSupertags } from "../core/supertag-diff";
+import { getSupertagSchema, type SupertagFieldSchema } from "../core/supertag-schema";
 
 export type WidgetSourceType = "self_attr" | "project_tasks" | "sql";
-export type WidgetInlineMode = "none" | "checkbox" | "progress" | "count";
-export type WidgetPopoverMode = "none" | "checklist";
+export type WidgetInlineMode =
+    | "none"
+    | "checkbox"
+    | "progress"
+    | "count"
+    | "sum"
+    | "select_pill"
+    | "mselect_pills"
+    | "date_badge"
+    | "rating";
+export type WidgetPopoverMode = "none" | "checklist" | "grouped_list" | "quick_attrs";
 
 export interface DisplayWidgetConfig {
     id: string;
@@ -28,6 +39,7 @@ export interface DisplayWidgetConfig {
     inlineMode: WidgetInlineMode;
     popoverMode: WidgetPopoverMode;
     editableAttrs?: string[];
+    groupByAttr?: string;
     syncProgressAttr?: string;
 }
 
@@ -98,6 +110,7 @@ export function parseWidgetConfigFromBlock(blockEl: HTMLElement): DisplayWidgetC
             inlineMode: (parsed.inlineMode || "progress") as WidgetInlineMode,
             popoverMode: (parsed.popoverMode || "checklist") as WidgetPopoverMode,
             editableAttrs: Array.isArray(parsed.editableAttrs) ? parsed.editableAttrs.map(String) : undefined,
+            groupByAttr: parsed.groupByAttr ? String(parsed.groupByAttr) : undefined,
             syncProgressAttr: parsed.syncProgressAttr ? String(parsed.syncProgressAttr) : undefined
         };
     } catch {
@@ -235,4 +248,27 @@ export async function updateWidgetItemAttr(
 
     const boundAvId = supertagAVProjector.getBoundAVId("task");
     if (boundAvId) supertagAVProjector.notifyFrontendToRerender(boundAvId, itemId);
+}
+
+/**
+ * 从块挂载的 Supertag Schema 中解析指定属性字段的定义与选项（用于 select_pill / mselect_pills / quick_attrs）
+ */
+export async function resolveFieldSchemaFromBlock(
+    blockEl: HTMLElement,
+    attrKey: string
+): Promise<SupertagFieldSchema | null> {
+    const cleanAttr = attrKey.replace(/^custom-/, "").toLowerCase();
+    const tags = parseSupertags(blockEl.getAttribute("custom-supertags") || "");
+    for (const rawTag of tags) {
+        const tag = rawTag.replace(/^#/, "").trim().toLowerCase().split(/[\.\/]/)[0];
+        if (!tag) continue;
+        const fields = await getSupertagSchema(tag);
+        for (const f of fields) {
+            const fname = f.name.trim().toLowerCase();
+            if (fname === cleanAttr || `${tag}-${fname}` === cleanAttr) {
+                return f;
+            }
+        }
+    }
+    return null;
 }
