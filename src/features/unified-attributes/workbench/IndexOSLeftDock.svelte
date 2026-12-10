@@ -311,7 +311,7 @@
             for (const ctx of targets) {
                 const targetId = ctx.blockId || ctx.docId;
                 if (!targetId) continue;
-                await dispatchCommand("index.addSupertag", { tag: cleanTag, id: targetId }, {
+                await dispatchCommand("index.toggleSupertag", { tag: cleanTag, id: targetId, action: "add" }, {
                     blockEl: ctx.blockEl || ctx.protyleEl,
                     protyleEl: ctx.protyleEl,
                     blockId: targetId,

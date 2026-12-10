@@ -48,8 +48,7 @@ import { triggerVisualEffect } from "./features/command/effect/visual-effect";
 import { initAvVaultTreeHider, destroyAvVaultTreeHider } from "./features/unified-attributes/projection/av-vault";
 import { triggerShowMessage } from "./features/command/effect/show-message";
 import { triggerSafeUpdateBlock } from "./features/command/effect/safe-update-block";
-import { triggerAddSupertag } from "./features/command/effect/add-supertag";
-import { triggerRemoveSupertag } from "./features/command/effect/remove-supertag";
+import { triggerToggleSupertag } from "./features/command/effect/toggle-supertag";
 import { triggerInsertBlockBelow } from "./features/command/effect/insert-block-below";
 import { handleOpenTargetCommand } from "./features/command/effect/open-target";
 import { triggerMoveContent } from "./features/command/effect/move-content";
@@ -167,8 +166,8 @@ export default class IndexPlugin extends Plugin {
         const safeUpdateCmd = commandRegistry.getCommand("index.safeUpdateBlock");
         if (safeUpdateCmd) safeUpdateCmd.dispatch.executor = triggerSafeUpdateBlock;
 
-        const addSupertagCmd = commandRegistry.getCommand("index.addSupertag");
-        if (addSupertagCmd) addSupertagCmd.dispatch.executor = triggerAddSupertag;
+        const toggleSupertagCmd = commandRegistry.getCommand("index.toggleSupertag");
+        if (toggleSupertagCmd) toggleSupertagCmd.dispatch.executor = triggerToggleSupertag;
 
         const openCmd = commandRegistry.getCommand("index.openTarget");
         if (openCmd) openCmd.dispatch.executor = handleOpenTargetCommand;
@@ -193,9 +192,6 @@ export default class IndexPlugin extends Plugin {
 
         const duplicateContentCmd = commandRegistry.getCommand("index.duplicateContent");
         if (duplicateContentCmd) duplicateContentCmd.dispatch.executor = triggerDuplicateContent;
-
-        const removeSupertagCmd = commandRegistry.getCommand("index.removeSupertag");
-        if (removeSupertagCmd) removeSupertagCmd.dispatch.executor = triggerRemoveSupertag;
 
         const createPageCmd = commandRegistry.getCommand("index.createPage");
         if (createPageCmd) {

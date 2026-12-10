@@ -1,78 +1,15 @@
 /**
  * inline-property-panel.ts
  *
- * 页面级 Property Panel（挂载于 .protyle-title 下方）与块级悬浮 Property Popover 管理器
+ * 块/页面级悬浮 Property Popover 管理器（点击 Supertag 胶囊弹出）
  */
 
 import InlinePropertyEditor from "./InlinePropertyEditor.svelte";
-
-interface MountedPanelRecord {
-    docId: string;
-    sig: string;
-    instance: any;
-    hostEl: HTMLElement;
-}
-
-const pagePanels = new WeakMap<HTMLElement, MountedPanelRecord>();
 
 let activePopoverHost: HTMLElement | null = null;
 let activePopoverInstance: any = null;
 let outsideClickHandler: ((e: MouseEvent) => void) | null = null;
 let escKeyHandler: ((e: KeyboardEvent) => void) | null = null;
-
-/**
- * 在文档标题下方挂载或更新 Page Property Panel（仅当文档挂载了 Supertag 时显示）
- */
-export function syncPagePropertyPanel(
-    docId: string,
-    titleEl: HTMLElement,
-    tags: string[],
-    onSaved?: (blockId: string, rawKey: string, val: string) => void
-) {
-    if (!titleEl || !docId) return;
-
-    const existing = pagePanels.get(titleEl);
-
-    if (tags.length === 0) {
-        if (existing) {
-            try { existing.instance.$destroy(); } catch {}
-            existing.hostEl.remove();
-            pagePanels.delete(titleEl);
-        } else {
-            titleEl.querySelector(".indexos-page-property-panel")?.remove();
-        }
-        return;
-    }
-
-    const sig = `${docId}|${tags.join(",")}`;
-    if (existing && existing.sig === sig && titleEl.contains(existing.hostEl)) {
-        return;
-    }
-
-    if (existing) {
-        try { existing.instance.$destroy(); } catch {}
-        existing.hostEl.remove();
-        pagePanels.delete(titleEl);
-    }
-
-    titleEl.querySelectorAll(".indexos-page-property-panel").forEach(el => el.remove());
-
-    const hostEl = document.createElement("div");
-    hostEl.className = "indexos-page-property-panel";
-    hostEl.setAttribute("contenteditable", "false");
-    titleEl.appendChild(hostEl);
-
-    const instance = new InlinePropertyEditor({
-        target: hostEl,
-        props: {
-            blockId: docId,
-            mode: "page",
-            onSaved
-        }
-    });
-
-    pagePanels.set(titleEl, { docId, sig, instance, hostEl });
-}
 
 /**
  * 关闭当前打开的块级属性悬浮面板

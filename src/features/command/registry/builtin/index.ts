@@ -10,8 +10,7 @@ import uiToast from "./ui-toast.json";
 import toggleFlashcard from "./toggle-flashcard.json";
 import duplicateContent from "./duplicate-content.json";
 import deleteContent from "./delete-content.json";
-import addSupertag from "./add-supertag.json";
-import removeSupertag from "./remove-supertag.json";
+import toggleSupertag from "./toggle-supertag.json";
 import insertBlockBelow from "./insert-block-below.json";
 import visualEffect from "./visual-effect.json";
 import safeUpdateBlock from "./safe-update-block.json";
@@ -25,8 +24,7 @@ export const BUILTIN_COMMANDS = [
     toggleFlashcard,
     duplicateContent,
     deleteContent,
-    addSupertag,
-    removeSupertag,
+    toggleSupertag,
     insertBlockBelow,
     visualEffect,
     safeUpdateBlock,

@@ -103,8 +103,9 @@ async ({ dispatch, state, eventName }) => {
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]
-        await dispatch("index.addSupertag", {
+        await dispatch("index.toggleSupertag", {
             id: "{{id}}",
+            action: "add",
             tag: "task"
         });
         await dispatch("index.updateBlockAttribute", {

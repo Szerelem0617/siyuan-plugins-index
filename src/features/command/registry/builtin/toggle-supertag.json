@@ -1,0 +1,68 @@
+{
+    "id": "index.toggleSupertag",
+    "name": "切换超级标签",
+    "description": "为当前块或文档添加、移除或切换指定超级标签",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "目标块或页面 ID，默认指向当前块或页面。"
+        },
+        {
+            "key": "action",
+            "type": "select",
+            "values": [
+                "toggle",
+                "add",
+                "remove"
+            ],
+            "default": "toggle",
+            "description": "操作类型：toggle（切换状态：有则移除、无则添加）、add（仅添加）、remove（仅移除）。"
+        },
+        {
+            "key": "tag",
+            "type": "string",
+            "paramMode": "template",
+            "default": "{{prompt:请输入标签名}}",
+            "description": "超级标签名称（无需带 # 号，例如 project/task）。"
+        }
+    ],
+    "outputs": [
+        {
+            "key": "supertags",
+            "type": "string",
+            "default": "var.supertags",
+            "description": "操作后的完整超级标签数组 JSON 字符串"
+        },
+        {
+            "key": "hasTag",
+            "type": "string",
+            "default": "var.hasTag",
+            "description": "操作后目标是否包含该超级标签 (true / false)"
+        }
+    ],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "支持前台交互注入与后台无界面静默调度"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "attribute",
+        "source": "builtin",
+        "tier": "core"
+    },
+    "seeds": [
+        {
+            "rowID": "20260526204558-togtag1",
+            "commandID": "index.toggleSupertag",
+            "label": "🏷️ 切换超级标签",
+            "inputMapping": "{\"action\":\"toggle\",\"tag\":\"{{prompt:请输入标签名}}\"}"
+        }
+    ]
+}

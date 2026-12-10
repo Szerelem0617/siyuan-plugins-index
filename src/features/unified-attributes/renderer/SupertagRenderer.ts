@@ -23,7 +23,6 @@ import { evaluateCondition } from "../core/condition-evaluator";
 import { dispatchCommand } from "../../command/command-dispatcher";
 import { commandRegistry } from "../../command/registry/command-registry";
 import {
-    syncPagePropertyPanel,
     openBlockPropertyPopover,
     closeBlockPropertyPopover
 } from "./inline-property-panel";
@@ -212,10 +211,7 @@ export class SupertagRenderer {
             else titleEl.removeAttribute("custom-supertags");
 
             this.renderSingleBlockElement(titleEl);
-            syncPagePropertyPanel(targetDocId, titleEl, tags, (_id, rawKey, val) => {
-                if (val) titleEl.setAttribute(rawKey, val);
-                else titleEl.removeAttribute(rawKey);
-            });
+            titleEl.querySelectorAll(".indexos-page-property-panel").forEach(el => el.remove());
         } catch (e) {
             console.error("[SupertagRenderer] Failed to render document tags:", e);
         }
@@ -306,14 +302,13 @@ export class SupertagRenderer {
             const inlineWidgetEl = tagWidget
                 ? this.createEmbeddedWidgetEl(canonicalBlockId, blockEl, editorEl, tagWidget, openPopover)
                 : undefined;
-            const allowPopover = !isDocTitle || tagWidget?.inlineMode === "progress";
             const pill = this.createTagPill(
                 tag,
                 async () => {
                     await this.removeTagFromBlock(canonicalBlockId, tag, isDocTitle ? "doc" : "block", editorEl);
                 },
                 true,
-                allowPopover ? (el) => openPopover(el) : undefined,
+                (el) => openPopover(el),
                 inlineWidgetEl
             );
             container.appendChild(pill);

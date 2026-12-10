@@ -441,7 +441,7 @@ export function handleTitleTagPaste(event: ClipboardEvent) {
         return;
     }
 
-    void dispatchCommand("index.addSupertag", { tag: tagName, id: docId }, {
+    void dispatchCommand("index.toggleSupertag", { tag: tagName, id: docId, action: "add" }, {
         blockEl: titleEl,
         protyleEl: (titleEl.closest(".protyle") as HTMLElement | null) || activeProtyle?.element || null,
         targetBlockId: docId,
@@ -486,7 +486,7 @@ export function handleBtnPaste(event: CustomEvent) {
             return;
         }
 
-        void dispatchCommand("index.addSupertag", { tag: tagName, id: blockId }, {
+        void dispatchCommand("index.toggleSupertag", { tag: tagName, id: blockId, action: "add" }, {
             blockEl: blockEl || document.body,
             protyleEl: protyle?.element || blockEl?.closest(".protyle") || null,
             targetBlockId: blockId,

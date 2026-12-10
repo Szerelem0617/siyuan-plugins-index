@@ -282,6 +282,10 @@ export async function initSystemTables(): Promise<void> {
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
+                if (normalized.commandID === "index.addSupertag" || normalized.commandID === "index.removeSupertag") {
+                    metaNeedsPersist = true;
+                    continue;
+                }
                 const currentHash = hashCommandRow(normalized);
                 const seed = seedCmdMap.get(normalized.rowID);
 

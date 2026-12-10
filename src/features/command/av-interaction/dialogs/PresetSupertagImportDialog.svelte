@@ -33,7 +33,7 @@ async ({ dispatch, state, eventName }) => {
             });
             const actionId = step2?.id || state.vars?.createdblock;
             if (actionId) {
-                await dispatch("index.addSupertag", { id: actionId, tag: "task" });
+                await dispatch("index.toggleSupertag", { id: actionId, action: "add", tag: "task" });
             }
         }
         await dispatch("index.showToast", { message: "📅 会议纪要与行动项已就绪" });

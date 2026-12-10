@@ -4,7 +4,7 @@
  * 暴露超级标签绑定能力给思源 Agent
  */
 
-import { triggerAddSupertag } from "../../command/effect/add-supertag";
+import { triggerToggleSupertag } from "../../command/effect/toggle-supertag";
 import { findActiveBlock } from "../../command/utils/context-extractor";
 import { globalSupertagsCache } from "../../command/registration";
 import type { AgentCapabilityDefinition } from "../types";
@@ -53,8 +53,8 @@ export const applySupertagCapability: AgentCapabilityDefinition = {
         }
 
         const protyleEl = blockEl?.closest(".protyle") as HTMLElement | null;
-        const res = await triggerAddSupertag(
-            { id: targetBlockId, tag },
+        const res = await triggerToggleSupertag(
+            { id: targetBlockId, tag, action: "add" },
             {
                 blockEl: blockEl || document.body,
                 protyleEl: protyleEl || null,
