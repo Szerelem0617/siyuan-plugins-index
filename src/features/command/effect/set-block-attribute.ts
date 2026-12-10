@@ -12,6 +12,7 @@
 
 import { post } from "../../../shared/api-client/request";
 import { resolveAttrKey, type AttrKeyResolveResult } from "../../unified-attributes/core/attr-key-resolver";
+import { MANAGED_ITEMS_ATTR, addManagedItems } from "../../unified-attributes/core/project-progress";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import {
@@ -132,6 +133,15 @@ export async function updateBlockAttribute(
                 continue;
             }
             if (!resolution.physicalKey) continue;
+            if (resolution.physicalKey === MANAGED_ITEMS_ATTR) {
+                const rawStr = rawV !== undefined && rawV !== null ? String(rawV).trim() : "";
+                if (rawStr) {
+                    await addManagedItems(rawId, rawStr.split(/[,，\s]+/));
+                } else {
+                    finalAttrs[MANAGED_ITEMS_ATTR] = "";
+                }
+                continue;
+            }
             finalAttrs[resolution.physicalKey] = rawV !== undefined && rawV !== null ? String(rawV) : "";
             if (resolution.targetTag) {
                 affectedTags.add(resolution.targetTag);
