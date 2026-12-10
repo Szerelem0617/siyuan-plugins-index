@@ -139,6 +139,7 @@ export async function initSystemTables(): Promise<void> {
         "Defaults" TEXT DEFAULT '[]',
         "Scope" TEXT DEFAULT 'entity',
         "SortOrder" INTEGER DEFAULT 1000,
+        "Description" TEXT DEFAULT '',
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
@@ -157,6 +158,9 @@ export async function initSystemTables(): Promise<void> {
         }
         if (!cols.includes("SortOrder")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "SortOrder" INTEGER DEFAULT 1000;`);
+        }
+        if (!cols.includes("Description")) {
+            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Description" TEXT DEFAULT '';`);
         }
         if (!cols.includes("_seedHash")) {
             db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
@@ -320,6 +324,7 @@ export async function initSystemTables(): Promise<void> {
                     defaults: String(raw.defaults || raw["Defaults"] || "[]"),
                     scope: (raw.scope || raw["Scope"] || seed?.scope || "entity") as SupertagScope,
                     sortOrder: Number(raw.sortOrder ?? raw["SortOrder"] ?? seed?.sortOrder ?? 1000),
+                    description: String(raw.description || raw["Description"] || seed?.description || ""),
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
@@ -336,6 +341,7 @@ export async function initSystemTables(): Promise<void> {
                         defaults: seed.defaults || "[]",
                         scope: normalized.scope,
                         sortOrder: normalized.sortOrder,
+                        description: normalized.description || seed.description || "",
                         seedHash: "",
                         _updated: Date.now()
                     };
@@ -371,6 +377,7 @@ export async function initSystemTables(): Promise<void> {
                     defaults: seed.defaults || "[]",
                     scope: (seed.scope || "entity") as SupertagScope,
                     sortOrder: seed.sortOrder ?? 1000,
+                    description: seed.description || "",
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -390,6 +397,7 @@ export async function initSystemTables(): Promise<void> {
                     defaults: seed.defaults || "[]",
                     scope: (seed.scope || "entity") as SupertagScope,
                     sortOrder: seed.sortOrder ?? 1000,
+                    description: seed.description || "",
                     seedHash: "",
                     _updated: Date.now()
                 };
@@ -398,9 +406,9 @@ export async function initSystemTables(): Promise<void> {
             }
         }
 
-        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        const insTag = db.prepare(`INSERT OR REPLACE INTO "${TABLE_SUPERTAGS}" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", _seedHash, _updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const r of mergedTags) {
-            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.scope, r.sortOrder, r.seedHash, r._updated]);
+            insTag.run([r.rowID, r.supertag, r.manual, r.auto, r.relatedAv, r.schema, r.defaults, r.scope, r.sortOrder, r.description || "", r.seedHash, r._updated]);
         }
         insTag.free();
     }
@@ -462,7 +470,7 @@ export async function saveMetaToStorage() {
     try {
         const { db } = await getSqliteEngine();
         const cmdRes = db.exec(`SELECT rowID, "主键", "Command ID", "Input", "Output", "Composite", "Category", "SortOrder", "Description", _seedHash, _updated FROM "${TABLE_COMMANDS}"`);
-        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
+        const tagRes = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", "Scope", "SortOrder", "Description", _seedHash, _updated FROM "${TABLE_SUPERTAGS}"`);
         const bgRes = db.exec(`SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated FROM "${TABLE_BACKGROUND}"`);
         const avCfgRes = db.exec(`SELECT avId, inheritanceRules, linkedListIds, _updated FROM "${TABLE_AV_CONFIGS}"`);
 
@@ -490,8 +498,9 @@ export async function saveMetaToStorage() {
             defaults: String(v[6] || "[]"),
             scope: (v[7] || "entity") as SupertagScope,
             sortOrder: Number(v[8] ?? 1000),
-            seedHash: String(v[9] || ""),
-            _updated: Number(v[10] || Date.now())
+            description: String(v[9] || ""),
+            seedHash: String(v[10] || ""),
+            _updated: Number(v[11] || Date.now())
         }));
 
         const backgroundTasks = (bgRes[0]?.values || []).map((v: any[]) => ({

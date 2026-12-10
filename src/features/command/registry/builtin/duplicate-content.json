@@ -1,7 +1,7 @@
 {
     "id": "index.duplicateContent",
     "name": "克隆内容",
-    "description": "多态克隆目标内容：若目标是普通块则在下方复制一份；若目标是页面则克隆整篇文档。",
+    "description": "在下方复制当前块，或克隆整篇文档",
     "dispatch": {
         "method": "custom"
     },

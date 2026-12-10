@@ -1,7 +1,7 @@
 {
     "id": "index.createPage",
     "name": "新建页面",
-    "description": "在指定父页面下或笔记本根目录创建新页面，并返回新建页面的文档 ID 供后续命令编排。",
+    "description": "在指定父文档或笔记本下创建新页面",
     "dispatch": {
         "method": "custom"
     },

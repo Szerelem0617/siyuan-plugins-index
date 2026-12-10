@@ -9,10 +9,6 @@
        style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #28517F; color: #FFFFFF; border: 1px solid #28517F; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
       📋 更新日志
     </a>
-    <a href="https://github.com/Szerelem0617/siyuan-plugins-index/blob/main/docs/guide-sqlite.md" target="_blank" rel="noopener noreferrer"
-       style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: #F4F8FA; color: #28517F; border: 1px solid #A1C4E6; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
-      📖 SQL 使用指南
-    </a>
     <a href="https://github.com/Szerelem0617/siyuan-plugins-index" target="_blank" rel="noopener noreferrer"
        style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; background: rgba(217, 167, 74, 0.10); color: #B47B1E; border: 1px solid rgba(217, 167, 74, 0.55); border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600;">
       ⭐ GitHub Star

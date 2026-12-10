@@ -30,6 +30,8 @@ export interface SeedSupertagRow {
     scope?: SupertagScope;
     /** 排序权重 */
     sortOrder?: number;
+    /** 标签描述 */
+    description?: string;
     /** 兼容旧字段 */
     iconMenu?: string;
     conditional?: string;
@@ -116,30 +118,6 @@ async ({ dispatch, state, eventName, context }) => {
     }
 }`;
 
-const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板与行动项联动
-// 事件: tag_created
-
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        const step1 = await dispatch("index.insertContentBelow", {
-            data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项",
-            id: "{{block_id}}"
-        });
-        const outlineEndId = step1?.outputs?.lastCreatedBlock || step1?.id || state.vars?.createdblock;
-        if (outlineEndId) {
-            const step2 = await dispatch("index.insertContentBelow", {
-                id: outlineEndId,
-                data: "- 跟进本次会议行动项"
-            });
-            const actionId = step2?.id || state.vars?.createdblock;
-            if (actionId) {
-                await dispatch("index.addSupertag", { id: actionId, tag: "task" });
-            }
-        }
-        await dispatch("index.showToast", { message: "📅 会议纪要与行动项已就绪" });
-    }
-}`;
-
 const defaultSourceConditional = `// 名称: #source 外部资料输入初始化
 // 事件: tag_created
 
@@ -173,7 +151,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20260526204605-v11e2ta",
             supertag: "task",
             scope: "both",
-            sortOrder: 50,
+            sortOrder: 40,
+            description: "待办任务管理：支持优先级、截止日期与完成特效联动",
             manual: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -190,6 +169,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "project",
             scope: "entity",
             sortOrder: 10,
+            description: "项目与目标管理：页面打标自动生成复盘页，大纲列表自动转任务",
             manual: JSON.stringify([
                 { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -205,29 +185,11 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             ])
         },
         {
-            rowID: "20261130000001-meeting",
-            supertag: "meeting",
-            scope: "entity",
-            sortOrder: 30,
-            manual: JSON.stringify([
-                { id: "index.insertContentBelow", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: defaultMeetingConditional,
-            schema: JSON.stringify([
-                { name: "date", type: "date" },
-                { name: "attendees", type: "text" },
-                { name: "type", type: "select", options: [{ id: "opt_reg", name: "Regular", color: "4" }, { id: "opt_rev", name: "Review", color: "2" }, { id: "opt_1on1", name: "1on1", color: "5" }, { id: "opt_adhoc", name: "Adhoc", color: "7" }] }
-            ]),
-            defaults: JSON.stringify([
-                { tagPattern: "", defaults: { date: "{{date}}" } }
-            ])
-        },
-        {
             rowID: "20261130000002-source",
             supertag: "source",
             scope: "entity",
             sortOrder: 20,
+            description: "外部资料与阅读输入：记录来源类型、评分、作者与核心摘要",
             manual: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
@@ -249,7 +211,8 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             rowID: "20261130000003-card",
             supertag: "card",
             scope: "both",
-            sortOrder: 40,
+            sortOrder: 30,
+            description: "常青知识卡片：联动思源闪卡制卡并追踪成熟度",
             manual: JSON.stringify([
                 { id: "index.toggleFlashcard", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
@@ -264,6 +227,64 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             defaults: JSON.stringify([
                 { tagPattern: "", defaults: { maturity: "Seedling", "created-at": "{{date}}" } }
             ])
+        },
+        {
+            rowID: "20261210000001-quote",
+            supertag: "quote",
+            scope: "block",
+            sortOrder: 50,
+            description: "金句与书摘捕捉：记录作者、主题、出处与收录日期",
+            manual: JSON.stringify([
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+            ]),
+            auto: "",
+            schema: JSON.stringify([
+                { name: "author", type: "text" },
+                {
+                    name: "topic",
+                    type: "mSelect",
+                    options: [
+                        { id: "opt_q_cog", name: "认知", color: "5" },
+                        { id: "opt_q_eng", name: "工程", color: "4" },
+                        { id: "opt_q_edu", name: "教学", color: "3" },
+                        { id: "opt_q_life", name: "生活", color: "8" },
+                        { id: "opt_q_aes", name: "审美", color: "6" }
+                    ]
+                },
+                { name: "source", type: "text" },
+                { name: "collected-at", type: "date" }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { "collected-at": "{{date}}" } }
+            ])
+        },
+        {
+            rowID: "20261210000002-idea",
+            supertag: "idea",
+            scope: "block",
+            sortOrder: 60,
+            description: "灵感火花捕捉：随手记录未立项的想法并追踪孵化成熟度",
+            manual: JSON.stringify([
+                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+            ]),
+            auto: "",
+            schema: JSON.stringify([
+                { name: "domain", type: "text" },
+                {
+                    name: "maturity",
+                    type: "select",
+                    options: [
+                        { id: "opt_idea_spark", name: "火花", color: "3" },
+                        { id: "opt_idea_viable", name: "可行", color: "4" },
+                        { id: "opt_idea_active", name: "已立项", color: "8" },
+                        { id: "opt_idea_drop", name: "放弃", color: "7" }
+                    ]
+                },
+                { name: "created-at", type: "date" }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { maturity: "火花", "created-at": "{{date}}" } }
+            ])
         }
     ];
 }
@@ -275,4 +296,4 @@ export function getSeedConditionalScript(cleanTag: string): string {
     return row?.auto || row?.conditional || "";
 }
 
-export const BUILTIN_SUPERTAGS = new Set(["task", "project", "meeting", "source", "card"]);
+export const BUILTIN_SUPERTAGS = new Set(["project", "source", "task", "card", "quote", "idea"]);

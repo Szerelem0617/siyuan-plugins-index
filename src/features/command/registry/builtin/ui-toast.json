@@ -1,7 +1,7 @@
 {
     "id": "index.showToast",
     "name": "消息通知",
-    "description": "多态消息通知系统：支持前台气泡提示 (Toast)、后台系统级原生弹窗 (OS Native Push)、内核广播与结构化审计日志。",
+    "description": "弹出消息提示或发送系统通知",
     "dispatch": {
         "method": "custom"
     },

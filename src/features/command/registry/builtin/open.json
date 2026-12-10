@@ -1,7 +1,7 @@
 {
     "id": "index.openTarget",
     "name": "打开目标",
-    "description": "多态打开中枢：支持在当前页签或分屏中打开文档/块，或一键唤起全局关系图、收集箱等系统面板。",
+    "description": "打开指定的文档、块或系统面板",
     "dispatch": {
         "method": "custom"
     },

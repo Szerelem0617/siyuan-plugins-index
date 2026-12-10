@@ -45,6 +45,8 @@
     let editingCmdName = "";
     let editingCmdDescId: string | null = null;
     let editingCmdDesc = "";
+    let editingTagDescName: string | null = null;
+    let editingTagDesc = "";
 
     let tooltipVisible = false;
     let tooltipX = 0;
@@ -337,6 +339,20 @@
     }
 
     // ==================== 管理模式：命令操作 ====================
+    function autoResizeTextarea(node: HTMLTextAreaElement) {
+        const resize = () => {
+            node.style.height = "auto";
+            node.style.height = `${node.scrollHeight}px`;
+        };
+        resize();
+        node.addEventListener("input", resize);
+        return {
+            destroy() {
+                node.removeEventListener("input", resize);
+            }
+        };
+    }
+
     function startCmdRename(item: WorkbenchCommandItem) {
         editingCmdId = item.cmd.id;
         editingCmdName = item.displayName;
@@ -536,6 +552,39 @@
             }
         } catch (e: any) {
             showMessage(`保存配置失败: ${e?.message || e}`, 4000, "error");
+        }
+    }
+
+    function startTagDescEdit(tag: UnifiedSupertagDefinition) {
+        editingTagDescName = tag.typeName;
+        editingTagDesc = tag.description || "";
+    }
+
+    function cancelTagDescEdit() {
+        editingTagDescName = null;
+        editingTagDesc = "";
+    }
+
+    async function commitTagDesc(tag: UnifiedSupertagDefinition) {
+        if (editingTagDescName !== tag.typeName) return;
+        const trimmed = editingTagDesc.trim();
+        editingTagDescName = null;
+        if (trimmed === (tag.description || "")) return;
+
+        try {
+            const clean = tag.typeName.replace(/^#+/, "").trim().toLowerCase();
+            await initSystemTables();
+            const { db } = await getSqliteEngine();
+            const exists = db.exec(`SELECT rowID FROM "supertag-db" WHERE lower("主键") = ? LIMIT 1;`, [clean]);
+            if (!exists.length || !exists[0].values.length) {
+                await insertOrUpdateSupertagDbRecord(clean);
+            }
+            db.run(`UPDATE "supertag-db" SET "Description" = ?, _updated = ? WHERE lower("主键") = ?;`, [trimmed, Date.now(), clean]);
+            await saveMetaToStorage();
+            await reloadSupertags();
+            showMessage("✓ 已更新标签描述");
+        } catch (e: any) {
+            showMessage(`更新描述失败: ${e?.message || e}`, 3500, "error");
         }
     }
 
@@ -1062,7 +1111,8 @@
                                                                 <!-- svelte-ignore a11y-autofocus -->
                                                                 <textarea
                                                                     class="inline-edit-textarea"
-                                                                    rows="2"
+                                                                    rows="1"
+                                                                    use:autoResizeTextarea
                                                                     bind:value={editingCmdDesc}
                                                                     autofocus
                                                                     on:keydown={(e) => {
@@ -1236,7 +1286,7 @@
                                                     class:drag-over-bottom={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "vertical" && dragOverPos === "after"}
                                                     class:drag-over-left={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "horizontal" && dragOverPos === "before"}
                                                     class:drag-over-right={dragOverTag === tag.typeName && draggedTag !== tag.typeName && dragOverAxis === "horizontal" && dragOverPos === "after"}
-                                                    draggable="true"
+                                                    draggable={editingTagDescName !== tag.typeName}
                                                     on:dragstart={(e) => handleTagDragStart(e, tag.typeName)}
                                                     on:dragend={handleTagDragEnd}
                                                     on:dragover|preventDefault={(e) => handleCardDragOver(e, tag.typeName, group.scope)}
@@ -1244,6 +1294,10 @@
                                                         if (dragOverTag === tag.typeName) dragOverTag = null;
                                                     }}
                                                     on:drop|preventDefault|stopPropagation={() => handleDropOnTag(tag.typeName, group.scope)}
+                                                    on:mouseenter={(e) => {
+                                                        if (!isManageMode) showCardTooltip(e, `#${tag.typeName}`, tag.description || buildSupertagTooltip(tag), tag.hasBehavior ? "含自动规则" : "");
+                                                    }}
+                                                    on:mouseleave={hideCardTooltip}
                                                 >
                                                     <div class="card-top">
                                                         <span class="supertag-pill">#{tag.typeName}</span>
@@ -1268,6 +1322,46 @@
                                                                 ⚠ 重名 ({tag.matchedCount})
                                                             </div>
                                                         {/if}
+                                                        <div class="manage-desc-box">
+                                                            {#if editingTagDescName === tag.typeName}
+                                                                <!-- svelte-ignore a11y-autofocus -->
+                                                                <textarea
+                                                                    class="inline-edit-textarea"
+                                                                    rows="1"
+                                                                    placeholder="输入标签用途说明..."
+                                                                    use:autoResizeTextarea
+                                                                    bind:value={editingTagDesc}
+                                                                    autofocus
+                                                                    on:keydown={(e) => {
+                                                                        if (e.key === "Enter" && !e.shiftKey) {
+                                                                            e.preventDefault();
+                                                                            commitTagDesc(tag);
+                                                                        } else if (e.key === "Escape") {
+                                                                            cancelTagDescEdit();
+                                                                        }
+                                                                    }}
+                                                                    on:blur={() => commitTagDesc(tag)}
+                                                                />
+                                                            {:else}
+                                                                <div class="manage-desc-row" on:dblclick={() => startTagDescEdit(tag)}>
+                                                                    <div
+                                                                        class="manage-desc-text"
+                                                                        class:is-placeholder={!tag.description}
+                                                                        title={tag.description ? `${tag.description}（双击可编辑描述）` : "点击添加标签描述"}
+                                                                    >
+                                                                        {tag.description || "添加描述..."}
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="mini-icon-btn"
+                                                                        title="编辑标签描述"
+                                                                        on:click|stopPropagation={() => startTagDescEdit(tag)}
+                                                                    >
+                                                                        <svg style="width: 10px; height: 10px; fill: currentColor;"><use xlink:href="#iconEdit"></use></svg>
+                                                                    </button>
+                                                                </div>
+                                                            {/if}
+                                                        </div>
                                                         <div class="card-actions manage-wrap-actions">
                                                             <button
                                                                 type="button"
@@ -1565,6 +1659,12 @@
         font-family: inherit;
     }
 
+    .inline-edit-textarea {
+        resize: none;
+        overflow: hidden;
+        line-height: 1.4;
+    }
+
     .inline-card-tools {
         display: inline-flex;
         align-items: center;
@@ -1618,6 +1718,11 @@
         -webkit-box-orient: vertical;
         overflow: hidden;
         cursor: text;
+    }
+
+    .manage-desc-text.is-placeholder {
+        opacity: 0.55;
+        font-style: italic;
     }
 
     .dup-warn-line {

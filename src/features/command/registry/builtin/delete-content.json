@@ -1,7 +1,7 @@
 {
     "id": "index.deleteContent",
     "name": "删除内容",
-    "description": "多态删除目标内容：若目标是普通块则物理删除该块；若目标是页面则安全删除该文档。",
+    "description": "删除指定的块或文档",
     "dispatch": {
         "method": "custom"
     },

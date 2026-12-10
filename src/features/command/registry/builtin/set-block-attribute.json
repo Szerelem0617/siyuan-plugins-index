@@ -1,7 +1,7 @@
 {
     "id": "index.updateBlockAttribute",
     "name": "更新块属性",
-    "description": "更新块已有属性（仅更新模式，不会自动创建新的 Supertag 字段）。支持多行 key: value 或 JSON 格式；在 Supertag 下只允许修改已在标签设置或数据库中创建的字段；支持 global. 前缀设置全局共享属性（如 global.task）。",
+    "description": "更新当前块或文档已有的属性字段",
     "dispatch": {
         "method": "custom"
     },

@@ -1,7 +1,7 @@
 {
     "id": "index.toggleFlashcard",
     "name": "制卡 / 闪卡管理",
-    "description": "将当前块或文档加入思源原生间隔重复闪卡（Riff）卡包，或从卡包中移出。",
+    "description": "将当前块或文档加入闪卡或移出卡包",
     "dispatch": {
         "method": "custom"
     },

@@ -78,6 +78,7 @@ export interface SupertagDbRecord {
     relatedAv: string;
     scope?: SupertagScope;
     sortOrder?: number;
+    description?: string;
 }
 
 export const isIdLike = (str: string): boolean => {
@@ -118,7 +119,10 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
 
         const sysCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='supertag-db';`);
         if (sysCheck.length > 0 && sysCheck[0].values.length > 0) {
-            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder" FROM "supertag-db";`);
+            const pragma = db.exec(`PRAGMA table_info("supertag-db");`);
+            const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
+            const hasDesc = cols.includes("Description");
+            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder"${hasDesc ? ', "Description"' : ''} FROM "supertag-db";`);
             if (rows.length > 0 && rows[0].values.length > 0) {
                 for (const r of rows[0].values) {
                     const rowId = String(r[0] || "");
@@ -131,8 +135,9 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
                         ? rawScope
                         : "entity";
                     const sortOrder = Number(r[6] ?? 1000);
+                    const description = hasDesc ? String(r[7] || "").trim() : "";
                     if (typeTag && !isIdLike(typeTag) && !SYSTEM_EXCLUDED.has(typeTag)) {
-                        records.push({ rowId, typeTag, manual, auto, relatedAv, scope, sortOrder });
+                        records.push({ rowId, typeTag, manual, auto, relatedAv, scope, sortOrder, description });
                     }
                 }
                 if (records.length > 0) {
@@ -293,17 +298,20 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         const isEnabled = isDiscoveredAvOnly ? latestPref === "enabled" : latestPref !== "disabled";
 
         const inferDefaultScope = (tag: string): SupertagScope => {
-            if (["quote", "mistake", "question", "waiting"].includes(tag)) return "block";
-            if (["task", "idea", "decision", "howto", "card"].includes(tag)) return "both";
+            if (["quote", "mistake", "question", "waiting", "idea"].includes(tag)) return "block";
+            if (["task", "decision", "howto", "card"].includes(tag)) return "both";
             return "entity";
         };
 
         const scope: SupertagScope = rec?.scope || inferDefaultScope(cleanTag);
         const sortOrder = typeof rec?.sortOrder === "number" ? rec.sortOrder : 1000;
+        const seedDesc = getSeedSupertagRows().find(s => s.supertag.toLowerCase() === cleanTag)?.description || "";
+        const description = rec?.description || seedDesc;
 
         result.push({
             typeName: cleanTag,
             displayName: `#${cleanTag}`,
+            description,
             isBuiltin: BUILTIN_SUPERTAGS.has(cleanTag),
             enabled: isEnabled,
             isReady,

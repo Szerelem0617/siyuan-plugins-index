@@ -1,7 +1,7 @@
 {
     "id": "index.removeSupertag",
     "name": "移除超级标签",
-    "description": "为指定的块或页面移除某个超级标签，更新 custom-supertags 属性并触发 tag_removed 事件。",
+    "description": "从当前块或文档移除指定超级标签",
     "dispatch": {
         "method": "custom"
     },

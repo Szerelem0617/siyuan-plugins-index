@@ -8,8 +8,9 @@ import { initSystemTables, saveMetaToStorage } from "../indexos/command-sqlite";
 export function openPresetSupertagImportDialog(onImportedCallback?: () => void) {
     const dialog = new Dialog({
         title: "导入预设超级标签 (Preset Supertags)",
-        content: `<div id="preset-supertag-import-container"></div>`,
-        width: "480px",
+        content: `<div id="preset-supertag-import-container" style="height: 100%;"></div>`,
+        width: "560px",
+        height: "540px",
         destroyCallback: () => {}
     });
     dialog.element.classList.add("indexos-dialog");
