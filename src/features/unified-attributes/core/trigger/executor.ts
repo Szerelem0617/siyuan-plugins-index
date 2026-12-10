@@ -46,7 +46,7 @@ export async function triggerConditionalCommands(
             if (attrs && typeof attrs === "object") {
                 expandAttrsToVars(attrs, pipelineVars, [cleanTag]);
             }
-            const taskVal = pipelineVars["task.status"] || pipelineVars["status"] || (eventName === "task_completed" ? "completed" : "pending");
+            const taskVal = pipelineVars["task.status"] || pipelineVars["status"] || (eventName === "task_completed" ? "true" : "false");
             pipelineVars["status"] = pipelineVars["status"] ?? taskVal;
             pipelineVars["task_status"] = taskVal;
             pipelineVars["completed"] = taskVal;

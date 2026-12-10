@@ -1,19 +1,12 @@
 /**
  * widget-popover.ts
  *
- * 第二种展示形态：点击进度徽标后弹出的微型清单浮层，
- * 以及行内 select_pill / mselect_pills 下拉、date_badge 日期与 number_pill 数值选择器。
+ * 行内标签徽章交互浮层（select_pill / mselect_pills 下拉、date_badge 日期选择器、number_pill 数值输入）
  */
 
-import { openTab } from "siyuan";
-import { plugin } from "../../../shared/utils";
 import {
-    resolveWidgetItems,
-    toggleWidgetItemStatus,
     updateWidgetItemAttr,
-    resolveFieldSchemaFromBlock,
-    type DisplayWidgetConfig,
-    type WidgetRowItem
+    resolveFieldSchemaFromBlock
 } from "./display-widget";
 
 let activePopoverEl: HTMLElement | null = null;
@@ -77,132 +70,6 @@ function createPopoverShell(anchorEl: HTMLElement, width = 315): HTMLElement {
     };
 
     return popover;
-}
-
-function renderTaskRow(
-    item: WidgetRowItem,
-    rows: WidgetRowItem[],
-    config: DisplayWidgetConfig,
-    rerender: () => void,
-    onMutated?: () => void
-): HTMLElement {
-    const rowEl = document.createElement("div");
-    rowEl.style.cssText = `
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 7px;
-        border-radius: 6px;
-        border: 1px solid var(--indexos-border-subtle, var(--b3-border-color));
-        background: var(--indexos-bg-surface, var(--b3-theme-surface));
-        opacity: ${item.isDone ? "0.6" : "1"};
-    `;
-
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = item.isDone;
-    checkbox.style.cssText = "cursor: pointer; flex-shrink: 0; accent-color: var(--indexos-accent-primary, #28517F);";
-    checkbox.addEventListener("change", async () => {
-        const nextDone = checkbox.checked;
-        item.isDone = nextDone;
-        await toggleWidgetItemStatus(item.id, config, nextDone);
-        rerender();
-        if (onMutated) onMutated();
-    });
-    rowEl.appendChild(checkbox);
-
-    const titleBtn = document.createElement("button");
-    titleBtn.type = "button";
-    titleBtn.textContent = item.title || "(无标题)";
-    titleBtn.title = "点击跳转到该块";
-    titleBtn.style.cssText = `
-        flex: 1;
-        min-width: 0;
-        appearance: none;
-        border: none;
-        background: transparent;
-        text-align: left;
-        padding: 0;
-        font-size: 11.5px;
-        color: var(--indexos-text-main);
-        text-decoration: ${item.isDone ? "line-through" : "none"};
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        cursor: pointer;
-    `;
-    titleBtn.addEventListener("click", () => {
-        closeWidgetChecklistPopover();
-        openTab({
-            app: plugin.app,
-            doc: { id: item.id, action: ["cb-get-focus", "cb-get-hl"] }
-        });
-    });
-    rowEl.appendChild(titleBtn);
-
-    return rowEl;
-}
-
-export async function openWidgetChecklistPopover(
-    anchorEl: HTMLElement,
-    config: DisplayWidgetConfig,
-    hostId: string,
-    hostEl: HTMLElement,
-    onMutated?: () => void
-): Promise<void> {
-    const popover = createPopoverShell(anchorEl, 315);
-
-    popover.innerHTML = `<div style="padding: 14px; text-align: center; color: var(--indexos-text-muted);">正在加载列表...</div>`;
-    const items = await resolveWidgetItems(config, hostId, hostEl);
-    if (!popover.isConnected) return;
-
-    const renderList = (rows: WidgetRowItem[]) => {
-        const total = rows.length;
-        const done = rows.filter(r => r.isDone).length;
-        const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-
-        popover.innerHTML = "";
-
-        const header = document.createElement("div");
-        header.style.cssText = `
-            padding: 8px 10px;
-            background: var(--indexos-bg-base, var(--b3-theme-surface));
-            border-bottom: 1px solid var(--indexos-border-light, var(--b3-border-color));
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        `;
-        header.innerHTML = `
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-                <span style="font-weight: 700; color: var(--indexos-text-main);">${config.title || "任务汇总"}</span>
-                <span style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: var(--indexos-accent-primary, #28517F);">
-                    ${done}/${total} · ${percent}%
-                </span>
-            </div>
-            <div style="height: 4px; border-radius: 999px; background: var(--indexos-border-light, rgba(161,196,230,0.35)); overflow: hidden;">
-                <div style="height: 100%; width: ${percent}%; background: var(--indexos-accent-primary, #28517F); transition: width 0.2s ease;"></div>
-            </div>
-        `;
-        popover.appendChild(header);
-
-        const listEl = document.createElement("div");
-        listEl.style.cssText = "flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px;";
-
-        if (rows.length === 0) {
-            listEl.innerHTML = `<div style="padding: 18px 8px; text-align: center; color: var(--indexos-text-muted); font-size: 11.5px;">暂无关联条目</div>`;
-            popover.appendChild(listEl);
-            return;
-        }
-
-        const sorted = [...rows].sort((a, b) => Number(a.isDone) - Number(b.isDone));
-        for (const item of sorted) {
-            listEl.appendChild(renderTaskRow(item, rows, config, () => renderList(rows), onMutated));
-        }
-
-        popover.appendChild(listEl);
-    };
-
-    renderList(items);
 }
 
 /**

@@ -83,7 +83,7 @@ const defaultTaskConditional = `// [打上标签时] -> ☑ 初始化任务状�
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "task.status: pending" });
+        await dispatch("index.updateBlockAttribute", { attrs: "task.status: false" });
     }
     if (eventName === "tag_removed") {
         await dispatch("index.updateBlockAttribute", { attrs: "task.status: " });
@@ -154,9 +154,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultTaskConditional,
-            widget: JSON.stringify({ type: "checkbox", attr: "status", doneValue: "completed", undoneValue: "pending" }),
+            widget: JSON.stringify({ type: "checkbox", attr: "status" }),
             schema: JSON.stringify([
-                { name: "status", type: "select", options: [{ id: "opt_pending", name: "pending", color: "7" }, { id: "opt_completed", name: "completed", color: "8" }] },
+                { name: "status", type: "checkbox" },
                 { name: "priority", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
                 { name: "due", type: "date" },
                 { name: "project", type: "text" },
@@ -173,7 +173,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
-            widget: JSON.stringify({ type: "progress_checklist", attr: "task.status", doneValue: "completed", undoneValue: "pending" }),
+            widget: JSON.stringify({ type: "progress_checklist", attr: "task.status" }),
             schema: JSON.stringify([
                 { name: "status", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
                 { name: "progress", type: "number" }

@@ -618,7 +618,7 @@ export async function updateBlockAttributeValue(blockId: string, attrKey: string
     if (!cleanId || !attrKey) return false;
 
     const normVal = (attrValue || "").trim().toLowerCase();
-    const isTaskCompleted = attrKey === "custom-tag--task--status" && normVal === "completed";
+    const isTaskCompleted = attrKey === "custom-tag--task--status" && normVal === "true";
 
     try {
         await post("/api/attr/setBlockAttrs", {

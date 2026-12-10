@@ -37,8 +37,6 @@ function hashCommandRow(r: { label: string; commandID: string; inputMapping: str
 export interface SupertagWidgetSpec {
     type: "attr_pill" | "checkbox" | "progress_checklist";
     attr: string;
-    doneValue?: string;
-    undoneValue?: string;
 }
 
 const supertagWidgetCache = new Map<string, SupertagWidgetSpec | null>();
@@ -51,9 +49,7 @@ function parseWidgetJson(raw: unknown): SupertagWidgetSpec | null {
         if (!parsed || typeof parsed !== "object" || !parsed.type || !parsed.attr) return null;
         return {
             type: parsed.type,
-            attr: String(parsed.attr).trim(),
-            doneValue: parsed.doneValue !== undefined ? String(parsed.doneValue) : undefined,
-            undoneValue: parsed.undoneValue !== undefined ? String(parsed.undoneValue) : undefined
+            attr: String(parsed.attr).trim()
         };
     } catch {
         return null;

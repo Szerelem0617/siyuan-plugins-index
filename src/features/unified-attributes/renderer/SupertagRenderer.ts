@@ -1,7 +1,6 @@
 import { post } from "../../../shared/api-client/request";
 import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
-import { scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import {
     getDisplayWidgetForSupertag,
     resolveWidgetItems,
@@ -33,6 +32,7 @@ export class SupertagRenderer {
     private static isObserverInit = false;
     private static observer: MutationObserver | null = null;
     private static txFlushedHandler: (() => void) | null = null;
+    private static badgeRefreshHandler: ((e: Event) => void) | null = null;
 
     /**
      * 初始化前端 MutationObserver 监听器。
@@ -116,6 +116,18 @@ export class SupertagRenderer {
             }, 120);
         };
         window.addEventListener("indexos:tx-flushed", this.txFlushedHandler);
+
+        this.badgeRefreshHandler = (e: Event) => {
+            const customEvent = e as CustomEvent<{ tagName?: string }>;
+            if (!customEvent?.detail?.tagName) return;
+            document.querySelectorAll<HTMLElement>(".protyle:not(.fn__none)").forEach(protyleEl => {
+                const titleEl = protyleEl.querySelector(".protyle-title[data-node-id]") as HTMLElement | null;
+                if (titleEl) this.renderSingleBlockElement(titleEl);
+                const wysiwygEl = protyleEl.querySelector(".protyle-wysiwyg") as HTMLElement | null;
+                if (wysiwygEl) this.renderBlockTags(wysiwygEl);
+            });
+        };
+        window.addEventListener("index-widget-refresh", this.badgeRefreshHandler);
     }
 
     /**
@@ -129,6 +141,10 @@ export class SupertagRenderer {
         if (this.txFlushedHandler) {
             window.removeEventListener("indexos:tx-flushed", this.txFlushedHandler);
             this.txFlushedHandler = null;
+        }
+        if (this.badgeRefreshHandler) {
+            window.removeEventListener("index-widget-refresh", this.badgeRefreshHandler);
+            this.badgeRefreshHandler = null;
         }
         this.isObserverInit = false;
         this.clearAllPills();
@@ -425,8 +441,8 @@ export class SupertagRenderer {
         openTagPopover: (anchor: HTMLElement) => void
     ): HTMLElement {
         if (config.inlineMode === "checkbox") {
-            const status = blockEl.getAttribute(config.statusAttr) || config.toggleValues[0] || "";
-            const isCompleted = isWidgetValueDone(status, config.doneValue);
+            const status = blockEl.getAttribute(config.statusAttr) || "";
+            const isCompleted = isWidgetValueDone(status);
             const btn = document.createElement("span");
             btn.className = "index-tag-inline-checkbox";
             btn.textContent = isCompleted ? "☑" : "☐";
@@ -435,11 +451,14 @@ export class SupertagRenderer {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                font-size: 11px;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Symbol", sans-serif;
+                font-size: 13px;
                 line-height: 1;
+                height: 13px;
+                padding: 0 2px;
+                transform: translateY(-0.5px);
                 cursor: pointer;
                 color: ${isCompleted ? "var(--indexos-accent-primary)" : "var(--indexos-text-muted)"};
-                margin: 0 1px;
             `;
             btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
             btn.addEventListener("click", async (e) => {
@@ -473,15 +492,15 @@ export class SupertagRenderer {
         pill.style.cssText = `
             display: inline-flex;
             align-items: center;
-            gap: 3px;
-            padding: 0 3px;
+            gap: 2px;
+            padding: 0 2px;
             border-radius: 3px;
-            background: rgba(255, 255, 255, 0.45);
+            background: transparent;
             color: var(--indexos-accent-badge-text);
-            font-family: ui-monospace, monospace;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Symbol", sans-serif;
             font-weight: 600;
-            font-size: 10px;
-            line-height: 1.2;
+            font-size: 11px;
+            line-height: 1;
             cursor: pointer;
             user-select: none;
         `;
@@ -495,6 +514,18 @@ export class SupertagRenderer {
                 if (!pill.isConnected) return;
                 const schema = await resolveFieldSchemaFromBlock(blockEl, attrKey, config.targetTag);
                 if (!pill.isConnected) return;
+                if (schema?.type === "checkbox") {
+                    const editorEl = (blockEl.closest(".protyle") || blockEl.closest(".protyle-wysiwyg") || document.body) as HTMLElement;
+                    const resolvedCheckbox = this.createEmbeddedWidgetEl(
+                        blockId,
+                        blockEl,
+                        editorEl,
+                        { ...config, inlineMode: "checkbox" },
+                        openTagPopover || (() => {})
+                    );
+                    pill.replaceWith(resolvedCheckbox);
+                    return;
+                }
                 const detectedMode = schema?.type === "mSelect"
                     ? "mselect_pills"
                     : schema?.type === "date"
@@ -507,7 +538,7 @@ export class SupertagRenderer {
                 const resolvedPill = this.createCustomWidgetPill(blockId, blockEl, {
                     ...config,
                     inlineMode: detectedMode
-                });
+                }, openTagPopover);
                 pill.replaceWith(resolvedPill);
             });
             return pill;
@@ -598,7 +629,7 @@ export class SupertagRenderer {
                 for (let i = 1; i <= 5; i++) {
                     const star = document.createElement("span");
                     star.textContent = i <= score ? "★" : "☆";
-                    star.style.cssText = `cursor: pointer; font-size: 11px; color: ${i <= score ? "#D97706" : "var(--indexos-text-muted)"};`;
+                    star.style.cssText = `display: inline-flex; align-items: center; justify-content: center; height: 13px; transform: translateY(-0.5px); cursor: pointer; font-size: 13px; line-height: 1; color: ${i <= score ? "var(--indexos-detached-gold, #D9A74A)" : "rgba(40, 81, 127, 0.4)"}; ${i <= score ? "filter: drop-shadow(0 0 1px rgba(217, 167, 74, 0.45));" : ""}`;
                     star.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
                     star.addEventListener("click", async (e) => {
                         e.preventDefault();
@@ -664,112 +695,6 @@ export class SupertagRenderer {
             const hostPill = (pill.closest(".index-supertag-pill") as HTMLElement) || pill;
             openTagPopover?.(hostPill);
         });
-        return pill;
-    }
-
-    private static createCheckboxPill(
-        blockId: string,
-        status: string,
-        editorEl: HTMLElement,
-        config: DisplayWidgetConfig
-    ): HTMLElement {
-        const pill = document.createElement("div");
-        pill.className = "index-task-checkbox-pill indexos-supertag-chip";
-        const isCompleted = isWidgetValueDone(status, config.doneValue);
-        
-        pill.style.cssText = `
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 1px 8px;
-            border-radius: 3px;
-            background-color: ${isCompleted ? "var(--indexos-accent-badge-bg)" : "var(--indexos-bg-container)"};
-            border: 1px solid var(--indexos-border-light);
-            color: ${isCompleted ? "var(--indexos-accent-primary)" : "var(--indexos-text-muted)"};
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-            font-weight: 600;
-            font-size: 10px;
-            height: 18px;
-            line-height: 16px;
-            cursor: pointer;
-            transition: all 0.15s ease-in-out;
-            user-select: none;
-            vertical-align: middle;
-            box-sizing: border-box;
-        `;
-        
-        pill.innerText = isCompleted ? "☑ 完成" : "☐ 待办";
-
-        const toggleTask = async (e: Event) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const attrKey = config.statusAttr;
-            if (!attrKey) return;
-            const newStatus = isCompleted ? config.toggleValues[0] : config.toggleValues[1];
-
-            try {
-                // Update DOM immediately for instant UI feedback with safe null-checks
-                const titleNode = editorEl?.querySelector?.(".protyle-title");
-                let pairedBlockId: string | null = null;
-
-                if (titleNode && titleNode.getAttribute("data-node-id") === blockId) {
-                    titleNode.setAttribute(attrKey, newStatus);
-                } else {
-                    const node = (editorEl?.querySelector?.(`[data-node-id="${blockId}"]`) || document.querySelector(`[data-node-id="${blockId}"]`)) as HTMLElement | null;
-                    if (node) {
-                        node.setAttribute(attrKey, newStatus);
-                        // 列表项与直属段落双向同步属性，防止 MutationObserver 用旧属性回写覆盖
-                        const childPara = node.getAttribute("data-type") === "NodeListItem"
-                            ? (node.querySelector(':scope > .p[data-node-id], .p[data-node-id]') as HTMLElement | null)
-                            : null;
-                        if (childPara && (childPara.hasAttribute(attrKey) || childPara.hasAttribute("custom-supertags"))) {
-                            childPara.setAttribute(attrKey, newStatus);
-                            pairedBlockId = childPara.getAttribute("data-node-id");
-                        }
-                        const parentLi = node.closest('[data-type="NodeListItem"]') as HTMLElement | null;
-                        if (parentLi && parentLi !== node) {
-                            parentLi.setAttribute(attrKey, newStatus);
-                            pairedBlockId = parentLi.getAttribute("data-node-id");
-                        }
-                    }
-                }
-
-                // Update backend attribute
-                await post("/api/attr/setBlockAttrs", {
-                    id: blockId,
-                    attrs: {
-                        [attrKey]: newStatus
-                    }
-                });
-                if (pairedBlockId && pairedBlockId !== blockId) {
-                    await post("/api/attr/setBlockAttrs", {
-                        id: pairedBlockId,
-                        attrs: {
-                            [attrKey]: newStatus
-                        }
-                    });
-                }
-
-                if (!isCompleted && attrKey === "custom-tag--task--status") {
-                    await supertagMonitor.processTaskCompleted(blockId);
-                }
-
-                // Re-render
-                const titleNodeAfter = editorEl?.querySelector?.(".protyle-title");
-                if (titleNodeAfter && titleNodeAfter.getAttribute("data-node-id") === blockId) {
-                    await SupertagRenderer.renderDocumentTags(blockId, editorEl);
-                } else {
-                    const block = (editorEl?.querySelector?.(`[data-node-id="${blockId}"]`) || document.querySelector(`[data-node-id="${blockId}"]`)) as HTMLElement;
-                    if (block) SupertagRenderer.renderSingleBlockElement(block);
-                }
-                scheduleRefreshVisibleProjectPills();
-            } catch (err) {
-                console.error("[SupertagRenderer] Failed to toggle virtual task status:", err);
-                showMessage("更新任务状态失败", 3000, "error");
-            }
-        };
-
-        pill.addEventListener("click", toggleTask);
         return pill;
     }
 

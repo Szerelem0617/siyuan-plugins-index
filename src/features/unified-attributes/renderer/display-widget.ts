@@ -3,7 +3,7 @@
  *
  * IndexOS 声明式展示组件基础设施 (Display Widget Engine)：
  * 1. 数据源抽象：支持 self_attr（自身属性）、scoped_items（作用域关联条目聚合）；
- * 2. 零硬编码：完全由 custom-index-widget 配置与 Supertag Schema 驱动。
+ * 2. 零硬编码：完全由 supertag-db 中的标签徽章配置与 Supertag Schema 驱动。
  */
 
 import { post } from "../../../shared/api-client/request";
@@ -33,8 +33,6 @@ export interface DisplayWidgetConfig {
     targetTag?: string;
     sourceType: WidgetSourceType;
     statusAttr: string;
-    doneValue: string;
-    toggleValues: [string, string];
     inlineMode: WidgetInlineMode;
     popoverMode: WidgetPopoverMode;
     editableAttrs?: string[];
@@ -49,10 +47,8 @@ export interface WidgetRowItem {
     attrs: Record<string, string>;
 }
 
-const DEFAULT_DONE_VALUE = "completed";
-
-export function isWidgetValueDone(status: string, doneValue: string = DEFAULT_DONE_VALUE): boolean {
-    return (status || "").trim().toLowerCase() === doneValue.trim().toLowerCase();
+export function isWidgetValueDone(status: string): boolean {
+    return (status || "").trim().toLowerCase() === "true";
 }
 
 /**
@@ -83,9 +79,6 @@ export function buildWidgetConfigFromSpec(tagName: string, spec: SupertagWidgetS
         targetTag = parsePhysicalAttrKey(rawAttr).tag || undefined;
     }
 
-    const doneVal = spec.doneValue !== undefined ? spec.doneValue : DEFAULT_DONE_VALUE;
-    const undoneVal = spec.undoneValue !== undefined ? spec.undoneValue : "pending";
-
     return {
         id: `tag_widget_${cleanTag}`,
         key: `${spec.type}:${statusAttr}`,
@@ -93,8 +86,6 @@ export function buildWidgetConfigFromSpec(tagName: string, spec: SupertagWidgetS
         targetTag,
         sourceType: spec.type === "progress_checklist" ? "scoped_items" : "self_attr",
         statusAttr,
-        doneValue: doneVal,
-        toggleValues: [undoneVal, doneVal],
         inlineMode: spec.type === "progress_checklist" ? "progress" : (spec.type === "checkbox" ? "checkbox" : "auto_pill"),
         popoverMode: spec.type === "progress_checklist" ? "checklist" : "none"
     };
@@ -102,54 +93,6 @@ export function buildWidgetConfigFromSpec(tagName: string, spec: SupertagWidgetS
 
 export function getDisplayWidgetForSupertag(tagName: string): DisplayWidgetConfig | null {
     return buildWidgetConfigFromSpec(tagName, getSupertagWidgetSync(tagName));
-}
-
-function normalizeWidgetConfig(parsed: any): DisplayWidgetConfig | null {
-    if (!parsed || typeof parsed !== "object") return null;
-    const inlineMode = (parsed.inlineMode || "auto_pill") as WidgetInlineMode;
-    const statusAttr = String(parsed.statusAttr || "").trim();
-    if (!statusAttr) return null;
-
-    const defaultSource: WidgetSourceType = inlineMode === "progress"
-        ? "scoped_items"
-        : "self_attr";
-    const rawSource = parsed.sourceType === "project_tasks" ? "scoped_items" : parsed.sourceType;
-    const sourceType: WidgetSourceType = (rawSource === "scoped_items" || rawSource === "self_attr")
-        ? rawSource
-        : defaultSource;
-
-    const doneVal = parsed.doneValue ? String(parsed.doneValue) : DEFAULT_DONE_VALUE;
-    return {
-        id: String(parsed.id || "custom-widget"),
-        key: parsed.key ? String(parsed.key) : `${inlineMode}:${statusAttr.toLowerCase()}`,
-        title: parsed.title ? String(parsed.title) : "汇总视图",
-        targetTag: parsed.targetTag ? String(parsed.targetTag) : undefined,
-        sourceType,
-        statusAttr,
-        doneValue: doneVal,
-        toggleValues: Array.isArray(parsed.toggleValues) && parsed.toggleValues.length === 2
-            ? [String(parsed.toggleValues[0]), String(parsed.toggleValues[1])]
-            : ["pending", doneVal],
-        inlineMode,
-        popoverMode: (parsed.popoverMode || "none") as WidgetPopoverMode,
-        editableAttrs: Array.isArray(parsed.editableAttrs) ? parsed.editableAttrs.map(String) : undefined,
-        syncProgressAttr: parsed.syncProgressAttr ? String(parsed.syncProgressAttr) : undefined
-    };
-}
-
-/**
- * 读取块/文档上的 custom-index-widget 多组件配置数组
- */
-export function parseWidgetConfigsFromBlock(blockEl: HTMLElement): DisplayWidgetConfig[] {
-    const raw = blockEl.getAttribute("custom-index-widget");
-    if (!raw) return [];
-    try {
-        const parsed = JSON.parse(raw);
-        const list = Array.isArray(parsed) ? parsed : [parsed];
-        return list.map(normalizeWidgetConfig).filter((w): w is DisplayWidgetConfig => w !== null);
-    } catch {
-        return [];
-    }
 }
 
 /**
@@ -166,7 +109,7 @@ export async function resolveWidgetItems(
             id: hostId,
             title: "",
             status,
-            isDone: isWidgetValueDone(status, config.doneValue),
+            isDone: isWidgetValueDone(status),
             attrs: {}
         }];
     }
@@ -175,7 +118,6 @@ export async function resolveWidgetItems(
         return await collectScopedTagItems(hostId, hostEl, {
             targetTag: config.targetTag,
             statusAttr: config.statusAttr,
-            doneValue: config.doneValue,
             extraAttrs: config.editableAttrs
         });
     }
@@ -200,7 +142,7 @@ export async function toggleWidgetItemStatus(
     config: DisplayWidgetConfig,
     nextDone: boolean
 ): Promise<string> {
-    const newStatus = nextDone ? config.toggleValues[1] : config.toggleValues[0];
+    const newStatus = nextDone ? "true" : "false";
     const attrKey = config.statusAttr;
     if (!attrKey) return "";
 

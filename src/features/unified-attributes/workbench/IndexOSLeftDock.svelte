@@ -496,7 +496,7 @@
 
     async function openSupertagWidgetConfig(tag: UnifiedSupertagDefinition) {
         const dialog = new Dialog({
-            title: `配置 #${tag.typeName} 展示组件`,
+            title: `配置 #${tag.typeName} 标签徽章`,
             content: `<div class="b3-dialog__content" id="indexos-widget-cfg-mount" style="height: 100%; display: flex; flex-direction: column;"></div>`,
             width: "440px",
             height: "360px"
@@ -1318,7 +1318,7 @@
                                                     }}
                                                     on:drop|preventDefault|stopPropagation={() => handleDropOnTag(tag.typeName, group.scope)}
                                                     on:mouseenter={(e) => {
-                                                        if (!isManageMode) showCardTooltip(e, `#${tag.typeName}`, tag.description || buildSupertagTooltip(tag), tag.hasBehavior ? "含自动规则" : "");
+                                                        if (!isManageMode) showCardTooltip(e, `#${tag.typeName}`, tag.description || (tag.hasDataSchema ? "已绑定数据库" : "点击打标或查看文档"), tag.hasBehavior ? "含自动规则" : "");
                                                     }}
                                                     on:mouseleave={hideCardTooltip}
                                                 >
@@ -1399,11 +1399,11 @@
                                                                 type="button"
                                                                 class="card-btn"
                                                                 class:gold={Boolean(tag.widgetConfig)}
-                                                                title="配置标签内嵌展示组件"
+                                                                title="配置标签内嵌徽章"
                                                                 on:click|stopPropagation={() => openSupertagWidgetConfig(tag)}
                                                             >
                                                                 <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSparkles"></use></svg>
-                                                                <span>组件</span>
+                                                                <span>徽章</span>
                                                             </button>
                                                             <button
                                                                 type="button"

@@ -13,7 +13,6 @@ import { parseSupertags } from "./supertag-diff";
 export interface ScopedItemCollectOptions {
     targetTag?: string;
     statusAttr: string;
-    doneValue: string;
     extraAttrs?: string[];
 }
 
@@ -40,15 +39,14 @@ function matchesTargetTag(tags: string[], targetTag: string): boolean {
     });
 }
 
-function isStatusDone(status: string, doneValue: string): boolean {
-    const target = (doneValue || "completed").trim().toLowerCase();
-    return (status || "").trim().toLowerCase() === target;
+function isStatusDone(status: string): boolean {
+    return (status || "").trim().toLowerCase() === "true";
 }
 
 function hasAttributeLinkToHost(el: HTMLElement, hostId: string): boolean {
     for (let i = 0; i < el.attributes.length; i++) {
         const attr = el.attributes[i];
-        if (!attr.name.startsWith("custom-") || attr.name === "custom-supertags" || attr.name === "custom-index-widget") {
+        if (!attr.name.startsWith("custom-") || attr.name === "custom-supertags") {
             continue;
         }
         const val = attr.value || "";
@@ -75,7 +73,6 @@ export async function collectScopedTagItems(
 ): Promise<ScopedTagItem[]> {
     const targetTag = (options.targetTag || "").replace(/^#+/, "").trim().toLowerCase();
     const statusAttr = (options.statusAttr || "").trim();
-    const doneValue = (options.doneValue || "completed").trim();
     if (!hostId) return [];
 
     const itemsById = new Map<string, ScopedTagItem>();
@@ -103,7 +100,7 @@ export async function collectScopedTagItems(
             FROM blocks b
             JOIN attributes rel ON rel.block_id = b.id
                 AND rel.name LIKE 'custom-%'
-                AND rel.name NOT IN ('custom-supertags', 'custom-index-widget')
+                AND rel.name != 'custom-supertags'
                 AND (rel.value = '${escapedHostId}' OR rel.value LIKE '%((${escapedHostId}%')
             ${tagJoin}
             ${statusJoin}
@@ -124,7 +121,7 @@ export async function collectScopedTagItems(
                 id,
                 title: String(row?.content || "").replace(/\s+/g, " ").trim() || "(无标题)",
                 status,
-                isDone: isStatusDone(status, doneValue),
+                isDone: isStatusDone(status),
                 attrs: {}
             });
         }
@@ -149,7 +146,7 @@ export async function collectScopedTagItems(
                     id,
                     title: extractDomTextSnippet(el),
                     status: liveStatus,
-                    isDone: isStatusDone(liveStatus, doneValue),
+                    isDone: isStatusDone(liveStatus),
                     attrs: {}
                 });
             } else if (itemsById.has(id) && !linked) {
