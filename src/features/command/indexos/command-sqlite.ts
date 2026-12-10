@@ -34,9 +34,21 @@ function hashCommandRow(r: { label: string; commandID: string; inputMapping: str
     }));
 }
 
+export type AggregateFieldType = "checkbox" | "number" | "select" | "date" | "text";
+export type AggregateOp = "progress" | "sum" | "avg" | "count" | "due";
+
+export interface SupertagAggregateSpec {
+    attr: string;
+    fieldType: AggregateFieldType;
+    op: AggregateOp;
+}
+
 export interface SupertagWidgetSpec {
     type: "attr_pill" | "checkbox" | "progress_checklist";
     attr: string;
+    fieldType?: AggregateFieldType;
+    op?: AggregateOp;
+    aggregateDraft?: SupertagAggregateSpec;
 }
 
 const supertagWidgetCache = new Map<string, SupertagWidgetSpec | null>();
@@ -46,10 +58,21 @@ function parseWidgetJson(raw: unknown): SupertagWidgetSpec | null {
     if (!str) return null;
     try {
         const parsed = JSON.parse(str);
-        if (!parsed || typeof parsed !== "object" || !parsed.type || !parsed.attr) return null;
+        if (!parsed || typeof parsed !== "object") return null;
+        const draft = parsed.aggregateDraft && typeof parsed.aggregateDraft === "object"
+            ? {
+                attr: String(parsed.aggregateDraft.attr || "").trim(),
+                fieldType: (parsed.aggregateDraft.fieldType || "checkbox") as AggregateFieldType,
+                op: (parsed.aggregateDraft.op || "progress") as AggregateOp
+            }
+            : undefined;
+        if (!parsed.type && !draft?.attr) return null;
         return {
-            type: parsed.type,
-            attr: String(parsed.attr).trim()
+            type: parsed.type || "attr_pill",
+            attr: String(parsed.attr || "").trim(),
+            fieldType: parsed.fieldType,
+            op: parsed.op,
+            aggregateDraft: draft
         };
     } catch {
         return null;

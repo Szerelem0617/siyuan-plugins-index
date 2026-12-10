@@ -11,7 +11,12 @@ import { collectScopedTagItems, scheduleRefreshVisibleProjectPills } from "../co
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseSupertags } from "../core/supertag-diff";
 import { getSupertagSchema, getPhysicalAttrKey, parsePhysicalAttrKey, type SupertagFieldSchema } from "../core/supertag-schema";
-import { getSupertagWidgetSync, type SupertagWidgetSpec } from "../../command/indexos/command-sqlite";
+import {
+    getSupertagWidgetSync,
+    type AggregateFieldType,
+    type AggregateOp,
+    type SupertagWidgetSpec
+} from "../../command/indexos/command-sqlite";
 
 export type WidgetSourceType = "self_attr" | "scoped_items";
 export type WidgetInlineMode =
@@ -37,6 +42,8 @@ export interface DisplayWidgetConfig {
     popoverMode: WidgetPopoverMode;
     editableAttrs?: string[];
     syncProgressAttr?: string;
+    aggregateFieldType?: AggregateFieldType;
+    aggregateOp?: AggregateOp;
 }
 
 export interface WidgetRowItem {
@@ -87,7 +94,9 @@ export function buildWidgetConfigFromSpec(tagName: string, spec: SupertagWidgetS
         sourceType: spec.type === "progress_checklist" ? "scoped_items" : "self_attr",
         statusAttr,
         inlineMode: spec.type === "progress_checklist" ? "progress" : (spec.type === "checkbox" ? "checkbox" : "auto_pill"),
-        popoverMode: spec.type === "progress_checklist" ? "checklist" : "none"
+        popoverMode: spec.type === "progress_checklist" ? "checklist" : "none",
+        aggregateFieldType: spec.fieldType || "checkbox",
+        aggregateOp: spec.op || "progress"
     };
 }
 

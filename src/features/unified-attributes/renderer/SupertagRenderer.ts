@@ -654,26 +654,85 @@ export class SupertagRenderer {
             return pill;
         }
 
-        // 5. 聚合型行内展示：progress (紧凑进度条，点击直接打开融合了清单的超级标签属性面板)
+        // 5. 聚合型行内展示：progress / sum / avg / count / due (点击打开融合了清单的超级标签属性面板)
         const renderProgressHtml = (percent: number) => `
             <span style="display:inline-flex;align-items:center;width:36px;height:5px;border-radius:999px;background:rgba(40,81,127,0.18);overflow:hidden;">
                 <span style="width:${percent}%;height:100%;border-radius:999px;background:var(--indexos-accent-primary,#28517F);transition:width 0.2s ease;"></span>
             </span>
         `;
 
-        pill.innerHTML = renderProgressHtml(0);
+        const op = config.aggregateOp || "progress";
+        if (op === "progress") {
+            pill.innerHTML = renderProgressHtml(0);
+        } else {
+            pill.textContent = "…";
+        }
 
         const refresh = async () => {
             if (!blockEl.isConnected) return;
-            const items = await resolveWidgetItems(config, blockId, blockEl);
+            const [items, targetSchema] = await Promise.all([
+                resolveWidgetItems(config, blockId, blockEl),
+                resolveFieldSchemaFromBlock(blockEl, config.statusAttr, config.targetTag)
+            ]);
             if (!pill.isConnected) return;
-            const total = items.length;
-            const done = items.filter(i => i.isDone).length;
-            const percent = total > 0 ? Math.round((done / total) * 100) : 0;
 
-            pill.innerHTML = renderProgressHtml(percent);
-            pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)，点击展开清单`;
+            if (targetSchema && config.aggregateFieldType && targetSchema.type !== config.aggregateFieldType) {
+                pill.textContent = "⚠ 类型不匹配";
+                pill.style.color = "#DC2626";
+                pill.title = `配置预期类型为 ${config.aggregateFieldType}，实际字段类型为 ${targetSchema.type}`;
+                return;
+            }
+            pill.style.color = "var(--indexos-accent-badge-text)";
+
+            const total = items.length;
+            if (op === "progress") {
+                const done = items.filter(i => i.isDone).length;
+                const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+                pill.innerHTML = renderProgressHtml(percent);
+                pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)，点击展开清单`;
+            } else if (op === "sum" || op === "avg") {
+                const nums = items
+                    .map(i => Number((i.status || "").replace(/[^\d.-]/g, "")))
+                    .filter(n => !isNaN(n) && iStatusFinite(n));
+                const sumVal = nums.reduce((a, b) => a + b, 0);
+                if (op === "sum") {
+                    const formatted = Number.isInteger(sumVal) ? String(sumVal) : sumVal.toFixed(1);
+                    pill.textContent = `Σ ${formatted}`;
+                    pill.title = `合计 ${formatted}（共 ${nums.length} 条有效数值）`;
+                } else {
+                    const avgVal = nums.length > 0 ? (sumVal / nums.length).toFixed(1) : "0";
+                    pill.textContent = `≈ ${avgVal}`;
+                    pill.title = `均值 ${avgVal}（共 ${nums.length} 条有效数值）`;
+                }
+            } else if (op === "due") {
+                let overdueCount = 0;
+                let nearestDays: number | null = null;
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                for (const item of items) {
+                    const raw = (item.status || "").trim();
+                    if (!raw) continue;
+                    const d = new Date(raw.slice(0, 10) + "T00:00:00");
+                    if (isNaN(d.getTime())) continue;
+                    const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
+                    if (diff < 0) overdueCount++;
+                    if (nearestDays === null || diff < nearestDays) nearestDays = diff;
+                }
+                if (overdueCount > 0) {
+                    pill.textContent = `⚠ ${overdueCount}逾期`;
+                    pill.style.color = "#DC2626";
+                } else if (nearestDays !== null) {
+                    pill.textContent = nearestDays === 0 ? "📅 今日" : `📅 剩${nearestDays}天`;
+                } else {
+                    pill.textContent = `${total} 项`;
+                }
+                pill.title = `共 ${total} 项关联条目，点击展开清单`;
+            } else {
+                pill.textContent = `${total} 项`;
+                pill.title = `共 ${total} 项关联条目，点击展开清单`;
+            }
         };
+        const iStatusFinite = (n: number) => Number.isFinite(n);
         queueMicrotask(() => void refresh());
 
         const onRefreshEvent = () => {

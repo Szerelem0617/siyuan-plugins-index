@@ -39,7 +39,7 @@
         "contextNeed": "block",
         "category": "content",
         "source": "builtin",
-        "tier": "core"
+        "tier": "library"
     },
     "seed": {
         "rowID": "20260821153000-move0001",

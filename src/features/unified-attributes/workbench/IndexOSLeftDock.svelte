@@ -141,6 +141,13 @@
         }
 
         commands = rawCmds
+            .filter(cmd => {
+                const key = cmd.id.toLowerCase();
+                if (cmd.meta?.tier === "library" && !dbMeta.has(key)) {
+                    return false;
+                }
+                return true;
+            })
             .map((cmd, idx) => {
                 const key = cmd.id.toLowerCase();
                 const saved = layoutMap.get(key);
@@ -492,29 +499,6 @@
             await reloadSupertags();
         }
         openDbConfigDialog(avId, avBlockId);
-    }
-
-    async function openSupertagWidgetConfig(tag: UnifiedSupertagDefinition) {
-        const dialog = new Dialog({
-            title: `配置 #${tag.typeName} 标签徽章`,
-            content: `<div class="b3-dialog__content" id="indexos-widget-cfg-mount" style="height: 100%; display: flex; flex-direction: column;"></div>`,
-            width: "440px",
-            height: "360px"
-        });
-        dialog.element.classList.add("indexos-dialog");
-        dialog.element.querySelector(".b3-dialog__header")?.remove();
-
-        const { default: SupertagWidgetConfigDialog } = await import("./SupertagWidgetConfigDialog.svelte");
-        new SupertagWidgetConfigDialog({
-            target: dialog.element.querySelector("#indexos-widget-cfg-mount")!,
-            props: {
-                dialog,
-                tagName: tag.typeName,
-                onSaved: async () => {
-                    await reloadSupertags();
-                }
-            }
-        });
     }
 
     async function handleApplySeedUpdate(tag: UnifiedSupertagDefinition) {
@@ -1394,16 +1378,6 @@
                                                             >
                                                                 <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSettings"></use></svg>
                                                                 <span>字段</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                class="card-btn"
-                                                                class:gold={Boolean(tag.widgetConfig)}
-                                                                title="配置标签内嵌徽章"
-                                                                on:click|stopPropagation={() => openSupertagWidgetConfig(tag)}
-                                                            >
-                                                                <svg style="width: 11px; height: 11px; fill: currentColor; flex-shrink: 0;"><use xlink:href="#iconSparkles"></use></svg>
-                                                                <span>徽章</span>
                                                             </button>
                                                             <button
                                                                 type="button"

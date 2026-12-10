@@ -11,6 +11,13 @@
     import { post } from "../../../shared/api-client/request";
     import { replaceSupertagCommandSchema } from "../../unified-attributes/core/supertag-schema";
     import { supertagAVProjector } from "../../unified-attributes/projection/supertag-av-projector";
+    import {
+        getSupertagWidgetSync,
+        saveSupertagWidget,
+        type AggregateFieldType,
+        type AggregateOp,
+        type SupertagWidgetSpec
+    } from "../../command/indexos/command-sqlite";
 
     export let avId: string;
     export let blockId: string;
@@ -134,6 +141,63 @@
     }
 
     let attrRows: EditableAttrRow[] = initAttrRows();
+
+    const initialWidget = resolvedTag ? getSupertagWidgetSync(resolvedTag) : null;
+    let badgeFieldName = (initialWidget && initialWidget.type !== "progress_checklist") ? initialWidget.attr : "";
+    let aggregateActive = initialWidget?.type === "progress_checklist";
+    let aggregateAttr = aggregateActive
+        ? (initialWidget?.attr || "")
+        : (initialWidget?.aggregateDraft?.attr || "");
+    let aggregateType: AggregateFieldType = aggregateActive
+        ? (initialWidget?.fieldType || "checkbox")
+        : (initialWidget?.aggregateDraft?.fieldType || "checkbox");
+    let aggregateOp: AggregateOp = aggregateActive
+        ? (initialWidget?.op || "progress")
+        : (initialWidget?.aggregateDraft?.op || "progress");
+
+    const AGG_OPS_BY_TYPE: Record<AggregateFieldType, Array<{ value: AggregateOp; label: string }>> = {
+        checkbox: [{ value: "progress", label: "进度条" }],
+        number: [
+            { value: "sum", label: "求和 (Σ)" },
+            { value: "avg", label: "均值 (avg)" },
+            { value: "count", label: "计数" }
+        ],
+        select: [
+            { value: "count", label: "计数" },
+            { value: "avg", label: "均分 (1~5星)" }
+        ],
+        date: [{ value: "due", label: "最近截止 / 逾期数" }],
+        text: [{ value: "count", label: "计数" }]
+    };
+
+    $: currentAggOps = AGG_OPS_BY_TYPE[aggregateType] || AGG_OPS_BY_TYPE.text;
+    $: if (!currentAggOps.some(o => o.value === aggregateOp)) {
+        aggregateOp = currentAggOps[0].value;
+    }
+
+    function isFieldBadgeActive(name: string): boolean {
+        const clean = name.trim().toLowerCase();
+        return Boolean(clean && !aggregateActive && badgeFieldName.trim().toLowerCase() === clean);
+    }
+
+    function toggleFieldBadge(name: string) {
+        const clean = name.trim();
+        if (!clean) return;
+        if (isFieldBadgeActive(clean)) {
+            badgeFieldName = "";
+        } else {
+            badgeFieldName = clean;
+            aggregateActive = false;
+        }
+    }
+
+    function toggleAggregateDisplay() {
+        if (!aggregateAttr.trim()) return;
+        aggregateActive = !aggregateActive;
+        if (aggregateActive) {
+            badgeFieldName = "";
+        }
+    }
     let deletedRealCols: EditableAttrRow[] = [];
     let subtagRules: EditableSubtagRule[] = initSubtagRules();
     let saving = false;
@@ -454,6 +518,42 @@
                 inheritanceRules: finalInheritanceRules as any
             });
 
+            if (resolvedTag) {
+                const cleanAggAttr = aggregateAttr.trim();
+                const cleanBadge = badgeFieldName.trim();
+                const draft = cleanAggAttr
+                    ? { attr: cleanAggAttr, fieldType: aggregateType, op: aggregateOp }
+                    : undefined;
+
+                let nextSpec: SupertagWidgetSpec | null = null;
+                if (aggregateActive && cleanAggAttr) {
+                    nextSpec = {
+                        type: "progress_checklist",
+                        attr: cleanAggAttr,
+                        fieldType: aggregateType,
+                        op: aggregateOp,
+                        ...(draft ? { aggregateDraft: draft } : {})
+                    };
+                } else if (cleanBadge) {
+                    const matchedRow = attrRows.find(r => r.name.trim().toLowerCase() === cleanBadge.toLowerCase());
+                    nextSpec = {
+                        type: matchedRow?.type === "checkbox" ? "checkbox" : "attr_pill",
+                        attr: matchedRow ? matchedRow.name.trim() : cleanBadge,
+                        ...(draft ? { aggregateDraft: draft } : {})
+                    };
+                } else if (draft) {
+                    nextSpec = {
+                        type: "attr_pill",
+                        attr: "",
+                        aggregateDraft: draft
+                    };
+                }
+                await saveSupertagWidget(resolvedTag, nextSpec);
+                if (typeof window !== "undefined") {
+                    window.dispatchEvent(new CustomEvent("index-widget-refresh", { detail: { tagName: resolvedTag } }));
+                }
+            }
+
             if (hasLinkedList && finalInheritanceRules && finalInheritanceRules.length > 0) {
                 const updatedCount = await syncInheritanceToDb(avId, { inheritanceRules: finalInheritanceRules as any }, blockId);
                 if (updatedCount > 0) {
@@ -522,11 +622,18 @@
                     <span style="flex: 1.4;">属性名</span>
                     <span style="width: 120px;">类型</span>
                     <span style="flex: 1.4;">原标签默认值</span>
+                    {#if resolvedTag}
+                        <span style="width: 58px; text-align: center;">展示</span>
+                    {/if}
                     <span style="width: 28px;"></span>
                 </div>
                 <div style="display: flex; flex-direction: column; gap: 6px;">
                     {#each attrRows as row, idx (row.id || `new_${idx}`)}
-                        <div class="attr-row">
+                        {@const badgeOn = resolvedTag ? isFieldBadgeActive(row.name) : false}
+                        <div
+                            class="attr-row"
+                            style={badgeOn ? "border: 1px solid var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
+                        >
                             <input
                                 class="b3-text-field attr-name-input"
                                 style="flex: 1.4;"
@@ -564,6 +671,17 @@
                                     />
                                 {/if}
                             </div>
+                            {#if resolvedTag}
+                                <button
+                                    type="button"
+                                    title={badgeOn ? "当前正在 #标签 胶囊内展示（点击取消）" : "将该字段外露展示在 #标签 胶囊内"}
+                                    style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {badgeOn ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; background: {badgeOn ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--indexos-bg-container)'}; color: {badgeOn ? 'var(--indexos-detached-gold, #B47B1E)' : 'var(--indexos-text-muted)'}; font-weight: {badgeOn ? '700' : '500'};"
+                                    disabled={!row.name.trim()}
+                                    on:click={() => toggleFieldBadge(row.name)}
+                                >
+                                    {badgeOn ? "✓ 展示" : "展示"}
+                                </button>
+                            {/if}
                             <button
                                 class="b3-button b3-button--text cfg-del-btn"
                                 title="删除此属性列"
@@ -573,6 +691,51 @@
                             </button>
                         </div>
                     {/each}
+                </div>
+            {/if}
+
+            {#if resolvedTag}
+                {@const aggOn = aggregateActive && Boolean(aggregateAttr.trim())}
+                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--indexos-border-divider, var(--b3-border-color));">
+                    <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); margin-bottom: 5px;">
+                        📊 聚合展示（关联子条目汇总，配置独立保留）
+                    </div>
+                    <div
+                        class="attr-row"
+                        style={aggOn ? "border: 1px solid var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
+                    >
+                        <input
+                            class="b3-text-field attr-name-input"
+                            style="flex: 1.4;"
+                            placeholder="聚合字段，如 task.status"
+                            bind:value={aggregateAttr}
+                        />
+                        <select class="b3-select" style="width: 120px; font-size: 12px;" bind:value={aggregateType}>
+                            {#each FIELD_TYPES.filter(ft => ft.value !== "mSelect") as ft}
+                                <option value={ft.value}>{ft.label}</option>
+                            {/each}
+                        </select>
+                        <select
+                            class="b3-select"
+                            style="flex: 1.4; min-width: 0; font-size: 12px;"
+                            disabled={currentAggOps.length <= 1}
+                            bind:value={aggregateOp}
+                        >
+                            {#each currentAggOps as opOpt}
+                                <option value={opOpt.value}>{opOpt.label}</option>
+                            {/each}
+                        </select>
+                        <button
+                            type="button"
+                            title={aggOn ? "正在 #标签 胶囊内展示聚合结果（点击取消）" : "在 #标签 胶囊内展示此聚合结果"}
+                            style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {aggOn ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; background: {aggOn ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--indexos-bg-container)'}; color: {aggOn ? 'var(--indexos-detached-gold, #B47B1E)' : 'var(--indexos-text-muted)'}; font-weight: {aggOn ? '700' : '500'};"
+                            disabled={!aggregateAttr.trim()}
+                            on:click={toggleAggregateDisplay}
+                        >
+                            {aggOn ? "✓ 展示" : "展示"}
+                        </button>
+                        <span style="width: 28px; flex-shrink: 0;"></span>
+                    </div>
                 </div>
             {/if}
         </div>
@@ -681,6 +844,51 @@
                             {/if}
                         </div>
                     {/each}
+                </div>
+            {/if}
+
+            {#if resolvedTag}
+                {@const aggOn = aggregateActive && Boolean(aggregateAttr.trim())}
+                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--indexos-border-divider, var(--b3-border-color));">
+                    <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); margin-bottom: 5px;">
+                        📊 聚合展示（关联子条目汇总，配置独立保留）
+                    </div>
+                    <div
+                        class="attr-row"
+                        style={aggOn ? "border: 1px solid var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
+                    >
+                        <input
+                            class="b3-text-field attr-name-input"
+                            style="flex: 1.4;"
+                            placeholder="聚合字段，如 task.status"
+                            bind:value={aggregateAttr}
+                        />
+                        <select class="b3-select" style="width: 120px; font-size: 12px;" bind:value={aggregateType}>
+                            {#each FIELD_TYPES.filter(ft => ft.value !== "mSelect") as ft}
+                                <option value={ft.value}>{ft.label}</option>
+                            {/each}
+                        </select>
+                        <select
+                            class="b3-select"
+                            style="flex: 1.4; min-width: 0; font-size: 12px;"
+                            disabled={currentAggOps.length <= 1}
+                            bind:value={aggregateOp}
+                        >
+                            {#each currentAggOps as opOpt}
+                                <option value={opOpt.value}>{opOpt.label}</option>
+                            {/each}
+                        </select>
+                        <button
+                            type="button"
+                            title={aggOn ? "正在 #标签 胶囊内展示聚合结果（点击取消）" : "在 #标签 胶囊内展示此聚合结果"}
+                            style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {aggOn ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; background: {aggOn ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--indexos-bg-container)'}; color: {aggOn ? 'var(--indexos-detached-gold, #B47B1E)' : 'var(--indexos-text-muted)'}; font-weight: {aggOn ? '700' : '500'};"
+                            disabled={!aggregateAttr.trim()}
+                            on:click={toggleAggregateDisplay}
+                        >
+                            {aggOn ? "✓ 展示" : "展示"}
+                        </button>
+                        <span style="width: 28px; flex-shrink: 0;"></span>
+                    </div>
                 </div>
             {/if}
         </div>

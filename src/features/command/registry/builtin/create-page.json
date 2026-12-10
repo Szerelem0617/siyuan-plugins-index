@@ -44,7 +44,7 @@
         "contextNeed": "none",
         "category": "content",
         "source": "builtin",
-        "tier": "core"
+        "tier": "library"
     },
     "seed": {
         "rowID": "20261208141800-crtpag1",
