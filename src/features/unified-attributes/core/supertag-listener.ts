@@ -22,7 +22,10 @@ import { backgroundScheduler } from "../../command/background/background-schedul
 export class SupertagMonitor {
     private dataRegistry: TypeConfig[] = [];
     private eventQueue: Map<string, any> = new Map();
+    private createdQueue: Map<string, any> = new Map();
+    private processedCreatedBlockIds: Set<string> = new Set();
     private queueTimer: any = null;
+    private createdTimer: any = null;
     private plugin: any = null;
     private wsHandler: any = null;
 
@@ -53,7 +56,21 @@ export class SupertagMonitor {
 
                             const blockId = op.id || op.blockID || op.rowID || op.itemID;
                             if (blockId && typeof blockId === "string" && !blockId.includes("_col_")) {
-                                this.enqueueBlockEvent(blockId, op.data || op.value || op, op.action, op.id);
+                                const isInsertOp = op.action === "insert" || op.action === "insertBlock" || op.action === "append";
+                                const extractedListItems = this.extractNewListItemsFromHtml(op.data);
+
+                                if (extractedListItems.length > 0) {
+                                    for (const item of extractedListItems) {
+                                        this.enqueueCreatedEvent(item.id, item.html, op.id);
+                                    }
+                                    if (isInsertOp && !extractedListItems.some(item => item.id === blockId)) {
+                                        this.enqueueCreatedEvent(blockId, op.data || op.value || op, op.id);
+                                    }
+                                } else if (isInsertOp) {
+                                    this.enqueueCreatedEvent(blockId, op.data || op.value || op, op.id);
+                                } else {
+                                    this.enqueueBlockEvent(blockId, op.data || op.value || op, op.action, op.id);
+                                }
                             }
                         }
                     } else if (tx?.id && typeof tx.id === "string" && !tx.id.includes("_col_")) {
@@ -73,6 +90,15 @@ export class SupertagMonitor {
             this.plugin.eventBus.off("ws-main", this.wsHandler);
             this.wsHandler = null;
         }
+        if (this.queueTimer) {
+            clearTimeout(this.queueTimer);
+            this.queueTimer = null;
+        }
+        if (this.createdTimer) {
+            clearTimeout(this.createdTimer);
+            this.createdTimer = null;
+        }
+        this.processedCreatedBlockIds.clear();
     }
 
     public handleBlockUpdatedEvent(data: any) {
@@ -84,21 +110,69 @@ export class SupertagMonitor {
         this.enqueueBlockEvent(blockId, data.data || data, action, opId);
     }
 
-    private enqueueBlockEvent(blockId: string, payload: any, action?: string, opId?: string) {
-        const existing = this.eventQueue.get(blockId);
-        const isExistingInsert = existing && (existing.action === "insert" || existing.action === "insertBlock" || existing.action === "append");
-        const isNewInsert = action === "insert" || action === "insertBlock" || action === "append";
-        // 防止 300ms 防抖窗口内后续的 update 覆盖掉刚发生的 insert 事件
-        const effectiveAction = (isExistingInsert && !isNewInsert) ? existing.action : action;
+    private extractNewListItemsFromHtml(data: unknown): Array<{ id: string; html: string }> {
+        if (typeof data !== "string" || !data.includes('data-type="NodeListItem"')) {
+            return [];
+        }
+        const tpl = document.createElement("template");
+        tpl.innerHTML = data;
+        const listItems = Array.from(tpl.content.querySelectorAll<HTMLElement>('[data-type="NodeListItem"][data-node-id]'));
+        const results: Array<{ id: string; html: string }> = [];
+        for (const li of listItems) {
+            const liId = li.getAttribute("data-node-id");
+            if (!liId || li.hasAttribute("custom-supertags") || this.processedCreatedBlockIds.has(liId)) {
+                continue;
+            }
+            if (li.getAttribute("data-subtype") === "o" || li.getAttribute("data-subtype") === "t") {
+                continue;
+            }
+            results.push({ id: liId, html: li.outerHTML });
+        }
+        return results;
+    }
 
-        this.eventQueue.set(blockId, { payload, action: effectiveAction, opId, timestamp: Date.now() });
+    private markCreatedProcessed(blockId: string) {
+        this.processedCreatedBlockIds.add(blockId);
+        if (this.processedCreatedBlockIds.size > 500) {
+            const first = this.processedCreatedBlockIds.values().next().value;
+            if (first) this.processedCreatedBlockIds.delete(first);
+        }
+    }
+
+    private enqueueCreatedEvent(blockId: string, payload: any, opId?: string) {
+        if (this.processedCreatedBlockIds.has(blockId)) return;
+        this.createdQueue.set(blockId, { payload, action: "insert", opId, timestamp: Date.now() });
+        if (this.createdTimer) {
+            clearTimeout(this.createdTimer);
+        }
+        this.createdTimer = setTimeout(() => {
+            void this.processCreatedQueue();
+        }, 50);
+    }
+
+    private async processCreatedQueue() {
+        const queueToProcess = new Map(this.createdQueue);
+        this.createdQueue.clear();
+        const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
+
+        for (const [blockId, eventData] of queueToProcess.entries()) {
+            this.markCreatedProcessed(blockId);
+            await this.processBlockTagsDiff(blockId, eventData.payload, "insert", eventData.opId);
+            if (!isSuppressedBlockId(blockId)) {
+                await this.processBlockCreated(blockId);
+            }
+        }
+    }
+
+    private enqueueBlockEvent(blockId: string, payload: any, action?: string, opId?: string) {
+        this.eventQueue.set(blockId, { payload, action, opId, timestamp: Date.now() });
 
         if (this.queueTimer) {
             clearTimeout(this.queueTimer);
         }
 
         this.queueTimer = setTimeout(() => {
-            this.processQueue();
+            void this.processQueue();
         }, 300);
     }
 
@@ -109,23 +183,12 @@ export class SupertagMonitor {
         for (const [blockId, eventData] of queueToProcess.entries()) {
             if (eventData.action === "delete") {
                 globalSupertagsCache.delete(blockId);
+                this.processedCreatedBlockIds.delete(blockId);
                 continue;
             }
 
             await this.processBlockTagsDiff(blockId, eventData.payload, eventData.action, eventData.opId);
-
-            const isInsert = eventData.action === "insert" || 
-                             eventData.action === "insertBlock" || 
-                             eventData.action === "append";
-
-            if (isInsert) {
-                const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
-                if (!isSuppressedBlockId(blockId)) {
-                    await this.processBlockCreated(blockId);
-                }
-            } else {
-                await this.processBlockContentChanged(blockId);
-            }
+            await this.processBlockContentChanged(blockId);
         }
     }
 

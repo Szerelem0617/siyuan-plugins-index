@@ -1,8 +1,8 @@
 /**
  * project-progress.ts
  *
- * 宿主受管条目存储与聚合查询服务（基于固定通用字段 custom-index-items）：
- * 1. 宿主块/文档自身维护 custom-index-items（JSON ID 数组），不侵入被管块 Schema；
+ * 宿主受管条目存储与聚合查询服务（基于固定通用字段 custom-index-badgeitems）：
+ * 1. 宿主块/文档自身维护 custom-index-badgeitems（JSON ID 数组），不侵入被管块 Schema；
  * 2. 内置按 hostId 串行化写入队列，避免连续回车新建块时并发覆盖；
  * 3. 查询时使用主键 IN (...) 点查 + 活跃 DOM 即时覆盖，并自动清理已物理删除的死 ID。
  */
@@ -10,7 +10,7 @@
 import { post } from "../../../shared/api-client/request";
 import { parseSupertags } from "./supertag-diff";
 
-export const MANAGED_ITEMS_ATTR = "custom-index-items";
+export const MANAGED_ITEMS_ATTR = "custom-index-badgeitems";
 
 export interface ScopedItemCollectOptions {
     targetTag?: string;

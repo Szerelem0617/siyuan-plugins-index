@@ -109,7 +109,7 @@ async ({ dispatch, state, eventName }) => {
         });
         await dispatch("index.updateBlockAttribute", {
             id: state.vars?.host_id || "{{doc.id}}",
-            attrs: "custom-index-items: {{id}}"
+            attrs: "custom-index-badgeitems: {{id}}"
         });
     }
 }`;

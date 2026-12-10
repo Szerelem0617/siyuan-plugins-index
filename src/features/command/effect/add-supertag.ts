@@ -113,6 +113,13 @@ export async function triggerAddSupertag(
                 hostBlockId: targetBlockId,
                 txBatcher: context?.txBatcher
             });
+
+            // F. 兜底再同步一次实时 DOM（防止标签触发器或列表创建期间 DOM 节点被编辑器重绘替换）
+            const finalEl = resolveTargetElement(targetBlockId, context);
+            if (finalEl && !finalEl.classList.contains("protyle-title")) {
+                finalEl.setAttribute("custom-supertags", newRawCustomTags);
+                SupertagRenderer.renderSingleBlockElement(finalEl);
+            }
         }
 
         return dispatchSuccess(`Applied supertag '#${cleanTag}' to block ${targetBlockId}`, {

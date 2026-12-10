@@ -424,7 +424,8 @@ export async function dispatchScopeEvents(
                         }
 
                         const triggerKey = `${host.id}:${cleanTag}:${eventName}:${actualTargetId}`;
-                        if (!triggeredKeys.has(triggerKey) && acquireTriggerLock(triggerKey)) {
+                        const lockOk = acquireTriggerLock(triggerKey);
+                        if (!triggeredKeys.has(triggerKey) && lockOk) {
                             triggeredKeys.add(triggerKey);
                             await triggerConditionalCommands(host.id, cleanTag, eventName as TriggerEventName, {
                                 targetBlockId: actualTargetId,

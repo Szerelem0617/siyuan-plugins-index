@@ -65,14 +65,17 @@ export class SupertagRenderer {
                         const block = (m.target as HTMLElement)?.closest('[data-node-id]') as HTMLElement | null;
                         if (block) pendingBlocks.add(block);
                     }
-                } else if (m.type === "childList" && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
-                    hasCustomChange = true;
+                } else if (m.type === "childList" && m.addedNodes.length > 0) {
                     m.addedNodes.forEach((node) => {
                         if (node instanceof HTMLElement) {
                             if (node.hasAttribute("custom-supertags")) {
+                                hasCustomChange = true;
                                 pendingBlocks.add(node);
+                            } else if (node.classList.contains("protyle-wysiwyg") || node.classList.contains("protyle-title")) {
+                                hasCustomChange = true;
                             }
                             node.querySelectorAll?.("[custom-supertags]").forEach((child) => {
+                                hasCustomChange = true;
                                 pendingBlocks.add(child as HTMLElement);
                             });
                         }
@@ -113,6 +116,7 @@ export class SupertagRenderer {
                 if (editorEl) {
                     this.renderBlockTags(editorEl as HTMLElement);
                 }
+                window.dispatchEvent(new CustomEvent("index-widget-refresh"));
             }, 120);
         };
         window.addEventListener("indexos:tx-flushed", this.txFlushedHandler);
@@ -243,7 +247,7 @@ export class SupertagRenderer {
             .map(t => getDisplayWidgetForSupertag(t))
             .filter((w): w is DisplayWidgetConfig => w !== null);
 
-        let attrEl = blockEl.querySelector(".protyle-attr") as HTMLElement;
+        let attrEl = blockEl.querySelector(":scope > .protyle-attr") as HTMLElement;
         if (!attrEl) {
             attrEl = document.createElement("div");
             attrEl.className = "protyle-attr";
@@ -255,8 +259,10 @@ export class SupertagRenderer {
         
         if (tags.length === 0) {
             if (container) container.remove();
+            if (attrEl.style.opacity === "1") attrEl.style.opacity = "";
             return;
         }
+        attrEl.style.opacity = "1";
 
         const effectiveTagSet = new Set(cleanTagList.flatMap(t => [t, t.split(/[\.\/]/)[0]]));
         const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
@@ -270,6 +276,15 @@ export class SupertagRenderer {
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
             return;
         }
+
+        const sel = typeof window !== "undefined" ? window.getSelection() : null;
+        const activeRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        const shouldRestoreCaret = Boolean(
+            activeRange &&
+            blockEl.contains(activeRange.startContainer) &&
+            !attrEl.contains(activeRange.startContainer)
+        );
+        const savedCaretRange = shouldRestoreCaret && activeRange ? activeRange.cloneRange() : null;
 
         if (container) {
             container.innerHTML = "";
@@ -315,6 +330,15 @@ export class SupertagRenderer {
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
+
+        if (savedCaretRange && sel) {
+            const currentRange = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+            const caretLost = !currentRange || !blockEl.contains(currentRange.startContainer);
+            if (caretLost && savedCaretRange.startContainer.isConnected) {
+                sel.removeAllRanges();
+                sel.addRange(savedCaretRange);
+            }
+        }
     }
 
     /**

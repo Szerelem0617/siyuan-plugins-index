@@ -169,7 +169,7 @@ export function resolveAttrValueFromMap(
 
     const strippedLower = cleanKey.replace(/^custom-/, "").toLowerCase();
     for (const [k, v] of Object.entries(attrs)) {
-        if (!k.startsWith("custom-") || k === "custom-supertags") continue;
+        if (!k.startsWith("custom-") || k === "custom-supertags" || k === "custom-index-badgeitems") continue;
         const parsed = parsePhysicalAttrKey(k);
         if (parsed.originalName.toLowerCase() === strippedLower) {
             return String(v ?? "");
@@ -192,7 +192,7 @@ export function expandAttrsToVars(
 
     for (const [k, v] of Object.entries(attrs)) {
         pipelineVars[k] = v;
-        if (!k.startsWith("custom-") || k === "custom-supertags") {
+        if (!k.startsWith("custom-") || k === "custom-supertags" || k === "custom-index-badgeitems") {
             continue;
         }
         const parsed = parsePhysicalAttrKey(k);

@@ -166,17 +166,30 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
     const closestList = domEl?.closest('[data-type="NodeList"], .list');
     const hasChildListItem = Boolean(domEl?.querySelector('[data-type="NodeListItem"], .li'));
 
-    let isList = rawInfo.type === "l" || 
-                 rawInfo.type === "i" ||
-                 domType === "l" ||
-                 domType === "i" ||
-                 domEl?.getAttribute("data-type") === "NodeList" ||
-                 domEl?.getAttribute("data-type") === "NodeListItem" ||
-                 domEl?.classList.contains("list") ||
-                 domEl?.classList.contains("li") ||
-                 Boolean(closestListItem) ||
-                 Boolean(closestList) ||
-                 hasChildListItem;
+    const effectiveSubType = rawInfo.subType
+        || domSubType
+        || domEl?.getAttribute("data-subtype")
+        || closestListItem?.getAttribute("data-subtype")
+        || closestList?.getAttribute("data-subtype")
+        || "";
+
+    const isOrderedOrTodo = effectiveSubType === "o"
+        || effectiveSubType === "t"
+        || Boolean(domEl?.closest('[data-subtype="o"], [data-subtype="t"], [data-task]'));
+
+    let isList = !isOrderedOrTodo && (
+        rawInfo.type === "l" || 
+        rawInfo.type === "i" ||
+        domType === "l" ||
+        domType === "i" ||
+        domEl?.getAttribute("data-type") === "NodeList" ||
+        domEl?.getAttribute("data-type") === "NodeListItem" ||
+        domEl?.classList.contains("list") ||
+        domEl?.classList.contains("li") ||
+        Boolean(closestListItem) ||
+        Boolean(closestList) ||
+        hasChildListItem
+    );
 
     // 若判定为列表且为列表容器，修正 type 为 "l"；若为列表项，修正 type 为 "i"
     if (isList) {
@@ -188,11 +201,12 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
     }
 
     let parentIsListItem = false;
-    if (!isList && rawInfo.parent_id) {
+    if (!isList && !isOrderedOrTodo && rawInfo.parent_id) {
         const parentDom = document.querySelector(`[data-node-id="${rawInfo.parent_id}"]`);
         if (parentDom) {
             const pType = parentDom.getAttribute("data-type");
-            if (pType === "NodeListItem" || parentDom.classList.contains("li")) {
+            const pSub = parentDom.getAttribute("data-subtype") || "";
+            if ((pType === "NodeListItem" || parentDom.classList.contains("li")) && pSub !== "o" && pSub !== "t") {
                 isList = true;
                 parentIsListItem = true;
             }
@@ -200,10 +214,10 @@ export async function resolveTargetBlockInfo(targetBlockId: string): Promise<Tar
         if (!isList && !domEl) {
             try {
                 const pSql = await post("/api/query/sql", {
-                    stmt: `SELECT type FROM blocks WHERE id = '${rawInfo.parent_id}' LIMIT 1`
+                    stmt: `SELECT type, subtype FROM blocks WHERE id = '${rawInfo.parent_id}' LIMIT 1`
                 });
                 const pRows = Array.isArray(pSql) ? pSql : (pSql?.data || []);
-                if (pRows.length > 0 && pRows[0].type === "i") {
+                if (pRows.length > 0 && pRows[0].type === "i" && pRows[0].subtype !== "o" && pRows[0].subtype !== "t") {
                     isList = true;
                     parentIsListItem = true;
                 }
