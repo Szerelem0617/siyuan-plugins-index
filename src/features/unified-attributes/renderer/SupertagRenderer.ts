@@ -1,9 +1,8 @@
 import { post } from "../../../shared/api-client/request";
 import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
-import { syncAndRenderProjectPill, scheduleRefreshVisibleProjectPills } from "../core/project-progress";
+import { scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import {
-    BUILTIN_DISPLAY_WIDGETS,
     parseWidgetConfigFromBlock,
     resolveWidgetItems,
     isWidgetValueDone,
@@ -61,10 +60,10 @@ export class SupertagRenderer {
                     hasCustomChange = true;
                     m.addedNodes.forEach((node) => {
                         if (node instanceof HTMLElement) {
-                            if (node.hasAttribute("custom-supertags") || node.hasAttribute("custom-task") || node.hasAttribute("custom-index-task")) {
+                            if (node.hasAttribute("custom-supertags") || node.hasAttribute("custom-index-widget") || node.hasAttribute("custom-task") || node.hasAttribute("custom-index-task")) {
                                 pendingBlocks.add(node);
                             }
-                            node.querySelectorAll?.("[custom-supertags], [custom-task], [custom-index-task]").forEach((child) => {
+                            node.querySelectorAll?.("[custom-supertags], [custom-index-widget], [custom-task], [custom-index-task]").forEach((child) => {
                                 pendingBlocks.add(child as HTMLElement);
                             });
                         }
@@ -215,19 +214,15 @@ export class SupertagRenderer {
             ? (blockEl.closest(".protyle") as HTMLElement)
             : (blockEl.closest(".protyle-wysiwyg") as HTMLElement)) || document.body;
         const rawTags = blockEl.getAttribute("custom-supertags") || "";
-        let taskStatus = blockEl.getAttribute("custom-task") || blockEl.getAttribute("custom-index-task") || blockEl.getAttribute("custom-task-status") || "";
-
         const tags = parseSupertags(rawTags);
         const cleanTagList = tags.map(t => t.replace(/^#/, "").trim().toLowerCase());
         const canonicalBlockId = blockId;
 
-        // 🌟 核心状态机自愈：拥有 task 超级标签时，若尚未被显式赋值，默认就绪为 pending
-        if (cleanTagList.includes("task") && !taskStatus) {
-            taskStatus = "pending";
-        }
-
         const customWidget = parseWidgetConfigFromBlock(blockEl);
-        const isTask = Boolean(taskStatus) || customWidget?.inlineMode === "checkbox";
+        const hasCheckboxWidget = customWidget?.inlineMode === "checkbox";
+        const widgetStatus = hasCheckboxWidget
+            ? (blockEl.getAttribute(customWidget.statusAttr || "custom-task") || customWidget.toggleValues[0] || "pending")
+            : "";
 
         let attrEl = blockEl.querySelector(".protyle-attr") as HTMLElement;
         if (!attrEl) {
@@ -239,7 +234,7 @@ export class SupertagRenderer {
 
         let container = attrEl.querySelector(".index-block-meta-container") as HTMLElement;
         
-        if (tags.length === 0 && !isTask && !customWidget) {
+        if (tags.length === 0 && !customWidget) {
             if (container) container.remove();
             return;
         }
@@ -247,8 +242,8 @@ export class SupertagRenderer {
         const effectiveTagSet = new Set(cleanTagList.flatMap(t => [t, t.split(/[\.\/]/)[0]]));
         const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
         const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
-        const widgetSig = customWidget ? `${customWidget.id}:${customWidget.inlineMode}:${customWidget.sourceType}` : "";
-        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}|${widgetSig}`;
+        const widgetSig = customWidget ? `${customWidget.id}:${customWidget.inlineMode}:${customWidget.sourceType}:${widgetStatus}` : "";
+        const renderedKey = `${tags.join(",")}|${vBtnSig}|${widgetSig}`;
 
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
             return;
@@ -270,8 +265,8 @@ export class SupertagRenderer {
             }
         }
 
-        if (isTask && taskStatus) {
-            const checkboxPill = this.createCheckboxPill(canonicalBlockId, taskStatus, editorEl);
+        if (hasCheckboxWidget && customWidget) {
+            const checkboxPill = this.createCheckboxPill(canonicalBlockId, widgetStatus, editorEl, customWidget);
             container.appendChild(checkboxPill);
         }
 
@@ -284,7 +279,6 @@ export class SupertagRenderer {
         };
 
         tags.forEach(tag => {
-            const cleanTag = tag.replace(/^#/, "").trim().toLowerCase();
             const pill = this.createTagPill(
                 tag,
                 async () => {
@@ -295,38 +289,17 @@ export class SupertagRenderer {
             );
             container.appendChild(pill);
 
-            if (cleanTag === "project" && customWidget && customWidget.inlineMode !== "none") {
-                void syncAndRenderProjectPill(canonicalBlockId, blockEl, pill).then(() => {
-                    const badge = pill.querySelector(".index-project-progress-badge") as HTMLElement | null;
-                    if (badge && customWidget.popoverMode === "checklist" && !badge.dataset.popoverBound) {
-                        badge.dataset.popoverBound = "1";
-                        badge.style.cursor = "pointer";
-                        badge.addEventListener("mousedown", (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                        });
-                        badge.addEventListener("click", (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            void openWidgetChecklistPopover(badge, customWidget, canonicalBlockId, blockEl, () => {
-                                void syncAndRenderProjectPill(canonicalBlockId, blockEl, pill);
-                            });
-                        });
-                    }
-                });
-            }
-
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
 
-        // 独立客制化展示组件（非 #project 胶囊内置，如自定义 SQL 汇总组件）
-        if (customWidget && customWidget.inlineMode !== "checkbox" && customWidget.inlineMode !== "none" && !cleanTagList.includes("project")) {
+        // 统一渲染由 index.enableDisplayWidget 启用的汇总/计数展示组件
+        if (customWidget && customWidget.inlineMode !== "checkbox" && customWidget.inlineMode !== "none") {
             const customPill = this.createCustomWidgetPill(canonicalBlockId, blockEl, customWidget);
             container.appendChild(customPill);
         }
 
-        if (cleanTagList.includes("task")) {
+        if (hasCheckboxWidget) {
             scheduleRefreshVisibleProjectPills();
         }
     }
@@ -457,6 +430,7 @@ export class SupertagRenderer {
         pill.textContent = `${config.title || "汇总"} …`;
 
         const refresh = async () => {
+            if (!pill.isConnected || !blockEl.isConnected) return;
             const items = await resolveWidgetItems(config, blockId, blockEl);
             if (!pill.isConnected) return;
             const total = items.length;
@@ -465,8 +439,29 @@ export class SupertagRenderer {
             pill.textContent = config.inlineMode === "count"
                 ? `${config.title || "汇总"} ${total}`
                 : `${config.title || "汇总"} ${done}/${total} · ${percent}%`;
+            pill.title = `已完成 ${done} / 共 ${total} 项 (${percent}%)`;
+
+            if (config.syncProgressAttr) {
+                const nextStr = String(percent);
+                if ((blockEl.getAttribute(config.syncProgressAttr) ?? "") !== nextStr) {
+                    blockEl.setAttribute(config.syncProgressAttr, nextStr);
+                    void post("/api/attr/setBlockAttrs", {
+                        id: blockId,
+                        attrs: { [config.syncProgressAttr]: nextStr }
+                    });
+                }
+            }
         };
         void refresh();
+
+        const onRefreshEvent = () => {
+            if (!pill.isConnected) {
+                window.removeEventListener("index-widget-refresh", onRefreshEvent);
+                return;
+            }
+            void refresh();
+        };
+        window.addEventListener("index-widget-refresh", onRefreshEvent);
 
         if (config.popoverMode === "checklist") {
             pill.addEventListener("mousedown", (e) => {
@@ -482,11 +477,15 @@ export class SupertagRenderer {
         return pill;
     }
 
-    private static createCheckboxPill(blockId: string, status: string, editorEl: HTMLElement): HTMLElement {
+    private static createCheckboxPill(
+        blockId: string,
+        status: string,
+        editorEl: HTMLElement,
+        config: DisplayWidgetConfig
+    ): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-task-checkbox-pill indexos-supertag-chip";
-        const taskConfig = BUILTIN_DISPLAY_WIDGETS.task;
-        const isCompleted = isWidgetValueDone(status, taskConfig.doneValues);
+        const isCompleted = isWidgetValueDone(status, config.doneValues);
         
         pill.style.cssText = `
             display: inline-flex;
@@ -514,7 +513,8 @@ export class SupertagRenderer {
         const toggleTask = async (e: Event) => {
             e.preventDefault();
             e.stopPropagation();
-            const newStatus = isCompleted ? "pending" : "completed";
+            const attrKey = config.statusAttr || "custom-task";
+            const newStatus = isCompleted ? config.toggleValues[0] : config.toggleValues[1];
 
             try {
                 // Update DOM immediately for instant UI feedback with safe null-checks
@@ -522,22 +522,22 @@ export class SupertagRenderer {
                 let pairedBlockId: string | null = null;
 
                 if (titleNode && titleNode.getAttribute("data-node-id") === blockId) {
-                    titleNode.setAttribute("custom-task", newStatus);
+                    titleNode.setAttribute(attrKey, newStatus);
                 } else {
                     const node = (editorEl?.querySelector?.(`[data-node-id="${blockId}"]`) || document.querySelector(`[data-node-id="${blockId}"]`)) as HTMLElement | null;
                     if (node) {
-                        node.setAttribute("custom-task", newStatus);
-                        // 列表项与直属段落双向同步 custom-task，防止 MutationObserver 用旧属性回写覆盖
+                        node.setAttribute(attrKey, newStatus);
+                        // 列表项与直属段落双向同步属性，防止 MutationObserver 用旧属性回写覆盖
                         const childPara = node.getAttribute("data-type") === "NodeListItem"
                             ? (node.querySelector(':scope > .p[data-node-id], .p[data-node-id]') as HTMLElement | null)
                             : null;
-                        if (childPara && (childPara.hasAttribute("custom-task") || childPara.hasAttribute("custom-supertags"))) {
-                            childPara.setAttribute("custom-task", newStatus);
+                        if (childPara && (childPara.hasAttribute(attrKey) || childPara.hasAttribute("custom-supertags"))) {
+                            childPara.setAttribute(attrKey, newStatus);
                             pairedBlockId = childPara.getAttribute("data-node-id");
                         }
                         const parentLi = node.closest('[data-type="NodeListItem"]') as HTMLElement | null;
                         if (parentLi && parentLi !== node) {
-                            parentLi.setAttribute("custom-task", newStatus);
+                            parentLi.setAttribute(attrKey, newStatus);
                             pairedBlockId = parentLi.getAttribute("data-node-id");
                         }
                     }
@@ -547,20 +547,20 @@ export class SupertagRenderer {
                 await post("/api/attr/setBlockAttrs", {
                     id: blockId,
                     attrs: {
-                        "custom-task": newStatus
+                        [attrKey]: newStatus
                     }
                 });
                 if (pairedBlockId && pairedBlockId !== blockId) {
                     await post("/api/attr/setBlockAttrs", {
                         id: pairedBlockId,
                         attrs: {
-                            "custom-task": newStatus
+                            [attrKey]: newStatus
                         }
                     });
                 }
 
                 // Trigger task completed event if transitioned to completed
-                if (newStatus === "completed") {
+                if (!isCompleted && attrKey === "custom-task") {
                     await supertagMonitor.processTaskCompleted(blockId);
                 }
 

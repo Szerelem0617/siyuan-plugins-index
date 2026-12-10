@@ -248,11 +248,12 @@ export function scheduleRefreshVisibleProjectPills(): void {
     refreshTimer = setTimeout(() => {
         refreshTimer = null;
         if (typeof document === "undefined") return;
+        window.dispatchEvent(new CustomEvent("index-widget-refresh"));
         const pills = document.querySelectorAll<HTMLElement>('.protyle:not(.fn__none) .index-supertag-pill[data-supertag="project"]');
         pills.forEach(pill => {
             const hostEl = pill.closest("[data-node-id]") as HTMLElement | null;
             const hostId = hostEl?.getAttribute("data-node-id") || "";
-            if (hostEl && hostId) {
+            if (hostEl && hostId && pill.querySelector(".index-project-progress-badge")) {
                 void syncAndRenderProjectPill(hostId, hostEl, pill);
             }
         });
