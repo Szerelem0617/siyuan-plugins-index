@@ -277,15 +277,6 @@ export class SupertagRenderer {
             return;
         }
 
-        const sel = typeof window !== "undefined" ? window.getSelection() : null;
-        const activeRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
-        const shouldRestoreCaret = Boolean(
-            activeRange &&
-            blockEl.contains(activeRange.startContainer) &&
-            !attrEl.contains(activeRange.startContainer)
-        );
-        const savedCaretRange = shouldRestoreCaret && activeRange ? activeRange.cloneRange() : null;
-
         if (container) {
             container.innerHTML = "";
             container.setAttribute("data-rendered-key", renderedKey);
@@ -330,15 +321,6 @@ export class SupertagRenderer {
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
-
-        if (savedCaretRange && sel) {
-            const currentRange = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
-            const caretLost = !currentRange || !blockEl.contains(currentRange.startContainer);
-            if (caretLost && savedCaretRange.startContainer.isConnected) {
-                sel.removeAllRanges();
-                sel.addRange(savedCaretRange);
-            }
-        }
     }
 
     /**

@@ -93,7 +93,7 @@ export async function triggerAddSupertag(
             // D. 应用数据库配置中的原标签 / 子标签 (subtag) 默认属性
             try {
                 const { applyDbTagDefaults } = await import("../../av/av-setting/db-config");
-                await applyDbTagDefaults(targetBlockId, cleanTag);
+                await applyDbTagDefaults(targetBlockId, cleanTag, context);
             } catch (defErr) {
                 console.warn("[AddSupertag] applyDbTagDefaults failed:", defErr);
             }

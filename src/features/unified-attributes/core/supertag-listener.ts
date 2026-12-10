@@ -26,6 +26,7 @@ export class SupertagMonitor {
     private processedCreatedBlockIds: Set<string> = new Set();
     private queueTimer: any = null;
     private createdTimer: any = null;
+    private isDrainingCreated = false;
     private plugin: any = null;
     private wsHandler: any = null;
 
@@ -57,17 +58,26 @@ export class SupertagMonitor {
                             const blockId = op.id || op.blockID || op.rowID || op.itemID;
                             if (blockId && typeof blockId === "string" && !blockId.includes("_col_")) {
                                 const isInsertOp = op.action === "insert" || op.action === "insertBlock" || op.action === "append";
-                                const extractedListItems = this.extractNewListItemsFromHtml(op.data);
+                                const isUpdateOp = op.action === "update";
 
-                                if (extractedListItems.length > 0) {
-                                    for (const item of extractedListItems) {
-                                        this.enqueueCreatedEvent(item.id, item.html, op.id);
-                                    }
-                                    if (isInsertOp && !extractedListItems.some(item => item.id === blockId)) {
+                                if (isInsertOp) {
+                                    const extracted = this.extractNewListItemsFromHtml(op.data, false);
+                                    if (extracted.length > 0) {
+                                        for (const item of extracted) {
+                                            this.enqueueCreatedEvent(item.id, item.html, op.id);
+                                        }
+                                    } else {
                                         this.enqueueCreatedEvent(blockId, op.data || op.value || op, op.id);
                                     }
-                                } else if (isInsertOp) {
-                                    this.enqueueCreatedEvent(blockId, op.data || op.value || op, op.id);
+                                } else if (isUpdateOp && typeof op.data === "string" && op.data.includes('data-type="NodeListItem"')) {
+                                    const extracted = this.extractNewListItemsFromHtml(op.data, true);
+                                    if (extracted.length > 0) {
+                                        for (const item of extracted) {
+                                            this.enqueueCreatedEvent(item.id, item.html, op.id);
+                                        }
+                                    } else {
+                                        this.enqueueBlockEvent(blockId, op.data || op.value || op, op.action, op.id);
+                                    }
                                 } else {
                                     this.enqueueBlockEvent(blockId, op.data || op.value || op, op.action, op.id);
                                 }
@@ -110,7 +120,21 @@ export class SupertagMonitor {
         this.enqueueBlockEvent(blockId, data.data || data, action, opId);
     }
 
-    private extractNewListItemsFromHtml(data: unknown): Array<{ id: string; html: string }> {
+    private isFreshBlockId(blockId: string, maxAgeMs = 10000): boolean {
+        const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-/.exec(blockId);
+        if (!m) return false;
+        const ts = new Date(
+            Number(m[1]),
+            Number(m[2]) - 1,
+            Number(m[3]),
+            Number(m[4]),
+            Number(m[5]),
+            Number(m[6])
+        ).getTime();
+        return Math.abs(Date.now() - ts) <= maxAgeMs;
+    }
+
+    private extractNewListItemsFromHtml(data: unknown, requireFreshId: boolean): Array<{ id: string; html: string }> {
         if (typeof data !== "string" || !data.includes('data-type="NodeListItem"')) {
             return [];
         }
@@ -124,6 +148,9 @@ export class SupertagMonitor {
                 continue;
             }
             if (li.getAttribute("data-subtype") === "o" || li.getAttribute("data-subtype") === "t") {
+                continue;
+            }
+            if (requireFreshId && !this.isFreshBlockId(liId, 15000)) {
                 continue;
             }
             results.push({ id: liId, html: li.outerHTML });
@@ -140,26 +167,42 @@ export class SupertagMonitor {
     }
 
     private enqueueCreatedEvent(blockId: string, payload: any, opId?: string) {
-        if (this.processedCreatedBlockIds.has(blockId)) return;
+        if (this.processedCreatedBlockIds.has(blockId) || this.createdQueue.has(blockId)) return;
         this.createdQueue.set(blockId, { payload, action: "insert", opId, timestamp: Date.now() });
-        if (this.createdTimer) {
-            clearTimeout(this.createdTimer);
+        // 不重置已有定时器，避免连续快速回车/输入饿死先创建的项
+        if (!this.createdTimer && !this.isDrainingCreated) {
+            this.createdTimer = setTimeout(() => {
+                this.createdTimer = null;
+                void this.processCreatedQueue();
+            }, 100);
         }
-        this.createdTimer = setTimeout(() => {
-            void this.processCreatedQueue();
-        }, 50);
     }
 
     private async processCreatedQueue() {
-        const queueToProcess = new Map(this.createdQueue);
-        this.createdQueue.clear();
-        const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
+        if (this.isDrainingCreated) return;
+        this.isDrainingCreated = true;
+        try {
+            const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
 
-        for (const [blockId, eventData] of queueToProcess.entries()) {
-            this.markCreatedProcessed(blockId);
-            await this.processBlockTagsDiff(blockId, eventData.payload, "insert", eventData.opId);
-            if (!isSuppressedBlockId(blockId)) {
-                await this.processBlockCreated(blockId);
+            while (this.createdQueue.size > 0) {
+                const queueToProcess = new Map(this.createdQueue);
+                this.createdQueue.clear();
+
+                for (const [blockId, eventData] of queueToProcess.entries()) {
+                    await this.processBlockTagsDiff(blockId, eventData.payload, "insert", eventData.opId);
+                    if (!isSuppressedBlockId(blockId)) {
+                        await this.processBlockCreated(blockId);
+                    }
+                    this.markCreatedProcessed(blockId);
+                }
+            }
+        } finally {
+            this.isDrainingCreated = false;
+            if (this.createdQueue.size > 0 && !this.createdTimer) {
+                this.createdTimer = setTimeout(() => {
+                    this.createdTimer = null;
+                    void this.processCreatedQueue();
+                }, 50);
             }
         }
     }

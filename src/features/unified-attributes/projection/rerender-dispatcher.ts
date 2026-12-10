@@ -77,7 +77,20 @@ export function notifyFrontendToRerender(avId: string, blockId?: string) {
     const cleanAvId = (avId || "").trim();
     if (!cleanAvId) return;
 
-    // 1. 精准遍历所有活动 Tab 与 Protyle 实例
+    const findMatchingAvNodes = (root: ParentNode): HTMLElement[] => {
+        const matched: HTMLElement[] = [];
+        root.querySelectorAll<HTMLElement>(`div[data-type="NodeAttributeView"], .av[data-av-id="${cleanAvId}"]`).forEach((node) => {
+            const curAvId = node.getAttribute("data-av-id") || node.querySelector(".av")?.getAttribute("data-av-id");
+            if (curAvId === cleanAvId || (blockId && node.getAttribute("data-node-id") === blockId)) {
+                matched.push(node);
+            }
+        });
+        return matched;
+    };
+
+    let hasVisibleMatchingAv = false;
+
+    // 1. 仅对实际包含目标 AV 的编辑器局部派发原生 refreshAttributeView（严禁调用 protyle.reload 整页重载破坏光标）
     try {
         const editors = getAllActiveEditors();
 
@@ -85,15 +98,17 @@ export function notifyFrontendToRerender(avId: string, blockId?: string) {
             try {
                 const protyle = ed?.protyle || ed;
                 const wysiwygEl = protyle?.wysiwyg?.element || protyle?.element;
-                if (wysiwygEl) {
-                    const avNodes = wysiwygEl.querySelectorAll(`div[data-type="NodeAttributeView"], .av[data-av-id="${cleanAvId}"]`);
-                    avNodes.forEach((node: HTMLElement) => {
-                        node.removeAttribute("data-render");
-                        node.removeAttribute("data-rendering");
-                    });
-                }
+                if (!wysiwygEl) continue;
 
-                // ⚡ 直接向该 Protyle 的内置 WebSocket 模型派发原生 refreshAttributeView 事件
+                const avNodes = findMatchingAvNodes(wysiwygEl);
+                if (avNodes.length === 0) continue;
+
+                hasVisibleMatchingAv = true;
+                avNodes.forEach((node) => {
+                    node.removeAttribute("data-render");
+                    node.removeAttribute("data-rendering");
+                });
+
                 if (protyle?.ws?.ws) {
                     const msgPayload = JSON.stringify({
                         cmd: "refreshAttributeView",
@@ -101,39 +116,19 @@ export function notifyFrontendToRerender(avId: string, blockId?: string) {
                     });
                     protyle.ws.ws.dispatchEvent(new MessageEvent("message", { data: msgPayload }));
                 }
-
-                if (typeof ed?.reload === "function") {
-                    ed.reload(false);
-                } else if (typeof protyle?.reload === "function") {
-                    protyle.reload(false);
-                }
             } catch (err) {
                 console.warn(`[RerenderDispatcher] 单个编辑器刷新异常:`, err);
             }
-        }
-
-        // 兜底检测全局 activeProtyleInstance
-        const globalProtyle = (window as any).activeProtyleInstance;
-        if (globalProtyle && !editors.includes(globalProtyle)) {
-            try {
-                const wysiwygEl = globalProtyle?.wysiwyg?.element || globalProtyle?.element;
-                if (wysiwygEl) {
-                    const avNodes = wysiwygEl.querySelectorAll(`div[data-type="NodeAttributeView"], .av[data-av-id="${cleanAvId}"]`);
-                    avNodes.forEach((node: HTMLElement) => {
-                        node.removeAttribute("data-render");
-                        node.removeAttribute("data-rendering");
-                    });
-                }
-                if (typeof globalProtyle.reload === "function") {
-                    globalProtyle.reload(false);
-                }
-            } catch (_) {}
         }
     } catch (layoutErr) {
         console.warn(`⚠️ [RerenderDispatcher] Layout 遍历触发异常:`, layoutErr);
     }
 
-    // 2. 补充派发全局原生 WebSocket 广播事件
+    if (!hasVisibleMatchingAv) {
+        return;
+    }
+
+    // 2. 补充派发全局原生 WebSocket 局部 AV 刷新事件
     try {
         const msgPayload = JSON.stringify({
             cmd: "refreshAttributeView",
@@ -146,20 +141,7 @@ export function notifyFrontendToRerender(avId: string, blockId?: string) {
         }
     } catch (_) {}
 
-    // 3. 全局 DOM 补齐标记清理与轻量级 resize 事件广播
-    try {
-        const els = document.querySelectorAll(`div[data-type="NodeAttributeView"], .av`);
-        els.forEach((el: any) => {
-            const curAvId = el.getAttribute("data-av-id") || el.querySelector(".av")?.getAttribute("data-av-id") || el.getAttribute("data-node-id");
-            if (curAvId === cleanAvId || (blockId && el.getAttribute("data-node-id") === blockId)) {
-                el.removeAttribute("data-render");
-                el.removeAttribute("data-rendering");
-            }
-        });
-        window.dispatchEvent(new Event("resize"));
-    } catch (_) {}
-
-    // 4. 异步刷新切换按钮状态
+    // 3. 异步刷新切换按钮状态
     setTimeout(async () => {
         try {
             const { avProjectionToggle } = await import("./av-projection-toggle");

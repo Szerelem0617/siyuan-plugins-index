@@ -364,7 +364,11 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
 /**
  * 从 supertag-db 的 Defaults 读取默认属性值与 Subtag 规则，打标签时直接赋予对应物理属性（无需 AV 块就绪）
  */
-export async function applyDbTagDefaults(blockId: string, tagName: string, avIdHint?: string): Promise<void> {
+export async function applyDbTagDefaults(
+    blockId: string,
+    tagName: string,
+    context?: { txBatcher?: any } | null
+): Promise<void> {
     const cleanTag = (tagName || "").replace(/^#+/, "").trim().toLowerCase();
     if (!blockId || !cleanTag) return;
 
@@ -403,9 +407,9 @@ export async function applyDbTagDefaults(blockId: string, tagName: string, avIdH
         attrsPayload[getPhysicalAttrKey(rootTag, colName)] = val;
     }
 
-    await post("/api/attr/setBlockAttrs", {
-        id: blockId,
-        attrs: attrsPayload
+    const { withTransactionBatcher } = await import("../../command/dispatcher/tx-batcher");
+    await withTransactionBatcher(context, async (batcher) => {
+        batcher.addSetAttrs(blockId, attrsPayload);
     });
 
     if (typeof document !== "undefined") {

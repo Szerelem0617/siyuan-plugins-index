@@ -136,7 +136,7 @@ export async function updateBlockAttribute(
             if (resolution.physicalKey === MANAGED_ITEMS_ATTR) {
                 const rawStr = rawV !== undefined && rawV !== null ? String(rawV).trim() : "";
                 if (rawStr) {
-                    await addManagedItems(rawId, rawStr.split(/[,，\s]+/));
+                    await addManagedItems(rawId, rawStr.split(/[,，\s]+/), ctx);
                 } else {
                     finalAttrs[MANAGED_ITEMS_ATTR] = "";
                 }

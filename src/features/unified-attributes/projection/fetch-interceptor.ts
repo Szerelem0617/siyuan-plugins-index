@@ -104,12 +104,10 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                 const colModifiedAvIds = new Set<string>();
                 const colRenames: Array<{ avId: string; keyId: string; newName: string; oldName?: string }> = [];
                 const colDeletes: Array<{ avId: string; keyId: string; colName?: string }> = [];
-                const createdBlockIds: string[] = [];
 
                 for (const tx of txs) {
                     const ops = tx?.doOperations || [];
                     const undoOps = tx?.undoOperations || [];
-                    const isFoldTx = ops.some((o: any) => o.action === "foldHeading" || o.action === "unfoldHeading");
 
                     for (const op of ops) {
                         if (op.action === "updateAttrViewCol" && op.avID && op.id && op.name) {
@@ -138,22 +136,6 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                             } else if (PHYSICAL_ROW_ACTIONS.has(op.action)) {
                                 hasVirtualAvOp = true;
                                 showMessage("🏷️ 当前为标签数据视图，为笔记块打上标签即可自动呈现在此；如需管理行结构，请切换到原生数据", 4000, "info");
-                            }
-                        } else if (!isFoldTx && op.action === "insert" && op.id && typeof op.id === "string" && !op.avID) {
-                            createdBlockIds.push(op.id);
-                        } else if (!isFoldTx && op.action === "update" && typeof op.data === "string" && !op.avID && op.data.includes('data-type="NodeList"')) {
-                            // 仅当段落/块被转化或粘贴为 NodeList 容器时才视为新建列表，避免普通在列表内打字的 update 误触发
-                            const liMatches = op.data.matchAll(/data-type="NodeListItem"[^>]*data-node-id="([^"]+)"|data-node-id="([^"]+)"[^>]*data-type="NodeListItem"/g);
-                            let matchedAny = false;
-                            for (const m of liMatches) {
-                                const liId = m[1] || m[2];
-                                if (liId) {
-                                    createdBlockIds.push(liId);
-                                    matchedAny = true;
-                                }
-                            }
-                            if (!matchedAny && op.id && typeof op.id === "string") {
-                                createdBlockIds.push(op.id);
                             }
                         }
                     }
@@ -203,7 +185,7 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                     }
                 }
 
-                if (colModifiedAvIds.size > 0 || colRenames.length > 0 || colDeletes.length > 0 || createdBlockIds.length > 0) {
+                if (colModifiedAvIds.size > 0 || colRenames.length > 0 || colDeletes.length > 0) {
                     const response = await originalFetch.apply(this, arguments as any);
                     if (response.ok) {
                         if (colRenames.length > 0) {
@@ -223,26 +205,6 @@ export function installFetchInterceptor(handler: FetchInterceptorHandler) {
                             for (const avId of colModifiedAvIds) {
                                 supertagAVProjector.notifyFrontendToRerender(avId);
                             }
-                        }
-                        if (createdBlockIds.length > 0) {
-                            void (async () => {
-                                try {
-                                    const { isSuppressedBlockId } = await import("../../command/dispatcher/tx-batcher");
-                                    const externalIds = createdBlockIds.filter(id => !isSuppressedBlockId(id));
-                                    if (externalIds.length === 0) return;
-
-                                    const { SUPERTAG_REGISTRY } = await import("../../command/registration");
-                                    if (SUPERTAG_REGISTRY.length === 0) {
-                                        return;
-                                    }
-                                    const { dispatchScopeEvents } = await import("../core/supertag-trigger");
-                                    for (const blockId of externalIds) {
-                                        await dispatchScopeEvents(blockId, "block_created");
-                                    }
-                                } catch (err) {
-                                    console.error("[FetchInterceptor] 分发新建块事件异常:", err);
-                                }
-                            })();
                         }
                     }
                     return response;

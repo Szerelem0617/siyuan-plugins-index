@@ -8,6 +8,7 @@
  */
 
 import { post } from "../../../shared/api-client/request";
+import { withTransactionBatcher, type TransactionBatcher } from "../../command/dispatcher/tx-batcher";
 import { parseSupertags } from "./supertag-diff";
 
 export const MANAGED_ITEMS_ATTR = "custom-index-badgeitems";
@@ -102,7 +103,11 @@ async function readManagedIdsRaw(hostId: string, hostEl?: HTMLElement | null): P
     }
 }
 
-async function writeManagedIds(hostId: string, ids: string[]): Promise<void> {
+async function writeManagedIds(
+    hostId: string,
+    ids: string[],
+    context?: { txBatcher?: TransactionBatcher } | null
+): Promise<void> {
     const unique = Array.from(new Set(ids.filter(id => id && id !== hostId)));
     const nextVal = unique.length > 0 ? JSON.stringify(unique) : "";
 
@@ -112,9 +117,8 @@ async function writeManagedIds(hostId: string, ids: string[]): Promise<void> {
         else el.removeAttribute(MANAGED_ITEMS_ATTR);
     }
 
-    await post("/api/attr/setBlockAttrs", {
-        id: hostId,
-        attrs: { [MANAGED_ITEMS_ATTR]: nextVal }
+    await withTransactionBatcher(context, async (batcher) => {
+        batcher.addSetAttrs(hostId, { [MANAGED_ITEMS_ATTR]: nextVal });
     });
 }
 
@@ -133,7 +137,11 @@ function enqueueHostWrite(hostId: string, task: () => Promise<void>): Promise<vo
 /**
  * 将一个或多个块 ID 纳管进宿主块的 custom-index-items 列表
  */
-export async function addManagedItems(hostId: string, rawItemInputs: string[]): Promise<void> {
+export async function addManagedItems(
+    hostId: string,
+    rawItemInputs: string[],
+    context?: { txBatcher?: TransactionBatcher } | null
+): Promise<void> {
     if (!hostId) return;
     const itemIds = rawItemInputs
         .map(r => extractBlockIdToken(r) || r.trim())
@@ -144,7 +152,7 @@ export async function addManagedItems(hostId: string, rawItemInputs: string[]): 
         const current = await readManagedIdsRaw(hostId);
         const merged = Array.from(new Set([...current, ...itemIds]));
         if (merged.length !== current.length) {
-            await writeManagedIds(hostId, merged);
+            await writeManagedIds(hostId, merged, context);
             scheduleRefreshVisibleProjectPills();
         }
     });
