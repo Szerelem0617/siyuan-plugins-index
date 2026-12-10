@@ -10,6 +10,7 @@
 
 import { type SupertagCommand } from "../../command/registration";
 import { BUILTIN_SUPERTAGS, getSeedSupertagRows, type SupertagScope } from "../../command/indexos/seed-data";
+import { plugin } from "../../../shared/utils";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseConditionalString } from "./supertag-trigger";
@@ -163,6 +164,7 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
  * 双核心真理源：1. supertag-db 系统表  2. 工作区中建立的所有 AV 数据库
  */
 export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinition[]> {
+    await supertagBinder.ensureLoaded();
     const SYSTEM_EXCLUDED = SYSTEM_EXCLUDED_SUPERTAGS;
 
     // 1. 读取第一源：supertag-db 系统表（SQLite 未就绪时回退读取 seed-data.ts 常量）
@@ -221,11 +223,16 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         ...Array.from(BUILTIN_SUPERTAGS)
     ]);
 
-    const needDiscoveredAvReset = supertagBinder.getPref("__meta:discoveredAvHiddenV1") !== "1";
+    let migrations: Record<string, any> = {};
+    try {
+        const loaded = await plugin?.loadData?.("indexos-migrations.json");
+        if (loaded && typeof loaded === "object") migrations = loaded;
+    } catch (_) {}
+    const needPureDbReset = migrations.pureDbDisabledV3 !== true;
     const result: UnifiedSupertagDefinition[] = [];
 
     for (const cleanTag of Array.from(allTagsSet)) {
-        if (!cleanTag) continue;
+        if (!cleanTag || cleanTag.startsWith("__meta")) continue;
 
         const rec = recordsByTag.get(cleanTag);
         const tagMatchedDbs = avBlocksByTag.get(cleanTag) || [];
@@ -275,12 +282,14 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         const isReady = hasDataSchema || hasBehavior;
         const isBuiltin = BUILTIN_SUPERTAGS.has(cleanTag);
         const pref = supertagBinder.getPref(cleanTag);
-        // 仅从工作区已有数据库扫描发现、且未在 supertag-db 注册的非内置标签，默认隐藏（需在管理模式手动开启）
+        // 纯数据库（非内置且无任何手动/自动命令规则）在更新后统一执行一次默认关闭；此后仅新发现未建标的纯库默认隐藏
+        const isPureDatabase = !isBuiltin && !hasBehavior;
         const isDiscoveredAvOnly = !rec && !isBuiltin;
-        if (needDiscoveredAvReset && isDiscoveredAvOnly && pref !== "disabled") {
+        let latestPref = pref;
+        if (needPureDbReset && isPureDatabase && pref !== "disabled") {
             await supertagBinder.setPref(cleanTag, "disabled");
+            latestPref = "disabled";
         }
-        const latestPref = needDiscoveredAvReset && isDiscoveredAvOnly ? "disabled" : pref;
         const isEnabled = isDiscoveredAvOnly ? latestPref === "enabled" : latestPref !== "disabled";
 
         const inferDefaultScope = (tag: string): SupertagScope => {
@@ -315,8 +324,10 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         });
     }
 
-    if (needDiscoveredAvReset) {
-        await supertagBinder.setPref("__meta:discoveredAvHiddenV1", "1");
+    if (needPureDbReset) {
+        try {
+            await plugin?.saveData?.("indexos-migrations.json", { ...migrations, pureDbDisabledV3: true });
+        } catch (_) {}
     }
 
     return result.sort((a, b) => {

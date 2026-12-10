@@ -23,9 +23,17 @@ export interface SupertagPrefs {
 
 export class SupertagBinder {
     private prefs: SupertagPrefs = {};
+    private loadPromise: Promise<void> | null = null;
 
     constructor() {
-        this.loadPrefs();
+        this.loadPromise = this.loadPrefs();
+    }
+
+    public async ensureLoaded(): Promise<void> {
+        if (!this.loadPromise) {
+            this.loadPromise = this.loadPrefs();
+        }
+        await this.loadPromise;
     }
 
     public async loadPrefs() {
