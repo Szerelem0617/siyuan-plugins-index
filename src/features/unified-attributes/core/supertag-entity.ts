@@ -221,6 +221,7 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         ...Array.from(BUILTIN_SUPERTAGS)
     ]);
 
+    const needDiscoveredAvReset = supertagBinder.getPref("__meta:discoveredAvHiddenV1") !== "1";
     const result: UnifiedSupertagDefinition[] = [];
 
     for (const cleanTag of Array.from(allTagsSet)) {
@@ -272,12 +273,19 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
 
         const hasBehavior = Boolean(rec?.manual || rec?.auto);
         const isReady = hasDataSchema || hasBehavior;
+        const isBuiltin = BUILTIN_SUPERTAGS.has(cleanTag);
         const pref = supertagBinder.getPref(cleanTag);
-        const isEnabled = pref !== "disabled";
+        // 仅从工作区已有数据库扫描发现、且未在 supertag-db 注册的非内置标签，默认隐藏（需在管理模式手动开启）
+        const isDiscoveredAvOnly = !rec && !isBuiltin;
+        if (needDiscoveredAvReset && isDiscoveredAvOnly && pref !== "disabled") {
+            await supertagBinder.setPref(cleanTag, "disabled");
+        }
+        const latestPref = needDiscoveredAvReset && isDiscoveredAvOnly ? "disabled" : pref;
+        const isEnabled = isDiscoveredAvOnly ? latestPref === "enabled" : latestPref !== "disabled";
 
         const inferDefaultScope = (tag: string): SupertagScope => {
             if (["quote", "mistake", "question", "waiting"].includes(tag)) return "block";
-            if (["task", "idea", "decision", "howto"].includes(tag)) return "both";
+            if (["task", "idea", "decision", "howto", "card"].includes(tag)) return "both";
             return "entity";
         };
 
@@ -305,6 +313,10 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
             scope,
             sortOrder
         });
+    }
+
+    if (needDiscoveredAvReset) {
+        await supertagBinder.setPref("__meta:discoveredAvHiddenV1", "1");
     }
 
     return result.sort((a, b) => {

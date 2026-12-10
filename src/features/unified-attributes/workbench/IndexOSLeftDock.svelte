@@ -539,21 +539,6 @@
         }
     }
 
-    async function handleToggleAllSmart() {
-        try {
-            const allEnabled = filteredSupertags.every(t => t.enabled);
-            const targetState = !allEnabled;
-            for (const tag of filteredSupertags) {
-                await supertagBinder.setPref(tag.typeName, targetState ? "enabled" : "disabled");
-                tag.enabled = targetState;
-            }
-            supertags = [...supertags];
-            showMessage(targetState ? "✓ 已一键开启所有 Supertag 推荐" : "✗ 已一键关闭所有 Supertag 推荐");
-        } catch (e: any) {
-            showMessage(`一键开关切换失败: ${e?.message || e}`, 4000, "error");
-        }
-    }
-
     async function handleCreateNewTag() {
         const clean = newTagName.replace(/^#+/, "").trim().toLowerCase();
         if (!clean) {
@@ -1189,14 +1174,6 @@
                                 on:click={() => { showCreateTagInput = !showCreateTagInput; newTagName = ""; }}
                             >
                                 <span>+ 创建</span>
-                            </button>
-                            <button
-                                type="button"
-                                class="manage-pill-btn"
-                                title="批量切换当前所有 Supertag 的启用状态"
-                                on:click={handleToggleAllSmart}
-                            >
-                                <span>批量开关</span>
                             </button>
                         </div>
 

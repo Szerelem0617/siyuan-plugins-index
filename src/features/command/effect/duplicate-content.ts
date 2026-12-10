@@ -12,6 +12,7 @@ import type { CommandContext, DispatchResult } from "../dispatcher";
 import { extractCreatedBlockId } from "../dispatcher/executors";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     isDocEntity,
     dispatchSuccess,
     dispatchFailure
@@ -22,7 +23,7 @@ export async function triggerDuplicateContent(
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const targetId = resolveTargetId(resolvedParams, ctx);
+    const targetId = normalizeListItemTarget(resolveTargetId(resolvedParams, ctx), ctx);
 
     if (!targetId) {
         return dispatchFailure("[DuplicateContent] 缺失目标 ID");
@@ -41,14 +42,20 @@ export async function triggerDuplicateContent(
         }
 
         const kramdownRes = await post("/api/block/getBlockKramdown", { id: targetId });
-        const markdown = kramdownRes?.data?.kramdown || kramdownRes?.kramdown || "";
-        if (!markdown) {
+        const rawKramdown = kramdownRes?.data?.kramdown || kramdownRes?.kramdown || "";
+        if (!rawKramdown) {
             return dispatchFailure(`[DuplicateContent] 无法读取源块内容 (${targetId})`);
         }
 
+        // 剥离源块及子块 IAL 中的 id="..."，避免 insertBlock 因 ID 与原块冲突而静默失败
+        const cleanKramdown = rawKramdown
+            .replace(/\s*id="[^"]+"/g, "")
+            .replace(/\{:\s*\}/g, "")
+            .trim();
+
         const insertRes = await post("/api/block/insertBlock", {
             dataType: "markdown",
-            data: markdown,
+            data: cleanKramdown || " ",
             previousID: targetId
         });
         const newBlockId = extractCreatedBlockId(insertRes);

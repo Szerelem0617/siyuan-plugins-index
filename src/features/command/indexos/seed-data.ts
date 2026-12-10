@@ -248,7 +248,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
         {
             rowID: "20261130000003-card",
             supertag: "card",
-            scope: "entity",
+            scope: "both",
             sortOrder: 40,
             manual: JSON.stringify([
                 { id: "index.toggleFlashcard", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },

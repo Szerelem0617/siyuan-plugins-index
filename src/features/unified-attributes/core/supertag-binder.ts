@@ -58,7 +58,7 @@ export class SupertagBinder {
     public findTagByAvId(avId: string): string | undefined {
         const cleanAvId = avId.trim();
         for (const [k, v] of Object.entries(this.prefs)) {
-            if (v === cleanAvId && !k.startsWith("template:")) {
+            if (v === cleanAvId && !k.startsWith("template:") && !k.startsWith("__meta:")) {
                 return k;
             }
         }

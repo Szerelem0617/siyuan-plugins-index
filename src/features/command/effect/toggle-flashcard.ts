@@ -10,6 +10,7 @@ import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveTargetElement,
     dispatchSuccess,
     dispatchFailure
@@ -44,7 +45,7 @@ export async function triggerToggleFlashcard(
     resolvedParams: Record<string, unknown>,
     context: CommandContext
 ): Promise<DispatchResult> {
-    const targetId = resolveTargetId(resolvedParams, context);
+    const targetId = normalizeListItemTarget(resolveTargetId(resolvedParams, context), context);
     if (!targetId) {
         return dispatchFailure("[ToggleFlashcard] 缺少有效的目标块/页面 ID");
     }

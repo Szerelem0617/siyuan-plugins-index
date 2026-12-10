@@ -16,6 +16,7 @@ import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher, markdownToBlockDOM, extractBlockDomIds } from "../dispatcher/tx-batcher";
 import {
     resolveTargetId,
+    normalizeListItemTarget,
     resolveContentPayload,
     resolveEntityMetadata,
     dispatchSuccess,
@@ -26,7 +27,7 @@ export async function triggerInsertBlockBelow(
     resolvedParams: Record<string, unknown>,
     context: CommandContext
 ): Promise<DispatchResult> {
-    const targetId = resolveTargetId(resolvedParams, context);
+    const targetId = normalizeListItemTarget(resolveTargetId(resolvedParams, context), context);
     if (!targetId) {
         return dispatchFailure("[InsertBlockBelow] 无法获得合法的思源 Block/Doc ID");
     }
