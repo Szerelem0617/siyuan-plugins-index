@@ -8,12 +8,14 @@ import {
     isWidgetValueDone,
     updateWidgetItemAttr,
     resolveFieldSchemaFromBlock,
+    detectRatingSelectKind,
     type DisplayWidgetConfig
 } from "./display-widget";
 import {
     openWidgetChecklistPopover,
     openInlineSelectPopover,
-    openInlineDatePopover
+    openInlineDatePopover,
+    openInlineNumberPopover
 } from "./widget-popover";
 import { globalSupertagsCache, SUPERTAG_REGISTRY, getLayer2CommandDisplayName, isDevInitSysEnabled } from "../../command/registration";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
@@ -452,23 +454,7 @@ export class SupertagRenderer {
             user-select: none;
         `;
 
-        // 0. 快捷属性表单触发胶囊
-        if (config.popoverMode === "quick_attrs") {
-            const shortNames = (config.editableAttrs || [])
-                .map(k => parsePhysicalAttrKey(k).originalName || k.replace(/^custom-/, ""))
-                .filter(Boolean);
-            pill.textContent = config.title || (shortNames.length > 0 ? shortNames.join(" · ") : "快捷属性");
-            pill.title = "点击打开快捷属性编辑面板";
-            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-            pill.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                void openWidgetChecklistPopover(pill, config, blockId, blockEl);
-            });
-            return pill;
-        }
-
-        // 0.5 auto_pill：根据 Supertag Schema 字段类型自动分派渲染
+        // 0. auto_pill：根据 Supertag Schema 字段类型自动分派渲染
         if (config.inlineMode === "auto_pill") {
             const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
             const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
@@ -482,8 +468,10 @@ export class SupertagRenderer {
                     : schema?.type === "date"
                         ? "date_badge"
                         : schema?.type === "number"
-                            ? "rating"
-                            : "select_pill";
+                            ? "number_pill"
+                            : detectRatingSelectKind(schema)
+                                ? "rating"
+                                : "select_pill";
                 const resolvedPill = this.createCustomWidgetPill(blockId, blockEl, {
                     ...config,
                     inlineMode: detectedMode
@@ -542,9 +530,30 @@ export class SupertagRenderer {
             return pill;
         }
 
-        // 3. 星级评分胶囊 (1~5 星)
+        // 3. 数值展示胶囊 (number_pill)
+        if (config.inlineMode === "number_pill") {
+            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
+            const renderNumber = (val: string) => {
+                const clean = (val || "").trim();
+                pill.textContent = clean ? `${shortName}: ${clean}` : shortName;
+                pill.style.opacity = clean ? "1" : "0.65";
+                pill.title = clean ? `${shortName}: ${clean}（点击修改）` : `点击设置 ${shortName}`;
+            };
+            renderNumber(blockEl.getAttribute(attrKey) || "");
+            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+            pill.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openInlineNumberPopover(pill, blockId, blockEl, attrKey, renderNumber);
+            });
+            return pill;
+        }
+
+        // 4. 星级评分胶囊 (仅用于 1~5 / 1~5⭐ 选项的 select 字段)
         if (config.inlineMode === "rating") {
             const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+            let ratingKind: "numeric" | "stars" = "numeric";
             const parseScore = (raw: string) => {
                 const trimmed = (raw || "").trim();
                 const starMatches = trimmed.match(/⭐/g);
@@ -563,7 +572,9 @@ export class SupertagRenderer {
                         e.preventDefault();
                         e.stopPropagation();
                         const nextScore = score === i ? 0 : i;
-                        const nextVal = nextScore > 0 ? String(nextScore) : "";
+                        const nextVal = nextScore > 0
+                            ? (ratingKind === "stars" ? "⭐".repeat(nextScore) : String(nextScore))
+                            : "";
                         await updateWidgetItemAttr(blockId, attrKey, nextVal);
                         renderStars(nextScore);
                     });
@@ -572,6 +583,11 @@ export class SupertagRenderer {
                 pill.title = score > 0 ? `评分: ${score}/5` : "点击评分";
             };
             renderStars(parseScore(blockEl.getAttribute(attrKey) || ""));
+            queueMicrotask(async () => {
+                const schema = await resolveFieldSchemaFromBlock(blockEl, attrKey, config.targetTag);
+                const detected = detectRatingSelectKind(schema);
+                if (detected) ratingKind = detected;
+            });
             return pill;
         }
 

@@ -174,13 +174,7 @@
                                         selectedValue: String(values.attr ?? ""),
                                         minWidth: 240,
                                         onSelect: (val) => {
-                                            if (values.widgetType === "quick_attrs") {
-                                                const list = String(values.attr || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
-                                                if (!list.includes(val)) list.push(val);
-                                                values.attr = list.join(", ");
-                                            } else {
-                                                values.attr = val;
-                                            }
+                                            values.attr = val;
                                         }
                                     })}
                                 >

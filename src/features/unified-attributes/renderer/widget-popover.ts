@@ -1,14 +1,12 @@
 /**
  * widget-popover.ts
  *
- * 第二种展示形态：点击胶囊/进度徽标后弹出的微型聚合与快捷编辑浮层
- * 支持：checklist（清单勾选）、quick_attrs（快捷属性表单）、
- *       以及行内 select_pill / mselect_pills 下拉与 date_badge 日期选择器。
+ * 第二种展示形态：点击进度徽标后弹出的微型清单浮层，
+ * 以及行内 select_pill / mselect_pills 下拉、date_badge 日期与 number_pill 数值选择器。
  */
 
 import { openTab } from "siyuan";
 import { plugin } from "../../../shared/utils";
-import { parsePhysicalAttrKey } from "../core/supertag-schema";
 import {
     resolveWidgetItems,
     toggleWidgetItemStatus,
@@ -154,11 +152,6 @@ export async function openWidgetChecklistPopover(
 ): Promise<void> {
     const popover = createPopoverShell(anchorEl, 315);
 
-    if (config.popoverMode === "quick_attrs") {
-        await renderQuickAttrsPopover(popover, config, hostId, hostEl, onMutated);
-        return;
-    }
-
     popover.innerHTML = `<div style="padding: 14px; text-align: center; color: var(--indexos-text-muted);">正在加载列表...</div>`;
     const items = await resolveWidgetItems(config, hostId, hostEl);
     if (!popover.isConnected) return;
@@ -210,95 +203,6 @@ export async function openWidgetChecklistPopover(
     };
 
     renderList(items);
-}
-
-async function renderQuickAttrsPopover(
-    popover: HTMLElement,
-    config: DisplayWidgetConfig,
-    hostId: string,
-    hostEl: HTMLElement,
-    onMutated?: () => void
-) {
-    const attrsToEdit = (config.editableAttrs && config.editableAttrs.length > 0)
-        ? config.editableAttrs
-        : [config.statusAttr].filter(Boolean);
-
-    popover.innerHTML = `
-        <div style="padding: 8px 10px; background: var(--indexos-bg-base); border-bottom: 1px solid var(--indexos-border-light); font-weight: 700;">
-            ${config.title || "快捷属性"}
-        </div>
-    `;
-    const body = document.createElement("div");
-    body.style.cssText = "padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto;";
-
-    for (const rawKey of attrsToEdit) {
-        const attrKey = rawKey.startsWith("custom-") ? rawKey : `custom-${rawKey}`;
-        const schema = await resolveFieldSchemaFromBlock(hostEl, attrKey);
-        const curVal = hostEl.getAttribute(attrKey) || "";
-
-        const fieldWrap = document.createElement("div");
-        fieldWrap.style.cssText = "display: flex; flex-direction: column; gap: 4px;";
-        const label = document.createElement("div");
-        label.textContent = schema?.label || parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
-        label.style.cssText = "font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);";
-        fieldWrap.appendChild(label);
-
-        if (schema && (schema.type === "select" || schema.type === "mSelect") && schema.options?.length) {
-            const flow = document.createElement("div");
-            flow.style.cssText = "display: flex; flex-wrap: wrap; gap: 4px;";
-            const isMulti = schema.type === "mSelect";
-            let selectedSet = new Set(isMulti ? curVal.split(/[,;\s]+/).filter(Boolean) : (curVal ? [curVal] : []));
-
-            for (const opt of schema.options) {
-                const btn = document.createElement("button");
-                btn.type = "button";
-                btn.textContent = opt.name;
-                const applyStyle = () => {
-                    const active = selectedSet.has(opt.name);
-                    btn.style.cssText = `
-                        appearance: none; cursor: pointer; font-size: 11px; padding: 2px 8px; border-radius: 999px;
-                        border: 1px solid ${active ? "var(--indexos-accent-primary)" : "var(--indexos-border-light)"};
-                        background: ${active ? "var(--indexos-accent-badge-bg)" : "var(--indexos-bg-surface)"};
-                        color: ${active ? "var(--indexos-accent-badge-text)" : "var(--indexos-text-main)"};
-                        font-weight: ${active ? "700" : "500"};
-                    `;
-                };
-                applyStyle();
-                btn.addEventListener("click", async () => {
-                    if (isMulti) {
-                        if (selectedSet.has(opt.name)) selectedSet.delete(opt.name);
-                        else selectedSet.add(opt.name);
-                    } else {
-                        selectedSet = selectedSet.has(opt.name) ? new Set() : new Set([opt.name]);
-                        flow.querySelectorAll("button").forEach(b => {
-                            if (b !== btn) (b as any).__refreshStyle?.();
-                        });
-                    }
-                    const nextVal = Array.from(selectedSet).join(", ");
-                    await updateWidgetItemAttr(hostId, attrKey, nextVal);
-                    applyStyle();
-                    if (onMutated) onMutated();
-                });
-                (btn as any).__refreshStyle = applyStyle;
-                flow.appendChild(btn);
-            }
-            fieldWrap.appendChild(flow);
-        } else {
-            const isDate = schema?.type === "date" || attrKey.endsWith("due") || attrKey.endsWith("-at") || attrKey.endsWith("date");
-            const input = document.createElement("input");
-            input.type = isDate ? "date" : "text";
-            input.value = curVal;
-            input.style.cssText = "font-size: 11.5px; padding: 4px 7px; border-radius: 5px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-surface); color: var(--indexos-text-main);";
-            input.addEventListener("change", async () => {
-                await updateWidgetItemAttr(hostId, attrKey, input.value.trim());
-                if (onMutated) onMutated();
-            });
-            fieldWrap.appendChild(input);
-        }
-        body.appendChild(fieldWrap);
-    }
-
-    popover.appendChild(body);
 }
 
 /**
@@ -418,4 +322,47 @@ export function openInlineDatePopover(
     wrap.appendChild(input);
     wrap.appendChild(clearBtn);
     popover.appendChild(wrap);
+}
+
+/**
+ * 行内数值编辑浮层 (number_pill)
+ */
+export function openInlineNumberPopover(
+    anchorEl: HTMLElement,
+    blockId: string,
+    blockEl: HTMLElement,
+    attrKey: string,
+    onSaved: (nextVal: string) => void
+): void {
+    const popover = createPopoverShell(anchorEl, 190);
+    const curVal = blockEl.getAttribute(attrKey) || "";
+    popover.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding: 8px; display: flex; align-items: center; gap: 6px;";
+
+    const input = document.createElement("input");
+    input.type = "number";
+    input.value = curVal;
+    input.placeholder = "输入数值...";
+    input.style.cssText = "flex: 1; min-width: 0; font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-surface); color: var(--indexos-text-main);";
+    const saveVal = async () => {
+        const next = input.value.trim();
+        await updateWidgetItemAttr(blockId, attrKey, next);
+        onSaved(next);
+        closeWidgetChecklistPopover();
+    };
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") void saveVal();
+    });
+
+    const okBtn = document.createElement("button");
+    okBtn.type = "button";
+    okBtn.textContent = "确定";
+    okBtn.style.cssText = "appearance: none; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); border-radius: 4px; padding: 4px 7px; font-size: 11px; font-weight: 600; cursor: pointer;";
+    okBtn.addEventListener("click", () => void saveVal());
+
+    wrap.appendChild(input);
+    wrap.appendChild(okBtn);
+    popover.appendChild(wrap);
+    setTimeout(() => input.focus(), 10);
 }

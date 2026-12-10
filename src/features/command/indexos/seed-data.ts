@@ -158,6 +158,26 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
+const defaultIdeaConditional = `// 名称: #idea 打标时自动启用星级评分胶囊
+// 事件: tag_created, tag_removed
+
+async ({ dispatch, eventName }) => {
+    if (eventName === "tag_created") {
+        await dispatch("index.enableDisplayWidget", {
+            _force: "enable",
+            widgetType: "attr_pill",
+            attr: "rating"
+        });
+    }
+    if (eventName === "tag_removed") {
+        await dispatch("index.enableDisplayWidget", {
+            _force: "disable",
+            widgetType: "attr_pill",
+            attr: "rating"
+        });
+    }
+}`;
+
 /** Layer 3 种子行：内置 Supertag 及其绑定 */
 export function getSeedSupertagRows(): SeedSupertagRow[] {
     return [
@@ -281,7 +301,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             manual: JSON.stringify([
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
-            auto: "",
+            auto: defaultIdeaConditional,
             schema: JSON.stringify([
                 { name: "domain", type: "text" },
                 {
@@ -292,6 +312,17 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                         { id: "opt_idea_viable", name: "可行", color: "4" },
                         { id: "opt_idea_active", name: "已立项", color: "8" },
                         { id: "opt_idea_drop", name: "放弃", color: "7" }
+                    ]
+                },
+                {
+                    name: "rating",
+                    type: "select",
+                    options: [
+                        { id: "opt_r1", name: "1", color: "7" },
+                        { id: "opt_r2", name: "2", color: "7" },
+                        { id: "opt_r3", name: "3", color: "3" },
+                        { id: "opt_r4", name: "4", color: "4" },
+                        { id: "opt_r5", name: "5", color: "8" }
                     ]
                 },
                 { name: "created-at", type: "date" }

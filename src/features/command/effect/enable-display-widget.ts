@@ -21,6 +21,7 @@ import {
 import { resolveAttrKey } from "../../unified-attributes/core/attr-key-resolver";
 import {
     computeWidgetKey,
+    detectRatingSelectKind,
     type DisplayWidgetConfig,
     type WidgetInlineMode,
     type WidgetPopoverMode,
@@ -35,7 +36,6 @@ const WIDGET_PRESET_MAP: Record<string, {
 }> = {
     attr_pill: { sourceType: "self_attr", inlineMode: "auto_pill", popoverMode: "none", defaultTitle: "" },
     checkbox: { sourceType: "self_attr", inlineMode: "checkbox", popoverMode: "none", defaultTitle: "" },
-    quick_attrs: { sourceType: "self_attr", inlineMode: "select_pill", popoverMode: "quick_attrs", defaultTitle: "快捷属性" },
     progress_checklist: { sourceType: "scoped_items", inlineMode: "progress", popoverMode: "checklist", defaultTitle: "汇总" }
 };
 
@@ -49,17 +49,19 @@ function parseRawWidgetArray(raw: string): DisplayWidgetConfig[] {
     }
 }
 
-function mapSchemaTypeToInlineMode(fieldType?: SupertagFieldSchema["type"]): WidgetInlineMode {
-    switch (fieldType) {
+function mapSchemaTypeToInlineMode(fieldSchema?: SupertagFieldSchema): WidgetInlineMode {
+    if (!fieldSchema) return "select_pill";
+    switch (fieldSchema.type) {
         case "mSelect":
             return "mselect_pills";
         case "date":
             return "date_badge";
         case "number":
-            return "rating";
+            return "number_pill";
         case "checkbox":
             return "checkbox";
         case "select":
+            return detectRatingSelectKind(fieldSchema) ? "rating" : "select_pill";
         default:
             return "select_pill";
     }
@@ -99,11 +101,7 @@ export async function triggerEnableDisplayWidget(
     const candidateTags = Array.from(new Set([cleanTargetTag, contextTag, ...hostTags].filter(Boolean)));
 
     const rawAttrInput = String(resolvedParams.attr || resolvedParams.statusAttr || "").trim();
-    const attrParts = rawAttrInput.split(/[,，]/).map(s => s.trim()).filter(Boolean);
-    const resolvedItems = await Promise.all(
-        attrParts.map(a => resolveAttrKey(a, { contextTag, candidateTags, requireSchema: false }))
-    );
-    const primary = resolvedItems[0];
+    const primary = await resolveAttrKey(rawAttrInput, { contextTag, candidateTags, requireSchema: false });
     const primaryAttr = primary?.physicalKey || "";
 
     if (!primaryAttr) {
@@ -139,7 +137,7 @@ export async function triggerEnableDisplayWidget(
                 const fields = await getSupertagSchema(schemaTag);
                 fieldSchema = fields.find(f => f.slug.toLowerCase() === parsedAttr.originalName.toLowerCase());
             }
-            resolvedInlineMode = fieldSchema ? mapSchemaTypeToInlineMode(fieldSchema.type) : "auto_pill";
+            resolvedInlineMode = fieldSchema ? mapSchemaTypeToInlineMode(fieldSchema) : "auto_pill";
             if (!resolvedTitle) {
                 resolvedTitle = fieldSchema?.label || parsedAttr.originalName;
             }
@@ -149,10 +147,6 @@ export async function triggerEnableDisplayWidget(
 
         const doneValue = String(resolvedParams.doneValue || "completed").trim() || "completed";
         const undoneValue = String(resolvedParams.undoneValue ?? "pending").trim();
-
-        const editableAttrs = widgetType === "quick_attrs"
-            ? resolvedItems.map(i => i.physicalKey).filter(Boolean)
-            : undefined;
 
         const widgetConfig: DisplayWidgetConfig = {
             id: `widget_${targetId.slice(-6)}_${widgetKey.replace(/[^a-z0-9]/g, "")}`,
@@ -165,7 +159,6 @@ export async function triggerEnableDisplayWidget(
             toggleValues: [undoneValue, doneValue],
             inlineMode: resolvedInlineMode,
             popoverMode: preset.popoverMode,
-            editableAttrs,
             syncProgressAttr: resolvedParams.syncProgressAttr ? String(resolvedParams.syncProgressAttr) : undefined
         };
 

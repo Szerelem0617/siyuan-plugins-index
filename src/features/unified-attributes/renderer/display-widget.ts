@@ -21,8 +21,9 @@ export type WidgetInlineMode =
     | "select_pill"
     | "mselect_pills"
     | "date_badge"
+    | "number_pill"
     | "rating";
-export type WidgetPopoverMode = "none" | "checklist" | "quick_attrs";
+export type WidgetPopoverMode = "none" | "checklist";
 
 export interface DisplayWidgetConfig {
     id: string;
@@ -216,6 +217,20 @@ export async function resolveFieldSchemaForAttr(
         const fields = await getSupertagSchema(tag);
         const matched = fields.find(f => f.slug.toLowerCase() === targetName);
         if (matched) return matched;
+    }
+    return null;
+}
+
+export function detectRatingSelectKind(schema?: SupertagFieldSchema | null): "numeric" | "stars" | null {
+    if (!schema || schema.type !== "select" || !schema.options || schema.options.length !== 5) {
+        return null;
+    }
+    const names = new Set(schema.options.map(o => (o.name || "").trim()));
+    if (["1", "2", "3", "4", "5"].every(n => names.has(n))) {
+        return "numeric";
+    }
+    if (["⭐", "⭐⭐", "⭐⭐⭐", "⭐⭐⭐⭐", "⭐⭐⭐⭐⭐"].every(s => names.has(s))) {
+        return "stars";
     }
     return null;
 }

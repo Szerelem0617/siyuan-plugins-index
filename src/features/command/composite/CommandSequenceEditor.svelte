@@ -667,14 +667,7 @@
                                                 selectedValue: String((currentEditingStep?.params || {}).attr ?? ""),
                                                 minWidth: 220,
                                                 onSelect: (val) => {
-                                                    const wType = (currentEditingStep?.params || {}).widgetType || "attr_pill";
-                                                    if (wType === "quick_attrs") {
-                                                        const list = String((currentEditingStep?.params || {}).attr || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
-                                                        if (!list.includes(val)) list.push(val);
-                                                        setStepParam("attr", list.join(", "));
-                                                    } else {
-                                                        setStepParam("attr", val);
-                                                    }
+                                                    setStepParam("attr", val);
                                                 }
                                             })}
                                         >

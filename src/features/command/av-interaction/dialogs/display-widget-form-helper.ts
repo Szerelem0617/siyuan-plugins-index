@@ -18,7 +18,6 @@ export interface SchemaFieldOption {
 const VISIBLE_KEYS_BY_WIDGET_TYPE: Record<string, Set<string>> = {
     attr_pill: new Set(["widgetType", "attr"]),
     checkbox: new Set(["widgetType", "attr", "doneValue", "undoneValue"]),
-    quick_attrs: new Set(["widgetType", "attr"]),
     progress_checklist: new Set(["widgetType", "attr", "doneValue"])
 };
 
@@ -42,7 +41,6 @@ export function getDisplayWidgetParamPlaceholder(
     if (commandId !== "index.enableDisplayWidget") return fallback;
     const widgetType = String(values?.widgetType || "attr_pill");
     if (paramKey === "attr") {
-        if (widgetType === "quick_attrs") return "输入或选择逗号分隔的属性名（如 priority, due）";
         if (widgetType === "progress_checklist") {
             return "填写判定完成的状态属性（如 status 或 task.status）";
         }

@@ -12,7 +12,6 @@
             "options": [
                 { "label": "属性胶囊（按字段类型自动渲染）", "value": "attr_pill" },
                 { "label": "状态复选框", "value": "checkbox" },
-                { "label": "快捷属性表单", "value": "quick_attrs" },
                 { "label": "进度条 + 清单", "value": "progress_checklist" }
             ],
             "default": "attr_pill",
@@ -22,7 +21,7 @@
             "key": "attr",
             "type": "string",
             "default": "",
-            "description": "绑定的属性名（如 priority、status，汇总可写 task.status；多属性用逗号分隔）"
+            "description": "绑定的属性名（如 priority、status，汇总可写 task.status）"
         },
         {
             "key": "doneValue",
