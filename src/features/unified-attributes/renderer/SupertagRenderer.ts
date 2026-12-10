@@ -2,6 +2,14 @@ import { post } from "../../../shared/api-client/request";
 import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
 import { syncAndRenderProjectPill, scheduleRefreshVisibleProjectPills } from "../core/project-progress";
+import {
+    BUILTIN_DISPLAY_WIDGETS,
+    parseWidgetConfigFromBlock,
+    resolveWidgetItems,
+    isWidgetValueDone,
+    type DisplayWidgetConfig
+} from "./display-widget";
+import { openWidgetChecklistPopover } from "./widget-popover";
 import { globalSupertagsCache, SUPERTAG_REGISTRY, getLayer2CommandDisplayName, isDevInitSysEnabled } from "../../command/registration";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
 import { evaluateCondition } from "../core/condition-evaluator";
@@ -218,7 +226,8 @@ export class SupertagRenderer {
             taskStatus = "pending";
         }
 
-        const isTask = Boolean(taskStatus);
+        const customWidget = parseWidgetConfigFromBlock(blockEl);
+        const isTask = Boolean(taskStatus) || customWidget?.inlineMode === "checkbox";
 
         let attrEl = blockEl.querySelector(".protyle-attr") as HTMLElement;
         if (!attrEl) {
@@ -230,7 +239,7 @@ export class SupertagRenderer {
 
         let container = attrEl.querySelector(".index-block-meta-container") as HTMLElement;
         
-        if (tags.length === 0 && !isTask) {
+        if (tags.length === 0 && !isTask && !customWidget) {
             if (container) container.remove();
             return;
         }
@@ -238,7 +247,8 @@ export class SupertagRenderer {
         const effectiveTagSet = new Set(cleanTagList.flatMap(t => [t, t.split(/[\.\/]/)[0]]));
         const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
         const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
-        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}`;
+        const widgetSig = customWidget ? `${customWidget.id}:${customWidget.inlineMode}:${customWidget.sourceType}` : "";
+        const renderedKey = `${tags.join(",")}|${taskStatus || ""}|${vBtnSig}|${widgetSig}`;
 
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
             return;
@@ -285,13 +295,36 @@ export class SupertagRenderer {
             );
             container.appendChild(pill);
 
-            if (cleanTag === "project") {
-                void syncAndRenderProjectPill(canonicalBlockId, blockEl, pill);
+            if (cleanTag === "project" && customWidget && customWidget.inlineMode !== "none") {
+                void syncAndRenderProjectPill(canonicalBlockId, blockEl, pill).then(() => {
+                    const badge = pill.querySelector(".index-project-progress-badge") as HTMLElement | null;
+                    if (badge && customWidget.popoverMode === "checklist" && !badge.dataset.popoverBound) {
+                        badge.dataset.popoverBound = "1";
+                        badge.style.cursor = "pointer";
+                        badge.addEventListener("mousedown", (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                        });
+                        badge.addEventListener("click", (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void openWidgetChecklistPopover(badge, customWidget, canonicalBlockId, blockEl, () => {
+                                void syncAndRenderProjectPill(canonicalBlockId, blockEl, pill);
+                            });
+                        });
+                    }
+                });
             }
 
             // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
+
+        // 独立客制化展示组件（非 #project 胶囊内置，如自定义 SQL 汇总组件）
+        if (customWidget && customWidget.inlineMode !== "checkbox" && customWidget.inlineMode !== "none" && !cleanTagList.includes("project")) {
+            const customPill = this.createCustomWidgetPill(canonicalBlockId, blockEl, customWidget);
+            container.appendChild(customPill);
+        }
 
         if (cleanTagList.includes("task")) {
             scheduleRefreshVisibleProjectPills();
@@ -396,17 +429,64 @@ export class SupertagRenderer {
         const wysiwygEl = editorEl.classList?.contains("protyle-wysiwyg")
             ? editorEl
             : (editorEl.querySelector?.(".protyle-wysiwyg") as HTMLElement | null) || editorEl;
-        const blocks = wysiwygEl.querySelectorAll("[custom-supertags], [custom-task], [custom-index-task]");
+        const blocks = wysiwygEl.querySelectorAll("[custom-supertags], [custom-task], [custom-index-task], [custom-index-widget]");
         blocks.forEach((block: any) => {
             this.renderSingleBlockElement(block);
         });
     }
 
+    private static createCustomWidgetPill(blockId: string, blockEl: HTMLElement, config: DisplayWidgetConfig): HTMLElement {
+        const pill = document.createElement("div");
+        pill.className = "index-custom-widget-pill indexos-supertag-chip";
+        pill.style.cssText = `
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 0px 6px;
+            border-radius: 3px;
+            background-color: var(--indexos-accent-badge-bg);
+            border: 1px solid var(--indexos-border-light);
+            color: var(--indexos-accent-badge-text);
+            font-family: ui-monospace, monospace;
+            font-weight: 600;
+            font-size: 10px;
+            line-height: 1.2;
+            cursor: ${config.popoverMode === "checklist" ? "pointer" : "default"};
+            user-select: none;
+        `;
+        pill.textContent = `${config.title || "汇总"} …`;
+
+        const refresh = async () => {
+            const items = await resolveWidgetItems(config, blockId, blockEl);
+            if (!pill.isConnected) return;
+            const total = items.length;
+            const done = items.filter(i => i.isDone).length;
+            const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+            pill.textContent = config.inlineMode === "count"
+                ? `${config.title || "汇总"} ${total}`
+                : `${config.title || "汇总"} ${done}/${total} · ${percent}%`;
+        };
+        void refresh();
+
+        if (config.popoverMode === "checklist") {
+            pill.addEventListener("mousedown", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+            pill.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void openWidgetChecklistPopover(pill, config, blockId, blockEl, () => void refresh());
+            });
+        }
+        return pill;
+    }
+
     private static createCheckboxPill(blockId: string, status: string, editorEl: HTMLElement): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-task-checkbox-pill indexos-supertag-chip";
-        
-        const isCompleted = status === "completed";
+        const taskConfig = BUILTIN_DISPLAY_WIDGETS.task;
+        const isCompleted = isWidgetValueDone(status, taskConfig.doneValues);
         
         pill.style.cssText = `
             display: inline-flex;

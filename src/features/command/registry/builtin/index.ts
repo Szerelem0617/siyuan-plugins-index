@@ -18,6 +18,7 @@ import safeUpdateBlock from "./safe-update-block.json";
 import setBlockAttribute from "./set-block-attribute.json";
 import moveContent from "./move-content.json";
 import createPage from "./create-page.json";
+import enableDisplayWidget from "./enable-display-widget.json";
 
 export const BUILTIN_COMMANDS = [
     open,
@@ -32,7 +33,8 @@ export const BUILTIN_COMMANDS = [
     safeUpdateBlock,
     setBlockAttribute,
     moveContent,
-    createPage
+    createPage,
+    enableDisplayWidget
 ];
 
 /** 单一真理源：获取所有标记为 core 的默认核心命令 ID */

@@ -203,6 +203,12 @@ export default class IndexPlugin extends Plugin {
             createPageCmd.dispatch.executor = triggerCreatePage;
         }
 
+        const enableWidgetCmd = commandRegistry.getCommand("index.enableDisplayWidget");
+        if (enableWidgetCmd) {
+            const { triggerEnableDisplayWidget } = await import("./features/command/effect/enable-display-widget");
+            enableWidgetCmd.dispatch.executor = triggerEnableDisplayWidget;
+        }
+
         registerAllAgentCapabilities(this);
 
         this.openUrlPluginHandler = (event: any) => {

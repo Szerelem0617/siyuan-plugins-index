@@ -17,6 +17,14 @@ export interface ProjectProgressStats {
     percent: number;
 }
 
+export interface ProjectTaskItem {
+    id: string;
+    title: string;
+    status: string;
+    isDone: boolean;
+    attrs: Record<string, string>;
+}
+
 const TASK_DONE_VALUES = new Set(["completed", "done", "true", "1"]);
 let refreshTimer: any = null;
 
@@ -69,6 +77,111 @@ function collectScopedDomTaskElements(projectEl: HTMLElement): HTMLElement[] {
     return result;
 }
 
+function extractDomTextSnippet(el: HTMLElement): string {
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".protyle-attr").forEach(n => n.remove());
+    return (clone.textContent || "").replace(/\s+/g, " ").trim() || "(无标题)";
+}
+
+/**
+ * 收集指定 #project（页面级或块级）下的所有 #task 项（位置归属 ∪ 跨页 project 属性归属）
+ */
+export async function collectProjectTaskItems(
+    projectId: string,
+    projectEl?: HTMLElement | null
+): Promise<ProjectTaskItem[]> {
+    const isDocScope = !projectEl
+        || projectEl.classList.contains("protyle-title")
+        || projectEl.getAttribute("data-type") === "NodeDocument";
+
+    const itemsById = new Map<string, ProjectTaskItem>();
+
+    if (!isDocScope && projectEl) {
+        const scopedEls = collectScopedDomTaskElements(projectEl);
+        for (const el of scopedEls) {
+            const id = el.getAttribute("data-node-id");
+            if (!id) continue;
+            const tags = parseSupertags(el.getAttribute("custom-supertags") || "");
+            if (!isTaskTagList(tags)) continue;
+            const status = el.getAttribute("custom-task")
+                || el.getAttribute("custom-index-task")
+                || el.getAttribute("custom-task-status")
+                || "";
+            const priority = el.getAttribute("custom-task-priority") || "";
+            itemsById.set(id, {
+                id,
+                title: extractDomTextSnippet(el),
+                status,
+                isDone: isTaskDone(status),
+                attrs: priority ? { "custom-task-priority": priority } : {}
+            });
+        }
+    } else {
+        // 页面级作用域：SQL 查询整篇文档 + 跨页 project 指针关联 + 活跃 DOM 状态即时覆盖
+        try {
+            const sql = `
+                SELECT b.id,
+                       b.content,
+                       t.value AS tags,
+                       COALESCE(MAX(CASE WHEN a.name IN ('custom-task', 'custom-index-task') THEN a.value END), '') AS task_status,
+                       COALESCE(MAX(CASE WHEN a.name = 'custom-task-priority' THEN a.value END), '') AS task_priority
+                FROM blocks b
+                JOIN attributes t ON t.block_id = b.id AND t.name = 'custom-supertags'
+                LEFT JOIN attributes a ON a.block_id = b.id AND a.name IN ('custom-task', 'custom-index-task', 'custom-task-priority')
+                LEFT JOIN attributes rel ON rel.block_id = b.id AND rel.name IN ('custom-task-project', 'custom-project')
+                WHERE b.id != '${projectId}'
+                  AND LOWER(t.value) LIKE '%task%'
+                  AND (b.root_id = '${projectId}' OR rel.value = '${projectId}')
+                GROUP BY b.id
+            `;
+            const res = await post("/api/query/sql", { stmt: sql });
+            const rows = Array.isArray(res) ? res : (res?.data || []);
+            for (const row of rows) {
+                const id = String(row?.id || "");
+                if (!id) continue;
+                const tags = parseSupertags(row?.tags || "");
+                if (!isTaskTagList(tags)) continue;
+                const status = String(row?.task_status || "");
+                const priority = String(row?.task_priority || "");
+                itemsById.set(id, {
+                    id,
+                    title: String(row?.content || "").replace(/\s+/g, " ").trim() || "(无标题)",
+                    status,
+                    isDone: isTaskDone(status),
+                    attrs: priority ? { "custom-task-priority": priority } : {}
+                });
+            }
+        } catch (_) {}
+
+        const protyleEl = projectEl?.closest(".protyle") as HTMLElement | null;
+        if (protyleEl) {
+            protyleEl.querySelectorAll<HTMLElement>(".protyle-wysiwyg [data-node-id]").forEach(el => {
+                const id = el.getAttribute("data-node-id");
+                if (!id || id === projectId) return;
+                const tags = parseSupertags(el.getAttribute("custom-supertags") || "");
+                if (isTaskTagList(tags)) {
+                    const liveStatus = el.getAttribute("custom-task")
+                        || el.getAttribute("custom-index-task")
+                        || el.getAttribute("custom-task-status")
+                        || "";
+                    const priority = el.getAttribute("custom-task-priority") || itemsById.get(id)?.attrs?.["custom-task-priority"] || "";
+                    itemsById.set(id, {
+                        id,
+                        title: extractDomTextSnippet(el),
+                        status: liveStatus,
+                        isDone: isTaskDone(liveStatus),
+                        attrs: priority ? { "custom-task-priority": priority } : {}
+                    });
+                } else {
+                    itemsById.delete(id);
+                }
+            });
+        }
+    }
+
+    return Array.from(itemsById.values());
+}
+
 /**
  * 计算指定 #project（页面级或块级）下的 #task 完成进度
  */
@@ -76,77 +189,9 @@ export async function computeProjectProgress(
     projectId: string,
     projectEl?: HTMLElement | null
 ): Promise<ProjectProgressStats> {
-    const isDocScope = !projectEl
-        || projectEl.classList.contains("protyle-title")
-        || projectEl.getAttribute("data-type") === "NodeDocument";
-
-    if (!isDocScope && projectEl) {
-        const scopedEls = collectScopedDomTaskElements(projectEl);
-        let total = 0;
-        let done = 0;
-        for (const el of scopedEls) {
-            const tags = parseSupertags(el.getAttribute("custom-supertags") || "");
-            if (!isTaskTagList(tags)) continue;
-            total++;
-            const status = el.getAttribute("custom-task")
-                || el.getAttribute("custom-index-task")
-                || el.getAttribute("custom-task-status")
-                || "";
-            if (isTaskDone(status)) done++;
-        }
-        const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-        return { total, done, percent };
-    }
-
-    // 页面级作用域：SQL 查询整篇文档 + 活跃 DOM 状态即时覆盖（消除 SQLite 写入延迟）
-    const taskStatusById = new Map<string, string>();
-    try {
-        const sql = `
-            SELECT b.id,
-                   t.value AS tags,
-                   COALESCE(MAX(CASE WHEN a.name IN ('custom-task', 'custom-index-task') THEN a.value END), '') AS task_status
-            FROM blocks b
-            JOIN attributes t ON t.block_id = b.id AND t.name = 'custom-supertags'
-            LEFT JOIN attributes a ON a.block_id = b.id AND a.name IN ('custom-task', 'custom-index-task')
-            WHERE b.root_id = '${projectId}' AND b.id != '${projectId}'
-              AND LOWER(t.value) LIKE '%task%'
-            GROUP BY b.id
-        `;
-        const res = await post("/api/query/sql", { stmt: sql });
-        const rows = Array.isArray(res) ? res : (res?.data || []);
-        for (const row of rows) {
-            const id = String(row?.id || "");
-            if (!id) continue;
-            const tags = parseSupertags(row?.tags || "");
-            if (isTaskTagList(tags)) {
-                taskStatusById.set(id, String(row?.task_status || ""));
-            }
-        }
-    } catch (_) {}
-
-    const protyleEl = projectEl?.closest(".protyle") as HTMLElement | null;
-    if (protyleEl) {
-        protyleEl.querySelectorAll<HTMLElement>(".protyle-wysiwyg [data-node-id]").forEach(el => {
-            const id = el.getAttribute("data-node-id");
-            if (!id || id === projectId) return;
-            const tags = parseSupertags(el.getAttribute("custom-supertags") || "");
-            if (isTaskTagList(tags)) {
-                const liveStatus = el.getAttribute("custom-task")
-                    || el.getAttribute("custom-index-task")
-                    || el.getAttribute("custom-task-status")
-                    || "";
-                taskStatusById.set(id, liveStatus);
-            } else {
-                taskStatusById.delete(id);
-            }
-        });
-    }
-
-    const total = taskStatusById.size;
-    let done = 0;
-    for (const status of taskStatusById.values()) {
-        if (isTaskDone(status)) done++;
-    }
+    const items = await collectProjectTaskItems(projectId, projectEl);
+    const total = items.length;
+    const done = items.filter(i => i.isDone).length;
     const percent = total > 0 ? Math.round((done / total) * 100) : 0;
     return { total, done, percent };
 }

@@ -75,16 +75,25 @@ export function getSeedCommandRows(): SeedCommandRow[] {
     return rows;
 }
 
-const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务
-// [移除标签时] -> ☑ 清空任务状态
+const defaultTaskConditional = `// [打上标签时] -> ☑ 转换为任务并启用复选框组件
+// [移除标签时] -> ☑ 清空任务状态并关闭展示组件
 // [任务完成时] -> 🎆 视觉特效 (烟花)
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
         await dispatch("index.updateBlockAttribute", { attrs: "global.task: pending" });
+        await dispatch("index.enableDisplayWidget", {
+            sourceType: "self_attr",
+            statusAttr: "custom-task",
+            doneValues: "completed,done,true,1",
+            inlineMode: "checkbox",
+            popoverMode: "none",
+            title: "任务状态"
+        });
     }
     if (eventName === "tag_removed") {
         await dispatch("index.updateBlockAttribute", { attrs: "global.task: " });
+        await dispatch("index.enableDisplayWidget", { action: "disable" });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
@@ -92,11 +101,21 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultProjectConditional = `// 名称: #project 级联任务标记与复盘子文档
-// 事件: tag_created, block_created
+const defaultProjectConditional = `// 名称: #project 级联任务标记、进度展示组件与复盘子文档
+// 事件: tag_created, tag_removed, block_created
 
 async ({ dispatch, state, eventName, context }) => {
     if (eventName === "tag_created") {
+        await dispatch("index.enableDisplayWidget", {
+            sourceType: "project_tasks",
+            statusAttr: "custom-task",
+            doneValues: "completed,done,true,1",
+            inlineMode: "progress",
+            popoverMode: "checklist",
+            editableAttrs: "custom-task-priority",
+            title: "项目任务汇总",
+            syncProgressAttr: "custom-project-progress"
+        });
         const isPage = Boolean(
             context?.blockEl?.classList?.contains("protyle-title") ||
             window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
@@ -108,6 +127,9 @@ async ({ dispatch, state, eventName, context }) => {
             });
         }
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
+    }
+    if (eventName === "tag_removed") {
+        await dispatch("index.enableDisplayWidget", { action: "disable" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]
