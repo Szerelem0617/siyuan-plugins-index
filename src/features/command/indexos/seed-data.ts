@@ -136,6 +136,10 @@ async ({ dispatch, state, eventName, context }) => {
             id: "{{id}}",
             tag: "task"
         });
+        await dispatch("index.updateBlockAttribute", {
+            id: "{{id}}",
+            attrs: "task.project: " + (state.vars?.host_id || "{{doc.id}}")
+        });
     }
 }`;
 
@@ -183,6 +187,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { name: "status", type: "select", options: [{ id: "opt_pending", name: "pending", color: "7" }, { id: "opt_completed", name: "completed", color: "8" }] },
                 { name: "priority", type: "select", options: [{ id: "opt_p0", name: "P0", color: "2" }, { id: "opt_p1", name: "P1", color: "3" }, { id: "opt_p2", name: "P2", color: "4" }, { id: "opt_p3", name: "P3", color: "7" }] },
                 { name: "due", type: "date" },
+                { name: "project", type: "text" },
                 { name: "completed-at", type: "text" }
             ])
         },
