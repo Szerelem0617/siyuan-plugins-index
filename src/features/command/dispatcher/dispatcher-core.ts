@@ -164,7 +164,9 @@ export async function dispatchCommand(
                         if (val !== undefined && val !== null && String(val).trim() !== "") {
                             const finalPropName = targetProp || rawKey;
                             const resolvedKey = await resolveTargetAttributeKey(finalPropName, val, context.supertag);
-                            customAttrs[resolvedKey.physicalKey] = String(val).trim();
+                            if (resolvedKey.physicalKey) {
+                                customAttrs[resolvedKey.physicalKey] = String(val).trim();
+                            }
                         }
                     }
 

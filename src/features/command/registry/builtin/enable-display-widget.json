@@ -19,16 +19,10 @@
             "description": "选择展示组件的形态（系统会根据后续参数自动匹配渲染）"
         },
         {
-            "key": "targetTag",
-            "type": "string",
-            "default": "",
-            "description": "要汇总的目标标签（如 task、chapter）"
-        },
-        {
             "key": "attr",
             "type": "string",
             "default": "",
-            "description": "绑定的属性名（多属性请用逗号分隔）"
+            "description": "绑定的属性名（如 priority、status，汇总可写 task.status；多属性用逗号分隔）"
         },
         {
             "key": "doneValue",

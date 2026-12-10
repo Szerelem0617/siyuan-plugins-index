@@ -13,6 +13,8 @@
  * - 深度支持：文本包含/反向包含/前缀/后缀/正则，属性等值/不等/集合包含/数值比对，以及 && / || 复合逻辑。
  */
 
+import { resolveAttrValueFromMap } from "./attr-key-resolver";
+
 export interface ConditionContext {
     id?: string;
     attrs?: Record<string, string>;
@@ -122,12 +124,7 @@ function getAttrVal(key: string, ctx: ConditionContext): string {
         if (ctx.tags && ctx.tags.length > 0) return JSON.stringify(ctx.tags);
     }
 
-    const attrs = ctx.attrs || {};
-    if (attrs[cleanKey] !== undefined) return attrs[cleanKey];
-    if (attrs[`custom-${cleanKey}`] !== undefined) return attrs[`custom-${cleanKey}`];
-    const stripped = cleanKey.replace(/^custom-/, "");
-    if (attrs[stripped] !== undefined) return attrs[stripped];
-    return "";
+    return resolveAttrValueFromMap(ctx.attrs || {}, cleanKey, ctx.tags || []);
 }
 
 /**

@@ -12,6 +12,13 @@
     } from "../registry/command-registry";
     import { generateRuleScript, parseRuleScript } from "./script-dsl";
     import { outputsOf, outputName, suggestBinding, getCompositeOutputToken } from "./composite-auto-context";
+    import { openIndexDropdown } from "../../../ui/components/index-dropdown";
+    import {
+        isDisplayWidgetParamVisible,
+        getDisplayWidgetParamPlaceholder,
+        loadSingleTagFieldOptions,
+        type SchemaFieldOption
+    } from "../av-interaction/dialogs/display-widget-form-helper";
 
     /** 可复用的命令序列编辑器：支持多步/重复命令（角标序号流）+ 多维元数据筛选 + 入参独立设置 + 茵蒂克丝金高亮 */
     export let initialScript: string | null = null;
@@ -20,6 +27,8 @@
     export let onScriptChange: ((script: string) => void) | undefined = undefined;
     /** 仅显示这些命令（如 Conditional 只显示绑定命令）；null = 全部 */
     export let allowedCommands: string[] | null = null;
+    /** 所属 Supertag 上下文（用于在规则编辑器中自动获取当前标签的字段） */
+    export let supertagContext: string = "";
 
     interface SequenceStep {
         uid: string;
@@ -141,10 +150,20 @@
     $: currentEditingStep = steps.find(s => s.uid === editingStepUid) || null;
     $: currentEditingCmdDef = currentEditingStep ? commandRegistry.getCommand(currentEditingStep.commandRef) : null;
 
+    let contextTagFields: SchemaFieldOption[] = [];
+    let loadedContextTag = "";
+    $: if (supertagContext && supertagContext !== loadedContextTag) {
+        loadedContextTag = supertagContext;
+        void loadSingleTagFieldOptions(supertagContext).then(opts => {
+            contextTagFields = opts;
+        });
+    }
+
     $: currentEditingParams = currentEditingCmdDef
         ? (showAdvancedParams 
             ? [...(currentEditingCmdDef.params || []), ...COMMON_CONTROL_PARAMS] 
             : (currentEditingCmdDef.params || []))
+            .filter(p => isDisplayWidgetParamVisible(currentEditingCmdDef!.id, p.key, currentEditingStep?.params || {}))
         : [];
 
     $: editingBgCheck = currentEditingCmdDef
@@ -610,14 +629,60 @@
                                     </div>
                                 {/if}
                             </div>
-                            <input
-                                type="text"
-                                style="font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; border-radius: 4px; background: var(--indexos-bg-container); color: var(--indexos-text-main);"
-                                value={(currentEditingStep.params || {})[schema.key] || ""}
-                                placeholder={sug ? `默认: ${sug.varName} (智能推导)` : (schema.default !== undefined ? `默认: ${schema.default}` : (schema.description || "空 = 继承缺省；支持 {{变量}}"))}
-                                on:focus={() => { activeParam = schema.key; }}
-                                on:input={e => setStepParam(schema.key, e.currentTarget.value)}
-                            />
+                            {#if (schema.type === "select" || schema.type === "enum") && Array.isArray(schema.options) && schema.options.length > 0}
+                                {@const selectOpts = schema.options.map(o => typeof o === "object" ? { value: String(o.value ?? o.label ?? ""), label: String(o.label ?? o.value ?? "") } : { value: String(o), label: String(o) })}
+                                {@const curSelectVal = String((currentEditingStep.params || {})[schema.key] ?? schema.default ?? "")}
+                                {@const matchedOpt = selectOpts.find(o => o.value === curSelectVal)}
+                                <button
+                                    type="button"
+                                    style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; border-radius: 4px; background: var(--indexos-bg-container); color: var(--indexos-text-main); cursor: pointer;"
+                                    on:click={(e) => openIndexDropdown({
+                                        event: e,
+                                        options: selectOpts,
+                                        selectedValue: curSelectVal,
+                                        minWidth: 220,
+                                        onSelect: (val) => setStepParam(schema.key, val)
+                                    })}
+                                >
+                                    <span>{matchedOpt ? matchedOpt.label : (curSelectVal || "请选择...")}</span>
+                                    <svg style="width: 10px; height: 10px; opacity: 0.5;"><use xlink:href="#iconDown"></use></svg>
+                                </button>
+                            {:else}
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <input
+                                        type="text"
+                                        style="flex: 1; min-width: 0; font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; border-radius: 4px; background: var(--indexos-bg-container); color: var(--indexos-text-main);"
+                                        value={(currentEditingStep.params || {})[schema.key] || ""}
+                                        placeholder={getDisplayWidgetParamPlaceholder(currentEditingCmdDef?.id || "", schema.key, currentEditingStep.params || {}, sug ? `默认: ${sug.varName} (智能推导)` : (schema.default !== undefined ? `默认: ${schema.default}` : (schema.description || "空 = 继承缺省；支持 {{变量}}")))}
+                                        on:focus={() => { activeParam = schema.key; }}
+                                        on:input={e => setStepParam(schema.key, e.currentTarget.value)}
+                                    />
+                                    {#if currentEditingCmdDef?.id === "index.enableDisplayWidget" && schema.key === "attr" && ((currentEditingStep.params || {}).widgetType || "attr_pill") !== "progress_checklist" && contextTagFields.length > 0}
+                                        <button
+                                            type="button"
+                                            style="flex-shrink: 0; height: 26px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-weight: 600;"
+                                            on:click={(e) => openIndexDropdown({
+                                                event: e,
+                                                options: contextTagFields,
+                                                selectedValue: String((currentEditingStep?.params || {}).attr ?? ""),
+                                                minWidth: 220,
+                                                onSelect: (val) => {
+                                                    const wType = (currentEditingStep?.params || {}).widgetType || "attr_pill";
+                                                    if (wType === "quick_attrs") {
+                                                        const list = String((currentEditingStep?.params || {}).attr || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
+                                                        if (!list.includes(val)) list.push(val);
+                                                        setStepParam("attr", list.join(", "));
+                                                    } else {
+                                                        setStepParam("attr", val);
+                                                    }
+                                                }
+                                            })}
+                                        >
+                                            选字段 ▾
+                                        </button>
+                                    {/if}
+                                </div>
+                            {/if}
                         </div>
                     {/each}
 

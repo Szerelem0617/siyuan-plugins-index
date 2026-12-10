@@ -10,6 +10,7 @@ import { dispatchCommand, type CommandContext } from "../../../command/command-d
 import type { TransactionBatcher } from "../../../command/dispatcher/tx-batcher";
 import { resolveTargetElement } from "../../../command/utils/command-helpers";
 import { executeTsScript } from "../supertag-sandbox";
+import { expandAttrsToVars } from "../attr-key-resolver";
 import { parseConditionalString } from "./parser";
 import { querySupertagRuleScript } from "./rule-query";
 import { TriggerEventName } from "./types";
@@ -43,21 +44,12 @@ export async function triggerConditionalCommands(
             const attrRes = await post("/api/attr/getBlockAttrs", { id: targetId });
             const attrs = attrRes?.data || attrRes || {};
             if (attrs && typeof attrs === "object") {
-                for (const [k, v] of Object.entries(attrs)) {
-                    pipelineVars[k] = v;
-                    if (k.startsWith("custom-")) {
-                        const cleanKey = k.replace(/^custom-/, "");
-                        pipelineVars[cleanKey] = v;
-                    }
-                }
+                expandAttrsToVars(attrs, pipelineVars, [cleanTag]);
             }
-            const taskVal = pipelineVars["custom-task"] || pipelineVars["task"] || pipelineVars["index-task"] || pipelineVars["task-status"] || (eventName === "task_completed" ? "completed" : "pending");
-            pipelineVars["task"] = taskVal;
-            pipelineVars["custom-task"] = taskVal;
-            pipelineVars["completed"] = taskVal;
+            const taskVal = pipelineVars["task.status"] || pipelineVars["status"] || (eventName === "task_completed" ? "completed" : "pending");
+            pipelineVars["status"] = pipelineVars["status"] ?? taskVal;
             pipelineVars["task_status"] = taskVal;
-            pipelineVars["task-status"] = taskVal;
-            pipelineVars["index-task"] = taskVal;
+            pipelineVars["completed"] = taskVal;
 
             // 注入双实体标准化上下文参数
             pipelineVars["target_id"] = targetId;

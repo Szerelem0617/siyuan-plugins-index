@@ -4,10 +4,9 @@
     import {
         isDisplayWidgetParamVisible,
         getDisplayWidgetParamPlaceholder,
-        loadDisplayWidgetSchemaCatalog,
-        detectDefaultScopeTag,
-        getFieldPickerOptions,
-        type DisplayWidgetSchemaCatalog
+        detectContextSupertag,
+        loadSingleTagFieldOptions,
+        type SchemaFieldOption
     } from "./display-widget-form-helper";
 
     export let dialog: any;
@@ -25,8 +24,7 @@
     let outputAliasMap: Record<string, string> = {};
     let showHidden = false;
     let saving = false;
-    let widgetCatalog: DisplayWidgetSchemaCatalog | null = null;
-    let selectedScopeTag = "";
+    let tagFieldOptions: SchemaFieldOption[] = [];
 
     $: hasHiddenParams = paramsSchema.some(p => p.hidden);
     $: visibleParams = (showHidden ? paramsSchema : paramsSchema.filter(p => !p.hidden))
@@ -61,8 +59,10 @@
         });
 
         if (commandId === "index.enableDisplayWidget") {
-            widgetCatalog = await loadDisplayWidgetSchemaCatalog();
-            selectedScopeTag = detectDefaultScopeTag(widgetCatalog, inputValues);
+            const ctxTag = detectContextSupertag(inputValues);
+            if (ctxTag) {
+                tagFieldOptions = await loadSingleTagFieldOptions(ctxTag);
+            }
         }
     });
 
@@ -206,49 +206,28 @@
                                     placeholder={getDisplayWidgetParamPlaceholder(commandId, param.key, inputValues, param.description || (param.default !== undefined ? String(param.default) : ""))}
                                     bind:value={inputValues[param.key]} 
                                 />
-                                {#if commandId === "index.enableDisplayWidget" && widgetCatalog && (param.key === "targetTag" || param.key === "attr")}
-                                    {#if param.key === "attr" && inputValues.widgetType !== "progress_checklist" && widgetCatalog.tagOptions.length > 0}
-                                        <button
-                                            type="button"
-                                            style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-container); color: var(--indexos-text-main);"
-                                            title="切换要选取字段的所属 Supertag"
-                                            on:click={(e) => openIndexDropdown({
-                                                event: e,
-                                                options: widgetCatalog?.tagOptions || [],
-                                                selectedValue: selectedScopeTag,
-                                                minWidth: 160,
-                                                onSelect: (val) => {
-                                                    selectedScopeTag = val;
+                                {#if commandId === "index.enableDisplayWidget" && param.key === "attr" && inputValues.widgetType !== "progress_checklist" && tagFieldOptions.length > 0}
+                                    <button
+                                        type="button"
+                                        style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-weight: 600;"
+                                        on:click={(e) => openIndexDropdown({
+                                            event: e,
+                                            options: tagFieldOptions,
+                                            selectedValue: String(inputValues.attr ?? ""),
+                                            minWidth: 240,
+                                            onSelect: (val) => {
+                                                if (inputValues.widgetType === "quick_attrs") {
+                                                    const list = String(inputValues.attr || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
+                                                    if (!list.includes(val)) list.push(val);
+                                                    inputValues.attr = list.join(", ");
+                                                } else {
+                                                    inputValues.attr = val;
                                                 }
-                                            })}
-                                        >
-                                            {selectedScopeTag ? `#${selectedScopeTag} ▾` : "所属标签 ▾"}
-                                        </button>
-                                    {/if}
-                                    {@const pickerOpts = param.key === "targetTag" ? widgetCatalog.tagOptions : getFieldPickerOptions(widgetCatalog, inputValues, selectedScopeTag)}
-                                    {#if pickerOpts.length > 0}
-                                        <button
-                                            type="button"
-                                            style="flex-shrink: 0; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-weight: 600;"
-                                            on:click={(e) => openIndexDropdown({
-                                                event: e,
-                                                options: pickerOpts,
-                                                selectedValue: String(inputValues[param.key] ?? ""),
-                                                minWidth: param.key === "targetTag" ? 180 : 240,
-                                                onSelect: (val) => {
-                                                    if (param.key === "attr" && inputValues.widgetType === "quick_attrs") {
-                                                        const list = String(inputValues.attr || "").split(/[,，]/).map(s => s.trim()).filter(Boolean);
-                                                        if (!list.includes(val)) list.push(val);
-                                                        inputValues.attr = list.join(", ");
-                                                    } else {
-                                                        inputValues[param.key] = val;
-                                                    }
-                                                }
-                                            })}
-                                        >
-                                            {param.key === "targetTag" ? "选标签 ▾" : "选字段 ▾"}
-                                        </button>
-                                    {/if}
+                                            }
+                                        })}
+                                    >
+                                        选字段 ▾
+                                    </button>
                                 {/if}
                             </div>
                         {/if}

@@ -4,14 +4,14 @@
  * 统一设置/更新块属性 (Upsert 模式：无则自动挂载创建，有则更新覆写)
  * 支持单次设置多个属性键值对 (支持多行 key: value 形式、JSON 格式或对象格式)。
  * 智能适配 Supertag 命名空间：
- * 1. 在 Supertag 上下文触发时，默认自动打上前缀；
+ * 1. 在 Supertag 上下文触发时，默认自动定位到当前标签 Schema 字段；
  * 2. 支持使用 {{supertag}} 或 {{tag}} 进行模板插值；
- * 3. 支持使用 global. 前缀 (如 global.status) 显式逃逸打全局跨标签共享属性；
+ * 3. 支持使用 tag.field 前缀 (如 task.status) 跨标签更新字段；
  * 4. 自动同步虚拟投影并触发前端即时无感重绘。
  */
 
 import { post } from "../../../shared/api-client/request";
-import { getPhysicalAttrKey } from "../../unified-attributes/core/supertag-schema";
+import { resolveAttrKey, type AttrKeyResolveResult } from "../../unified-attributes/core/attr-key-resolver";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import {
@@ -23,78 +23,14 @@ import {
 } from "../utils/command-helpers";
 
 /**
- * 4-Stage 属性键解析流水线 (Resolution Pipeline)
+ * 属性键解析代理（统一复用 attr-key-resolver 网关）
  */
 export async function resolveTargetAttributeKey(
     rawKey: string,
-    rawValue: any,
+    _rawValue: any,
     contextTag?: string
-): Promise<{ physicalKey: string; isNative: boolean; isScoped: boolean; targetTag?: string }> {
-    const trimmed = rawKey.trim();
-
-    // ── Stage 0: 物理原键直通 (杜绝二次套娃) ──
-    if (trimmed.startsWith("custom-tag--") || trimmed.startsWith("custom-b32-")) {
-        const { parsePhysicalAttrKey } = await import("../../unified-attributes/core/supertag-schema");
-        const parsed = parsePhysicalAttrKey(trimmed);
-        return { physicalKey: trimmed, isNative: false, isScoped: Boolean(parsed?.tag), targetTag: parsed?.tag };
-    }
-    if (trimmed.startsWith("custom-")) {
-        return { physicalKey: trimmed, isNative: false, isScoped: false };
-    }
-
-    // ── Stage 1: 原生内置特权字段 ──
-    const NATIVE_FIELDS = new Set(["bookmark", "name", "alias", "memo"]);
-    if (NATIVE_FIELDS.has(trimmed.toLowerCase())) {
-        return { physicalKey: trimmed.toLowerCase(), isNative: true, isScoped: false };
-    }
-
-    // ── Stage 2: 显式全局逃逸 (global.prop 或 global-prop) ──
-    if (/^global[.-]/i.test(trimmed)) {
-        const bareProp = trimmed.replace(/^global[.-]/i, "").trim();
-        const physicalKey = getPhysicalAttrKey("", bareProp);
-        return { physicalKey, isNative: false, isScoped: false };
-    }
-
-async function findExistingSupertagFieldKey(tag: string, prop: string): Promise<string | null> {
-    const cleanTag = tag.replace(/^#+/, "").trim().toLowerCase();
-    const cleanProp = prop.trim().toLowerCase();
-    if (!cleanTag || !cleanProp) return null;
-
-    const { getSupertagSchema } = await import("../../unified-attributes/core/supertag-schema");
-    const schema = await getSupertagSchema(cleanTag);
-    const matched = schema.find(
-        f => f.slug.trim().toLowerCase() === cleanProp || f.label.trim().toLowerCase() === cleanProp
-    );
-    if (!matched) return null;
-    return getPhysicalAttrKey(cleanTag, matched.slug);
-}
-
-    // ── Stage 3: 显式跨标签指定 (如 project.deadline) ──
-    const dotIndex = trimmed.indexOf(".");
-    if (dotIndex > 0) {
-        const explicitTag = trimmed.slice(0, dotIndex).replace(/^#+/, "").trim().toLowerCase();
-        const explicitProp = trimmed.slice(dotIndex + 1).trim();
-        if (explicitTag && explicitProp && explicitTag !== "global") {
-            const physicalKey = await findExistingSupertagFieldKey(explicitTag, explicitProp);
-            if (!physicalKey) {
-                return { physicalKey: "", isNative: false, isScoped: true, targetTag: explicitTag, missingField: explicitProp };
-            }
-            return { physicalKey, isNative: false, isScoped: true, targetTag: explicitTag };
-        }
-    }
-
-    // ── Stage 4: 缺省裸字段多态决议（仅更新已定义字段，不自动创建） ──
-    const cleanContextTag = (contextTag || "").replace(/^#+/, "").trim().toLowerCase();
-    if (cleanContextTag) {
-        const physicalKey = await findExistingSupertagFieldKey(cleanContextTag, trimmed);
-        if (!physicalKey) {
-            return { physicalKey: "", isNative: false, isScoped: true, targetTag: cleanContextTag, missingField: trimmed };
-        }
-        return { physicalKey, isNative: false, isScoped: true, targetTag: cleanContextTag };
-    }
-
-    const physicalKey = getPhysicalAttrKey("", trimmed);
-    return { physicalKey, isNative: false, isScoped: false };
+): Promise<AttrKeyResolveResult> {
+    return await resolveAttrKey(rawKey, { contextTag, requireSchema: true });
 }
 
 /**

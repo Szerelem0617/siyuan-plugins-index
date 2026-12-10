@@ -14,11 +14,11 @@ import {
 import { SupertagRenderer } from "../../unified-attributes/renderer/SupertagRenderer";
 import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
 import {
-    getPhysicalAttrKey,
     getSupertagSchema,
     parsePhysicalAttrKey,
     type SupertagFieldSchema
 } from "../../unified-attributes/core/supertag-schema";
+import { resolveAttrKey } from "../../unified-attributes/core/attr-key-resolver";
 import {
     computeWidgetKey,
     type DisplayWidgetConfig,
@@ -65,23 +65,6 @@ function mapSchemaTypeToInlineMode(fieldType?: SupertagFieldSchema["type"]): Wid
     }
 }
 
-async function resolveAttrKey(rawAttr: string, candidateTags: string[]): Promise<string> {
-    const clean = rawAttr.trim();
-    if (!clean) return "";
-    if (clean.startsWith("custom-")) return clean;
-
-    for (const rawTag of candidateTags) {
-        const tag = rawTag.replace(/^#+/, "").trim().toLowerCase().split(/[\.\/]/)[0];
-        if (!tag) continue;
-        const fields = await getSupertagSchema(tag);
-        const matched = fields.find(f => f.slug.toLowerCase() === clean.toLowerCase());
-        if (matched) {
-            return getPhysicalAttrKey(tag, matched.slug);
-        }
-    }
-    return `custom-${clean}`;
-}
-
 export async function triggerEnableDisplayWidget(
     resolvedParams: Record<string, unknown>,
     context: CommandContext
@@ -111,21 +94,28 @@ export async function triggerEnableDisplayWidget(
         .trim()
         .toLowerCase()
         .split(/[\.\/]/)[0];
+    const contextTag = String(context.supertag || "").replace(/^#+/, "").trim().toLowerCase();
     const hostTags = parseSupertags(hostTagsStr);
-    const candidateTags = cleanTargetTag ? [cleanTargetTag, ...hostTags] : hostTags;
+    const candidateTags = Array.from(new Set([cleanTargetTag, contextTag, ...hostTags].filter(Boolean)));
 
     const rawAttrInput = String(resolvedParams.attr || resolvedParams.statusAttr || "").trim();
     const attrParts = rawAttrInput.split(/[,，]/).map(s => s.trim()).filter(Boolean);
-    const resolvedAttrList = await Promise.all(attrParts.map(a => resolveAttrKey(a, candidateTags)));
-    const primaryAttr = resolvedAttrList[0] || "";
+    const resolvedItems = await Promise.all(
+        attrParts.map(a => resolveAttrKey(a, { contextTag, candidateTags, requireSchema: false }))
+    );
+    const primary = resolvedItems[0];
+    const primaryAttr = primary?.physicalKey || "";
 
     if (!primaryAttr) {
         return dispatchFailure("[EnableDisplayWidget] 请先选择或填写要绑定的属性 (attr)");
     }
 
+    const effectiveTargetTag = preset.sourceType === "scoped_items"
+        ? (cleanTargetTag || primary?.targetTag || "")
+        : "";
     const widgetKey = computeWidgetKey(
         widgetType,
-        preset.sourceType === "scoped_items" && cleanTargetTag ? `${cleanTargetTag}:${primaryAttr}` : primaryAttr
+        effectiveTargetTag ? `${effectiveTargetTag}:${primaryAttr}` : primaryAttr
     );
 
     const currentList = parseRawWidgetArray(rawWidgetStr);
@@ -142,7 +132,7 @@ export async function triggerEnableDisplayWidget(
         let resolvedTitle = String(resolvedParams.title || preset.defaultTitle || "");
 
         const parsedAttr = parsePhysicalAttrKey(primaryAttr);
-        const schemaTag = cleanTargetTag || parsedAttr.tag || candidateTags[0]?.replace(/^#+/, "").toLowerCase() || "";
+        const schemaTag = parsedAttr.tag || effectiveTargetTag || contextTag || candidateTags[0]?.replace(/^#+/, "").toLowerCase() || "";
         if (widgetType === "attr_pill") {
             let fieldSchema: SupertagFieldSchema | undefined;
             if (schemaTag) {
@@ -154,19 +144,21 @@ export async function triggerEnableDisplayWidget(
                 resolvedTitle = fieldSchema?.label || parsedAttr.originalName;
             }
         } else if (preset.sourceType === "scoped_items" && !resolvedParams.title) {
-            resolvedTitle = cleanTargetTag ? `#${cleanTargetTag} 汇总` : "条目汇总";
+            resolvedTitle = effectiveTargetTag ? `#${effectiveTargetTag} 汇总` : "条目汇总";
         }
 
         const doneValue = String(resolvedParams.doneValue || "completed").trim() || "completed";
         const undoneValue = String(resolvedParams.undoneValue ?? "pending").trim();
 
-        const editableAttrs = widgetType === "quick_attrs" ? resolvedAttrList : undefined;
+        const editableAttrs = widgetType === "quick_attrs"
+            ? resolvedItems.map(i => i.physicalKey).filter(Boolean)
+            : undefined;
 
         const widgetConfig: DisplayWidgetConfig = {
             id: `widget_${targetId.slice(-6)}_${widgetKey.replace(/[^a-z0-9]/g, "")}`,
             key: widgetKey,
             title: resolvedTitle,
-            targetTag: cleanTargetTag || undefined,
+            targetTag: effectiveTargetTag || undefined,
             sourceType: preset.sourceType,
             statusAttr: primaryAttr,
             doneValue,

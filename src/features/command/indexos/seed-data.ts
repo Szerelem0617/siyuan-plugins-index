@@ -109,22 +109,11 @@ async ({ dispatch, state, eventName, context }) => {
         await dispatch("index.enableDisplayWidget", {
             _force: "enable",
             widgetType: "progress_checklist",
-            targetTag: "task",
-            attr: "custom-tag--task--status",
+            attr: "task.status",
             doneValue: "completed",
             title: "项目任务汇总",
             syncProgressAttr: "custom-tag--project--progress"
         });
-        const isPage = Boolean(
-            context?.blockEl?.classList?.contains("protyle-title") ||
-            window.activeProtyleInstance?.block?.rootID === state.vars?.target_id
-        );
-        if (isPage) {
-            await dispatch("index.createPage", {
-                parent: "{{doc.id}}",
-                title: "📊 项目复盘与资料"
-            });
-        }
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "tag_removed") {
@@ -196,16 +185,14 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "project",
             scope: "entity",
             sortOrder: 10,
-            description: "项目与目标管理：页面打标自动生成复盘页，大纲列表自动转任务",
+            description: "项目与目标管理：大纲列表自动转任务并汇总进度",
             manual: JSON.stringify([
-                { id: "index.openTarget", buttonLabel: "📂 打开项目复盘页", params: { id: "{{var.createdblock}}" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
                 { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: defaultProjectConditional,
             schema: JSON.stringify([
                 { name: "status", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
-                { name: "progress", type: "number" },
-                { name: "owner", type: "text" }
+                { name: "progress", type: "number" }
             ]),
             defaults: JSON.stringify([
                 { tagPattern: "", defaults: { status: "Active" } }
