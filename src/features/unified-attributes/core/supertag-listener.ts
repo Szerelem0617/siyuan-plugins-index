@@ -25,7 +25,6 @@ export class SupertagMonitor {
     private createdQueue: Map<string, any> = new Map();
     private processedCreatedBlockIds: Set<string> = new Set();
     private queueTimer: any = null;
-    private createdTimer: any = null;
     private isDrainingCreated = false;
     private plugin: any = null;
     private wsHandler: any = null;
@@ -104,23 +103,10 @@ export class SupertagMonitor {
             clearTimeout(this.queueTimer);
             this.queueTimer = null;
         }
-        if (this.createdTimer) {
-            clearTimeout(this.createdTimer);
-            this.createdTimer = null;
-        }
         this.processedCreatedBlockIds.clear();
     }
 
-    public handleBlockUpdatedEvent(data: any) {
-        if (!data || !data.id) return;
-        const blockId = data.id;
-        const action = data.action || data.type || "update";
-        const opId = data.opId || data.operationId;
-
-        this.enqueueBlockEvent(blockId, data.data || data, action, opId);
-    }
-
-    private isFreshBlockId(blockId: string, maxAgeMs = 10000): boolean {
+    private isFreshBlockId(blockId: string, maxAgeMs = 15000): boolean {
         const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-/.exec(blockId);
         if (!m) return false;
         const ts = new Date(
@@ -144,7 +130,7 @@ export class SupertagMonitor {
         const results: Array<{ id: string; html: string }> = [];
         for (const li of listItems) {
             const liId = li.getAttribute("data-node-id");
-            if (!liId || li.hasAttribute("custom-supertags") || this.processedCreatedBlockIds.has(liId)) {
+            if (!liId || li.hasAttribute("custom-supertags")) {
                 continue;
             }
             if (li.getAttribute("data-subtype") === "o" || li.getAttribute("data-subtype") === "t") {
@@ -152,6 +138,16 @@ export class SupertagMonitor {
             }
             if (requireFreshId && !this.isFreshBlockId(liId, 15000)) {
                 continue;
+            }
+            // 若该新鲜列表项在刚打标后被紧邻回车的 update(NodeList) 整块快照覆盖掉了 custom-supertags，放行重新打标
+            const cachedTags = globalSupertagsCache.get(liId);
+            const wasOverwrittenByListUpdate = requireFreshId && Boolean(cachedTags && cachedTags.length > 0);
+            if (this.processedCreatedBlockIds.has(liId) && !wasOverwrittenByListUpdate) {
+                continue;
+            }
+            if (wasOverwrittenByListUpdate) {
+                globalSupertagsCache.delete(liId);
+                this.processedCreatedBlockIds.delete(liId);
             }
             results.push({ id: liId, html: li.outerHTML });
         }
@@ -169,12 +165,10 @@ export class SupertagMonitor {
     private enqueueCreatedEvent(blockId: string, payload: any, opId?: string) {
         if (this.processedCreatedBlockIds.has(blockId) || this.createdQueue.has(blockId)) return;
         this.createdQueue.set(blockId, { payload, action: "insert", opId, timestamp: Date.now() });
-        // 不重置已有定时器，避免连续快速回车/输入饿死先创建的项
-        if (!this.createdTimer && !this.isDrainingCreated) {
-            this.createdTimer = setTimeout(() => {
-                this.createdTimer = null;
+        if (!this.isDrainingCreated) {
+            queueMicrotask(() => {
                 void this.processCreatedQueue();
-            }, 100);
+            });
         }
     }
 
@@ -188,8 +182,7 @@ export class SupertagMonitor {
                 const queueToProcess = new Map(this.createdQueue);
                 this.createdQueue.clear();
 
-                for (const [blockId, eventData] of queueToProcess.entries()) {
-                    await this.processBlockTagsDiff(blockId, eventData.payload, "insert", eventData.opId);
+                for (const [blockId] of queueToProcess.entries()) {
                     if (!isSuppressedBlockId(blockId)) {
                         await this.processBlockCreated(blockId);
                     }
@@ -198,11 +191,10 @@ export class SupertagMonitor {
             }
         } finally {
             this.isDrainingCreated = false;
-            if (this.createdQueue.size > 0 && !this.createdTimer) {
-                this.createdTimer = setTimeout(() => {
-                    this.createdTimer = null;
+            if (this.createdQueue.size > 0) {
+                queueMicrotask(() => {
                     void this.processCreatedQueue();
-                }, 50);
+                });
             }
         }
     }

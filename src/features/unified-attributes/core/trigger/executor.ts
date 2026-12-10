@@ -39,10 +39,19 @@ export async function triggerConditionalCommands(
         const protyle = (window as any).siyuan?.ws?.protyle || null;
         const pipelineVars: Record<string, any> = {};
 
-        // 1. 自动预加载属性到 pipelineVars 中 (统一 vars 属性池，注入双实体上下文)
+        // 1. 自动预加载属性到 pipelineVars 中（活体 DOM 直接读取，避免为每个新建块额外发一次 getBlockAttrs 往返）
         try {
-            const attrRes = await post("/api/attr/getBlockAttrs", { id: targetId });
-            const attrs = attrRes?.data || attrRes || {};
+            let attrs: Record<string, string> = {};
+            if (targetEl && targetEl.isConnected && !targetEl.classList.contains("protyle-title")) {
+                for (const attr of Array.from(targetEl.attributes)) {
+                    if (attr.name.startsWith("custom-") || attr.name === "name" || attr.name === "alias" || attr.name === "memo") {
+                        attrs[attr.name] = attr.value;
+                    }
+                }
+            } else {
+                const attrRes = await post("/api/attr/getBlockAttrs", { id: targetId });
+                attrs = attrRes?.data || attrRes || {};
+            }
             if (attrs && typeof attrs === "object") {
                 expandAttrsToVars(attrs, pipelineVars, [cleanTag]);
             }

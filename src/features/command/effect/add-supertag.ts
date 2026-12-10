@@ -41,12 +41,17 @@ export async function triggerAddSupertag(
     }
 
     try {
-        // 1. 读取目标块的块属性中的 custom-supertags（优先合并批处理器挂起属性）
+        // 1. 读取目标块的 custom-supertags（优先批处理器挂起属性 -> 活体内容块 DOM -> 后端 API）
+        const liveTargetEl = resolveTargetElement(targetBlockId, context);
         let rawCustomTags = context?.txBatcher?.getPendingAttrs(targetBlockId)?.["custom-supertags"] || "";
         if (!rawCustomTags) {
-            const attrsRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
-            const attrs = attrsRes?.data || attrsRes || {};
-            rawCustomTags = attrs["custom-supertags"] || "";
+            if (liveTargetEl && liveTargetEl.isConnected && !liveTargetEl.classList.contains("protyle-title") && !liveTargetEl.closest(".protyle-title")) {
+                rawCustomTags = liveTargetEl.getAttribute("custom-supertags") || "";
+            } else {
+                const attrsRes = await post("/api/attr/getBlockAttrs", { id: targetBlockId });
+                const attrs = attrsRes?.data || attrsRes || {};
+                rawCustomTags = attrs["custom-supertags"] || "";
+            }
         }
         const currentSupertags = parseSupertags(rawCustomTags);
 
