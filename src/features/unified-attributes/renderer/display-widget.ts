@@ -14,7 +14,7 @@ import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseSupertags } from "../core/supertag-diff";
 import { getSupertagSchema, type SupertagFieldSchema } from "../core/supertag-schema";
 
-export type WidgetSourceType = "self_attr" | "project_tasks" | "sql";
+export type WidgetSourceType = "self_attr" | "project_tasks";
 export type WidgetInlineMode =
     | "none"
     | "checkbox"
@@ -29,12 +29,12 @@ export type WidgetPopoverMode = "none" | "checklist" | "grouped_list" | "quick_a
 
 export interface DisplayWidgetConfig {
     id: string;
+    key?: string;
     title?: string;
     targetTag?: string;
     sourceType: WidgetSourceType;
-    sql?: string;
     statusAttr: string;
-    doneValues: string[];
+    doneValue: string;
     toggleValues: [string, string];
     inlineMode: WidgetInlineMode;
     popoverMode: WidgetPopoverMode;
@@ -51,7 +51,7 @@ export interface WidgetRowItem {
     attrs: Record<string, string>;
 }
 
-const DEFAULT_DONE_VALUES = ["completed", "done", "true", "1"];
+const DEFAULT_DONE_VALUE = "completed";
 
 export const BUILTIN_DISPLAY_WIDGETS: Record<string, DisplayWidgetConfig> = {
     task: {
@@ -60,7 +60,7 @@ export const BUILTIN_DISPLAY_WIDGETS: Record<string, DisplayWidgetConfig> = {
         targetTag: "task",
         sourceType: "self_attr",
         statusAttr: "custom-task",
-        doneValues: DEFAULT_DONE_VALUES,
+        doneValue: DEFAULT_DONE_VALUE,
         toggleValues: ["pending", "completed"],
         inlineMode: "checkbox",
         popoverMode: "none"
@@ -71,7 +71,7 @@ export const BUILTIN_DISPLAY_WIDGETS: Record<string, DisplayWidgetConfig> = {
         targetTag: "project",
         sourceType: "project_tasks",
         statusAttr: "custom-task",
-        doneValues: DEFAULT_DONE_VALUES,
+        doneValue: DEFAULT_DONE_VALUE,
         toggleValues: ["pending", "completed"],
         inlineMode: "progress",
         popoverMode: "checklist",
@@ -80,41 +80,56 @@ export const BUILTIN_DISPLAY_WIDGETS: Record<string, DisplayWidgetConfig> = {
     }
 };
 
-export function isWidgetValueDone(status: string, doneValues: string[] = DEFAULT_DONE_VALUES): boolean {
-    const norm = (status || "").trim().toLowerCase();
-    return doneValues.some(v => v.trim().toLowerCase() === norm);
+export function isWidgetValueDone(status: string, doneValue: string = DEFAULT_DONE_VALUE): boolean {
+    return (status || "").trim().toLowerCase() === doneValue.trim().toLowerCase();
+}
+
+export function computeWidgetKey(widgetType: string, attr: string): string {
+    return `${widgetType.trim().toLowerCase()}:${attr.trim().toLowerCase()}`;
+}
+
+function normalizeWidgetConfig(parsed: any): DisplayWidgetConfig | null {
+    if (!parsed || typeof parsed !== "object") return null;
+    const inlineMode = (parsed.inlineMode || "progress") as WidgetInlineMode;
+    const statusAttr = String(parsed.statusAttr || "custom-task");
+    const defaultSource: WidgetSourceType = (inlineMode === "progress" || inlineMode === "count" || inlineMode === "sum")
+        ? "project_tasks"
+        : "self_attr";
+    const sourceType: WidgetSourceType = parsed.sourceType === "project_tasks" || parsed.sourceType === "self_attr"
+        ? parsed.sourceType
+        : defaultSource;
+
+    return {
+        id: String(parsed.id || "custom-widget"),
+        key: parsed.key ? String(parsed.key) : `${inlineMode}:${statusAttr.toLowerCase()}`,
+        title: parsed.title ? String(parsed.title) : "汇总视图",
+        targetTag: parsed.targetTag ? String(parsed.targetTag) : undefined,
+        sourceType,
+        statusAttr,
+        doneValue: parsed.doneValue ? String(parsed.doneValue) : DEFAULT_DONE_VALUE,
+        toggleValues: Array.isArray(parsed.toggleValues) && parsed.toggleValues.length === 2
+            ? [String(parsed.toggleValues[0]), String(parsed.toggleValues[1])]
+            : ["pending", "completed"],
+        inlineMode,
+        popoverMode: (parsed.popoverMode || "checklist") as WidgetPopoverMode,
+        editableAttrs: Array.isArray(parsed.editableAttrs) ? parsed.editableAttrs.map(String) : undefined,
+        groupByAttr: parsed.groupByAttr ? String(parsed.groupByAttr) : undefined,
+        syncProgressAttr: parsed.syncProgressAttr ? String(parsed.syncProgressAttr) : undefined
+    };
 }
 
 /**
- * 读取块/文档上的 custom-index-widget 客制化配置（由 index.enableDisplayWidget 命令写入）
+ * 读取块/文档上的 custom-index-widget 多组件配置数组（由 index.enableDisplayWidget 命令写入）
  */
-export function parseWidgetConfigFromBlock(blockEl: HTMLElement): DisplayWidgetConfig | null {
+export function parseWidgetConfigsFromBlock(blockEl: HTMLElement): DisplayWidgetConfig[] {
     const raw = blockEl.getAttribute("custom-index-widget");
-    if (!raw) return null;
+    if (!raw) return [];
     try {
         const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object") return null;
-        return {
-            id: String(parsed.id || "custom-widget"),
-            title: parsed.title ? String(parsed.title) : "汇总视图",
-            targetTag: parsed.targetTag ? String(parsed.targetTag) : undefined,
-            sourceType: (parsed.sourceType || (parsed.sql ? "sql" : "project_tasks")) as WidgetSourceType,
-            sql: parsed.sql ? String(parsed.sql) : undefined,
-            statusAttr: String(parsed.statusAttr || "custom-task"),
-            doneValues: Array.isArray(parsed.doneValues) && parsed.doneValues.length > 0
-                ? parsed.doneValues.map(String)
-                : DEFAULT_DONE_VALUES,
-            toggleValues: Array.isArray(parsed.toggleValues) && parsed.toggleValues.length === 2
-                ? [String(parsed.toggleValues[0]), String(parsed.toggleValues[1])]
-                : ["pending", "completed"],
-            inlineMode: (parsed.inlineMode || "progress") as WidgetInlineMode,
-            popoverMode: (parsed.popoverMode || "checklist") as WidgetPopoverMode,
-            editableAttrs: Array.isArray(parsed.editableAttrs) ? parsed.editableAttrs.map(String) : undefined,
-            groupByAttr: parsed.groupByAttr ? String(parsed.groupByAttr) : undefined,
-            syncProgressAttr: parsed.syncProgressAttr ? String(parsed.syncProgressAttr) : undefined
-        };
+        const list = Array.isArray(parsed) ? parsed : [parsed];
+        return list.map(normalizeWidgetConfig).filter((w): w is DisplayWidgetConfig => w !== null);
     } catch {
-        return null;
+        return [];
     }
 }
 
@@ -135,7 +150,7 @@ export async function resolveWidgetItems(
             id: hostId,
             title: "",
             status,
-            isDone: isWidgetValueDone(status, config.doneValues),
+            isDone: isWidgetValueDone(status, config.doneValue),
             attrs: {}
         }];
     }
@@ -146,45 +161,9 @@ export async function resolveWidgetItems(
             id: item.id,
             title: item.title,
             status: item.status,
-            isDone: isWidgetValueDone(item.status, config.doneValues),
+            isDone: isWidgetValueDone(item.status, config.doneValue),
             attrs: item.attrs
         }));
-    }
-
-    if (config.sourceType === "sql" && config.sql) {
-        const protyleEl = hostEl?.closest(".protyle") as HTMLElement | null;
-        const docId = protyleEl?.querySelector(".protyle-title")?.getAttribute("data-node-id")
-            || hostEl?.getAttribute("data-root-id")
-            || hostId;
-        const finalSql = config.sql
-            .replace(/\{\{doc\.id\}\}/g, docId)
-            .replace(/\{\{block\.id\}\}/g, hostId)
-            .replace(/\{\{self\.id\}\}/g, hostId);
-        try {
-            const res = await post("/api/query/sql", { stmt: finalSql });
-            const rows = Array.isArray(res) ? res : (res?.data || []);
-            return rows
-                .map((row: any) => {
-                    const id = String(row?.id || row?.block_id || "");
-                    if (!id) return null;
-                    const status = String(row?.[config.statusAttr] ?? row?.status ?? "");
-                    const attrs: Record<string, string> = {};
-                    for (const key of (config.editableAttrs || [])) {
-                        if (row?.[key] !== undefined) attrs[key] = String(row[key]);
-                    }
-                    return {
-                        id,
-                        title: String(row?.title || row?.content || id).replace(/\s+/g, " ").trim(),
-                        status,
-                        isDone: isWidgetValueDone(status, config.doneValues),
-                        attrs
-                    };
-                })
-                .filter(Boolean) as WidgetRowItem[];
-        } catch (err) {
-            console.warn("[DisplayWidget] SQL 查询失败:", err);
-            return [];
-        }
     }
 
     return [];

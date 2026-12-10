@@ -91,7 +91,7 @@ async ({ dispatch, state, eventName }) => {
     }
     if (eventName === "tag_removed") {
         await dispatch("index.updateBlockAttribute", { attrs: "global.task: " });
-        await dispatch("index.enableDisplayWidget", { _force: "disable" });
+        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "checkbox", attr: "custom-task" });
     }
     if (eventName === "task_completed") {
         await dispatch("index.visualEffect", { type: "fireworks" });
@@ -125,7 +125,7 @@ async ({ dispatch, state, eventName, context }) => {
         await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
     }
     if (eventName === "tag_removed") {
-        await dispatch("index.enableDisplayWidget", { _force: "disable" });
+        await dispatch("index.enableDisplayWidget", { _force: "disable", widgetType: "progress_checklist", attr: "custom-task" });
     }
     if (eventName === "block_created") {
         // [Scope: descendants, Filter: list]

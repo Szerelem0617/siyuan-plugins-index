@@ -7,13 +7,6 @@
     },
     "params": [
         {
-            "key": "id",
-            "type": "blockid",
-            "paramMode": "template",
-            "default": "{{self.id}}",
-            "description": "目标块或文档 ID"
-        },
-        {
             "key": "widgetType",
             "type": "select",
             "options": [
@@ -36,12 +29,6 @@
             "type": "string",
             "default": "custom-task",
             "description": "绑定属性名（单选/日期/评分填如 priority、due、rating；汇总默认 custom-task）"
-        },
-        {
-            "key": "sql",
-            "type": "string",
-            "default": "",
-            "description": "自定义 SQL（可选，留空则按组件样式自动取数；支持 {{doc.id}} 与 {{block.id}}）"
         },
         {
             "key": "extraAttr",

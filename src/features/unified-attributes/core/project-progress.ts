@@ -25,7 +25,7 @@ export interface ProjectTaskItem {
     attrs: Record<string, string>;
 }
 
-const TASK_DONE_VALUES = new Set(["completed", "done", "true", "1"]);
+const TASK_DONE_VALUE = "completed";
 let refreshTimer: any = null;
 
 function isTaskTagList(tags: string[]): boolean {
@@ -36,7 +36,7 @@ function isTaskTagList(tags: string[]): boolean {
 }
 
 function isTaskDone(status: string): boolean {
-    return TASK_DONE_VALUES.has((status || "").trim().toLowerCase());
+    return (status || "").trim().toLowerCase() === TASK_DONE_VALUE;
 }
 
 function getHeadingLevel(el: Element): number {
@@ -151,9 +151,12 @@ export async function collectProjectTaskItems(
                     attrs: priority ? { "custom-task-priority": priority } : {}
                 });
             }
-        } catch (_) {}
+        } catch (err) {
+            console.warn("[ProjectProgress] SQL 查询任务失败:", err);
+        }
 
-        const protyleEl = projectEl?.closest(".protyle") as HTMLElement | null;
+        const protyleEl = (projectEl?.closest(".protyle")
+            || document.querySelector(`.protyle:not(.fn__none) .protyle-title[data-node-id="${projectId}"]`)?.closest(".protyle")) as HTMLElement | null;
         if (protyleEl) {
             protyleEl.querySelectorAll<HTMLElement>(".protyle-wysiwyg [data-node-id]").forEach(el => {
                 const id = el.getAttribute("data-node-id");

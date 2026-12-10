@@ -3,7 +3,7 @@ import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
 import { scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import {
-    parseWidgetConfigFromBlock,
+    parseWidgetConfigsFromBlock,
     resolveWidgetItems,
     isWidgetValueDone,
     updateWidgetItemAttr,
@@ -191,6 +191,10 @@ export class SupertagRenderer {
             if (taskStatus) titleEl.setAttribute("custom-task", taskStatus);
             else titleEl.removeAttribute("custom-task");
 
+            const widgetAttr = attrs["custom-index-widget"] || "";
+            if (widgetAttr) titleEl.setAttribute("custom-index-widget", widgetAttr);
+            else titleEl.removeAttribute("custom-index-widget");
+
             this.renderSingleBlockElement(titleEl);
             syncPagePropertyPanel(targetDocId, titleEl, tags, (_id, rawKey, val) => {
                 if (val) titleEl.setAttribute(rawKey, val);
@@ -223,11 +227,9 @@ export class SupertagRenderer {
         const cleanTagList = tags.map(t => t.replace(/^#/, "").trim().toLowerCase());
         const canonicalBlockId = blockId;
 
-        const customWidget = parseWidgetConfigFromBlock(blockEl);
-        const hasCheckboxWidget = customWidget?.inlineMode === "checkbox";
-        const widgetStatus = hasCheckboxWidget
-            ? (blockEl.getAttribute(customWidget.statusAttr || "custom-task") || customWidget.toggleValues[0] || "pending")
-            : "";
+        const customWidgets = parseWidgetConfigsFromBlock(blockEl);
+        const checkboxWidgets = customWidgets.filter(w => w.inlineMode === "checkbox");
+        const inlineWidgets = customWidgets.filter(w => w.inlineMode !== "checkbox" && w.inlineMode !== "none");
 
         let attrEl = blockEl.querySelector(".protyle-attr") as HTMLElement;
         if (!attrEl) {
@@ -239,7 +241,7 @@ export class SupertagRenderer {
 
         let container = attrEl.querySelector(".index-block-meta-container") as HTMLElement;
         
-        if (tags.length === 0 && !customWidget) {
+        if (tags.length === 0 && customWidgets.length === 0) {
             if (container) container.remove();
             return;
         }
@@ -247,7 +249,10 @@ export class SupertagRenderer {
         const effectiveTagSet = new Set(cleanTagList.flatMap(t => [t, t.split(/[\.\/]/)[0]]));
         const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
         const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
-        const widgetSig = customWidget ? `${customWidget.id}:${customWidget.inlineMode}:${customWidget.sourceType}:${widgetStatus}` : "";
+        const widgetSig = customWidgets.map(w => {
+            const val = blockEl.getAttribute(w.statusAttr || "custom-task") || "";
+            return `${w.key || w.id}:${w.inlineMode}:${w.sourceType}:${val}`;
+        }).join(";");
         const renderedKey = `${tags.join(",")}|${vBtnSig}|${widgetSig}`;
 
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
@@ -270,8 +275,9 @@ export class SupertagRenderer {
             }
         }
 
-        if (hasCheckboxWidget && customWidget) {
-            const checkboxPill = this.createCheckboxPill(canonicalBlockId, widgetStatus, editorEl, customWidget);
+        for (const cbWidget of checkboxWidgets) {
+            const status = blockEl.getAttribute(cbWidget.statusAttr || "custom-task") || cbWidget.toggleValues[0] || "pending";
+            const checkboxPill = this.createCheckboxPill(canonicalBlockId, status, editorEl, cbWidget);
             container.appendChild(checkboxPill);
         }
 
@@ -298,13 +304,13 @@ export class SupertagRenderer {
             this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
 
-        // 统一渲染由 index.enableDisplayWidget 启用的汇总/计数展示组件
-        if (customWidget && customWidget.inlineMode !== "checkbox" && customWidget.inlineMode !== "none") {
-            const customPill = this.createCustomWidgetPill(canonicalBlockId, blockEl, customWidget);
+        // 统一渲染所有由 index.enableDisplayWidget 启用的汇总/属性交互组件
+        for (const w of inlineWidgets) {
+            const customPill = this.createCustomWidgetPill(canonicalBlockId, blockEl, w);
             container.appendChild(customPill);
         }
 
-        if (hasCheckboxWidget) {
+        if (checkboxWidgets.length > 0) {
             scheduleRefreshVisibleProjectPills();
         }
     }
@@ -611,7 +617,7 @@ export class SupertagRenderer {
     ): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-task-checkbox-pill indexos-supertag-chip";
-        const isCompleted = isWidgetValueDone(status, config.doneValues);
+        const isCompleted = isWidgetValueDone(status, config.doneValue);
         
         pill.style.cssText = `
             display: inline-flex;
