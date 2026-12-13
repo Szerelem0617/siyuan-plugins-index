@@ -115,8 +115,8 @@ async ({ dispatch, state, eventName }) => {
     }
 }`;
 
-const defaultSourceConditional = `// 名称: #source 外部资料输入初始化
-// 事件: tag_created
+const defaultSourceConditional = `// 名称: #source 外部资料输入初始化与完读特效
+// 事件: tag_created, block_attribute_changed
 
 async ({ dispatch, state, eventName }) => {
     if (eventName === "tag_created") {
@@ -125,6 +125,9 @@ async ({ dispatch, state, eventName }) => {
             id: "{{block_id}}"
         });
         await dispatch("index.showToast", { message: "📚 已收录至外部资料库" });
+    }
+    if (eventName === "block_attribute_changed" && (state.vars?.["source.status"] === "Done" || state.vars?.status === "Done")) {
+        await dispatch("index.visualEffect", { type: "breeze" });
     }
 }`;
 
@@ -188,11 +191,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "entity",
             sortOrder: 20,
             description: "外部资料与阅读输入：记录来源类型、评分、作者与核心摘要",
-            manual: JSON.stringify([
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
+            manual: "[]",
             auto: defaultSourceConditional,
+            widget: JSON.stringify({ type: "attr_pill", attr: "status" }),
             schema: JSON.stringify([
                 { name: "type", type: "select", options: [{ id: "opt_web", name: "Article", color: "4" }, { id: "opt_book", name: "Book", color: "5" }, { id: "opt_video", name: "Video", color: "2" }, { id: "opt_paper", name: "Paper", color: "6" }, { id: "opt_pod", name: "Podcast", color: "3" }] },
                 { name: "status", type: "select", options: [{ id: "opt_toread", name: "ToRead", color: "7" }, { id: "opt_reading", name: "Reading", color: "4" }, { id: "opt_done", name: "Done", color: "8" }] },
@@ -236,6 +237,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
                 { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: "",
+            widget: JSON.stringify({ type: "attr_pill", attr: "topic" }),
             schema: JSON.stringify([
                 { name: "author", type: "text" },
                 {

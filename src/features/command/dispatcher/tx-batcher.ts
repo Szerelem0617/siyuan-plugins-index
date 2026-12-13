@@ -197,7 +197,7 @@ export class TransactionBatcher {
         this.anchorIdForWarmup = "";
 
         const appId = (window as any).siyuan?.ws?.app?.appId || "siyuan";
-        const sessionId = (window as any).activeProtyleInstance?.id || (window as any).siyuan?.ws?.app?.sessionId || "";
+        const sessionId = (window as any).siyuan?.ws?.app?.sessionId || "";
         const payload = {
             session: sessionId,
             app: appId,

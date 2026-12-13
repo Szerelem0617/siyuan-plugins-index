@@ -236,7 +236,12 @@ export async function initSystemTables(): Promise<void> {
                     seedHash: String(raw.seedHash || ""),
                     _updated: Number(raw._updated || Date.now())
                 };
-                if (normalized.commandID === "index.addSupertag" || normalized.commandID === "index.removeSupertag") {
+                if (
+                    normalized.commandID === "index.addSupertag" ||
+                    normalized.commandID === "index.removeSupertag" ||
+                    normalized.rowID === "20260526204558-cvttsk9" ||
+                    normalized.rowID === "20260526204558-sw91kl2"
+                ) {
                     metaNeedsPersist = true;
                     continue;
                 }

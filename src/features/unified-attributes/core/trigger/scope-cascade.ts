@@ -308,8 +308,9 @@ export async function dispatchScopeEvents(
                 const parsed = parseMultiEventRuleScript(script);
                 if (!parsed || !parsed.events.includes(eventName)) continue;
 
-                const cfg = parsed.eventConfigsMap?.[eventName] || { scope: "children", filter: "all" };
-                const scope = cfg.scope || "children";
+                const defaultScope = eventName === "block_created" ? "children" : "self";
+                const cfg = parsed.eventConfigsMap?.[eventName] || { scope: defaultScope, filter: "all" };
+                const scope = eventName === "block_created" ? (cfg.scope || "children") : "self";
                 const filter = cfg.filter || "all";
                 const filterMatched = matchesFilter(filter);
 

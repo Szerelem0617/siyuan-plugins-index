@@ -647,6 +647,10 @@ export async function updateBlockAttributeValue(blockId: string, attrKey: string
             const { supertagMonitor } = await import("../core/supertag-listener");
             supertagMonitor.emit("task_completed", { blockId: cleanId });
         }
+        try {
+            const { dispatchScopeEvents } = await import("../core/supertag-trigger");
+            void dispatchScopeEvents(cleanId, "block_attribute_changed");
+        } catch (_) {}
 
         return true;
     } catch (e) {

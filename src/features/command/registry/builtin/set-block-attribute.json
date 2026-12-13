@@ -38,18 +38,6 @@
             "label": "🏷️ 更新块属性",
             "commandID": "index.updateBlockAttribute",
             "paramMapping": "{\"attrs\":\"priority: P1\"}"
-        },
-        {
-            "rowID": "20260526204558-cvttsk9",
-            "label": "🔘 转换为任务",
-            "commandID": "index.updateBlockAttribute-1",
-            "paramMapping": "{\"attrs\":\"task.status: {{cycle:false,}}\"}"
-        },
-        {
-            "rowID": "20260526204558-sw91kl2",
-            "label": "☑️ 切换任务状态",
-            "commandID": "index.updateBlockAttribute-2",
-            "paramMapping": "{\"attrs\":\"task.status: {{cycle:false,true}}\"}"
         }
     ]
 }

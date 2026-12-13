@@ -179,7 +179,7 @@ export async function updateWidgetItemAttr(
     attrKey: string,
     attrVal: string
 ): Promise<void> {
-    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${itemId}"]`) as HTMLElement | null;
+    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${itemId}"], .protyle-title[data-node-id="${itemId}"]`) as HTMLElement | null;
     if (targetEl) {
         if (attrVal) targetEl.setAttribute(attrKey, attrVal);
         else targetEl.removeAttribute(attrKey);
@@ -192,6 +192,10 @@ export async function updateWidgetItemAttr(
 
     notifyBoundAvForAttr(itemId, attrKey);
     scheduleRefreshVisibleProjectPills();
+    try {
+        const { dispatchScopeEvents } = await import("../core/supertag-trigger");
+        await dispatchScopeEvents(itemId, "block_attribute_changed");
+    } catch (_) {}
 }
 
 /**
