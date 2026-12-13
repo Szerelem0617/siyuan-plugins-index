@@ -61,7 +61,6 @@ export function openBlockPropertyPopover(
         target: hostEl,
         props: {
             blockId,
-            mode: "popover",
             onClose: closeBlockPropertyPopover,
             onSaved
         }

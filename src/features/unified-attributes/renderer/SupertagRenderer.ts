@@ -17,7 +17,7 @@ import {
     openInlineNumberPopover
 } from "./widget-popover";
 import { globalSupertagsCache, SUPERTAG_REGISTRY, getLayer2CommandDisplayName, isDevInitSysEnabled } from "../../command/registration";
-import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
+import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey } from "../core/supertag-schema";
 import { evaluateCondition } from "../core/condition-evaluator";
 import { dispatchCommand } from "../../command/command-dispatcher";
@@ -305,7 +305,13 @@ export class SupertagRenderer {
             const pill = this.createTagPill(
                 tag,
                 async () => {
-                    await this.removeTagFromBlock(canonicalBlockId, tag, isDocTitle ? "doc" : "block", editorEl);
+                    const res = await dispatchCommand(
+                        "index.toggleSupertag",
+                        { id: canonicalBlockId, action: "remove", tag },
+                        { blockEl, protyleEl: editorEl, targetBlockId: canonicalBlockId }
+                    );
+                    if (res.success) showMessage(`已移除标签 #${tag}`, 2000, "info");
+                    else showMessage("移除标签失败", 3000, "error");
                 },
                 true,
                 (el) => openPopover(el),
@@ -482,6 +488,18 @@ export class SupertagRenderer {
         return this.createCustomWidgetPill(blockId, blockEl, config, openTagPopover);
     }
 
+    private static bindPillClick(el: HTMLElement, onClick: (e: MouseEvent) => void): void {
+        el.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        el.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onClick(e);
+        });
+    }
+
     private static createCustomWidgetPill(
         blockId: string,
         blockEl: HTMLElement,
@@ -506,9 +524,10 @@ export class SupertagRenderer {
             user-select: none;
         `;
 
+        const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
+
         // 0. auto_pill：根据 Supertag Schema 字段类型自动分派渲染
         if (config.inlineMode === "auto_pill") {
-            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
             const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
             pill.textContent = blockEl.getAttribute(attrKey) || shortName;
             queueMicrotask(async () => {
@@ -547,7 +566,6 @@ export class SupertagRenderer {
 
         // 1. 单选 / 多选下拉胶囊
         if (config.inlineMode === "select_pill" || config.inlineMode === "mselect_pills") {
-            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
             const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
             const isMulti = config.inlineMode === "mselect_pills";
             const renderAttr = (val: string) => {
@@ -557,18 +575,12 @@ export class SupertagRenderer {
                 pill.title = `点击选择 ${shortName}`;
             };
             renderAttr(blockEl.getAttribute(attrKey) || "");
-            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-            pill.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                void openInlineSelectPopover(pill, blockId, blockEl, attrKey, isMulti, renderAttr);
-            });
+            this.bindPillClick(pill, () => void openInlineSelectPopover(pill, blockId, blockEl, attrKey, isMulti, renderAttr));
             return pill;
         }
 
         // 2. 日期倒计时 / 逾期警示胶囊
         if (config.inlineMode === "date_badge") {
-            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
             const renderDate = (val: string) => {
                 const info = this.formatDateBadge(val);
                 pill.textContent = info.label;
@@ -585,18 +597,12 @@ export class SupertagRenderer {
                 pill.title = val ? `目标日期: ${val}（点击修改）` : "点击设置日期";
             };
             renderDate(blockEl.getAttribute(attrKey) || "");
-            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-            pill.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openInlineDatePopover(pill, blockId, blockEl, attrKey, renderDate);
-            });
+            this.bindPillClick(pill, () => openInlineDatePopover(pill, blockId, blockEl, attrKey, renderDate));
             return pill;
         }
 
         // 3. 数值展示胶囊 (number_pill)
         if (config.inlineMode === "number_pill") {
-            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
             const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
             const renderNumber = (val: string) => {
                 const clean = (val || "").trim();
@@ -605,18 +611,12 @@ export class SupertagRenderer {
                 pill.title = clean ? `${shortName}: ${clean}（点击修改）` : `点击设置 ${shortName}`;
             };
             renderNumber(blockEl.getAttribute(attrKey) || "");
-            pill.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-            pill.addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                openInlineNumberPopover(pill, blockId, blockEl, attrKey, renderNumber);
-            });
+            this.bindPillClick(pill, () => openInlineNumberPopover(pill, blockId, blockEl, attrKey, renderNumber));
             return pill;
         }
 
         // 4. 星级评分胶囊 (仅用于 1~5 / 1~5⭐ 选项的 select 字段)
         if (config.inlineMode === "rating") {
-            const attrKey = config.statusAttr.startsWith("custom-") ? config.statusAttr : `custom-${config.statusAttr}`;
             let ratingKind: "numeric" | "stars" = "numeric";
             const parseScore = (raw: string) => {
                 const trimmed = (raw || "").trim();
@@ -631,10 +631,7 @@ export class SupertagRenderer {
                     const star = document.createElement("span");
                     star.textContent = i <= score ? "★" : "☆";
                     star.style.cssText = `display: inline-flex; align-items: center; justify-content: center; height: 13px; transform: translateY(-0.5px); cursor: pointer; font-size: 13px; line-height: 1; color: ${i <= score ? "var(--indexos-detached-gold, #D9A74A)" : "rgba(40, 81, 127, 0.4)"}; ${i <= score ? "filter: drop-shadow(0 0 1px rgba(217, 167, 74, 0.45));" : ""}`;
-                    star.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-                    star.addEventListener("click", async (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
+                    this.bindPillClick(star, async () => {
                         const nextScore = score === i ? 0 : i;
                         const nextVal = nextScore > 0
                             ? (ratingKind === "stars" ? "⭐".repeat(nextScore) : String(nextScore))
@@ -745,13 +742,7 @@ export class SupertagRenderer {
         };
         window.addEventListener("index-widget-refresh", onRefreshEvent);
 
-        pill.addEventListener("mousedown", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-        });
-        pill.addEventListener("click", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
+        this.bindPillClick(pill, () => {
             const hostPill = (pill.closest(".index-supertag-pill") as HTMLElement) || pill;
             openTagPopover?.(hostPill);
         });
@@ -844,59 +835,6 @@ export class SupertagRenderer {
 
         pill.appendChild(closeBtn);
         return pill;
-    }
-
-    private static async removeTagFromBlock(blockId: string, tagToRemove: string, scope: "doc" | "block", editorEl: HTMLElement) {
-        try {
-            const attrsRes = await post("/api/attr/getBlockAttrs", { id: blockId });
-            const attrs = attrsRes?.data || attrsRes || {};
-            const rawTags = attrs["custom-supertags"] || "";
-            const currentTags = parseSupertags(rawTags);
-
-            const newTags = currentTags.filter(t => t.toLowerCase() !== tagToRemove.toLowerCase());
-            const newRawValue = serializeSupertags(newTags);
-
-            // Update DOM attribute
-            if (scope === "doc") {
-                const titleEl = editorEl.querySelector(".protyle-title");
-                if (newRawValue) {
-                    titleEl?.setAttribute("custom-supertags", newRawValue);
-                } else {
-                    titleEl?.removeAttribute("custom-supertags");
-                }
-            } else {
-                const blockEl = editorEl.querySelector(`[data-node-id="${blockId}"]`);
-                if (newRawValue) {
-                    blockEl?.setAttribute("custom-supertags", newRawValue);
-                } else {
-                    blockEl?.removeAttribute("custom-supertags");
-                }
-            }
-
-            // Update Backend
-            await post("/api/attr/setBlockAttrs", {
-                id: blockId,
-                attrs: {
-                    "custom-supertags": newRawValue
-                }
-            });
-
-            // Trigger Supertag Removed Event
-            supertagMonitor.emit("tag_removed", { blockId, removedTag: tagToRemove });
-
-            // Re-render
-            if (scope === "doc") {
-                await this.renderDocumentTags(blockId, editorEl);
-            } else {
-                const blockEl = editorEl.querySelector(`[data-node-id="${blockId}"]`) as HTMLElement;
-                if (blockEl) this.renderSingleBlockElement(blockEl);
-            }
-
-            showMessage(`已移除标签 #${tagToRemove}`, 2000, "info");
-        } catch (err) {
-            console.error("[SupertagRenderer] Failed to remove tag from block:", err);
-            showMessage("移除标签失败", 3000, "error");
-        }
     }
 
     private static escapeHtml(str: string): string {

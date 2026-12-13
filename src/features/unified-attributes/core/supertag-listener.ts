@@ -281,106 +281,6 @@ export class SupertagMonitor {
         }
     }
 
-    public async processNativeTags(blockId: string, content: string, _editorEl?: HTMLElement) {
-        try {
-            if (!content || !content.includes('data-type="tag"') && !content.includes('data-type="NodeTag"')) {
-                return;
-            }
-
-            const tempDiv = document.createElement("div");
-            tempDiv.innerHTML = content;
-
-            const tagElements = tempDiv.querySelectorAll('[data-type="tag"], [data-type="NodeTag"]');
-            if (tagElements.length === 0) {
-                return;
-            }
-
-            const supertags = new Set<string>();
-            SUPERTAG_REGISTRY.forEach(item => {
-                const clean = cleanTagString(item.typeTag);
-                if (clean) supertags.add(clean);
-            });
-
-            const tagsToMigrate: string[] = [];
-            tagElements.forEach((el: any) => {
-                const tagText = (el.textContent || "")
-                    .replace(/#/g, '')
-                    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-                    .trim()
-                    .toLowerCase();
-                if (supertags.has(tagText)) {
-                    tagsToMigrate.push(tagText);
-                    el.remove();
-                }
-            });
-
-            if (tagsToMigrate.length === 0) {
-                return;
-            }
-
-            const attrsRes = await post("/api/attr/getBlockAttrs", { id: blockId });
-            const attrs = attrsRes?.data || attrsRes || {};
-            const rawTags = attrs["custom-supertags"];
-            const currentCustom = parseSupertags(rawTags);
-
-            const updatedCustom = Array.from(new Set([...currentCustom, ...tagsToMigrate]));
-
-            const blockDiv = tempDiv.firstElementChild as HTMLElement;
-            if (blockDiv) {
-                blockDiv.setAttribute("custom-supertags", JSON.stringify(updatedCustom));
-            }
-
-            await post("/api/attr/setBlockAttrs", {
-                id: blockId,
-                attrs: {
-                    "custom-supertags": JSON.stringify(updatedCustom)
-                }
-            });
-
-            const activeProtyle = (window as any).activeProtyleInstance;
-            let blockInActiveEditor = false;
-
-            if (activeProtyle?.element) {
-                const liveBlock = activeProtyle.element.querySelector(`[data-node-id="${blockId}"]`);
-                if (liveBlock) {
-                    blockInActiveEditor = true;
-                    liveBlock.setAttribute("custom-supertags", JSON.stringify(updatedCustom));
-                    const liveTags = liveBlock.querySelectorAll('[data-type="tag"], [data-type="NodeTag"]');
-                    liveTags.forEach((el: any) => {
-                        const t = (el.textContent || "")
-                            .replace(/#/g, '')
-                            .replace(/[\u200B-\u200D\uFEFF]/g, '')
-                            .trim()
-                            .toLowerCase();
-                        if (supertags.has(t)) el.remove();
-                    });
-                    SupertagRenderer.renderSingleBlockElement(liveBlock as HTMLElement);
-                }
-            }
-
-            if (!blockInActiveEditor) {
-                const newHTML = blockDiv ? blockDiv.outerHTML : tempDiv.innerHTML;
-                try {
-                    await post("/api/block/updateBlock", {
-                        dataType: "dom",
-                        data: newHTML,
-                        id: blockId
-                    });
-                } catch (e) {
-                    console.error("[Supertag] Native updateTransaction failed, falling back:", e);
-                }
-            }
-
-            globalSupertagsCache.set(blockId, updatedCustom);
-
-            for (const t of tagsToMigrate) {
-                await this.processNewTag(blockId, t);
-            }
-        } catch (err) {
-            console.error("[Supertag-Migration] Error during native tag auto migration:", err);
-        }
-    }
-
     private extractTagsFromPayload(payload: any, action?: string, _opId?: string): Set<string> | null {
         if (!payload) return null;
         if (action === "setAttrViewCell" || action === "updateAttrViewCell") {
@@ -466,7 +366,7 @@ export class SupertagMonitor {
 
             try {
                 const { applyDbTagDefaults } = await import("../../av/av-setting/db-config");
-                await applyDbTagDefaults(blockId, cleanTag, targetConfig?.avId);
+                await applyDbTagDefaults(blockId, cleanTag);
             } catch (defErr) {
                 console.warn("[Supertag] applyDbTagDefaults failed:", defErr);
             }

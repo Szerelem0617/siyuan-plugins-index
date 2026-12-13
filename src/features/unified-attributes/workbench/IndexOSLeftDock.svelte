@@ -701,53 +701,62 @@
         );
     }
 
-    async function handleDropOnCmd(targetCmdId: string, targetCategory: CommandCategory) {
-        if (!draggedCmdId || draggedCmdId === targetCmdId) {
-            handleCmdDragEnd();
-            return;
-        }
-        const pos = cmdDragOverPos;
-        const list = [...commands];
-        const fromIdx = list.findIndex(item => item.cmd.id === draggedCmdId);
-        if (fromIdx === -1) {
-            handleCmdDragEnd();
-            return;
-        }
+    function reorderByCardDrop<T>(
+        sourceList: T[],
+        draggedKey: string,
+        targetKey: string,
+        pos: "before" | "after",
+        getKey: (item: T) => string,
+        setGroup: (item: T) => void
+    ): T[] | null {
+        const list = [...sourceList];
+        const fromIdx = list.findIndex(item => getKey(item) === draggedKey);
+        if (fromIdx === -1) return null;
         const [moved] = list.splice(fromIdx, 1);
-        moved.category = targetCategory;
-        const toIdx = list.findIndex(item => item.cmd.id === targetCmdId);
-        if (toIdx === -1) {
-            list.push(moved);
-        } else {
-            list.splice(pos === "after" ? toIdx + 1 : toIdx, 0, moved);
-        }
-        handleCmdDragEnd();
-        await commitCommandOrder(list);
+        setGroup(moved);
+        const toIdx = list.findIndex(item => getKey(item) === targetKey);
+        if (toIdx === -1) list.push(moved);
+        else list.splice(pos === "after" ? toIdx + 1 : toIdx, 0, moved);
+        return list;
     }
 
-    async function handleDropOnCmdGroup(targetCategory: CommandCategory) {
-        if (!draggedCmdId) {
-            handleCmdDragEnd();
-            return;
-        }
-        const list = [...commands];
-        const fromIdx = list.findIndex(item => item.cmd.id === draggedCmdId);
-        if (fromIdx === -1) {
-            handleCmdDragEnd();
-            return;
-        }
+    function reorderByGroupDrop<T>(
+        sourceList: T[],
+        draggedKey: string,
+        getKey: (item: T) => string,
+        inTargetGroup: (item: T) => boolean,
+        setGroup: (item: T) => void
+    ): T[] | null {
+        const list = [...sourceList];
+        const fromIdx = list.findIndex(item => getKey(item) === draggedKey);
+        if (fromIdx === -1) return null;
         const [moved] = list.splice(fromIdx, 1);
-        moved.category = targetCategory;
+        setGroup(moved);
         let insertIdx = list.length;
         for (let i = list.length - 1; i >= 0; i--) {
-            if (list[i].category === targetCategory) {
+            if (inTargetGroup(list[i])) {
                 insertIdx = i + 1;
                 break;
             }
         }
         list.splice(insertIdx, 0, moved);
+        return list;
+    }
+
+    async function handleDropOnCmd(targetCmdId: string, targetCategory: CommandCategory) {
+        const next = draggedCmdId && draggedCmdId !== targetCmdId
+            ? reorderByCardDrop(commands, draggedCmdId, targetCmdId, cmdDragOverPos, i => i.cmd.id, i => { i.category = targetCategory; })
+            : null;
         handleCmdDragEnd();
-        await commitCommandOrder(list);
+        if (next) await commitCommandOrder(next);
+    }
+
+    async function handleDropOnCmdGroup(targetCategory: CommandCategory) {
+        const next = draggedCmdId
+            ? reorderByGroupDrop(commands, draggedCmdId, i => i.cmd.id, i => i.category === targetCategory, i => { i.category = targetCategory; })
+            : null;
+        handleCmdDragEnd();
+        if (next) await commitCommandOrder(next);
     }
 
     function handleCmdGroupDragLeave(e: DragEvent, category: CommandCategory) {
@@ -802,21 +811,9 @@
 
     function handleCardDragOver(e: DragEvent, tagName: string, scope: SupertagScope) {
         if (!draggedTag || draggedTag === tagName) return;
-        const el = e.currentTarget as HTMLElement | null;
-        if (el) {
-            const rect = el.getBoundingClientRect();
-            const grid = el.parentElement;
-            const colCount = grid
-                ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
-                : 1;
-            if (colCount > 1) {
-                dragOverAxis = "horizontal";
-                dragOverPos = e.clientX < rect.left + rect.width / 2 ? "before" : "after";
-            } else {
-                dragOverAxis = "vertical";
-                dragOverPos = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
-            }
-        }
+        const { axis, pos } = detectDropAxisAndPos(e);
+        dragOverAxis = axis;
+        dragOverPos = pos;
         dragOverTag = tagName;
         dragOverScope = scope;
     }
@@ -838,55 +835,19 @@
     }
 
     async function handleDropOnTag(targetTagName: string, targetScope: SupertagScope) {
-        if (!draggedTag || draggedTag === targetTagName) {
-            handleTagDragEnd();
-            return;
-        }
-        const pos = dragOverPos;
-        const list = [...supertags];
-        const fromIdx = list.findIndex(t => t.typeName === draggedTag);
-        if (fromIdx === -1) {
-            handleTagDragEnd();
-            return;
-        }
-        const [moved] = list.splice(fromIdx, 1);
-        moved.scope = targetScope;
-        const toIdx = list.findIndex(t => t.typeName === targetTagName);
-        if (toIdx === -1) {
-            list.push(moved);
-        } else {
-            list.splice(pos === "after" ? toIdx + 1 : toIdx, 0, moved);
-        }
-
+        const next = draggedTag && draggedTag !== targetTagName
+            ? reorderByCardDrop(supertags, draggedTag, targetTagName, dragOverPos, t => t.typeName, t => { t.scope = targetScope; })
+            : null;
         handleTagDragEnd();
-        await commitSupertagOrder(list);
+        if (next) await commitSupertagOrder(next);
     }
 
     async function handleDropOnGroup(targetScope: SupertagScope) {
-        if (!draggedTag) {
-            handleTagDragEnd();
-            return;
-        }
-        const list = [...supertags];
-        const fromIdx = list.findIndex(t => t.typeName === draggedTag);
-        if (fromIdx === -1) {
-            handleTagDragEnd();
-            return;
-        }
-        const [moved] = list.splice(fromIdx, 1);
-        moved.scope = targetScope;
-        // 放到目标分类最后一个成员之后
-        let insertIdx = list.length;
-        for (let i = list.length - 1; i >= 0; i--) {
-            if (list[i].scope === targetScope) {
-                insertIdx = i + 1;
-                break;
-            }
-        }
-        list.splice(insertIdx, 0, moved);
-
+        const next = draggedTag
+            ? reorderByGroupDrop(supertags, draggedTag, t => t.typeName, t => t.scope === targetScope, t => { t.scope = targetScope; })
+            : null;
         handleTagDragEnd();
-        await commitSupertagOrder(list);
+        if (next) await commitSupertagOrder(next);
     }
 
     function handleGroupDragLeave(e: DragEvent, scope: SupertagScope) {
@@ -1504,17 +1465,6 @@
         gap: 2px;
     }
 
-    .icon-btn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        padding: 3px 5px;
-        border-radius: 4px;
-        font-size: 12px;
-        opacity: 0.7;
-        transition: all 0.15s;
-    }
-
     .indexos-left-workbench.is-manage-mode {
         background: #E4EDF7;
     }
@@ -1600,15 +1550,11 @@
         line-height: 1.4;
     }
 
-    .manage-console-bar,
     .manage-subbar {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 5px;
-    }
-
-    .manage-subbar {
         padding-bottom: 6px;
         border-bottom: 1px dashed var(--indexos-border-light);
     }
@@ -1805,29 +1751,6 @@
         padding: 0 2px;
     }
 
-    .filter-pills {
-        display: flex;
-        gap: 4px;
-    }
-
-    .filter-pill {
-        padding: 2px 7px;
-        border-radius: 4px;
-        border: 1px solid var(--indexos-border-subtle);
-        background: transparent;
-        color: var(--indexos-text-muted);
-        font-size: 10px;
-        cursor: pointer;
-        transition: all 0.15s;
-    }
-
-    .filter-pill.active {
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
-        border-color: var(--indexos-accent-primary);
-        font-weight: 600;
-    }
-
     .workbench-body {
         flex: 1;
         overflow-y: auto;
@@ -1881,12 +1804,6 @@
         gap: 6px;
     }
 
-    .card-list {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-        gap: 5px;
-    }
-
     .workbench-card {
         background: var(--indexos-bg-card);
         border: 1px solid var(--indexos-border-light);
@@ -1904,10 +1821,6 @@
     .workbench-card:hover {
         background: var(--indexos-bg-card-hover);
         border-color: var(--indexos-index-blue, #A1C4E6);
-    }
-
-    .workbench-card.composite-card {
-        border-top-color: var(--indexos-detached-gold, #D9A74A);
     }
 
     .workbench-card.behavior-card {
@@ -1940,22 +1853,6 @@
         white-space: nowrap;
         flex: 1;
         min-width: 0;
-    }
-
-    .type-tag {
-        font-size: 9px;
-        font-weight: 600;
-        padding: 0 4px;
-        border-radius: 3px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        flex-shrink: 0;
-    }
-
-    .type-tag.gold-tag {
-        background: var(--indexos-detached-gold-bg);
-        color: var(--indexos-detached-gold, #D9A74A);
-        border: 1px solid var(--indexos-detached-gold-border);
     }
 
     .supertag-pill {

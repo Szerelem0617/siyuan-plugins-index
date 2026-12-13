@@ -19,7 +19,6 @@
     } from "./display-widget";
 
     export let blockId: string;
-    export let mode: "page" | "popover" = "page";
     export let onClose: (() => void) | undefined = undefined;
     export let onSaved: ((blockId: string, rawKey: string, val: string) => void) | undefined = undefined;
 
@@ -31,7 +30,6 @@
 
     let data: BlockAttributeData | null = null;
     let loading = true;
-    let collapsed = false;
     let lastLoadedId = "";
     let pendingFlush: (() => Promise<void>) | null = null;
     let checklistSections: ChecklistSection[] = [];
@@ -139,7 +137,7 @@
             if (group?.boundAvId) {
                 const opened = await openHostedAvSubdoc(group.boundAvId, rootTag);
                 if (opened) {
-                    if (mode === "popover") onClose?.();
+                    onClose?.();
                     return;
                 }
             }
@@ -151,7 +149,7 @@
                 }
                 const opened = await openHostedAvSubdoc(ensured.avId, rootTag, ensured.docId || undefined);
                 if (opened) {
-                    if (mode === "popover") onClose?.();
+                    onClose?.();
                     return;
                 }
             }
@@ -191,26 +189,13 @@
 </script>
 
 <div
-    class="indexos-inline-props"
-    class:is-page={mode === "page"}
-    class:is-popover={mode === "popover"}
+    class="indexos-inline-props is-popover"
     on:mousedown|stopPropagation
     on:click|stopPropagation
 >
     <div class="props-header">
         <div class="props-header-left">
-            {#if mode === "page"}
-                <button
-                    type="button"
-                    class="collapse-btn"
-                    on:click={() => collapsed = !collapsed}
-                >
-                    <span class="collapse-arrow">{collapsed ? "▸" : "▾"}</span>
-                    <span>Properties</span>
-                </button>
-            {:else}
-                <span class="popover-title">🏷️ Properties</span>
-            {/if}
+            <span class="popover-title">🏷️ Properties</span>
             {#if data?.supertags?.length}
                 <div class="header-tags">
                     {#each data.supertags as tag}
@@ -240,14 +225,13 @@
                     🗄️ 数据库
                 </button>
             {/if}
-            {#if mode === "popover" && onClose}
+            {#if onClose}
                 <button type="button" class="close-btn" title="关闭" on:click={onClose}>✕</button>
             {/if}
         </div>
     </div>
 
-    {#if !collapsed}
-        <div class="props-body">
+    <div class="props-body">
             {#if loading}
                 <div class="props-empty">Loading properties...</div>
             {:else if !data || totalFields === 0}
@@ -259,7 +243,7 @@
                             {#if data.supertagGroups.length > 1}
                                 <div class="prop-group-label">#{group.tag}</div>
                             {/if}
-                            <div class="prop-grid" class:page-grid={mode === "page"}>
+                            <div class="prop-grid">
                                 {#each group.fields as field (field.rawKey)}
                                     <div class="prop-row">
                                         <span class="prop-key" title={field.rawKey}>{field.label || field.key}</span>
@@ -394,8 +378,7 @@
                     </div>
                 {/each}
             {/if}
-        </div>
-    {/if}
+    </div>
 </div>
 
 <style>
@@ -404,15 +387,6 @@
         font-size: 12px;
         color: var(--indexos-text-main, var(--b3-theme-on-background));
         user-select: none;
-    }
-
-    .indexos-inline-props.is-page {
-        margin: 8px 0 4px;
-        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.45));
-        border-left: 3px solid var(--indexos-index-blue, #A1C4E6);
-        border-radius: 6px;
-        background: var(--indexos-bg-surface, var(--b3-theme-surface));
-        overflow: hidden;
     }
 
     .indexos-inline-props.is-popover {
@@ -443,24 +417,6 @@
         gap: 6px;
         min-width: 0;
         flex-wrap: wrap;
-    }
-
-    .collapse-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: transparent;
-        border: none;
-        padding: 0;
-        color: var(--indexos-text-muted);
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.03em;
-        cursor: pointer;
-    }
-
-    .collapse-btn:hover {
-        color: var(--indexos-text-main);
     }
 
     .popover-title {
@@ -576,12 +532,6 @@
         display: flex;
         flex-direction: column;
         gap: 5px;
-    }
-
-    .prop-grid.page-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-        gap: 6px 14px;
     }
 
     .prop-row {

@@ -14,7 +14,7 @@ import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { supertagBinder } from "../core/supertag-binder";
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { getColIDMap } from "../../../shared/utils/av-utils";
-import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
+import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey, getPhysicalAttrKey } from "../core/supertag-schema";
 
 export interface TypedFieldOption {
@@ -725,28 +725,15 @@ export async function updateAVCellAttributeValue(avId: string, keyId: string, it
 export async function toggleSupertagOnBlock(blockId: string, tag: string, action: "add" | "remove"): Promise<boolean> {
     const cleanId = blockId.trim();
     const cleanTag = tag.replace(/#/g, "").trim();
-
     try {
-        const res = await post("/api/attr/getBlockAttrs", { id: cleanId });
-        const curAttrs = res?.data || res || {};
-        const curTags = parseSupertags(curAttrs["custom-supertags"] || "");
-        const tagSet = new Set(curTags);
-
-        if (action === "add") {
-            tagSet.add(cleanTag);
-        } else {
-            tagSet.delete(cleanTag);
-        }
-
-        const newTagsStr = serializeSupertags(Array.from(tagSet));
-        await post("/api/attr/setBlockAttrs", {
-            id: cleanId,
-            attrs: {
-                "custom-supertags": newTagsStr
-            }
+        const { dispatchCommand } = await import("../../command/command-dispatcher");
+        const blockEl = document.querySelector(`[data-node-id="${cleanId}"]`) as HTMLElement | null;
+        const res = await dispatchCommand("index.toggleSupertag", { id: cleanId, action, tag: cleanTag }, {
+            blockEl: blockEl || document.body,
+            protyleEl: blockEl?.closest(".protyle") as HTMLElement | null,
+            targetBlockId: cleanId
         });
-
-        return true;
+        return Boolean(res?.success);
     } catch (e) {
         console.error("[AttributeModel] 修改 Supertag 失败:", e);
         return false;

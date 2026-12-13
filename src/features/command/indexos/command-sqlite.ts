@@ -162,26 +162,6 @@ export async function initSystemTables(): Promise<void> {
         _updated INTEGER
     );`);
 
-    try {
-        const pragma = db.exec(`PRAGMA table_info("${TABLE_COMMANDS}");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        if (!cols.includes("Composite")) {
-            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Composite" TEXT DEFAULT '';`);
-        }
-        if (!cols.includes("Category")) {
-            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Category" TEXT DEFAULT '';`);
-        }
-        if (!cols.includes("SortOrder")) {
-            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "SortOrder" INTEGER DEFAULT 1000;`);
-        }
-        if (!cols.includes("Description")) {
-            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN "Description" TEXT DEFAULT '';`);
-        }
-        if (!cols.includes("_seedHash")) {
-            db.run(`ALTER TABLE "${TABLE_COMMANDS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
-        }
-    } catch (_) {}
-
     // 3. Layer 3 超级标签绑定表 (supertag-db)
     db.run(`CREATE TABLE IF NOT EXISTS "${TABLE_SUPERTAGS}" (
         rowID TEXT PRIMARY KEY,
@@ -198,32 +178,6 @@ export async function initSystemTables(): Promise<void> {
         _seedHash TEXT DEFAULT '',
         _updated INTEGER
     );`);
-
-    try {
-        const pragma = db.exec(`PRAGMA table_info("${TABLE_SUPERTAGS}");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        if (!cols.includes("Schema")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Schema" TEXT DEFAULT '[]';`);
-        }
-        if (!cols.includes("Defaults")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Defaults" TEXT DEFAULT '[]';`);
-        }
-        if (!cols.includes("Scope")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Scope" TEXT DEFAULT 'entity';`);
-        }
-        if (!cols.includes("SortOrder")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "SortOrder" INTEGER DEFAULT 1000;`);
-        }
-        if (!cols.includes("Description")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Description" TEXT DEFAULT '';`);
-        }
-        if (!cols.includes("Widget")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN "Widget" TEXT DEFAULT '';`);
-        }
-        if (!cols.includes("_seedHash")) {
-            db.run(`ALTER TABLE "${TABLE_SUPERTAGS}" ADD COLUMN _seedHash TEXT DEFAULT '';`);
-        }
-    } catch (_) {}
 
     // 3.5 Layer 4 后台自动化任务表 (background-tasks)
     db.run(`CREATE TABLE IF NOT EXISTS "${TABLE_BACKGROUND}" (
