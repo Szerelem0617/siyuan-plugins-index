@@ -413,7 +413,7 @@ export async function applyDbTagDefaults(
     });
 
     if (typeof document !== "undefined") {
-        const el = document.querySelector(`[data-node-id="${blockId}"]`) as HTMLElement | null;
+        const el = document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${blockId}"], .protyle:not(.fn__none) .protyle-title[data-node-id="${blockId}"]`) as HTMLElement | null;
         if (el) {
             for (const [k, v] of Object.entries(attrsPayload)) {
                 if (v) el.setAttribute(k, v);
@@ -421,12 +421,7 @@ export async function applyDbTagDefaults(
             }
             try {
                 const { SupertagRenderer } = await import("../../unified-attributes/renderer/SupertagRenderer");
-                if (el.classList.contains("protyle-title")) {
-                    const protyleEl = el.closest(".protyle") as HTMLElement | null;
-                    if (protyleEl) await SupertagRenderer.renderDocumentTags(blockId, protyleEl);
-                } else {
-                    SupertagRenderer.renderSingleBlockElement(el);
-                }
+                SupertagRenderer.renderSingleBlockElement(el);
             } catch {}
         }
     }

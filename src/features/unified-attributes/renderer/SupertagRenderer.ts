@@ -224,7 +224,11 @@ export class SupertagRenderer {
         if (!blockEl || !blockEl.getAttribute) return;
 
         const isDocTitle = blockEl.classList.contains("protyle-title");
-        if (!isDocTitle && blockEl.closest(".protyle-title")) {
+        const isWysiwygBlock = !isDocTitle &&
+            Boolean(blockEl.closest(".protyle-wysiwyg")) &&
+            !blockEl.classList.contains("protyle-wysiwyg") &&
+            Boolean(blockEl.getAttribute("data-type"));
+        if (!isDocTitle && !isWysiwygBlock) {
             return;
         }
 

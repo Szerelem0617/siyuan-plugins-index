@@ -174,12 +174,7 @@ export async function updateBlockAttribute(
 
             try {
                 const { SupertagRenderer } = await import("../../unified-attributes/renderer/SupertagRenderer");
-                if (liveBlockEl.classList.contains("protyle-title") || liveBlockEl.closest(".protyle-title")) {
-                    const editorEl = (liveBlockEl.closest(".protyle") || document.querySelector(".protyle")) as HTMLElement;
-                    await SupertagRenderer.renderDocumentTags(rawId, editorEl);
-                } else {
-                    SupertagRenderer.renderSingleBlockElement(liveBlockEl);
-                }
+                SupertagRenderer.renderSingleBlockElement(liveBlockEl);
             } catch (_) {}
         }
 

@@ -629,17 +629,12 @@ export async function updateBlockAttributeValue(blockId: string, attrKey: string
         });
 
         if (typeof document !== "undefined" && attrKey.startsWith("custom-")) {
-            const targetEl = document.querySelector(`[data-node-id="${cleanId}"]`) as HTMLElement | null;
+            const targetEl = document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${cleanId}"], .protyle:not(.fn__none) .protyle-title[data-node-id="${cleanId}"]`) as HTMLElement | null;
             if (targetEl) {
                 if (attrValue) targetEl.setAttribute(attrKey, attrValue);
                 else targetEl.removeAttribute(attrKey);
                 const { SupertagRenderer } = await import("../renderer/SupertagRenderer");
-                if (targetEl.classList.contains("protyle-title")) {
-                    const protyleEl = targetEl.closest(".protyle") as HTMLElement | null;
-                    if (protyleEl) await SupertagRenderer.renderDocumentTags(cleanId, protyleEl);
-                } else {
-                    SupertagRenderer.renderSingleBlockElement(targetEl);
-                }
+                SupertagRenderer.renderSingleBlockElement(targetEl);
             }
         }
 

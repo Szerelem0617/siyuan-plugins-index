@@ -23,29 +23,25 @@ async function syncTargetDomAndRender(
     newRawCustomTags: string,
     context: CommandContext
 ): Promise<void> {
-    const syncEl = async (el: HTMLElement) => {
+    const syncEl = (el: HTMLElement) => {
         if (newRawCustomTags) el.setAttribute("custom-supertags", newRawCustomTags);
         else el.removeAttribute("custom-supertags");
-
-        if (el.classList.contains("protyle-title") || el.closest(".protyle-title")) {
-            const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
-            const editorEl = (activeProtyle?.element || el.closest(".protyle") || document.body) as HTMLElement;
-            await SupertagRenderer.renderDocumentTags(targetBlockId, editorEl);
-        } else {
-            SupertagRenderer.renderSingleBlockElement(el);
-        }
+        SupertagRenderer.renderSingleBlockElement(el);
     };
 
     const targetEl = resolveTargetElement(targetBlockId, context);
     if (targetEl) {
-        await syncEl(targetEl);
+        syncEl(targetEl);
         return;
     }
 
     if (typeof document !== "undefined") {
-        const docTitleEl = document.querySelector(".protyle-title") as HTMLElement | null;
+        const docTitleEl = document.querySelector(".protyle:not(.fn__none) .protyle-title") as HTMLElement | null;
         if (docTitleEl && (docTitleEl.getAttribute("data-node-id") === targetBlockId || !docTitleEl.getAttribute("data-node-id"))) {
-            await syncEl(docTitleEl);
+            if (!docTitleEl.getAttribute("data-node-id")) {
+                docTitleEl.setAttribute("data-node-id", targetBlockId);
+            }
+            syncEl(docTitleEl);
         }
     }
 }
