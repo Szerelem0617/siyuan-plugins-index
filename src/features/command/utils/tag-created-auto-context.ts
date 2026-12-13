@@ -41,7 +41,7 @@ export function getSupertagCreatedScript(supertagLabel: string): string {
     try {
         const { getSeedSupertagRules } = require("../indexos/seed-data");
         const rules = getSeedSupertagRules(cleanTag);
-        return rules.filter((r: any) => r.trigger === "tag_created").map((r: any) => r.script).join("\n");
+        return rules.filter((r: any) => Array.isArray(r.triggers) && r.triggers.includes("tag_created")).map((r: any) => r.script).join("\n");
     } catch (_) {
         return "";
     }

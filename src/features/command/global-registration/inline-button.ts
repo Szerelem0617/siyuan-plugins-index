@@ -141,6 +141,18 @@ function injectButtonCSS() {
             transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
         }
 
+        .indexos-btn-inline.index-tag-pinned-action {
+            padding: 0 6px !important;
+            margin: 0 !important;
+            height: 15px !important;
+            font-size: 10px !important;
+            line-height: 1 !important;
+            border-radius: 3px !important;
+            box-shadow:
+                inset 0 1px 1px rgba(255, 255, 255, 0.85),
+                0 1px 2px rgba(0, 122, 204, 0.12) !important;
+        }
+
         /* 45度斜角纯净晶透扫光切线 (::before) */
         span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]::before,
         span[data-type~="a"][data-href^="siyuan-btn://"]::before,

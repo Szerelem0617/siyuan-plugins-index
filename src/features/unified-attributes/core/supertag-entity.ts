@@ -266,7 +266,7 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
         // 解析统一规则配置
         const parsedRules = parseSupertagRules(rec?.rules || "");
         const rulesCount = parsedRules.length;
-        const hasVirtualButton = parsedRules.some(r => r.trigger === "manual" && r.showInVirtualButton);
+        const hasVirtualButton = parsedRules.some(r => r.triggers.includes("manual") && r.pinToTag);
         const hasBehavior = parsedRules.length > 0;
         const conditionalScript = "";
         const isReady = hasDataSchema || hasBehavior;

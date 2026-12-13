@@ -113,7 +113,7 @@ export const inspectContextCapability: AgentCapabilityDefinition = {
             if (rules.length > 0) {
                 tagRules[tag] = rules.map(r => ({
                     id: r.id,
-                    trigger: r.trigger,
+                    triggers: r.triggers,
                     name: r.name,
                     scope: r.scope,
                     filter: r.filter,

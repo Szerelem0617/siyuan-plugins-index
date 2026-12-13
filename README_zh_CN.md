@@ -46,7 +46,7 @@
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 入口与常用操作</div>
-        <div style="font-size: 12px; color: #5A7A95;">打开左侧边栏 <strong>▶</strong> 图标（IndexOS 快捷面板），可一键复制命令或超级标签并粘贴到正文；点击面板右上角 ⚙️ 可进入「命令与超级标签管理」。</div>
+        <div style="font-size: 12px; color: #5A7A95;">打开右侧边栏 <strong>▶</strong> 图标（命令与超级标签面板），可一键复制命令或超级标签并粘贴到正文；点击面板右上角 ⚙️ 可进入「命令与超级标签管理」。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
@@ -56,7 +56,7 @@
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ 超级标签</div>
-        <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> 为块或页面打标；内置 <code>#task</code>、<code>#project</code>、<code>#meeting</code>、<code>#source</code>、<code>#card</code>，支持大纲级联、任务烟花与闪卡联动。</div>
+        <div style="font-size: 12px; color: #5A7A95;">输入 <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> 为块或页面打标；内置 <code>#task</code>、<code>#project</code>、<code>#source</code>、<code>#card</code>、<code>#quote</code>、<code>#idea</code>，支持与命令系统联动。</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>

@@ -23,7 +23,7 @@ export async function triggerConditionalCommands(
     try {
         const allRules = await querySupertagRules(cleanTag);
         const matchedRules = allRules.filter(
-            r => r.trigger === eventName && (!extraContext?.ruleId || r.id === extraContext.ruleId)
+            r => r.triggers.includes(eventName) && (!extraContext?.ruleId || r.id === extraContext.ruleId)
         );
         if (matchedRules.length === 0) return;
 

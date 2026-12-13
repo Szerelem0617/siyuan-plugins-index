@@ -12,7 +12,20 @@ import { settings } from "../../../core/settings";
 export const DOCK_TYPE = "indexos_inspector_right_bottom_dock";
 
 let inspectorSvelteInstance: any = null;
+let inspectorContainerEl: HTMLElement | null = null;
 let isInspectorDockRegistered = false;
+
+function mountInspectorSvelte(container: HTMLElement) {
+    if (inspectorSvelteInstance) {
+        inspectorSvelteInstance.$destroy();
+        inspectorSvelteInstance = null;
+    }
+    container.innerHTML = `<div id="indexos-dock-inspector-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
+    const root = container.querySelector("#indexos-dock-inspector-root");
+    if (root) {
+        inspectorSvelteInstance = new DockAttributeInspector({ target: root });
+    }
+}
 
 export function updateDockDom(plugin: Plugin) {
     try {
@@ -71,6 +84,9 @@ export function initDockInspector(plugin: Plugin) {
     if (!settings.get("devMode")) return;
     activeBlockTracker.init();
     if (isInspectorDockRegistered) {
+        if (inspectorContainerEl && !inspectorSvelteInstance) {
+            mountInspectorSvelte(inspectorContainerEl);
+        }
         updateDockDom(plugin);
         return;
     }
@@ -88,17 +104,10 @@ export function initDockInspector(plugin: Plugin) {
         type: DOCK_TYPE,
         init() {
             // this.element 为 Dock 的内容容器 DOM
-            const container = (this as any).element;
+            const container = (this as any).element as HTMLElement | null;
             if (!container) return;
-
-            container.innerHTML = `<div id="indexos-dock-inspector-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
-            const root = container.querySelector("#indexos-dock-inspector-root");
-
-            if (root) {
-                inspectorSvelteInstance = new DockAttributeInspector({
-                    target: root
-                });
-            }
+            inspectorContainerEl = container;
+            mountInspectorSvelte(container);
             updateDockDom(plugin);
         },
         destroy() {
@@ -106,6 +115,7 @@ export function initDockInspector(plugin: Plugin) {
                 inspectorSvelteInstance.$destroy();
                 inspectorSvelteInstance = null;
             }
+            inspectorContainerEl = null;
             activeBlockTracker.clearHighlight();
         }
     });

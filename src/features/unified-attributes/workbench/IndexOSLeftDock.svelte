@@ -878,7 +878,7 @@
         <div class="header-top">
             <div class="brand-title">
                 <span class="brand-badge">INDEXOS</span>
-                <span class="brand-text">{isManageMode ? "管理模式" : "快捷面板"}</span>
+                <span class="brand-text">{isManageMode ? "管理模式" : "命令与超级标签"}</span>
             </div>
             <div class="header-actions">
                 <button

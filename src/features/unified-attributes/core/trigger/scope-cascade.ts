@@ -302,7 +302,7 @@ export async function dispatchScopeEvents(
                 if (!cleanTag) continue;
 
                 const allRules = await querySupertagRules(cleanTag);
-                const eventRules = allRules.filter(r => r.trigger === eventName);
+                const eventRules = allRules.filter(r => r.triggers.includes(eventName as any));
                 if (eventRules.length === 0) continue;
 
                 for (const rule of eventRules) {

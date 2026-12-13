@@ -11,7 +11,20 @@ import { settings } from "../../../core/settings";
 export const WORKBENCH_DOCK_TYPE = "indexos_workbench_right_top_dock";
 
 let workbenchSvelteInstance: any = null;
+let workbenchContainerEl: HTMLElement | null = null;
 let isWorkbenchDockRegistered = false;
+
+function mountWorkbenchSvelte(container: HTMLElement) {
+    if (workbenchSvelteInstance) {
+        workbenchSvelteInstance.$destroy();
+        workbenchSvelteInstance = null;
+    }
+    container.innerHTML = `<div id="indexos-dock-workbench-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
+    const root = container.querySelector("#indexos-dock-workbench-root");
+    if (root) {
+        workbenchSvelteInstance = new IndexOSLeftDock({ target: root });
+    }
+}
 
 export function updateWorkbenchDockDom(plugin: Plugin) {
     try {
@@ -26,9 +39,9 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             }
             btn.style.display = "";
             btn.classList.remove("fn__none");
-            btn.setAttribute("aria-label", "IndexOS 快捷面板");
-            btn.setAttribute("title", "IndexOS 快捷面板");
-            btn.setAttribute("data-title", "IndexOS 快捷面板");
+            btn.setAttribute("aria-label", "命令与超级标签");
+            btn.setAttribute("title", "命令与超级标签");
+            btn.setAttribute("data-title", "命令与超级标签");
             const useEl = btn.querySelector("use");
             if (useEl) {
                 useEl.setAttribute("xlink:href", "#iconPlay");
@@ -46,7 +59,7 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             item.style.display = "";
             item.classList.remove("fn__none");
             const titleEl = item.querySelector(".item__text");
-            if (titleEl) titleEl.textContent = "IndexOS 快捷面板";
+            if (titleEl) titleEl.textContent = "命令与超级标签";
             const useEl = item.querySelector("use");
             if (useEl) {
                 useEl.setAttribute("xlink:href", "#iconPlay");
@@ -67,6 +80,9 @@ export function destroyDockWorkbench(plugin: Plugin) {
 export function initDockWorkbench(plugin: Plugin) {
     if (!settings.get("devMode")) return;
     if (isWorkbenchDockRegistered) {
+        if (workbenchContainerEl && !workbenchSvelteInstance) {
+            mountWorkbenchSvelte(workbenchContainerEl);
+        }
         updateWorkbenchDockDom(plugin);
         return;
     }
@@ -77,23 +93,16 @@ export function initDockWorkbench(plugin: Plugin) {
             position: "RightTop",
             size: { width: 290, height: 0 },
             icon: "iconPlay",
-            title: "IndexOS 快捷面板",
+            title: "命令与超级标签",
             index: 3
         },
         data: {},
         type: WORKBENCH_DOCK_TYPE,
         init() {
-            const container = (this as any).element;
+            const container = (this as any).element as HTMLElement | null;
             if (!container) return;
-
-            container.innerHTML = `<div id="indexos-dock-workbench-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
-            const root = container.querySelector("#indexos-dock-workbench-root");
-
-            if (root) {
-                workbenchSvelteInstance = new IndexOSLeftDock({
-                    target: root
-                });
-            }
+            workbenchContainerEl = container;
+            mountWorkbenchSvelte(container);
             updateWorkbenchDockDom(plugin);
         },
         destroy() {
@@ -101,6 +110,7 @@ export function initDockWorkbench(plugin: Plugin) {
                 workbenchSvelteInstance.$destroy();
                 workbenchSvelteInstance = null;
             }
+            workbenchContainerEl = null;
         }
     });
 

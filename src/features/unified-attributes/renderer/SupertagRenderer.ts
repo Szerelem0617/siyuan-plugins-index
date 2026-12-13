@@ -266,13 +266,13 @@ export class SupertagRenderer {
         attrEl.style.opacity = "1";
 
         const effectiveTagSet = new Set(cleanTagList.flatMap(t => [t, t.split(/[\.\/]/)[0]]));
-        const vBtnConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "VirtualButton" && effectiveTagSet.has(r.typeTag.toLowerCase()));
-        const vBtnSig = vBtnConfigs.map(v => `${v.commandRef}:${v.condition || ''}:${v.buttonLabel || ''}`).join(";");
+        const tagActionConfigs = SUPERTAG_REGISTRY.filter(r => r.uiLocation === "TagAction" && effectiveTagSet.has(r.typeTag.toLowerCase()));
+        const tagActionSig = tagActionConfigs.map(v => `${v.commandRef}:${v.condition || ""}:${v.buttonLabel || ""}`).join(";");
         const widgetSig = customWidgets.map(w => {
             const val = blockEl.getAttribute(w.statusAttr) || "";
             return `${w.key || w.id}:${w.inlineMode}:${w.sourceType}:${val}`;
         }).join(";");
-        const renderedKey = `${tags.join(",")}|${vBtnSig}|${widgetSig}`;
+        const renderedKey = `${tags.join(",")}|${tagActionSig}|${widgetSig}`;
 
         if (container && container.getAttribute("data-rendered-key") === renderedKey) {
             return;
@@ -307,6 +307,7 @@ export class SupertagRenderer {
             const inlineWidgetEl = tagWidget
                 ? this.createEmbeddedWidgetEl(canonicalBlockId, blockEl, editorEl, tagWidget, openPopover)
                 : undefined;
+            const pinnedActionEl = this.createPinnedTagActionEl(canonicalBlockId, tag, blockEl, editorEl);
             const pill = this.createTagPill(
                 tag,
                 async () => {
@@ -320,34 +321,30 @@ export class SupertagRenderer {
                 },
                 true,
                 (el) => openPopover(el),
-                inlineWidgetEl
+                inlineWidgetEl,
+                pinnedActionEl
             );
             container.appendChild(pill);
-
-            // 渲染该 Supertag 绑定的 Virtual Button (虚拟悬浮按钮)
-            this.renderVirtualButtonsForTag(canonicalBlockId, tag, blockEl, editorEl, container);
         });
     }
 
     /**
-     * 根据 Block Filter 条件动态挂载 Virtual Button (虚拟悬浮按钮)
+     * 为 Supertag 胶囊创建唯一融入式的「标签快捷按钮」(TagAction)
      */
-    private static renderVirtualButtonsForTag(
+    private static createPinnedTagActionEl(
         blockId: string,
         tag: string,
         blockEl: HTMLElement,
-        editorEl: HTMLElement,
-        container: HTMLElement
-    ) {
+        editorEl: HTMLElement
+    ): HTMLElement | undefined {
         const cleanTag = tag.replace(/^#/, "").trim().toLowerCase();
         const rootTag = cleanTag.split(/[\.\/]/)[0];
-        const vEntries = SUPERTAG_REGISTRY.filter(l => {
+        const entry = SUPERTAG_REGISTRY.find(l => {
             const t = l.typeTag.toLowerCase();
-            return (t === cleanTag || t === rootTag) && l.uiLocation === "VirtualButton" && l.commandRef;
+            return (t === cleanTag || t === rootTag) && l.uiLocation === "TagAction" && l.commandRef;
         });
-        if (vEntries.length === 0) return;
+        if (!entry) return undefined;
 
-        // 收集块属性
         const attrs: Record<string, string> = {};
         for (let i = 0; i < blockEl.attributes.length; i++) {
             const attr = blockEl.attributes[i];
@@ -355,69 +352,47 @@ export class SupertagRenderer {
                 attrs[attr.name] = attr.value;
             }
         }
-        const blockContent = blockEl.textContent || "";
-
-        for (const entry of vEntries) {
-            const cond = entry.condition || entry.blockFilter;
-            const isMatch = evaluateCondition(cond, {
-                id: blockId,
-                attrs,
-                content: blockContent
-            });
-
-            if (isMatch) {
-                const vBtn = this.createVirtualButtonPill(blockId, entry, blockEl, editorEl);
-                container.appendChild(vBtn);
-            }
+        const cond = entry.condition || entry.blockFilter;
+        if (cond && !evaluateCondition(cond, { id: blockId, attrs, content: blockEl.textContent || "" })) {
+            return undefined;
         }
-    }
 
-    private static createVirtualButtonPill(
-        blockId: string,
-        entry: any,
-        blockEl: HTMLElement,
-        editorEl: HTMLElement
-    ): HTMLElement {
-        const cmdDef = commandRegistry.getCommand(entry.commandRef);
-        const displayName = entry.buttonLabel || entry.methodName || getLayer2CommandDisplayName(entry.commandRef, cmdDef?.name);
+        const displayName = entry.buttonLabel || entry.methodName || "执行";
+        const wrap = document.createElement("span");
+        wrap.className = "index-tag-pinned-action-wrap";
+        wrap.style.cssText = "display: inline-flex; align-items: center; gap: 4px; margin-left: 1px;";
+
+        const sep = document.createElement("span");
+        sep.style.cssText = "width: 1px; height: 10px; background: currentColor; opacity: 0.22;";
+        wrap.appendChild(sep);
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "indexos-virtual-button indexos-btn-inline";
-        btn.style.cssText = `
-            display: inline-flex;
-            align-items: center;
-            gap: 3px;
-            padding: 1px 7px;
-            height: 18px;
-            font-size: 10px;
-            font-weight: 600;
-            line-height: 16px;
-            box-sizing: border-box;
-            vertical-align: middle;
-        `;
-        btn.innerHTML = `<span>⚡</span><span>${displayName}</span>`;
-        btn.title = `虚拟按钮 [${displayName}] (满足条件动态悬浮)`;
+        btn.className = "indexos-btn-inline index-tag-pinned-action";
+        btn.textContent = displayName;
+        btn.title = entry.methodName || displayName;
+        btn.style.cssText = "white-space: nowrap;";
 
+        btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         btn.addEventListener("click", async (e) => {
             e.preventDefault();
             e.stopPropagation();
             try {
                 btn.style.opacity = "0.5";
-                const ctx = { blockEl, protyleEl: editorEl, vars: { block_id: blockId } };
+                const ctx = { blockEl, protyleEl: editorEl, supertag: cleanTag, vars: { block_id: blockId } };
                 await executeSupertagCommand(entry, ctx as any);
-                // 触发重新渲染
                 setTimeout(() => {
                     SupertagRenderer.renderBlockTags(editorEl);
                 }, 100);
             } catch (err: any) {
-                showMessage(`执行虚拟按钮失败: ${err?.message || err}`, 3000, "error");
+                showMessage(`执行动作失败: ${err?.message || err}`, 3000, "error");
             } finally {
                 btn.style.opacity = "1";
             }
         });
 
-        return btn;
+        wrap.appendChild(btn);
+        return wrap;
     }
 
     /**
@@ -809,7 +784,8 @@ export class SupertagRenderer {
         onRemove: () => Promise<void>,
         isSmall: boolean = false,
         onClick?: (el: HTMLElement) => void,
-        embeddedWidget?: HTMLElement
+        embeddedWidget?: HTMLElement,
+        pinnedActionEl?: HTMLElement
     ): HTMLElement {
         const pill = document.createElement("div");
         pill.className = "index-supertag-pill indexos-supertag-chip";
@@ -851,6 +827,10 @@ export class SupertagRenderer {
 
         if (embeddedWidget) {
             pill.appendChild(embeddedWidget);
+        }
+
+        if (pinnedActionEl) {
+            pill.appendChild(pinnedActionEl);
         }
 
         const closeBtn = document.createElement("span");

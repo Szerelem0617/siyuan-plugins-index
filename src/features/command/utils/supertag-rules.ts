@@ -1,10 +1,11 @@
 /**
  * supertag-rules.ts
- * Supertag 统一规则模型（合并 Manual 手动动作与 Auto 自动触发）
+ * Supertag 统一动作/规则模型（Do + Multi-Trigger When）
  *
  * 每条规则只描述两件事：
- * 1. When（怎么触发）：manual（手动入口）或 6 种自动事件 + 可选范围/过滤/条件
- * 2. Do（做什么）：统一的 script（1 步或多步 dispatch 序列，由 runRuleScript 执行）
+ * 1. Do（做什么）：统一的 script（1 步或多步 dispatch 序列，由 runRuleScript 执行）
+ * 2. When（怎么触发）：支持多选触发方式（manual 手动入口 + 6 种自动事件）+ 可选范围/过滤/条件
+ *    - 每个 Supertag 最多 1 条规则可开启 pinToTag（固定到标签胶囊内作为快捷按钮）
  */
 
 import { dispatchCommand, type CommandContext, type DispatchResult } from "../command-dispatcher";
@@ -24,19 +25,23 @@ export type SupertagRuleTrigger = "manual" | AutoTriggerType;
 
 export interface SupertagRule {
     id: string;
-    trigger: SupertagRuleTrigger;
-    /** 手动动作显示名称（如 "🚀 立项为项目"） */
+    /** 动作名称（如 "🚀 立项为项目"） */
     name?: string;
-    /** 手动触发入口 */
+    /** 多选触发方式（默认 ["manual"]） */
+    triggers: SupertagRuleTrigger[];
+    /** 手动触发入口（仅 triggers 包含 "manual" 时生效） */
     showInSlash?: boolean;
     showInMenu?: boolean;
     showInButton?: boolean;
-    showInVirtualButton?: boolean;
-    /** 自动触发范围（仅 block_created 使用） */
+    /** 固定到 Supertag 胶囊内作为唯一快捷按钮（每个 Supertag 最多 1 个） */
+    pinToTag?: boolean;
+    /** 固定到标签胶囊时的极短文案/图标（如 "🚀" 或 "🚀立项"） */
+    tagButtonLabel?: string;
+    /** 自动触发范围（仅 triggers 包含 "block_created" 时生效） */
     scope?: "self" | "children" | "descendants";
-    /** 自动触发内容类型过滤（仅 block_created 使用） */
+    /** 自动触发内容类型过滤（仅 triggers 包含 "block_created" 时生效） */
     filter?: string;
-    /** 条件表达式（manual 控制显示条件，auto 控制触发条件） */
+    /** 条件表达式（控制手动按钮显隐或自动事件触发前置门禁） */
     condition?: string;
     /** 执行脚本（由 dispatch(...) 语句组成，交由 runRuleScript 执行） */
     script: string;
@@ -70,29 +75,32 @@ export function createRuleId(): string {
     return `rule_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function createManualRule(name = "新建动作", script = ""): SupertagRule {
+/** 创建默认规则：默认手动触发（;; 面板 + 标签菜单） */
+export function createDefaultRule(name = "", script = ""): SupertagRule {
     return {
         id: createRuleId(),
-        trigger: "manual",
         name,
+        triggers: ["manual"],
         showInSlash: true,
         showInMenu: true,
         showInButton: false,
-        showInVirtualButton: false,
+        pinToTag: false,
+        tagButtonLabel: "",
+        scope: "children",
+        filter: "all",
         condition: "",
         script
     };
 }
 
-export function createAutoRule(trigger: AutoTriggerType, script = ""): SupertagRule {
-    return {
-        id: createRuleId(),
-        trigger,
-        scope: trigger === "block_created" ? "children" : "self",
-        filter: "all",
-        condition: "",
-        script
-    };
+/** 从动作名推导极短的标签按钮默认文案（优先取图标+2字，最多4字符） */
+export function deriveShortTagButtonLabel(name?: string, explicit?: string): string {
+    const custom = String(explicit || "").trim();
+    if (custom) return custom;
+    const raw = String(name || "").replace(/\s+/g, "").trim();
+    if (!raw) return "⚡";
+    const chars = Array.from(raw);
+    return chars.slice(0, 3).join("").trim() || "⚡";
 }
 
 export function parseSupertagRules(raw: string): SupertagRule[] {
@@ -102,20 +110,28 @@ export function parseSupertagRules(raw: string): SupertagRule[] {
         const parsed = JSON.parse(text);
         if (!Array.isArray(parsed)) return [];
         return parsed
-            .filter((item: any) => item && typeof item === "object" && typeof item.trigger === "string")
-            .map((item: any) => ({
-                id: String(item.id || createRuleId()),
-                trigger: item.trigger as SupertagRuleTrigger,
-                name: item.name ? String(item.name) : undefined,
-                showInSlash: item.trigger === "manual" ? (item.showInSlash !== false) : undefined,
-                showInMenu: item.trigger === "manual" ? (item.showInMenu !== false) : undefined,
-                showInButton: item.trigger === "manual" ? Boolean(item.showInButton) : undefined,
-                showInVirtualButton: item.trigger === "manual" ? Boolean(item.showInVirtualButton) : undefined,
-                scope: item.scope ? String(item.scope) as any : (item.trigger === "block_created" ? "children" : undefined),
-                filter: item.filter ? String(item.filter) : undefined,
-                condition: item.condition ? String(item.condition).trim() : "",
-                script: String(item.script || "")
-            }));
+            .filter((item: any) => item && typeof item === "object" && (Array.isArray(item.triggers) || typeof item.trigger === "string"))
+            .map((item: any) => {
+                const triggers: SupertagRuleTrigger[] = Array.isArray(item.triggers)
+                    ? item.triggers.filter((t: any) => typeof t === "string" && t.trim())
+                    : (typeof item.trigger === "string" ? [item.trigger as SupertagRuleTrigger] : ["manual"]);
+                const hasManual = triggers.includes("manual");
+                const hasBlockCreated = triggers.includes("block_created");
+                return {
+                    id: String(item.id || createRuleId()),
+                    name: item.name ? String(item.name) : undefined,
+                    triggers: triggers.length > 0 ? triggers : ["manual"],
+                    showInSlash: hasManual ? (item.showInSlash !== false) : Boolean(item.showInSlash),
+                    showInMenu: hasManual ? (item.showInMenu !== false) : Boolean(item.showInMenu),
+                    showInButton: Boolean(item.showInButton),
+                    pinToTag: Boolean(item.pinToTag),
+                    tagButtonLabel: item.tagButtonLabel ? String(item.tagButtonLabel).trim() : "",
+                    scope: item.scope ? String(item.scope) as any : (hasBlockCreated ? "children" : "self"),
+                    filter: item.filter ? String(item.filter) : "all",
+                    condition: item.condition ? String(item.condition).trim() : "",
+                    script: String(item.script || "")
+                };
+            });
     } catch {
         return [];
     }
@@ -125,33 +141,45 @@ export function serializeSupertagRules(rules: SupertagRule[]): string {
     return JSON.stringify(rules || []);
 }
 
-/** 人类可读的触发摘要（用于规则列表卡片） */
+/** 人类可读的触发摘要（用于规则列表卡片与折叠条） */
 export function summarizeRuleTrigger(rule: SupertagRule): { icon: string; title: string; meta: string } {
-    if (rule.trigger === "manual") {
+    const triggers = rule.triggers || [];
+    const hasManual = triggers.includes("manual");
+    const autoTriggers = triggers.filter(t => t !== "manual") as AutoTriggerType[];
+
+    const parts: string[] = [];
+    if (hasManual) {
         const entries: string[] = [];
         if (rule.showInSlash) entries.push(";;");
         if (rule.showInMenu) entries.push("菜单");
+        if (rule.pinToTag) entries.push(`标签按钮「${deriveShortTagButtonLabel(rule.name, rule.tagButtonLabel)}」`);
         if (rule.showInButton) entries.push("块按钮");
-        if (rule.showInVirtualButton) entries.push("悬浮按钮");
-        const metaParts = [entries.length > 0 ? entries.join(" / ") : "未开启入口"];
-        if (rule.condition) metaParts.push(`条件: ${rule.condition}`);
-        return {
-            icon: "🔘",
-            title: `手动：${rule.name || "未命名动作"}`,
-            meta: metaParts.join(" · ")
-        };
+        parts.push(`手动(${entries.length > 0 ? entries.join(" / ") : "无入口"})`);
     }
 
-    const opt = AUTO_TRIGGER_OPTIONS.find(o => o.id === rule.trigger);
-    const icon = opt?.icon || "⚡";
-    let title = `当：${opt?.label || rule.trigger}`;
-    if (rule.trigger === "block_created") {
-        const scopeLabel = CREATED_SCOPE_OPTIONS.find(s => s.id === rule.scope)?.shortLabel || "直接子级";
-        const filterLabel = FILTER_OPTIONS.find(f => f.id === (rule.filter || "all"))?.label || "任意内容";
-        title = `当：${scopeLabel}新建「${filterLabel}」时`;
+    for (const ev of autoTriggers) {
+        if (ev === "block_created") {
+            const scopeLabel = CREATED_SCOPE_OPTIONS.find(s => s.id === rule.scope)?.shortLabel || "直接子级";
+            const filterLabel = FILTER_OPTIONS.find(f => f.id === (rule.filter || "all"))?.label || "任意内容";
+            parts.push(`${scopeLabel}新建「${filterLabel}」时`);
+        } else {
+            const opt = AUTO_TRIGGER_OPTIONS.find(o => o.id === ev);
+            parts.push(opt?.label || ev);
+        }
     }
-    const meta = rule.condition ? `仅当 ${rule.condition}` : "";
-    return { icon, title, meta };
+
+    const icon = hasManual ? (rule.pinToTag ? "📌" : "🔘") : (AUTO_TRIGGER_OPTIONS.find(o => o.id === autoTriggers[0])?.icon || "⚡");
+    const title = rule.name?.trim()
+        || (autoTriggers.length > 0 ? parts.join(" + ") : "未命名动作");
+    const metaParts: string[] = [];
+    if (rule.name?.trim() && parts.length > 0) metaParts.push(parts.join(" + "));
+    if (rule.condition) metaParts.push(`仅当 ${rule.condition}`);
+
+    return {
+        icon,
+        title,
+        meta: metaParts.join(" · ")
+    };
 }
 
 /** 人类可读的执行步骤摘要（用于规则列表卡片） */

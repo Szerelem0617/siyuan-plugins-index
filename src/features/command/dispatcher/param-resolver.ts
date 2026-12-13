@@ -9,7 +9,7 @@ import type { CommandDef } from "../registry/command-registry";
 import { getBlockId, getParentIdAndRootId, getBlockAttrs, resolveLayer4Params } from "../utils/context-extractor";
 import { renderTemplate, formatDate, formatTime } from "../utils/template-engine";
 import { promptUserModal } from "../utils/prompt-modal";
-import { navigateTopology, fetchNodeMeta } from "../utils/topology-navigator";
+import { navigateTopology, resolveEntityField, fetchNodeMeta, type TopologyEntityField } from "../utils/topology-navigator";
 import { COMMAND_BINDINGS } from "../registration";
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, ParamSources } from "./types";
@@ -523,7 +523,7 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
         }
     }
 
-    // 🌐 拓扑导航宏与链式路径解析 (如 {{self.id}}, {{doc.id}}, {{doc.next.id}}, {{doc.prev.id}}, {{prev.id}}, {{next.id}}, {{parent.id}}, {{root.id}}, {{notebook.id}}, {{block.id}}, {{block1.id}} 等)
+    // 🌐 拓扑导航宏与链式路径 + 末端字段解析 (如 {{self.id}}, {{self.content}}, {{doc.title}}, {{doc.next.id}}, {{parent.content}} 等)
     const topologyMatches = normalizedText.match(/\{\{([a-zA-Z0-9_.:-]+)\}\}/g);
     if (topologyMatches && blockId) {
         for (const fullMatch of topologyMatches) {
@@ -534,20 +534,31 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
             const navPattern = /^(?:self|this|doc|page|notebook|box|root|prev|previous|next|parent|child|children|block)(?:[._\d]|$)/i;
             if (navPattern.test(token)) {
                 try {
-                    let pathExpr = token
-                        .replace(/_id$/i, "")
-                        .replace(/_block$/i, "")
-                        .replace(/parent_doc/i, "doc.parent")
-                        .replace(/doc_next/i, "doc.next")
-                        .replace(/doc_prev/i, "doc.prev")
-                        .replace(/prev_block/i, "prev")
-                        .replace(/next_block/i, "next")
-                        .replace(/parent_block/i, "parent")
+                    const normalizedExpr = token
+                        .replace(/parent_doc/gi, "doc.parent")
+                        .replace(/doc_next/gi, "doc.next")
+                        .replace(/doc_prev/gi, "doc.prev")
+                        .replace(/prev_block/gi, "prev")
+                        .replace(/next_block/gi, "next")
+                        .replace(/parent_block/gi, "parent")
+                        .replace(/_block$/gi, "")
                         .replace(/_/g, ".");
 
-                    const resolvedNavId = await navigateTopology(blockId, pathExpr);
+                    const fieldMatch = normalizedExpr.match(/\.(id|content|title|markdown)$/i);
+                    const field: TopologyEntityField = fieldMatch
+                        ? (fieldMatch[1].toLowerCase() as TopologyEntityField)
+                        : "id";
+                    const navPath = fieldMatch
+                        ? normalizedExpr.slice(0, -fieldMatch[0].length)
+                        : normalizedExpr;
+
+                    const resolvedNavId = await navigateTopology(blockId, navPath);
                     if (resolvedNavId) {
-                        variables[token] = resolvedNavId;
+                        variables[token] = await resolveEntityField(
+                            resolvedNavId,
+                            field,
+                            resolvedNavId === blockId ? context.blockEl : null
+                        );
                     }
                 } catch (navErr) {
                     console.warn(`[ParamResolver Topology] 解析 {{${token}}} 异常:`, navErr);

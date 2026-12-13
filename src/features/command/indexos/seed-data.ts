@@ -76,7 +76,8 @@ export function getSeedCommandRows(): SeedCommandRow[] {
 const defaultTaskRules: SupertagRule[] = [
     {
         id: "seed_task_created",
-        trigger: "tag_created",
+        name: "初始化任务状态",
+        triggers: ["tag_created"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -84,7 +85,8 @@ const defaultTaskRules: SupertagRule[] = [
     },
     {
         id: "seed_task_removed",
-        trigger: "tag_removed",
+        name: "清空任务状态",
+        triggers: ["tag_removed"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -92,7 +94,8 @@ const defaultTaskRules: SupertagRule[] = [
     },
     {
         id: "seed_task_completed",
-        trigger: "task_completed",
+        name: "完成放烟花并记录时间",
+        triggers: ["task_completed"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -103,18 +106,19 @@ const defaultTaskRules: SupertagRule[] = [
 const defaultProjectRules: SupertagRule[] = [
     {
         id: "seed_project_complete",
-        trigger: "manual",
         name: "🎉 标记项目完成",
+        triggers: ["manual"],
         showInSlash: true,
         showInMenu: true,
         showInButton: false,
-        showInVirtualButton: false,
+        pinToTag: false,
         condition: "",
         script: `await dispatch("index.updateBlockAttribute", { attrs: "status: Completed" });`
     },
     {
         id: "seed_project_created",
-        trigger: "tag_created",
+        name: "激活项目提示",
+        triggers: ["tag_created"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -122,7 +126,8 @@ const defaultProjectRules: SupertagRule[] = [
     },
     {
         id: "seed_project_list_to_task",
-        trigger: "block_created",
+        name: "大纲列表自动转为任务",
+        triggers: ["block_created"],
         scope: "descendants",
         filter: "list",
         condition: "",
@@ -133,7 +138,8 @@ const defaultProjectRules: SupertagRule[] = [
 const defaultSourceRules: SupertagRule[] = [
     {
         id: "seed_source_created",
-        trigger: "tag_created",
+        name: "生成资料阅读模板",
+        triggers: ["tag_created"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -141,7 +147,8 @@ const defaultSourceRules: SupertagRule[] = [
     },
     {
         id: "seed_source_done",
-        trigger: "block_attribute_changed",
+        name: "完读微风特效",
+        triggers: ["block_attribute_changed"],
         scope: "self",
         filter: "all",
         condition: "status == 'Done'",
@@ -152,18 +159,19 @@ const defaultSourceRules: SupertagRule[] = [
 const defaultCardRules: SupertagRule[] = [
     {
         id: "seed_card_flashcard",
-        trigger: "manual",
         name: "🃏 制卡 / 切换闪卡",
+        triggers: ["manual"],
         showInSlash: true,
         showInMenu: true,
         showInButton: false,
-        showInVirtualButton: false,
+        pinToTag: false,
         condition: "",
         script: `await dispatch("index.toggleFlashcard", {});`
     },
     {
         id: "seed_card_created",
-        trigger: "tag_created",
+        name: "自动制卡与扫描特效",
+        triggers: ["tag_created"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -171,7 +179,8 @@ const defaultCardRules: SupertagRule[] = [
     },
     {
         id: "seed_card_removed",
-        trigger: "tag_removed",
+        name: "取消闪卡",
+        triggers: ["tag_removed"],
         scope: "self",
         filter: "all",
         condition: "",
@@ -182,12 +191,13 @@ const defaultCardRules: SupertagRule[] = [
 const defaultIdeaRules: SupertagRule[] = [
     {
         id: "seed_idea_to_project",
-        trigger: "manual",
         name: "🚀 立项为项目",
+        triggers: ["manual"],
         showInSlash: true,
         showInMenu: true,
         showInButton: false,
-        showInVirtualButton: false,
+        pinToTag: true,
+        tagButtonLabel: "🚀立项",
         condition: "",
         script: [
             `await dispatch("index.createPage", { parent: "{{doc.id}}", title: "{{self.content}}" });`,

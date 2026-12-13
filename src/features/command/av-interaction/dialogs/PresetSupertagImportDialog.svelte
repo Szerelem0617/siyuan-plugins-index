@@ -18,7 +18,8 @@
     const defaultMeetingRules = JSON.stringify([
         {
             id: "preset_meeting_created",
-            trigger: "tag_created",
+            name: "生成会议纪要与行动项",
+            triggers: ["tag_created"],
             scope: "self",
             filter: "all",
             condition: "",

@@ -46,7 +46,7 @@
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">QUICK START</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🧭 Entry &amp; Common Actions</div>
-        <div style="font-size: 12px; color: #5A7A95;">Open the left sidebar <strong>▶</strong> button (IndexOS Quick Panel) to copy commands or supertags and paste them into notes; click ⚙️ in the panel to open Command &amp; Supertag Manager.</div>
+        <div style="font-size: 12px; color: #5A7A95;">Open the right sidebar <strong>▶</strong> button (Commands &amp; Supertags Panel) to copy commands or supertags and paste them into notes; click ⚙️ in the panel to open Command &amp; Supertag Manager.</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">COMMANDS</div>
@@ -56,7 +56,7 @@
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">SUPERTAG</div>
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🏷️ Supertags</div>
-        <div style="font-size: 12px; color: #5A7A95;">Type <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> to tag blocks or pages. Built-in <code>#task</code>, <code>#project</code>, <code>#meeting</code>, <code>#source</code>, and <code>#card</code> support outline cascades, fireworks, and Riff flashcards.</div>
+        <div style="font-size: 12px; color: #5A7A95;">Type <code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">@</code> to tag blocks or pages. Built-in <code>#task</code>, <code>#project</code>, <code>#source</code>, <code>#card</code>, <code>#quote</code>, and <code>#idea</code> support integration with the command system.</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: #28517F; margin-bottom: 4px;">AGENTIC &amp; INSPECTOR</div>

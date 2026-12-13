@@ -78,16 +78,65 @@ export async function navigateTopology(startId: string, pathExpr: string): Promi
     }
 
     for (const step of rawSteps) {
-        currentNode = await executeNavigationStep(currentNode, step);
+        const nextNode = await executeNavigationStep(currentNode, step);
+        if (!nextNode) {
+            console.error(`[Topology] 未知导航算子 "${step}" (pathExpr="${pathExpr}")`);
+            return "";
+        }
+        currentNode = nextNode;
     }
 
     return currentNode.id;
 }
 
+export type TopologyEntityField = "id" | "content" | "title" | "markdown";
+
+/**
+ * 按字段名读取目标思源实体的值（id / content / title / markdown）
+ */
+export async function resolveEntityField(
+    entityId: string,
+    field: TopologyEntityField,
+    knownBlockEl?: HTMLElement | null
+): Promise<string> {
+    if (!entityId) return "";
+    if (field === "id") return entityId;
+
+    if (field === "content" || field === "title") {
+        const el = knownBlockEl && knownBlockEl.getAttribute("data-node-id") === entityId
+            ? knownBlockEl
+            : (document.querySelector(`[data-node-id="${entityId}"]`) as HTMLElement | null);
+        if (el) {
+            if (el.classList.contains("protyle-title")) {
+                const titleText = el.querySelector(".protyle-title__input")?.textContent?.replace(/\u200B/g, "").trim();
+                if (titleText) return titleText;
+            } else {
+                const firstEditable = el.querySelector('[contenteditable="true"]') as HTMLElement | null;
+                const text = (firstEditable ? firstEditable.textContent : el.textContent)?.replace(/\u200B/g, "").trim();
+                if (text) return text;
+            }
+        }
+    }
+
+    try {
+        const res = await post("/api/query/sql", {
+            stmt: `SELECT content, markdown FROM blocks WHERE id = '${entityId.replace(/'/g, "''")}' LIMIT 1`
+        });
+        const rows = Array.isArray(res) ? res : (res?.data || []);
+        if (rows.length > 0) {
+            if (field === "markdown") return String(rows[0].markdown || "");
+            return String(rows[0].content || "").replace(/\u200B/g, "").trim();
+        }
+    } catch (e) {
+        console.warn(`[Topology] 读取实体字段失败 (${entityId}.${field}):`, e);
+    }
+    return "";
+}
+
 /**
  * 执行单步导航算子
  */
-async function executeNavigationStep(current: TopologyNode, step: string): Promise<TopologyNode> {
+async function executeNavigationStep(current: TopologyNode, step: string): Promise<TopologyNode | null> {
     // ══════════════════════════════════════════════════════════════════
     // 0. 自指算子 (Self)
     // ══════════════════════════════════════════════════════════════════
@@ -264,8 +313,8 @@ async function executeNavigationStep(current: TopologyNode, step: string): Promi
         }
     }
 
-    // 未知算子保持当前节点不变
-    return current;
+    // 未知算子直接返回 null，拒绝静默回退为当前节点 ID
+    return null;
 }
 
 // ══════════════════════════════════════════════════════════════════

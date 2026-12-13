@@ -3,7 +3,7 @@ import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { initSystemTables } from "../indexos/command-sqlite";
 import { getSeedCommandRows, getSeedSupertagRows } from "../indexos/seed-data";
 import { syncCompositesFromCommandDb } from "../composite/manager";
-import { parseSupertagRules, type SupertagRule } from "./supertag-rules";
+import { parseSupertagRules, deriveShortTagButtonLabel, type SupertagRule } from "./supertag-rules";
 import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
 import { 
     setCommandBindings,
@@ -128,8 +128,8 @@ async function refreshRegistryFromSqliteCore(): Promise<boolean> {
  * （Icon Menu 精确/模糊匹配 + Conditional 脚本 dispatch 引用 + 兜底注册标签）。
  */
 function pushRulesToRegistry(cleanTag: string, rules: SupertagRule[], newRegistry: SupertagCommand[]) {
-    const manualRules = rules.filter(r => r.trigger === "manual");
-    const pushRule = (rule: SupertagRule, location: "IconMenu" | "Slash" | "Button" | "VirtualButton") => {
+    const manualRules = rules.filter(r => r.triggers.includes("manual"));
+    const pushRule = (rule: SupertagRule, location: "IconMenu" | "Slash" | "Button" | "TagAction", labelOverride?: string) => {
         if (!newRegistry.some(r => r.typeTag === cleanTag && r.commandRef === rule.id && r.uiLocation === location)) {
             newRegistry.push({
                 typeTag: cleanTag,
@@ -140,16 +140,20 @@ function pushRulesToRegistry(cleanTag: string, rules: SupertagRule[], newRegistr
                 uiLocation: location,
                 condition: rule.condition || undefined,
                 blockFilter: rule.condition || undefined,
-                buttonLabel: rule.name || undefined,
+                buttonLabel: labelOverride || rule.name || undefined,
                 script: rule.script
             });
         }
     };
+    let pinnedAdded = false;
     for (const rule of manualRules) {
         if (rule.showInMenu) pushRule(rule, "IconMenu");
         if (rule.showInSlash) pushRule(rule, "Slash");
         if (rule.showInButton) pushRule(rule, "Button");
-        if (rule.showInVirtualButton) pushRule(rule, "VirtualButton");
+        if (rule.pinToTag && !pinnedAdded) {
+            pinnedAdded = true;
+            pushRule(rule, "TagAction", deriveShortTagButtonLabel(rule.name, rule.tagButtonLabel));
+        }
     }
     if (!newRegistry.some(r => r.typeTag === cleanTag)) {
         newRegistry.push({
