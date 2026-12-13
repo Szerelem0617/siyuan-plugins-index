@@ -70,6 +70,21 @@ export function markdownToBlockDOM(markdown: string): { dom: string; domRootId: 
     let dom = "";
     if (luteGlobal && typeof luteGlobal.New === "function") {
         const lute = luteGlobal.New();
+        lute.SetProtyleWYSIWYG(true);
+        lute.SetBlockRef(true);
+        lute.SetKramdownIAL(true);
+        lute.SetTextMark(true);
+        lute.SetHTMLTag2TextMark(true);
+        lute.SetFileAnnotationRef(true);
+        lute.SetTag(true);
+        lute.SetSuperBlock(true);
+        lute.SetCallout(true);
+        lute.SetMark(true);
+        lute.SetSup(true);
+        lute.SetSub(true);
+        lute.SetInlineMath(true);
+        lute.SetDataTask(true);
+        lute.SetGFMStrikethrough(true);
         dom = lute.Md2BlockDOM(markdown);
     }
 

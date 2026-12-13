@@ -29,7 +29,11 @@ export async function triggerCreatePage(
         return dispatchFailure("[CreatePage] 无法确定目标父页面或笔记本 ID");
     }
 
-    const rawTitle = String(resolvedParams?.title ?? resolvedParams?.data ?? "").replace(/[\\/]/g, "／").trim();
+    const rawTitle = String(resolvedParams?.title ?? resolvedParams?.data ?? "")
+        .replace(/\u200B/g, "")
+        .replace(/[\r\n]+/g, " ")
+        .replace(/[\\/]/g, "／")
+        .trim();
     const docTitle = rawTitle || `新页面-${formatDate(new Date())}`;
 
     try {
@@ -37,19 +41,14 @@ export async function triggerCreatePage(
             await ctx.txBatcher.flush();
         }
 
-        const meta = await resolveEntityMetadata(anchorId, ctx.blockEl);
-        let notebookBox = meta?.box || "";
-        let parentDocId = "";
-        let parentHPath = "";
-
-        if (meta) {
-            parentDocId = meta.isDoc ? meta.id : meta.rootId;
-            const hpathRes = await post("/api/filetree/getHPathByID", { id: parentDocId });
-            parentHPath = typeof hpathRes === "string" ? hpathRes : (hpathRes?.data || "");
-        } else {
-            // 未在 blocks 表命中时，视为笔记本 ID，在笔记本根目录创建
-            notebookBox = anchorId;
+        const newDocId = (window as any).Lute?.NewNodeID?.();
+        if (!newDocId) {
+            return dispatchFailure("[CreatePage] Lute.NewNodeID 不可用，无法生成文档 ID");
         }
+
+        const meta = await resolveEntityMetadata(anchorId, ctx.blockEl);
+        let notebookBox = meta ? meta.box : anchorId;
+        const parentDocId = meta ? (meta.isDoc ? meta.id : meta.rootId) : null;
 
         if (!notebookBox) {
             const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
@@ -59,21 +58,19 @@ export async function triggerCreatePage(
             return dispatchFailure(`[CreatePage] 无法获取目标笔记本 ID (${anchorId})`);
         }
 
-        const childHPath = parentHPath && parentHPath !== "/"
-            ? `${parentHPath}/${docTitle}`
-            : `/${docTitle}`;
-
-        const payload: Record<string, unknown> = {
+        const payload = {
             notebook: notebookBox,
-            path: childHPath,
+            parentID: parentDocId,
+            id: newDocId,
+            title: {
+                format: "plain",
+                text: docTitle
+            },
             markdown: "\u200B"
         };
-        if (parentDocId) {
-            payload.parentID = parentDocId;
-        }
 
-        const docRes = await post("/api/filetree/createDocWithMd", payload);
-        const createdId = typeof docRes === "string" ? docRes : (docRes?.data || docRes?.id || "");
+        const docRes = await post("/api/filetree/createDocByParent", payload);
+        const createdId = typeof docRes === "string" ? docRes : (docRes?.id || docRes?.data?.id || "");
         if (!createdId) {
             return dispatchFailure("[CreatePage] 创建页面失败，内核未返回文档 ID");
         }

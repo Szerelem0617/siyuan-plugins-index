@@ -39,7 +39,15 @@ export interface SeedSupertagRow {
     conditional?: string;
 }
 
-/** Layer 2 种子行：仅从 tier === "core" 的核心内置命令派生 */
+const ideaToProjectComposite = `// 名称: 🚀 立项为项目
+await dispatch("index.createPage", { parent: "{{doc.id}}", title: "{{self.content}}" });
+await dispatch("index.toggleSupertag", { id: "{{var.createdblock}}", action: "add", tag: "project" });
+await dispatch("index.insertContentBelow", { id: "{{var.createdblock}}", data: "💡 **来源灵感**：(({{self.id}} \\"查看原灵感\\"))" });
+await dispatch("index.updateBlockAttribute", { id: "{{self.id}}", attrs: "idea.maturity: 已立项" });
+await dispatch("index.visualEffect", { type: "meteor" });
+await dispatch("index.openTarget", { id: "{{var.createdblock}}" });`;
+
+/** Layer 2 种子行：仅从 tier === "core" 的核心内置命令派生 + 内置复合工作流 */
 export function getSeedCommandRows(): SeedCommandRow[] {
     const rows: SeedCommandRow[] = [];
     for (const cmd of (commandsData as any).commands) {
@@ -74,6 +82,14 @@ export function getSeedCommandRows(): SeedCommandRow[] {
             });
         }
     }
+    rows.push({
+        rowID: "20261213000001-ideaproj",
+        label: "🚀 立项为项目",
+        commandID: "composite.idea_to_project",
+        inputMapping: "{}",
+        outputMapping: "{}",
+        composite: ideaToProjectComposite
+    });
     return rows;
 }
 
@@ -233,9 +249,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "block",
             sortOrder: 50,
             description: "金句与书摘捕捉：记录作者、主题、出处与收录日期",
-            manual: JSON.stringify([
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
+            manual: "[]",
             auto: "",
             widget: JSON.stringify({ type: "attr_pill", attr: "topic" }),
             schema: JSON.stringify([
@@ -265,7 +279,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             sortOrder: 60,
             description: "灵感火花捕捉：随手记录未立项的想法并追踪孵化成熟度",
             manual: JSON.stringify([
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
+                { id: "composite.idea_to_project", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
             ]),
             auto: "",
             widget: JSON.stringify({ type: "attr_pill", attr: "rating" }),

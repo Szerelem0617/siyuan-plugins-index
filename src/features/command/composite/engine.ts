@@ -101,9 +101,10 @@ export async function runRuleScript(
                 manual: params || {},
                 commandDb
             });
-            if (res.success) {
-                exportToPool(vars, commandId, res);
+            if (!res.success) {
+                throw new Error(res.detail || `Command ${commandId} failed`);
             }
+            exportToPool(vars, commandId, res);
             return res;
         };
 
