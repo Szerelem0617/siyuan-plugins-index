@@ -166,20 +166,33 @@ const defaultCardRules: SupertagRule[] = [
         showInButton: false,
         pinToTag: false,
         condition: "",
-        script: `await dispatch("index.toggleFlashcard", {});`
+        script: `await dispatch("index.toggleFlashcard", { tags: "{{attr:domain}}" });`
     },
     {
-        id: "seed_card_created",
-        name: "自动制卡与扫描特效",
-        triggers: ["tag_created"],
+        id: "seed_card_evergreen_to_flashcard",
+        name: "成熟后自动加入闪卡",
+        triggers: ["block_attribute_changed"],
         scope: "self",
         filter: "all",
-        condition: "",
-        script: `await dispatch("index.toggleFlashcard", { action: "add" });\nawait dispatch("index.visualEffect", { type: "neon_scan" });`
+        condition: "maturity == 'Evergreen'",
+        script: [
+            `await dispatch("index.toggleFlashcard", { action: "add", tags: "{{attr:domain}}" });`,
+            `await dispatch("index.visualEffect", { type: "neon_scan" });`,
+            `await dispatch("index.showToast", { message: "🌿 卡片已成熟：已自动加入闪卡复习" });`
+        ].join("\n")
+    },
+    {
+        id: "seed_card_sync_domain_tag",
+        name: "领域同步到闪卡标签",
+        triggers: ["block_attribute_changed"],
+        scope: "self",
+        filter: "all",
+        condition: "domain != ''",
+        script: `await dispatch("index.toggleFlashcard", { action: "sync_tags", tags: "{{attr:domain}}" });`
     },
     {
         id: "seed_card_removed",
-        name: "取消闪卡",
+        name: "移除标签时取消闪卡",
         triggers: ["tag_removed"],
         scope: "self",
         filter: "all",
@@ -269,8 +282,9 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             supertag: "card",
             scope: "both",
             sortOrder: 30,
-            description: "常青知识卡片：联动思源闪卡制卡并追踪成熟度",
+            description: "常青知识卡片：成熟度晋升自动联动思源闪卡并同步领域标签",
             rules: JSON.stringify(defaultCardRules),
+            widget: JSON.stringify({ type: "attr_pill", attr: "maturity" }),
             schema: JSON.stringify([
                 { name: "maturity", type: "select", options: [{ id: "opt_seed", name: "Seedling", color: "3" }, { id: "opt_bud", name: "Budding", color: "4" }, { id: "opt_ever", name: "Evergreen", color: "8" }] },
                 { name: "domain", type: "text" },

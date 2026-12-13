@@ -19,10 +19,18 @@
             "values": [
                 "toggle",
                 "add",
-                "remove"
+                "remove",
+                "sync_tags"
             ],
             "default": "toggle",
-            "description": "操作类型：toggle（切换状态：点一次制卡、再点移出）、add（加入闪卡）、remove（移出闪卡）。"
+            "description": "操作类型：toggle（切换制卡状态）、add（加入闪卡）、remove（移出闪卡）、sync_tags（仅同步 3.9 闪卡标签）。"
+        },
+        {
+            "key": "tags",
+            "type": "string",
+            "paramMode": "template",
+            "default": "",
+            "description": "逗号分隔的闪卡标签名（如 {{attr:domain}}），在思源 3.9 闪卡 V2 下自动创建并绑定标签。"
         },
         {
             "key": "deck",
