@@ -1,4 +1,5 @@
 import commandsData from "../registry/builtin";
+import type { SupertagRule } from "../utils/supertag-rules";
 
 // ════════════════════════════════════════════════════════════════════
 // 种子数据（唯一定义点）
@@ -18,10 +19,8 @@ export type SupertagScope = "entity" | "both" | "block";
 export interface SeedSupertagRow {
     rowID: string;
     supertag: string;
-    /** 手动交互命令 JSON 数组字符串 */
-    manual?: string;
-    /** 自动条件触发脚本（TypeScript DSL） */
-    auto?: string;
+    /** 统一规则列表 JSON（SupertagRule[]，包含手动动作与自动触发规则） */
+    rules?: string;
     /** 命令侧核心字段模式（JSON 数组） */
     schema?: string;
     /** 绑定的唯一行内展示组件 JSON */
@@ -34,20 +33,9 @@ export interface SeedSupertagRow {
     sortOrder?: number;
     /** 标签描述 */
     description?: string;
-    /** 兼容旧字段 */
-    iconMenu?: string;
-    conditional?: string;
 }
 
-const ideaToProjectComposite = `// 名称: 🚀 立项为项目
-await dispatch("index.createPage", { parent: "{{doc.id}}", title: "{{self.content}}" });
-await dispatch("index.toggleSupertag", { id: "{{var.createdblock}}", action: "add", tag: "project" });
-await dispatch("index.insertContentBelow", { id: "{{var.createdblock}}", data: "💡 **来源灵感**：(({{self.id}} \\"查看原灵感\\"))" });
-await dispatch("index.updateBlockAttribute", { id: "{{self.id}}", attrs: "idea.maturity: 已立项" });
-await dispatch("index.visualEffect", { type: "meteor" });
-await dispatch("index.openTarget", { id: "{{var.createdblock}}" });`;
-
-/** Layer 2 种子行：仅从 tier === "core" 的核心内置命令派生 + 内置复合工作流 */
+/** Layer 2 种子行：仅从 tier === "core" 的核心内置命令派生 */
 export function getSeedCommandRows(): SeedCommandRow[] {
     const rows: SeedCommandRow[] = [];
     for (const cmd of (commandsData as any).commands) {
@@ -82,83 +70,135 @@ export function getSeedCommandRows(): SeedCommandRow[] {
             });
         }
     }
-    rows.push({
-        rowID: "20261213000001-ideaproj",
-        label: "🚀 立项为项目",
-        commandID: "composite.idea_to_project",
-        inputMapping: "{}",
-        outputMapping: "{}",
-        composite: ideaToProjectComposite
-    });
     return rows;
 }
 
-const defaultTaskConditional = `// [打上标签时] -> ☑ 初始化任务状态
-// [移除标签时] -> ☑ 清空任务状态
-// [任务完成时] -> 🎆 视觉特效 (烟花) 并记录完成时间
+const defaultTaskRules: SupertagRule[] = [
+    {
+        id: "seed_task_created",
+        trigger: "tag_created",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.updateBlockAttribute", { attrs: "task.status: false" });`
+    },
+    {
+        id: "seed_task_removed",
+        trigger: "tag_removed",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.updateBlockAttribute", { attrs: "task.status: " });`
+    },
+    {
+        id: "seed_task_completed",
+        trigger: "task_completed",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.visualEffect", { type: "fireworks" });\nawait dispatch("index.updateBlockAttribute", { attrs: "task.completed-at: {{date}} {{time}}" });`
+    }
+];
 
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        await dispatch("index.updateBlockAttribute", { attrs: "task.status: false" });
+const defaultProjectRules: SupertagRule[] = [
+    {
+        id: "seed_project_complete",
+        trigger: "manual",
+        name: "🎉 标记项目完成",
+        showInSlash: true,
+        showInMenu: true,
+        showInButton: false,
+        showInVirtualButton: false,
+        condition: "",
+        script: `await dispatch("index.updateBlockAttribute", { attrs: "status: Completed" });`
+    },
+    {
+        id: "seed_project_created",
+        trigger: "tag_created",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });`
+    },
+    {
+        id: "seed_project_list_to_task",
+        trigger: "block_created",
+        scope: "descendants",
+        filter: "list",
+        condition: "",
+        script: `await dispatch("index.toggleSupertag", { id: "{{id}}", action: "add", tag: "task" });\nawait dispatch("index.updateBlockAttribute", { id: "{{host_id}}", attrs: "custom-index-badgeitems: {{id}}" });`
     }
-    if (eventName === "tag_removed") {
-        await dispatch("index.updateBlockAttribute", { attrs: "task.status: " });
-    }
-    if (eventName === "task_completed") {
-        await dispatch("index.visualEffect", { type: "fireworks" });
-        await dispatch("index.updateBlockAttribute", { attrs: "task.completed-at: {{date}} {{time}}" });
-    }
-}`;
+];
 
-const defaultProjectConditional = `// 名称: #project 级联任务标记与自动关联
-// 事件: tag_created, block_created
+const defaultSourceRules: SupertagRule[] = [
+    {
+        id: "seed_source_created",
+        trigger: "tag_created",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.insertContentBelow", { data: "📌 **核心摘要**\\n- \\u200B\\n\\n💬 **精彩摘录 / 时间戳**\\n- \\u200B\\n\\n💡 **启发与思考**\\n- \\u200B", id: "{{block_id}}" });\nawait dispatch("index.showToast", { message: "📚 已收录至外部资料库" });`
+    },
+    {
+        id: "seed_source_done",
+        trigger: "block_attribute_changed",
+        scope: "self",
+        filter: "all",
+        condition: "status == 'Done'",
+        script: `await dispatch("index.visualEffect", { type: "breeze" });`
+    }
+];
 
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        await dispatch("index.showToast", { message: "📁 项目已激活：大纲内新建列表项将自动转为 #task" });
+const defaultCardRules: SupertagRule[] = [
+    {
+        id: "seed_card_flashcard",
+        trigger: "manual",
+        name: "🃏 制卡 / 切换闪卡",
+        showInSlash: true,
+        showInMenu: true,
+        showInButton: false,
+        showInVirtualButton: false,
+        condition: "",
+        script: `await dispatch("index.toggleFlashcard", {});`
+    },
+    {
+        id: "seed_card_created",
+        trigger: "tag_created",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.toggleFlashcard", { action: "add" });\nawait dispatch("index.visualEffect", { type: "neon_scan" });`
+    },
+    {
+        id: "seed_card_removed",
+        trigger: "tag_removed",
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: `await dispatch("index.toggleFlashcard", { action: "remove" });`
     }
-    if (eventName === "block_created") {
-        // [Scope: descendants, Filter: list]
-        await dispatch("index.toggleSupertag", {
-            id: "{{id}}",
-            action: "add",
-            tag: "task"
-        });
-        await dispatch("index.updateBlockAttribute", {
-            id: state.vars?.host_id || "{{doc.id}}",
-            attrs: "custom-index-badgeitems: {{id}}"
-        });
-    }
-}`;
+];
 
-const defaultSourceConditional = `// 名称: #source 外部资料输入初始化与完读特效
-// 事件: tag_created, block_attribute_changed
-
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        await dispatch("index.insertContentBelow", {
-            data: "📌 **核心摘要**\\n- \\u200B\\n\\n💬 **精彩摘录 / 时间戳**\\n- \\u200B\\n\\n💡 **启发与思考**\\n- \\u200B",
-            id: "{{block_id}}"
-        });
-        await dispatch("index.showToast", { message: "📚 已收录至外部资料库" });
+const defaultIdeaRules: SupertagRule[] = [
+    {
+        id: "seed_idea_to_project",
+        trigger: "manual",
+        name: "🚀 立项为项目",
+        showInSlash: true,
+        showInMenu: true,
+        showInButton: false,
+        showInVirtualButton: false,
+        condition: "",
+        script: [
+            `await dispatch("index.createPage", { parent: "{{doc.id}}", title: "{{self.content}}" });`,
+            `await dispatch("index.toggleSupertag", { id: "{{var.createdblock}}", action: "add", tag: "project" });`,
+            `await dispatch("index.insertContentBelow", { id: "{{var.createdblock}}", data: "💡 **来源灵感**：(({{self.id}} \\"查看原灵感\\"))" });`,
+            `await dispatch("index.updateBlockAttribute", { id: "{{self.id}}", attrs: "idea.maturity: 已立项" });`,
+            `await dispatch("index.visualEffect", { type: "meteor" });`,
+            `await dispatch("index.openTarget", { id: "{{var.createdblock}}" });`
+        ].join("\n")
     }
-    if (eventName === "block_attribute_changed" && (state.vars?.["source.status"] === "Done" || state.vars?.status === "Done")) {
-        await dispatch("index.visualEffect", { type: "breeze" });
-    }
-}`;
-
-const defaultCardConditional = `// 名称: #card 常青知识卡片与思源闪卡联动
-// 事件: tag_created, tag_removed
-
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        await dispatch("index.toggleFlashcard", { action: "add" });
-        await dispatch("index.visualEffect", { type: "neon_scan" });
-    }
-    if (eventName === "tag_removed") {
-        await dispatch("index.toggleFlashcard", { action: "remove" });
-    }
-}`;
+];
 
 /** Layer 3 种子行：内置 Supertag 及其绑定 */
 export function getSeedSupertagRows(): SeedSupertagRow[] {
@@ -169,11 +209,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "both",
             sortOrder: 40,
             description: "待办任务管理：支持优先级、截止日期与完成特效联动",
-            manual: JSON.stringify([
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: defaultTaskConditional,
+            rules: JSON.stringify(defaultTaskRules),
             widget: JSON.stringify({ type: "checkbox", attr: "status" }),
             schema: JSON.stringify([
                 { name: "status", type: "checkbox" },
@@ -188,10 +224,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "entity",
             sortOrder: 10,
             description: "项目与目标管理：大纲列表自动转任务并汇总进度",
-            manual: JSON.stringify([
-                { id: "index.updateBlockAttribute", buttonLabel: "🎉 标记项目完成", params: { attrs: "status: Completed" }, showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: defaultProjectConditional,
+            rules: JSON.stringify(defaultProjectRules),
             widget: JSON.stringify({ type: "progress_checklist", attr: "task.status" }),
             schema: JSON.stringify([
                 { name: "status", type: "select", options: [{ id: "opt_plan", name: "Planning", color: "7" }, { id: "opt_prog", name: "Active", color: "4" }, { id: "opt_pause", name: "Paused", color: "3" }, { id: "opt_comp", name: "Completed", color: "8" }] },
@@ -207,8 +240,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "entity",
             sortOrder: 20,
             description: "外部资料与阅读输入：记录来源类型、评分、作者与核心摘要",
-            manual: "[]",
-            auto: defaultSourceConditional,
+            rules: JSON.stringify(defaultSourceRules),
             widget: JSON.stringify({ type: "attr_pill", attr: "status" }),
             schema: JSON.stringify([
                 { name: "type", type: "select", options: [{ id: "opt_web", name: "Article", color: "4" }, { id: "opt_book", name: "Book", color: "5" }, { id: "opt_video", name: "Video", color: "2" }, { id: "opt_paper", name: "Paper", color: "6" }, { id: "opt_pod", name: "Podcast", color: "3" }] },
@@ -228,12 +260,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "both",
             sortOrder: 30,
             description: "常青知识卡片：联动思源闪卡制卡并追踪成熟度",
-            manual: JSON.stringify([
-                { id: "index.toggleFlashcard", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.visualEffect", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: defaultCardConditional,
+            rules: JSON.stringify(defaultCardRules),
             schema: JSON.stringify([
                 { name: "maturity", type: "select", options: [{ id: "opt_seed", name: "Seedling", color: "3" }, { id: "opt_bud", name: "Budding", color: "4" }, { id: "opt_ever", name: "Evergreen", color: "8" }] },
                 { name: "domain", type: "text" },
@@ -249,8 +276,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "block",
             sortOrder: 50,
             description: "金句与书摘捕捉：记录作者、主题、出处与收录日期",
-            manual: "[]",
-            auto: "",
+            rules: "[]",
             widget: JSON.stringify({ type: "attr_pill", attr: "topic" }),
             schema: JSON.stringify([
                 { name: "author", type: "text" },
@@ -278,10 +304,7 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
             scope: "block",
             sortOrder: 60,
             description: "灵感火花捕捉：随手记录未立项的想法并追踪孵化成熟度",
-            manual: JSON.stringify([
-                { id: "composite.idea_to_project", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            auto: "",
+            rules: JSON.stringify(defaultIdeaRules),
             widget: JSON.stringify({ type: "attr_pill", attr: "rating" }),
             schema: JSON.stringify([
                 { name: "domain", type: "text" },
@@ -315,11 +338,17 @@ export function getSeedSupertagRows(): SeedSupertagRow[] {
     ];
 }
 
-/** 按 cleanTag 查找内置 Auto / Conditional 种子脚本 */
-export function getSeedConditionalScript(cleanTag: string): string {
+/** 按 cleanTag 查找内置 Supertag 规则列表 */
+export function getSeedSupertagRules(cleanTag: string): SupertagRule[] {
     const tag = cleanTag.replace(/^#/, "").trim().toLowerCase();
     const row = getSeedSupertagRows().find(r => r.supertag.toLowerCase() === tag);
-    return row?.auto || row?.conditional || "";
+    if (!row?.rules) return [];
+    try {
+        const parsed = JSON.parse(row.rules);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
 }
 
 export const BUILTIN_SUPERTAGS = new Set(["project", "source", "task", "card", "quote", "idea"]);

@@ -7,11 +7,10 @@
 
 import { post } from "../../../../shared/api-client/request";
 import { globalSupertagsCache, SUPERTAG_REGISTRY } from "../../../command/registration";
-import { parseMultiEventRuleScript } from "../../../command/composite/script-dsl";
 import { parseSupertags, cleanTagString } from "../supertag-diff";
 import { evaluateCondition } from "../condition-evaluator";
 import { resolveTargetBlockInfo } from "./target-resolver";
-import { querySupertagRuleScript } from "./rule-query";
+import { querySupertagRules } from "./rule-query";
 import { triggerConditionalCommands } from "./executor";
 import { HostCandidate, TriggerEventName, TargetBlockInfo } from "./types";
 
@@ -302,138 +301,123 @@ export async function dispatchScopeEvents(
                 const cleanTag = cleanTagString(tag);
                 if (!cleanTag) continue;
 
-                const script = await querySupertagRuleScript(cleanTag);
-                if (!script) continue;
+                const allRules = await querySupertagRules(cleanTag);
+                const eventRules = allRules.filter(r => r.trigger === eventName);
+                if (eventRules.length === 0) continue;
 
-                const parsed = parseMultiEventRuleScript(script);
-                if (!parsed || !parsed.events.includes(eventName)) continue;
+                for (const rule of eventRules) {
+                    const scope = eventName === "block_created" ? (rule.scope || "children") : "self";
+                    const filter = rule.filter || "all";
+                    const filterMatched = matchesFilter(filter);
 
-                const defaultScope = eventName === "block_created" ? "children" : "self";
-                const cfg = parsed.eventConfigsMap?.[eventName] || { scope: defaultScope, filter: "all" };
-                const scope = eventName === "block_created" ? (cfg.scope || "children") : "self";
-                const filter = cfg.filter || "all";
-                const filterMatched = matchesFilter(filter);
+                    let scopeMatched = false;
+                    if (eventName === "block_created") {
+                        const hostIsDoc = (host.id === host.root_id)
+                            || (targetInfo.isDoc && targetInfo.parent_id === host.id)
+                            || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
 
-                // 作用域匹配检查 (严格按照正交物理边界判定)
-                let scopeMatched = false;
-                if (eventName === "block_created") {
-                    const hostIsDoc = (host.id === host.root_id) 
-                        || (targetInfo.isDoc && targetInfo.parent_id === host.id)
-                        || Boolean(document.querySelector(`.protyle-title[data-node-id="${host.id}"]`));
+                        const isDescendants = (scope === "descendants");
 
-                    const isDescendants = (scope === "descendants");
-
-                    if (hostIsDoc) {
-                        if (!isDescendants) {
-                            // 弱档 (children: 直接子级): 仅直属一级子文档 (正文敲字绝不触发)
-                            scopeMatched = Boolean(targetInfo.isDoc) && (targetInfo.parent_id === host.id);
+                        if (hostIsDoc) {
+                            if (!isDescendants) {
+                                scopeMatched = Boolean(targetInfo.isDoc) && (targetInfo.parent_id === host.id);
+                            } else {
+                                scopeMatched = !targetInfo.isDoc && (targetInfo.root_id === host.id);
+                            }
+                        } else if (host.isHeading) {
+                            if (!isDescendants) {
+                                scopeMatched = !targetInfo.isDoc && Boolean(host.isDirectHeadingChild);
+                            } else {
+                                scopeMatched = !targetInfo.isDoc;
+                            }
                         } else {
-                            // 强档 (descendants: 后代): 本页正文内部的新增后代内容 (新建子文档绝不触发，彻底消除 Side Effect)
-                            scopeMatched = !targetInfo.isDoc && (targetInfo.root_id === host.id);
-                        }
-                    } else if (host.isHeading) {
-                        // 🌟 宿主是标题块 (Heading Host)
-                        if (!isDescendants) {
-                            // 弱档 (children: 直接一级从属): 仅该标题的直接一级从属 (如直属 H2 或 H1 下的直属正文，下级标题内部不触发)
-                            scopeMatched = !targetInfo.isDoc && Boolean(host.isDirectHeadingChild);
-                        } else {
-                            // 强档 (descendants: 后代): 命中该标题大纲作用域内的所有子孙后代块
-                            scopeMatched = !targetInfo.isDoc;
-                        }
-                    } else {
-                        // 宿主是普通块
-                        if (!isDescendants) {
-                            // 弱档 (children: 直接子级): 仅该块的直接一级子块
-                            scopeMatched = !targetInfo.isDoc && (targetInfo.parent_id === host.id);
-                        } else {
-                            // 强档 (descendants: 后代): 仅该块内部嵌套的所有子孙后代块 (严禁越出该块)
-                            const isInsideHost = targetInfo.domEl 
-                                ? Boolean(targetInfo.domEl.closest(`[data-node-id="${host.id}"]`)) && targetInfo.id !== host.id
-                                : (targetInfo.parent_id === host.id);
-                            scopeMatched = !targetInfo.isDoc && isInsideHost;
-                        }
-                    }
-                } else {
-                    // 已有块的事件 (内容修改/属性改变/任务完成/打标签等): 严格限定在打标实体自身
-                    scopeMatched = (host.id === targetInfo.id);
-                }
-
-                // 3. 前置断言检查 (Condition Predicate)
-                let conditionMatched = true;
-                if (cfg.condition && cfg.condition.trim()) {
-                    let targetAttrs: Record<string, string> = {};
-                    try {
-                        const attrRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.id });
-                        targetAttrs = attrRes?.data || attrRes || {};
-                    } catch (_) {}
-
-                    conditionMatched = evaluateCondition(cfg.condition, {
-                        id: targetInfo.id,
-                        attrs: targetAttrs,
-                        content: targetInfo.markdown || targetInfo.domEl?.textContent || "",
-                        markdown: targetInfo.markdown || "",
-                        tags: targetInfo.tags,
-                        type: targetInfo.type,
-                        subType: targetInfo.subType
-                    });
-                }
-
-                if (filterMatched && scopeMatched && conditionMatched) {
-                    const targetIds: string[] = [];
-
-                    if (targetInfo.type === "l") {
-                        // 🌟 目标是列表容器：回车或更新时，收集容器内所有直接子列表项
-                        if (targetInfo.domEl) {
-                            const childItems = Array.from(targetInfo.domEl.querySelectorAll(':scope > [data-type="NodeListItem"]'));
-                            for (const li of childItems) {
-                                const liId = li.getAttribute("data-node-id");
-                                if (liId) targetIds.push(liId);
+                            if (!isDescendants) {
+                                scopeMatched = !targetInfo.isDoc && (targetInfo.parent_id === host.id);
+                            } else {
+                                const isInsideHost = targetInfo.domEl
+                                    ? Boolean(targetInfo.domEl.closest(`[data-node-id="${host.id}"]`)) && targetInfo.id !== host.id
+                                    : (targetInfo.parent_id === host.id);
+                                scopeMatched = !targetInfo.isDoc && isInsideHost;
                             }
                         }
-                        if (targetIds.length === 0) {
-                            try {
-                                const domRes = await post("/api/block/getBlockDOM", { id: targetInfo.id });
-                                const domHtml = domRes?.data?.dom || domRes?.dom || "";
-                                if (domHtml) {
-                                    const tpl = document.createElement("template");
-                                    tpl.innerHTML = domHtml;
-                                    const directListItems = Array.from(tpl.content.firstElementChild?.querySelectorAll(':scope > [data-type="NodeListItem"]') || []);
-                                    for (const li of directListItems) {
-                                        const liId = li.getAttribute("data-node-id");
-                                        if (liId) targetIds.push(liId);
-                                    }
+                    } else {
+                        scopeMatched = (host.id === targetInfo.id);
+                    }
+
+                    let conditionMatched = true;
+                    if (rule.condition && rule.condition.trim()) {
+                        let targetAttrs: Record<string, string> = {};
+                        try {
+                            const attrRes = await post("/api/attr/getBlockAttrs", { id: targetInfo.id });
+                            targetAttrs = attrRes?.data || attrRes || {};
+                        } catch (_) {}
+
+                        conditionMatched = evaluateCondition(rule.condition, {
+                            id: targetInfo.id,
+                            attrs: targetAttrs,
+                            content: targetInfo.markdown || targetInfo.domEl?.textContent || "",
+                            markdown: targetInfo.markdown || "",
+                            tags: targetInfo.tags,
+                            type: targetInfo.type,
+                            subType: targetInfo.subType
+                        });
+                    }
+
+                    if (filterMatched && scopeMatched && conditionMatched) {
+                        const targetIds: string[] = [];
+
+                        if (targetInfo.type === "l") {
+                            if (targetInfo.domEl) {
+                                const childItems = Array.from(targetInfo.domEl.querySelectorAll(':scope > [data-type="NodeListItem"]'));
+                                for (const li of childItems) {
+                                    const liId = li.getAttribute("data-node-id");
+                                    if (liId) targetIds.push(liId);
                                 }
-                            } catch (_) {}
-                        }
-                    }
-
-                    if (targetIds.length === 0) {
-                        targetIds.push(targetInfo.actualTargetId);
-                    }
-
-                    for (const actualTargetId of targetIds) {
-                        // 严格守卫 1: 非 self 作用域下绝不能对宿主自身执行
-                        if (scope !== "self" && (actualTargetId === host.id || targetInfo.id === host.id)) {
-                            continue;
-                        }
-
-                        // 严格守卫 2: 若目标块自身已拥有该宿主标签 (如自身已是 #project)，则作为同级/独立实体，不被父级同类标签级联处理
-                        const targetTags = globalSupertagsCache.get(actualTargetId) || (actualTargetId === targetInfo.id ? targetInfo.tags : []);
-                        const cleanTargetTags = targetTags.map(t => cleanTagString(t));
-                        if (scope !== "self" && cleanTargetTags.includes(cleanTag)) {
-                            continue;
+                            }
+                            if (targetIds.length === 0) {
+                                try {
+                                    const domRes = await post("/api/block/getBlockDOM", { id: targetInfo.id });
+                                    const domHtml = domRes?.data?.dom || domRes?.dom || "";
+                                    if (domHtml) {
+                                        const tpl = document.createElement("template");
+                                        tpl.innerHTML = domHtml;
+                                        const directListItems = Array.from(tpl.content.firstElementChild?.querySelectorAll(':scope > [data-type="NodeListItem"]') || []);
+                                        for (const li of directListItems) {
+                                            const liId = li.getAttribute("data-node-id");
+                                            if (liId) targetIds.push(liId);
+                                        }
+                                    }
+                                } catch (_) {}
+                            }
                         }
 
-                        const triggerKey = `${host.id}:${cleanTag}:${eventName}:${actualTargetId}`;
-                        const lockOk = eventName === "block_attribute_changed" || eventName === "task_completed"
-                            ? true
-                            : acquireTriggerLock(triggerKey);
-                        if (!triggeredKeys.has(triggerKey) && lockOk) {
-                            triggeredKeys.add(triggerKey);
-                            await triggerConditionalCommands(host.id, cleanTag, eventName as TriggerEventName, {
-                                targetBlockId: actualTargetId,
-                                hostBlockId: host.id
-                            });
+                        if (targetIds.length === 0) {
+                            targetIds.push(targetInfo.actualTargetId);
+                        }
+
+                        for (const actualTargetId of targetIds) {
+                            if (scope !== "self" && (actualTargetId === host.id || targetInfo.id === host.id)) {
+                                continue;
+                            }
+
+                            const targetTags = globalSupertagsCache.get(actualTargetId) || (actualTargetId === targetInfo.id ? targetInfo.tags : []);
+                            const cleanTargetTags = targetTags.map(t => cleanTagString(t));
+                            if (scope !== "self" && cleanTargetTags.includes(cleanTag)) {
+                                continue;
+                            }
+
+                            const triggerKey = `${host.id}:${cleanTag}:${rule.id}:${actualTargetId}`;
+                            const lockOk = eventName === "block_attribute_changed" || eventName === "task_completed"
+                                ? true
+                                : acquireTriggerLock(triggerKey);
+                            if (!triggeredKeys.has(triggerKey) && lockOk) {
+                                triggeredKeys.add(triggerKey);
+                                await triggerConditionalCommands(host.id, cleanTag, eventName as TriggerEventName, {
+                                    targetBlockId: actualTargetId,
+                                    hostBlockId: host.id,
+                                    ruleId: rule.id
+                                });
+                            }
                         }
                     }
                 }

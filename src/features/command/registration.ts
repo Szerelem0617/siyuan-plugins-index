@@ -32,6 +32,7 @@ export interface SupertagCommand {
     condition?: string;   // 显示条件 (Condition)
     blockFilter?: string; // 兼容
     buttonLabel?: string; // 定制按钮名
+    script?: string;      // 统一规则内联执行脚本（手动动作）
     autoSync?: boolean;
     targetDbId?: string;
 }

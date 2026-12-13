@@ -38,17 +38,10 @@ export function getSupertagCreatedScript(supertagLabel: string): string {
     const cleanTag = (supertagLabel || "").replace(/^#+/, "").trim().toLowerCase();
     if (!cleanTag) return "";
 
-    const regMatch = SUPERTAG_REGISTRY.find(item =>
-        item.typeTag.replace(/^#+/, "").trim().toLowerCase() === cleanTag &&
-        Boolean(item.conditionalScript)
-    );
-    if (regMatch?.conditionalScript) {
-        return regMatch.conditionalScript;
-    }
-
     try {
-        const { getSeedConditionalScript } = require("../indexos/seed-data");
-        return getSeedConditionalScript(cleanTag);
+        const { getSeedSupertagRules } = require("../indexos/seed-data");
+        const rules = getSeedSupertagRules(cleanTag);
+        return rules.filter((r: any) => r.trigger === "tag_created").map((r: any) => r.script).join("\n");
     } catch (_) {
         return "";
     }

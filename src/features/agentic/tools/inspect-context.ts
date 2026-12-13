@@ -6,8 +6,7 @@
 
 import { resolveTargetBlockInfo } from "../../unified-attributes/core/trigger/target-resolver";
 import { findActiveBlock } from "../../command/utils/context-extractor";
-import { querySupertagRuleScript } from "../../unified-attributes/core/trigger/rule-query";
-import { parseMultiEventRuleScript } from "../../command/composite/script-dsl";
+import { querySupertagRules } from "../../unified-attributes/core/trigger/rule-query";
 import { globalSupertagsCache } from "../../command/registration";
 import { parseSupertags, cleanTagString } from "../../unified-attributes/core/supertag-diff";
 import { post } from "../../../shared/api-client/request";
@@ -110,13 +109,16 @@ export const inspectContextCapability: AgentCapabilityDefinition = {
         const tagRules: Record<string, unknown> = {};
         for (const tag of relevantTags) {
             if (!tag) continue;
-            const script = await querySupertagRuleScript(tag);
-            if (script) {
-                const parsed = parseMultiEventRuleScript(script);
-                tagRules[tag] = {
-                    events: parsed?.events || [],
-                    eventConfigs: parsed?.eventConfigsMap || {}
-                };
+            const rules = await querySupertagRules(tag);
+            if (rules.length > 0) {
+                tagRules[tag] = rules.map(r => ({
+                    id: r.id,
+                    trigger: r.trigger,
+                    name: r.name,
+                    scope: r.scope,
+                    filter: r.filter,
+                    condition: r.condition
+                }));
             }
         }
 

@@ -13,7 +13,7 @@ import { BUILTIN_SUPERTAGS, getSeedSupertagRows, type SupertagScope } from "../.
 import { plugin } from "../../../shared/utils";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
-import { parseConditionalString } from "./supertag-trigger";
+import { parseSupertagRules } from "../../command/utils/supertag-rules";
 import { fetchAllAVBlocks } from "../../sqlite/sqlite-data-fetcher";
 import { getAttrFromIAL } from "../../../shared/utils";
 import { hasSupertagSeedUpdate, getSupertagWidgetSync, type SupertagWidgetSpec } from "../../command/indexos/command-sqlite";
@@ -75,8 +75,7 @@ export interface UnifiedSupertagDefinition {
 export interface SupertagDbRecord {
     rowId: string;
     typeTag: string;
-    manual: string;
-    auto: string;
+    rules: string;
     relatedAv: string;
     scope?: SupertagScope;
     sortOrder?: number;
@@ -126,23 +125,22 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
             const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
             const hasDesc = cols.includes("Description");
             const hasWidget = cols.includes("Widget");
-            const rows = db.exec(`SELECT rowID, "主键", "Manual", "Auto", "Related av", "Scope", "SortOrder"${hasDesc ? ', "Description"' : ', ""'}${hasWidget ? ', "Widget"' : ', ""'} FROM "supertag-db";`);
+            const rows = db.exec(`SELECT rowID, "主键", "Rules", "Related av", "Scope", "SortOrder"${hasDesc ? ', "Description"' : ', ""'}${hasWidget ? ', "Widget"' : ', ""'} FROM "supertag-db";`);
             if (rows.length > 0 && rows[0].values.length > 0) {
                 for (const r of rows[0].values) {
                     const rowId = String(r[0] || "");
                     const typeTag = String(r[1] || "").replace(/^#+/, "").trim().toLowerCase();
-                    const manual = String(r[2] || "").trim();
-                    const auto = String(r[3] || "").trim();
-                    const relatedAv = String(r[4] || "").trim();
-                    const rawScope = String(r[5] || "").trim();
+                    const rules = String(r[2] || "[]").trim();
+                    const relatedAv = String(r[3] || "").trim();
+                    const rawScope = String(r[4] || "").trim();
                     const scope: SupertagScope = (rawScope === "block" || rawScope === "both" || rawScope === "entity")
                         ? rawScope
                         : "entity";
-                    const sortOrder = Number(r[6] ?? 1000);
-                    const description = String(r[7] || "").trim();
-                    const widget = String(r[8] || "").trim();
+                    const sortOrder = Number(r[5] ?? 1000);
+                    const description = String(r[6] || "").trim();
+                    const widget = String(r[7] || "").trim();
                     if (typeTag && !isIdLike(typeTag) && !SYSTEM_EXCLUDED.has(typeTag)) {
-                        records.push({ rowId, typeTag, manual, auto, relatedAv, scope, sortOrder, description, widget });
+                        records.push({ rowId, typeTag, rules, relatedAv, scope, sortOrder, description, widget });
                     }
                 }
                 if (records.length > 0) {
@@ -160,8 +158,7 @@ export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
         records.push({
             rowId: seed.rowID,
             typeTag: seed.supertag.toLowerCase().trim(),
-            manual: (seed as any).manual || "",
-            auto: (seed as any).auto || seed.conditional || "",
+            rules: seed.rules || "[]",
             relatedAv: ""
         });
     }
@@ -266,29 +263,12 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
             supertagAVProjector.bindTagToAV(cleanTag, selectedAvId);
         }
 
-        // 解析命令与条件脚本配置
-        let rulesCount = 0;
-        let hasVirtualButton = false;
-        const conditionalScript = rec?.auto || "";
-        if (conditionalScript) {
-            try {
-                const rules = parseConditionalString(conditionalScript);
-                rulesCount = rules.length;
-            } catch (_) {
-                rulesCount = 1;
-            }
-        }
-
-        if (rec?.manual) {
-            try {
-                const manualList = JSON.parse(rec.manual);
-                if (Array.isArray(manualList) && manualList.some((m: any) => m.showInVirtualButton || m.uiLocation === "VirtualButton")) {
-                    hasVirtualButton = true;
-                }
-            } catch (_) {}
-        }
-
-        const hasBehavior = Boolean(rec?.manual || rec?.auto);
+        // 解析统一规则配置
+        const parsedRules = parseSupertagRules(rec?.rules || "");
+        const rulesCount = parsedRules.length;
+        const hasVirtualButton = parsedRules.some(r => r.trigger === "manual" && r.showInVirtualButton);
+        const hasBehavior = parsedRules.length > 0;
+        const conditionalScript = "";
         const isReady = hasDataSchema || hasBehavior;
         const isBuiltin = BUILTIN_SUPERTAGS.has(cleanTag);
         const pref = supertagBinder.getPref(cleanTag);

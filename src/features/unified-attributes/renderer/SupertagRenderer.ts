@@ -21,6 +21,7 @@ import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey } from "../core/supertag-schema";
 import { evaluateCondition } from "../core/condition-evaluator";
 import { dispatchCommand } from "../../command/command-dispatcher";
+import { executeSupertagCommand } from "../../command/utils/supertag-rules";
 import { commandRegistry } from "../../command/registry/command-registry";
 import {
     openBlockPropertyPopover,
@@ -404,7 +405,7 @@ export class SupertagRenderer {
             try {
                 btn.style.opacity = "0.5";
                 const ctx = { blockEl, protyleEl: editorEl, vars: { block_id: blockId } };
-                await dispatchCommand(entry.commandRef, entry.inputMapping || "", ctx as any);
+                await executeSupertagCommand(entry, ctx as any);
                 // 触发重新渲染
                 setTimeout(() => {
                     SupertagRenderer.renderBlockTags(editorEl);

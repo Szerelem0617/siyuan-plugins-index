@@ -9,36 +9,27 @@
         icon: string;
         tag: string;
         desc: string;
-        defaultCommands?: string;
-        defaultConditional?: string;
+        rules?: string;
         scope?: "entity" | "both" | "block";
         schema?: Array<{ name: string; type: string; options?: Array<{ id: string; name: string; color: string }> }>;
         defaults?: Array<{ tagPattern: string; defaults: Record<string, string> }>;
     }
 
-    const defaultMeetingConditional = `// 名称: #meeting 会议纪要模板与行动项联动
-// 事件: tag_created
-
-async ({ dispatch, state, eventName }) => {
-    if (eventName === "tag_created") {
-        const step1 = await dispatch("index.insertContentBelow", {
-            data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项",
-            id: "{{block_id}}"
-        });
-        const outlineEndId = step1?.outputs?.lastCreatedBlock || step1?.id || state.vars?.createdblock;
-        if (outlineEndId) {
-            const step2 = await dispatch("index.insertContentBelow", {
-                id: outlineEndId,
-                data: "- 跟进本次会议行动项"
-            });
-            const actionId = step2?.id || state.vars?.createdblock;
-            if (actionId) {
-                await dispatch("index.toggleSupertag", { id: actionId, action: "add", tag: "task" });
-            }
+    const defaultMeetingRules = JSON.stringify([
+        {
+            id: "preset_meeting_created",
+            trigger: "tag_created",
+            scope: "self",
+            filter: "all",
+            condition: "",
+            script: [
+                `await dispatch("index.insertContentBelow", { data: "## 🎯 会议目标\\n- \\u200B\\n\\n## 💬 讨论要点\\n- \\u200B\\n\\n## ✅ 决策与行动项", id: "{{block_id}}" });`,
+                `await dispatch("index.insertContentBelow", { id: "{{var.createdblock}}", data: "- 跟进本次会议行动项" });`,
+                `await dispatch("index.toggleSupertag", { id: "{{var.createdblock}}", action: "add", tag: "task" });`,
+                `await dispatch("index.showToast", { message: "📅 会议纪要与行动项已就绪" });`
+            ].join("\n")
         }
-        await dispatch("index.showToast", { message: "📅 会议纪要与行动项已就绪" });
-    }
-}`;
+    ]);
 
     const PRESET_SUPERTAGS: PresetSupertag[] = [
         {
@@ -47,11 +38,7 @@ async ({ dispatch, state, eventName }) => {
             tag: "meeting",
             scope: "entity",
             desc: "自动生成会议目标、讨论要点与行动项结构，并联动新建 #task 待办",
-            defaultCommands: JSON.stringify([
-                { id: "index.insertContentBelow", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false },
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
-            defaultConditional: defaultMeetingConditional,
+            rules: defaultMeetingRules,
             schema: [
                 { name: "date", type: "date" },
                 { name: "attendees", type: "text" },
@@ -76,9 +63,7 @@ async ({ dispatch, state, eventName }) => {
             tag: "mistake",
             scope: "block",
             desc: "沉淀开发 Bug 教训与教学易错陷阱：记录 category、root-cause 与日期，构建排错手册",
-            defaultCommands: JSON.stringify([
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
+            rules: "[]",
             schema: [
                 {
                     name: "category",
@@ -102,9 +87,7 @@ async ({ dispatch, state, eventName }) => {
             tag: "decision",
             scope: "both",
             desc: "记录架构选型与重要拍板：追踪 project、impact、status 与决策日期，方便日后回溯",
-            defaultCommands: JSON.stringify([
-                { id: "index.updateBlockAttribute", showInSlash: true, showInMenu: true, showInButton: false, showInVirtualButton: false }
-            ]),
+            rules: "[]",
             schema: [
                 { name: "project", type: "text" },
                 {
@@ -153,8 +136,7 @@ async ({ dispatch, state, eventName }) => {
     async function importPreset(preset: PresetSupertag) {
         try {
             const cleanTag = preset.tag.replace(/^#/, "").trim().toLowerCase();
-            const iconMenuCmd = preset.defaultCommands || "";
-            const conditionalScript = preset.defaultConditional || "";
+            const rulesJson = preset.rules || "[]";
 
             // 1. 启用并自动在 data-dbs 创建同名数据库
             const { supertagBinder } = await import("../../../unified-attributes/core/supertag-binder");
@@ -168,11 +150,10 @@ async ({ dispatch, state, eventName }) => {
                 supertagAVProjector.bindTagToAV(cleanTag, subAvId);
             }
 
-            // 2. 写入 supertag-db (Manual / Auto / Related av / Schema / Defaults)
+            // 2. 写入 supertag-db (Rules / Related av / Schema / Defaults)
             const { insertOrUpdateSupertagDbRecord } = await import("../type-db-handler");
             await insertOrUpdateSupertagDbRecord(cleanTag, {
-                manual: iconMenuCmd,
-                auto: conditionalScript,
+                rules: rulesJson,
                 relatedAv: subAvId || "",
                 scope: preset.scope
             });

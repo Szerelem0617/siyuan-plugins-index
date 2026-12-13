@@ -1,4 +1,5 @@
 import { dispatchCommand } from "../command-dispatcher";
+import { executeSupertagCommand } from "../utils/supertag-rules";
 import { commandRegistry } from "../registry/command-registry";
 import { showMessage, Dialog } from "siyuan";
 import { isDevInitSysEnabled, SUPERTAG_REGISTRY, COMMAND_BINDINGS, getLayer2CommandDisplayName } from "../registration";
@@ -349,7 +350,19 @@ export async function handleInlineButtonClick(event: MouseEvent) {
         return;
     }
 
-    // ── 执行模式：ID 优先，名称备选 ────────────────────────────────────────
+    // ── 执行模式：优先检查 Supertag 规则动作，再查全局命令注册表 ──────────────
+    const ruleEntry = SUPERTAG_REGISTRY.find(r => r.commandRef === payload.command && r.script);
+    if (ruleEntry) {
+        const parentBlock = linkEl.closest("[data-node-id]") as HTMLElement | null;
+        await executeSupertagCommand(ruleEntry, {
+            blockEl: parentBlock || document.body,
+            protyleEl: null,
+            supertag: ruleEntry.typeTag,
+            triggerEl: linkEl
+        } as any);
+        return;
+    }
+
     const def = commandRegistry.findByNameOrId(payload.command);
     if (!def) {
         showMessage(`找不到命令「${payload.command}」，请检查按钮链接`, -1, "error");

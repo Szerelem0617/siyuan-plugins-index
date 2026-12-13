@@ -5,6 +5,7 @@
 
 import { commandRegistry } from "./registry/command-registry";
 import { dispatchCommand } from "./command-dispatcher";
+import { executeSupertagCommand } from "./utils/supertag-rules";
 import { COMMAND_BINDINGS, SUPERTAG_REGISTRY, getLayer2CommandDisplayName } from "./registration";
 import { getEntryConfigSync, positionCommands, blockMenuEntries, blockTypeOf, type BlockMenuEntry } from "./entry-config";
 import { parseSupertags } from "../unified-attributes/core/supertag-diff";
@@ -147,7 +148,7 @@ function addSupertagIconMenuItems(menu: any, blockEl: HTMLElement | null, protyl
                         }
                     }
                     const ctx = { blockEl: blockEl || document.body, protyleEl, supertag: tag, vars };
-                    await dispatchCommand(entry.commandRef, entry.inputMapping || "", ctx as any);
+                    await executeSupertagCommand(entry, ctx as any);
                 }
             });
             addedCount++;

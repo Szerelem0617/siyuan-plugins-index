@@ -3,6 +3,7 @@
  */
 
 import { dispatchCommand } from "../command-dispatcher";
+import { executeSupertagCommand } from "../utils/supertag-rules";
 import { SUPERTAG_REGISTRY, globalSupertagsCache, getLayer2CommandDisplayName } from "../registration";
 import { commandRegistry } from "../registry/command-registry";
 import { getCommandLayoutMap, normalizeCommandCategory } from "../indexos/command-sqlite";
@@ -20,6 +21,7 @@ export interface PaletteCommand {
     supertag?: string;
     targetId?: string;
     targetEl?: HTMLElement | null;
+    script?: string;
 }
 
 let registeredCommands: PaletteCommand[] = [];
@@ -115,7 +117,11 @@ const commandPalette = new FloatingPalette({
         };
 
         deleteTrigger();
-        dispatchCommand(cmd.commandId, cmd.commandParam, context);
+        if (cmd.script) {
+            void executeSupertagCommand({ commandRef: cmd.commandId, inputMapping: cmd.commandParam, script: cmd.script }, context);
+        } else {
+            dispatchCommand(cmd.commandId, cmd.commandParam, context);
+        }
         close();
     }
 });
@@ -184,7 +190,8 @@ function resolveContextualSupertagCommands(triggerTextNode: Text | null): { bloc
                     section,
                     supertag: stTag,
                     targetId,
-                    targetEl
+                    targetEl,
+                    script: stCmd.script
                 });
             }
         }
