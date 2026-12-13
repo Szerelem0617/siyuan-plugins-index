@@ -239,6 +239,7 @@
             }
         }
         tokens.push(
+            { token: "{{selection}}", label: "选中文本" },
             { token: "{{self.id}}", label: "当前块 ID" },
             { token: "{{self.content}}", label: "当前块文本" },
             { token: "{{doc.id}}", label: "当前文档 ID" }

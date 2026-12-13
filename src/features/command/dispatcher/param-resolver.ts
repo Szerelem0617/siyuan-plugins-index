@@ -355,6 +355,18 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
 
     const cleanTag = (context.supertag || "").replace(/#/g, "").trim();
 
+    const selectionText = context.selection?.text ?? (() => {
+        if (typeof window === "undefined") return "";
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return "";
+        const r = sel.getRangeAt(0);
+        const startEl = r.startContainer.nodeType === Node.ELEMENT_NODE
+            ? (r.startContainer as Element)
+            : r.startContainer.parentElement;
+        if (!startEl?.closest(".protyle-wysiwyg, .protyle-title")) return "";
+        return r.toString().replace(/\u200B/g, "").trim();
+    })();
+
     const variables: Record<string, string> = {
         "date": formatDate(new Date()),
         "time": formatTime(new Date()),
@@ -368,6 +380,8 @@ export async function resolveTemplate(text: string, context: CommandContext): Pr
         "this": blockId || "",
         "block_id": blockId || "",
         "id": blockId || "",
+        "selection": selectionText,
+        "selection.text": selectionText,
     };
 
     if (context.vars) {

@@ -35,13 +35,8 @@ export {
 } from "./core/condition-evaluator";
 
 export {
-    executeTsScript
-} from "./core/supertag-sandbox";
-
-export {
     triggerConditionalCommands,
     dispatchScopeEvents,
-    parseConditionalString,
     type TriggerCommandRef,
     type TriggerRule
 } from "./core/supertag-trigger";

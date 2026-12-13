@@ -45,6 +45,57 @@ export function getBlockId(context: CommandContext): string {
     return "";
 }
 
+export interface CapturedSelectionContext {
+    text: string;
+    range: Range | null;
+    blockEl: HTMLElement | null;
+    protyleEl: HTMLElement | null;
+}
+
+/**
+ * 统一捕获当前编辑器选区与宿主块上下文（供快捷键与选中工具栏共用）
+ */
+export function captureSelectionContext(protyle?: any): CapturedSelectionContext {
+    const sel = typeof window !== "undefined" ? window.getSelection() : null;
+    const liveRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    const rawRange: Range | null = protyle?.toolbar?.range
+        || (liveRange ? liveRange : null);
+    const range = rawRange ? rawRange.cloneRange() : null;
+
+    const text = range && !range.collapsed
+        ? range.toString().replace(/\u200B/g, "").trim()
+        : "";
+
+    let blockEl: HTMLElement | null = null;
+    if (range) {
+        const container = range.startContainer;
+        const startEl = container.nodeType === Node.ELEMENT_NODE
+            ? (container as HTMLElement)
+            : container.parentElement;
+        if (startEl) {
+            const titleEl = startEl.closest(".protyle-title") as HTMLElement | null;
+            if (titleEl) {
+                if (!titleEl.getAttribute("data-node-id") && (protyle?.block?.rootID || protyle?.block?.id)) {
+                    titleEl.setAttribute("data-node-id", protyle.block.rootID || protyle.block.id);
+                }
+                blockEl = titleEl;
+            } else {
+                blockEl = startEl.closest("[data-node-id]") as HTMLElement | null;
+                if (blockEl && blockEl.getAttribute("data-type") === "NodeParagraph") {
+                    const parentLi = blockEl.closest('[data-type="NodeListItem"]') as HTMLElement | null;
+                    if (parentLi) blockEl = parentLi;
+                }
+            }
+        }
+    }
+
+    const protyleEl = (protyle?.element as HTMLElement | null)
+        || (blockEl?.closest(".protyle") as HTMLElement | null)
+        || null;
+
+    return { text, range, blockEl, protyleEl };
+}
+
 /**
  * 获取当前 Protyle 编辑器中光标所在的活跃块元素
  */

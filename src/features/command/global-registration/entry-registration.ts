@@ -6,6 +6,7 @@
 import { commandRegistry } from "../registry/command-registry";
 import { plugin } from "../../../shared/utils";
 import { dispatchCommand } from "../command-dispatcher";
+import { captureSelectionContext } from "../utils/context-extractor";
 import { COMMAND_BINDINGS } from "../registration";
 import { updateInlineButtonList, InlineButtonCmd } from "./inline-button";
 import { updateCommandPaletteList, PaletteCommand } from "./command-palette";
@@ -27,6 +28,15 @@ let registeredStatusBars: { id: string, element: HTMLElement }[] = [];
 let registeredDocks: { id: string, element: HTMLElement, barSel: string }[] = [];
 const registeredNativeCommands = new Set<string>();
 
+function isActiveEntryCommand(id: string): boolean {
+    const def = commandRegistry.getCommand(id);
+    if (!def) return false;
+    if (def.meta?.tier === "library") {
+        return Object.values(COMMAND_BINDINGS).some(b => b.commandRef === id);
+    }
+    return true;
+}
+
 function commandMeta(id: string): { label: string; commandParam: string; requiresParams: string } {
     const def = commandRegistry.getCommand(id);
     const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === id);
@@ -40,8 +50,13 @@ function commandMeta(id: string): { label: string; commandParam: string; require
 async function dispatchCommandById(id: string, param: string) {
     console.log(`[Entry Trace] 触发命令入口执行: ${id}`, param);
     try {
-        const mockContext = { blockEl: document.body, protyleEl: null };
-        await dispatchCommand(id, param, mockContext as any);
+        const captured = captureSelectionContext();
+        const ctx = {
+            blockEl: captured.blockEl || document.body,
+            protyleEl: captured.protyleEl,
+            selection: { text: captured.text, range: captured.range }
+        };
+        await dispatchCommand(id, param, ctx as any);
     } catch (err) {
         console.error(`💥 [Entry Trace] 入口执行捕获异常:`, err);
     }
@@ -138,12 +153,13 @@ export async function refreshEntryRegistrations() {
     const newInlineBtns: InlineButtonCmd[] = [];
     const newPaletteCmds: PaletteCommand[] = [];
 
-    syncNativeCommands(positionCommands(cfg, "快捷键"));
-    updateEntrySlashCommands(buildEntrySlashCommands(positionCommands(cfg, "/菜单")));
+    syncNativeCommands(positionCommands(cfg, "快捷键").filter(isActiveEntryCommand));
+    updateEntrySlashCommands(buildEntrySlashCommands(positionCommands(cfg, "/菜单").filter(isActiveEntryCommand)));
 
     for (const [posName, cmdIds] of Object.entries(cfg.positions)) {
         const pos = positionFor(posName);
         for (const id of cmdIds.map(e => typeof e === "string" ? e : e.id).filter(Boolean)) {
+            if (!isActiveEntryCommand(id)) continue;
             const meta = commandMeta(id);
             if (pos?.kind === "topbar") {
                 newTopBars.push({ id, label: meta.label, commandId: id, commandParam: meta.commandParam, requiresParams: meta.requiresParams, position: pos.position });
@@ -156,10 +172,12 @@ export async function refreshEntryRegistrations() {
     }
 
     for (const id of positionCommands(cfg, "命令按钮")) {
+        if (!isActiveEntryCommand(id)) continue;
         const meta = commandMeta(id);
         newInlineBtns.push({ id, label: meta.label, commandId: id, commandParam: meta.commandParam, requiresParams: meta.requiresParams });
     }
     for (const id of positionCommands(cfg, ";;菜单")) {
+        if (!isActiveEntryCommand(id)) continue;
         const meta = commandMeta(id);
         const def = commandRegistry.getCommand(id);
         newPaletteCmds.push({

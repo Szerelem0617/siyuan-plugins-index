@@ -216,6 +216,24 @@
                                     </button>
                                 {/each}
                             </div>
+                        {:else if param.type === "string" || param.type === "text"}
+                            <div style="display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px;">
+                                <span style="font-size: 10px; color: var(--b3-theme-on-surface-light); margin-right: 2px; align-self: center;">快捷变量:</span>
+                                {#each [
+                                    { label: "选中文本", token: "{{selection}}" },
+                                    { label: "当前块文本", token: "{{self.content}}" },
+                                    { label: "当前文档标题", token: "{{doc.title}}" }
+                                ] as pill}
+                                    <button
+                                        type="button"
+                                        class="b3-chip"
+                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--indexos-bg-container); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);"
+                                        on:click={() => inputValues[param.key] = inputValues[param.key] ? `${inputValues[param.key]}${pill.token}` : pill.token}
+                                    >
+                                        {pill.label}
+                                    </button>
+                                {/each}
+                            </div>
                         {/if}
 
                         {#if param.description}

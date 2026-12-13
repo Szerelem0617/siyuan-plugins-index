@@ -5,7 +5,6 @@
  */
 
 export * from "./types";
-export * from "./parser";
 export * from "./rule-query";
 export * from "./target-resolver";
 export * from "./executor";

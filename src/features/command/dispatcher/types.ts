@@ -40,6 +40,11 @@ export interface CommandContext {
     protyleEl?: HTMLElement | null;
     /** 调度器自动预计算好的几何空间对象（视效/UI 命令唯一几何输入源） */
     geometry?: ContextGeometry;
+    /** 当前编辑器选区上下文（快捷键 / 选中工具栏捕获） */
+    selection?: {
+        text: string;
+        range?: Range | null;
+    };
 
     // ── 逻辑数据轨 (Logical Track) ──────────────────────────────
     /** 目标块 ID */
