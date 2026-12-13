@@ -568,14 +568,62 @@ export class SupertagRenderer {
         if (config.inlineMode === "select_pill" || config.inlineMode === "mselect_pills") {
             const shortName = parsePhysicalAttrKey(attrKey).originalName || attrKey.replace(/^custom-/, "");
             const isMulti = config.inlineMode === "mselect_pills";
-            const renderAttr = (val: string) => {
-                const clean = (val || "").trim();
-                pill.textContent = clean || (config.title || shortName);
-                pill.style.opacity = clean ? "1" : "0.65";
-                pill.title = `点击选择 ${shortName}`;
+            const OPTION_COLORS: Record<string, { bg: string; fg: string; border: string }> = {
+                "1": { bg: "rgba(59, 130, 246, 0.14)", fg: "#2563EB", border: "rgba(59, 130, 246, 0.35)" },
+                "2": { bg: "rgba(239, 68, 68, 0.14)", fg: "#DC2626", border: "rgba(239, 68, 68, 0.35)" },
+                "3": { bg: "rgba(245, 158, 11, 0.16)", fg: "#D97706", border: "rgba(245, 158, 11, 0.38)" },
+                "4": { bg: "rgba(16, 185, 129, 0.14)", fg: "#059669", border: "rgba(16, 185, 129, 0.35)" },
+                "5": { bg: "rgba(139, 92, 246, 0.14)", fg: "#7C3AED", border: "rgba(139, 92, 246, 0.35)" },
+                "6": { bg: "rgba(236, 72, 153, 0.14)", fg: "#DB2777", border: "rgba(236, 72, 153, 0.35)" },
+                "7": { bg: "rgba(100, 116, 139, 0.14)", fg: "#475569", border: "rgba(100, 116, 139, 0.32)" },
+                "8": { bg: "rgba(14, 165, 233, 0.14)", fg: "#0284C7", border: "rgba(14, 165, 233, 0.35)" }
             };
-            renderAttr(blockEl.getAttribute(attrKey) || "");
-            this.bindPillClick(pill, () => void openInlineSelectPopover(pill, blockId, blockEl, attrKey, isMulti, renderAttr));
+            let optionColorMap = new Map<string, string>();
+            const applySelectRender = (val: string) => {
+                const raw = (val || "").trim();
+                const values = isMulti
+                    ? raw.split(/[,，]/).map(s => s.trim()).filter(Boolean)
+                    : (raw ? [raw] : []);
+
+                pill.innerHTML = "";
+                pill.style.padding = "0";
+                pill.style.gap = "3px";
+
+                if (values.length === 0) {
+                    const emptyChip = document.createElement("span");
+                    emptyChip.style.cssText = "display:inline-flex;align-items:center;gap:2px;padding:1px 5px;border-radius:3px;background:rgba(40,81,127,0.06);border:1px dashed rgba(40,81,127,0.28);color:var(--indexos-text-muted);font-weight:500;";
+                    emptyChip.innerHTML = `<span>${this.escapeHtml(shortName)}</span><span style="font-size:9px;opacity:0.7;">▾</span>`;
+                    pill.appendChild(emptyChip);
+                    pill.title = `点击选择 ${shortName}`;
+                    return;
+                }
+
+                for (const itemVal of values) {
+                    const colorKey = optionColorMap.get(itemVal) || "1";
+                    const palette = OPTION_COLORS[colorKey] || OPTION_COLORS["1"];
+                    const chip = document.createElement("span");
+                    chip.style.cssText = `display:inline-flex;align-items:center;gap:2px;padding:1px 5px;border-radius:3px;background:${palette.bg};color:${palette.fg};border:1px solid ${palette.border};font-weight:600;line-height:1.15;`;
+                    chip.textContent = itemVal;
+                    if (!isMulti || itemVal === values[values.length - 1]) {
+                        const caret = document.createElement("span");
+                        caret.textContent = "▾";
+                        caret.style.cssText = "font-size:9px;opacity:0.75;margin-left:1px;";
+                        chip.appendChild(caret);
+                    }
+                    pill.appendChild(chip);
+                }
+                pill.title = `${shortName}: ${values.join(", ")}（点击修改）`;
+            };
+
+            applySelectRender(blockEl.getAttribute(attrKey) || "");
+            queueMicrotask(async () => {
+                if (!pill.isConnected) return;
+                const schema = await resolveFieldSchemaFromBlock(blockEl, attrKey, config.targetTag);
+                if (!pill.isConnected || !schema?.options) return;
+                optionColorMap = new Map(schema.options.map(o => [o.name, o.color || "1"]));
+                applySelectRender(blockEl.getAttribute(attrKey) || "");
+            });
+            this.bindPillClick(pill, () => void openInlineSelectPopover(pill, blockId, blockEl, attrKey, isMulti, applySelectRender));
             return pill;
         }
 
