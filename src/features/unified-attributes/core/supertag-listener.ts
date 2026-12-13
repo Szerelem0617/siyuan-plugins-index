@@ -236,9 +236,15 @@ export class SupertagMonitor {
 
     public async processBlockTagsDiff(blockId: string, payload?: any, action?: string, opId?: string) {
         try {
+            const isAttrAction = action === "setAttrs" || action === "updateAttrs" || action === "setBlockAttrs";
             let newTagsSet: Set<string> | null = null;
             if (payload) {
                 newTagsSet = this.extractTagsFromPayload(payload, action, opId);
+            }
+
+            // 属性更新事务若载荷中根本不含 custom-supertags（如修改 task.status / fold / badgeitems），直接跳过，绝不误判为新增 Supertag
+            if (isAttrAction && payload && newTagsSet === null) {
+                return;
             }
 
             if (newTagsSet === null) {
@@ -260,7 +266,6 @@ export class SupertagMonitor {
             }
 
             // 首次见到该块且非显式属性更新动作时，仅冷启动同步缓存，不误报为 tag_created
-            const isAttrAction = action === "setAttrs" || action === "updateAttrs" || action === "setBlockAttrs";
             if (!hasKnownHistory && !isAttrAction) {
                 return;
             }
@@ -287,10 +292,17 @@ export class SupertagMonitor {
             return null;
         }
 
+        let parsedPayload = payload;
+        if (typeof payload === "string" && payload.trim().startsWith("{")) {
+            try {
+                parsedPayload = JSON.parse(payload);
+            } catch (_) {}
+        }
+
         const tags = new Set<string>();
         let hasTagField = false;
 
-        const customSupertags = payload["custom-supertags"] || payload?.attrs?.["custom-supertags"];
+        const customSupertags = parsedPayload["custom-supertags"] ?? parsedPayload?.attrs?.["custom-supertags"];
         if (customSupertags !== undefined) {
             hasTagField = true;
             parseSupertags(customSupertags).forEach(t => tags.add(cleanTagString(t)));

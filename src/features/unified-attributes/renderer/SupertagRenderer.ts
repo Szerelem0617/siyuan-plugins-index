@@ -475,16 +475,18 @@ export class SupertagRenderer {
             btn.addEventListener("click", async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                const nextDone = !isCompleted;
-                await toggleWidgetItemStatus(blockId, config, nextDone);
-                if (nextDone && config.statusAttr === "custom-tag--task--status") {
-                    await supertagMonitor.processTaskCompleted(blockId);
-                }
-                const titleNodeAfter = editorEl?.querySelector?.(".protyle-title");
-                if (titleNodeAfter && titleNodeAfter.getAttribute("data-node-id") === blockId) {
-                    await SupertagRenderer.renderDocumentTags(blockId, editorEl);
-                } else {
+                if (btn.dataset.busy === "1") return;
+                btn.dataset.busy = "1";
+                try {
+                    const liveStatus = blockEl.getAttribute(config.statusAttr) || "";
+                    const nextDone = !isWidgetValueDone(liveStatus);
+                    await toggleWidgetItemStatus(blockId, config, nextDone);
                     SupertagRenderer.renderSingleBlockElement(blockEl);
+                    if (nextDone && config.statusAttr === "custom-tag--task--status") {
+                        await supertagMonitor.processTaskCompleted(blockId);
+                    }
+                } finally {
+                    delete btn.dataset.busy;
                 }
             });
             return btn;

@@ -7,6 +7,7 @@
  */
 
 import { post } from "../../../shared/api-client/request";
+import { withTransactionBatcher } from "../../command/dispatcher/tx-batcher";
 import { collectScopedTagItems, scheduleRefreshVisibleProjectPills } from "../core/project-progress";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseSupertags } from "../core/supertag-diff";
@@ -155,15 +156,14 @@ export async function toggleWidgetItemStatus(
     const attrKey = config.statusAttr;
     if (!attrKey) return "";
 
-    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${itemId}"]`) as HTMLElement | null;
+    const targetEl = document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${itemId}"], .protyle:not(.fn__none) .protyle-title[data-node-id="${itemId}"]`) as HTMLElement | null;
     if (targetEl) {
         if (newStatus) targetEl.setAttribute(attrKey, newStatus);
         else targetEl.removeAttribute(attrKey);
     }
 
-    await post("/api/attr/setBlockAttrs", {
-        id: itemId,
-        attrs: { [attrKey]: newStatus }
+    await withTransactionBatcher(null, async (batcher) => {
+        batcher.addSetAttrs(itemId, { [attrKey]: newStatus });
     });
 
     notifyBoundAvForAttr(itemId, attrKey);
@@ -179,15 +179,14 @@ export async function updateWidgetItemAttr(
     attrKey: string,
     attrVal: string
 ): Promise<void> {
-    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${itemId}"], .protyle-title[data-node-id="${itemId}"]`) as HTMLElement | null;
+    const targetEl = document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${itemId}"], .protyle:not(.fn__none) .protyle-title[data-node-id="${itemId}"]`) as HTMLElement | null;
     if (targetEl) {
         if (attrVal) targetEl.setAttribute(attrKey, attrVal);
         else targetEl.removeAttribute(attrKey);
     }
 
-    await post("/api/attr/setBlockAttrs", {
-        id: itemId,
-        attrs: { [attrKey]: attrVal }
+    await withTransactionBatcher(null, async (batcher) => {
+        batcher.addSetAttrs(itemId, { [attrKey]: attrVal });
     });
 
     notifyBoundAvForAttr(itemId, attrKey);
