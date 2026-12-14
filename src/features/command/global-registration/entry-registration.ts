@@ -14,6 +14,7 @@ import { loadEntryConfig, positionCommands } from "../entry-config";
 import { updateEntrySlashCommands } from "../../../core/slash";
 import { FloatingPalette } from "../../../ui/components/floating-palette";
 import { activeBlockTracker, attachPreserveEditorFocus } from "../../unified-attributes/inspector/active-block-tracker";
+import { setTopbarFoldedCommands } from "../../../ui/topbar";
 
 export interface EntryCommand {
     id: string;
@@ -29,32 +30,73 @@ let registeredTopBars: { id: string, element: HTMLElement }[] = [];
 let registeredStatusBars: { id: string, element: HTMLElement }[] = [];
 const registeredNativeCommands = new Set<string>();
 let currentStatusBarCommands: EntryCommand[] = [];
+let currentTopLeftCommands: EntryCommand[] = [];
 
-const statusBarPalette = new FloatingPalette({
-    id: "indexos-statusbar-cmd-palette",
-    triggers: [],
-    headerTitle: "STATUS BAR COMMANDS",
-    emptyText: "暂无底栏命令",
-    gridCols: 4,
-    persistent: true,
-    onRender: () => [{
-        title: "⚡ 底栏快捷命令",
-        items: currentStatusBarCommands.map(tb => {
-            const def = commandRegistry.getCommand(tb.commandId);
-            return {
-                id: tb.id,
-                title: tb.label,
-                desc: def?.description || tb.commandId,
-                icon: "iconPlay",
-                meta: tb
-            };
-        })
-    }],
-    onSelect: (item) => {
-        const tb = item.meta as EntryCommand | undefined;
-        if (tb) void dispatchCommandById(tb.commandId, tb.commandParam);
+function createPersistentBarPalette(
+    id: string,
+    headerTitle: string,
+    emptyText: string,
+    sectionTitle: string,
+    getCommands: () => EntryCommand[]
+) {
+    return new FloatingPalette({
+        id,
+        triggers: [],
+        headerTitle,
+        emptyText,
+        gridCols: 4,
+        persistent: true,
+        onRender: () => [{
+            title: sectionTitle,
+            items: getCommands().map(tb => {
+                const def = commandRegistry.getCommand(tb.commandId);
+                return {
+                    id: tb.id,
+                    title: tb.label,
+                    desc: def?.description || tb.commandId,
+                    icon: "iconPlay",
+                    meta: tb
+                };
+            })
+        }],
+        onSelect: (item) => {
+            const tb = item.meta as EntryCommand | undefined;
+            if (tb) void dispatchCommandById(tb.commandId, tb.commandParam);
+        }
+    });
+}
+
+const statusBarPalette = createPersistentBarPalette(
+    "indexos-statusbar-cmd-palette",
+    "STATUS BAR COMMANDS",
+    "暂无底栏命令",
+    "⚡ 底栏快捷命令",
+    () => currentStatusBarCommands
+);
+
+const topLeftPalette = createPersistentBarPalette(
+    "indexos-topbar-left-cmd-palette",
+    "TOP BAR COMMANDS",
+    "暂无顶栏命令",
+    "⚡ 顶栏快捷命令",
+    () => currentTopLeftCommands
+);
+
+async function toggleBarPalette(anchorEl: HTMLElement, palette: FloatingPalette) {
+    if (palette.isOpened()) {
+        palette.close();
+        return;
     }
-});
+    activeBlockTracker.init();
+    let unsub: (() => void) | null = null;
+    await palette.openAtAnchor(anchorEl, () => {
+        unsub?.();
+        unsub = null;
+    });
+    if (!palette.isOpened()) return;
+    unsub = activeBlockTracker.subscribe(() => {});
+    activeBlockTracker.detectCurrentActiveBlock();
+}
 
 function isActiveEntryCommand(id: string): boolean {
     const def = commandRegistry.getCommand(id);
@@ -209,59 +251,82 @@ function applyEntryUpdates(
 ) {
     if (!plugin) return;
 
-    const toRemove = registeredTopBars.filter(r => !newTopBars.find(n => n.id === r.id));
-    for (const rem of toRemove) if (rem.element) rem.element.remove();
-    registeredTopBars = registeredTopBars.filter(r => newTopBars.find(n => n.id === r.id));
+    for (const rem of registeredTopBars) if (rem.element) rem.element.remove();
+    registeredTopBars = [];
 
     for (const rem of registeredStatusBars) if (rem.element) rem.element.remove();
     registeredStatusBars = [];
 
-    for (const tb of newTopBars) {
-        if (!registeredTopBars.find(r => r.id === tb.id)) {
+    const leftTopBars = newTopBars.filter(tb => tb.position === "left");
+    const rightTopBars = newTopBars.filter(tb => tb.position === "right");
+
+    // 顶栏左：1~2 条直接显示按钮；≥3 条自动折叠为常驻快捷面板
+    currentTopLeftCommands = leftTopBars;
+    if (leftTopBars.length <= 2) {
+        for (const tb of leftTopBars) {
             const el = plugin.addTopBar({
                 icon: "iconPlay",
                 title: tb.label,
-                position: tb.position === "left" ? "left" : "right",
+                position: "left",
                 callback: () => dispatchCommandById(tb.commandId, tb.commandParam)
             });
+            attachPreserveEditorFocus(el);
             registeredTopBars.push({ id: tb.id, element: el });
         }
+    } else {
+        const el = plugin.addTopBar({
+            icon: "iconPlay",
+            title: `快捷命令 (${leftTopBars.length})`,
+            position: "left",
+            callback: () => { void toggleBarPalette(el, topLeftPalette); }
+        });
+        attachPreserveEditorFocus(el);
+        registeredTopBars.push({ id: "__topbar_left_group__", element: el });
     }
 
-    // 底栏：1 条直接执行；2 条及以上聚合成 1 个与 ;; / @ 面板同款外形的命令浮层
+    // 顶栏右：1~2 条直接显示按钮；≥3 条自动折叠进目录插件原有顶栏按钮菜单
+    if (rightTopBars.length <= 2) {
+        setTopbarFoldedCommands([]);
+        for (const tb of rightTopBars) {
+            const el = plugin.addTopBar({
+                icon: "iconPlay",
+                title: tb.label,
+                position: "right",
+                callback: () => dispatchCommandById(tb.commandId, tb.commandParam)
+            });
+            attachPreserveEditorFocus(el);
+            registeredTopBars.push({ id: tb.id, element: el });
+        }
+    } else {
+        setTopbarFoldedCommands(rightTopBars.map(tb => ({
+            label: tb.label,
+            run: () => { void dispatchCommandById(tb.commandId, tb.commandParam); }
+        })));
+    }
+
+    // 底栏：1~2 条直接显示按钮；≥3 条自动折叠为常驻快捷面板
     currentStatusBarCommands = newStatusBars;
-    if (newStatusBars.length === 1) {
-        const tb = newStatusBars[0];
-        const btn = document.createElement("button");
-        btn.innerHTML = `<svg style="width:13px;height:13px;fill:currentColor;flex-shrink:0"><use xlink:href="#iconPlay"></use></svg><span style="font-size:11px;margin-left:3px;">${tb.label}</span>`;
-        btn.style.cssText = "display:inline-flex;align-items:center;gap:3px;padding:0 6px;background:none;border:none;color:var(--b3-theme-on-surface);cursor:pointer;opacity:.85;";
-        btn.title = tb.label;
-        attachPreserveEditorFocus(btn);
-        btn.addEventListener("click", () => dispatchCommandById(tb.commandId, tb.commandParam));
-        plugin.addStatusBar({ element: btn, position: "right" });
-        registeredStatusBars.push({ id: tb.id, element: btn });
-    } else if (newStatusBars.length > 1) {
+    if (newStatusBars.length <= 2) {
+        for (const tb of newStatusBars) {
+            const btn = document.createElement("button");
+            btn.innerHTML = `<svg style="width:13px;height:13px;fill:currentColor;flex-shrink:0"><use xlink:href="#iconPlay"></use></svg><span style="font-size:11px;margin-left:3px;">${tb.label}</span>`;
+            btn.style.cssText = "display:inline-flex;align-items:center;gap:3px;padding:0 6px;background:none;border:none;color:var(--b3-theme-on-surface);cursor:pointer;opacity:.85;";
+            btn.title = tb.label;
+            attachPreserveEditorFocus(btn);
+            btn.addEventListener("click", () => dispatchCommandById(tb.commandId, tb.commandParam));
+            plugin.addStatusBar({ element: btn, position: "right" });
+            registeredStatusBars.push({ id: tb.id, element: btn });
+        }
+    } else {
         const btn = document.createElement("button");
         btn.innerHTML = `<svg style="width:13px;height:13px;fill:currentColor;flex-shrink:0"><use xlink:href="#iconPlay"></use></svg><span style="font-size:11px;margin-left:3px;">快捷命令 (${newStatusBars.length})</span>`;
         btn.style.cssText = "display:inline-flex;align-items:center;gap:3px;padding:0 6px;background:none;border:none;color:var(--b3-theme-on-surface);cursor:pointer;opacity:.85;";
         btn.title = "点击选择要执行的命令";
         attachPreserveEditorFocus(btn);
-        btn.addEventListener("click", async (e) => {
+        btn.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (statusBarPalette.isOpened()) {
-                statusBarPalette.close();
-                return;
-            }
-            activeBlockTracker.init();
-            let unsub: (() => void) | null = null;
-            await statusBarPalette.openAtAnchor(btn, () => {
-                unsub?.();
-                unsub = null;
-            });
-            if (!statusBarPalette.isOpened()) return;
-            unsub = activeBlockTracker.subscribe(() => {});
-            activeBlockTracker.detectCurrentActiveBlock();
+            void toggleBarPalette(btn, statusBarPalette);
         });
         plugin.addStatusBar({ element: btn, position: "right" });
         registeredStatusBars.push({ id: "__statusbar_group__", element: btn });
@@ -273,7 +338,10 @@ function applyEntryUpdates(
 
 export function destroyEntryRegistrations() {
     statusBarPalette.destroy();
+    topLeftPalette.destroy();
     currentStatusBarCommands = [];
+    currentTopLeftCommands = [];
+    setTopbarFoldedCommands([]);
     for (const rem of registeredTopBars) if (rem.element) rem.element.remove();
     registeredTopBars = [];
     for (const rem of registeredStatusBars) if (rem.element) rem.element.remove();

@@ -5,7 +5,19 @@ import { insertAction } from "../features/insert-moc/index/action";
 import { insertOutlineAction } from "../features/insert-moc/outline/action";
 import { i18n, isMobile, plugin } from "../shared/utils";
 import { isDevInitSysEnabled } from "../features/command/registration";
+import { attachPreserveEditorFocus } from "../features/unified-attributes/inspector/active-block-tracker";
 import SettingsTab from "./components/setting.svelte";
+
+export interface TopbarFoldedCommand {
+    label: string;
+    run: () => void;
+}
+
+let foldedTopbarCommands: TopbarFoldedCommand[] = [];
+
+export function setTopbarFoldedCommands(cmds: TopbarFoldedCommand[]) {
+    foldedTopbarCommands = cmds;
+}
 
 export async function initTopbar() {
     // 添加顶栏按钮：左键单击直接弹出功能聚合菜单
@@ -31,6 +43,7 @@ export async function initTopbar() {
             }
         }
     });
+    attachPreserveEditorFocus(topBarElement);
 
     // 添加快捷键（高频使用仍可一键快捷调用）
     plugin.addCommand({
@@ -95,6 +108,17 @@ function addMenu(rect?: DOMRect) {
             insertOutlineAction();
         }
     });
+
+    if (foldedTopbarCommands.length > 0) {
+        menu.addSeparator();
+        for (const cmd of foldedTopbarCommands) {
+            menu.addItem({
+                icon: "iconPlay",
+                label: cmd.label,
+                click: () => cmd.run()
+            });
+        }
+    }
 
     menu.addSeparator();
     menu.addItem({

@@ -127,7 +127,7 @@ export class FloatingPalette {
     private ensureEl(): HTMLElement {
         if (!this.paletteEl) {
             const el = document.createElement("div");
-            el.className = "protyle-hint indexos-weak-floating-panel fn__none";
+            el.className = `protyle-hint indexos-weak-floating-panel${this.opts.persistent ? " indexos-persistent-cmd-palette" : ""} fn__none`;
             el.id = this.opts.id;
             el.setAttribute("data-close", "false");
             el.style.cssText = "position:fixed;z-index:9999;width:720px;max-width:92vw;max-height:min(420px,50vh);overflow-y:auto;background:var(--indexos-bg-base);border:1px solid var(--indexos-border-light);border-radius:6px;box-shadow:0 16px 48px rgba(0,0,0,0.18), 0 0 12px var(--indexos-accent-glow);padding:0;";

@@ -82,9 +82,9 @@ export class ActiveBlockTracker {
             return true;
         }
 
-        // 2. 底栏快捷命令浮层面板开启时，同样视为需要追踪并框选当前块/页面
-        const statusBarPalette = document.getElementById("indexos-statusbar-cmd-palette");
-        if (statusBarPalette && !statusBarPalette.classList.contains("fn__none")) {
+        // 2. 常驻快捷命令浮层面板（底栏 / 顶栏左）开启时，同样视为需要追踪并框选当前块/页面
+        const persistentPalette = document.querySelector(".indexos-persistent-cmd-palette:not(.fn__none)");
+        if (persistentPalette) {
             return true;
         }
 
