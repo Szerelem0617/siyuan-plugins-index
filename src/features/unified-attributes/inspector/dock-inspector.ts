@@ -15,14 +15,26 @@ let inspectorSvelteInstance: any = null;
 let inspectorContainerEl: HTMLElement | null = null;
 let isInspectorDockRegistered = false;
 
+function attachPreserveEditorFocus(el: HTMLElement) {
+    if (el.dataset.indexosFocusGuard === "1") return;
+    el.dataset.indexosFocusGuard = "1";
+    el.addEventListener("mousedown", (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        e.preventDefault();
+    }, true);
+}
+
 function mountInspectorSvelte(container: HTMLElement) {
     if (inspectorSvelteInstance) {
         inspectorSvelteInstance.$destroy();
         inspectorSvelteInstance = null;
     }
     container.innerHTML = `<div id="indexos-dock-inspector-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
-    const root = container.querySelector("#indexos-dock-inspector-root");
+    const root = container.querySelector("#indexos-dock-inspector-root") as HTMLElement | null;
     if (root) {
+        attachPreserveEditorFocus(root);
         inspectorSvelteInstance = new DockAttributeInspector({ target: root });
     }
 }
@@ -43,6 +55,7 @@ export function updateDockDom(plugin: Plugin) {
             btn.setAttribute("aria-label", "属性管理");
             btn.setAttribute("title", "属性管理");
             btn.setAttribute("data-title", "属性管理");
+            attachPreserveEditorFocus(btn);
             const useEl = btn.querySelector("use");
             if (useEl) {
                 useEl.setAttribute("xlink:href", "#iconAttr");

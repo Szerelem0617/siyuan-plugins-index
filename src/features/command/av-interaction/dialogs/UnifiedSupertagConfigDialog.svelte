@@ -17,6 +17,7 @@
     import { outputsOf, getCompositeOutputToken } from "../../composite/composite-auto-context";
     import { createCompositeRow, registerCompositeCommand, compositeCommandId } from "../../composite/manager";
     import { commandRegistry, type CommandDef } from "../../registry/command-registry";
+    import { getActiveLayer2CommandDefs } from "../../registration";
     import { PRESET_CONDITIONS } from "../../../unified-attributes/core/condition-evaluator";
     import { refreshSupertagRegistry } from "../../utils/sync-service";
 
@@ -41,7 +42,7 @@
     let showStepPicker = false;
     let stepSearchQuery = "";
 
-    const allCommands: CommandDef[] = commandRegistry.getAllCommands();
+    const allCommands: CommandDef[] = getActiveLayer2CommandDefs();
     $: filteredCommands = allCommands.filter(cmd => {
         if (!stepSearchQuery.trim()) return true;
         const q = stepSearchQuery.toLowerCase();

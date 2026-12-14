@@ -3,6 +3,7 @@
  * 全局入口注册：从 entry-config（位置 → 命令）读取，注册到顶栏/底栏/侧栏/命令按钮/;;菜单/快捷键//菜单。
  */
 
+import { Menu } from "siyuan";
 import { commandRegistry } from "../registry/command-registry";
 import { plugin } from "../../../shared/utils";
 import { dispatchCommand } from "../command-dispatcher";
@@ -25,7 +26,6 @@ export interface EntryCommand {
 
 let registeredTopBars: { id: string, element: HTMLElement }[] = [];
 let registeredStatusBars: { id: string, element: HTMLElement }[] = [];
-let registeredDocks: { id: string, element: HTMLElement, barSel: string }[] = [];
 const registeredNativeCommands = new Set<string>();
 
 function isActiveEntryCommand(id: string): boolean {
@@ -62,31 +62,14 @@ async function dispatchCommandById(id: string, param: string) {
     }
 }
 
-/** 顶栏/底栏/侧栏 位置映射 */
-function positionFor(position: string): { kind: "topbar"; position: "right" | "left" } | { kind: "status"; position: "right" | "left" } | { kind: "dock"; barSel: string } | null {
+/** 顶栏/底栏 位置映射 */
+function positionFor(position: string): { kind: "topbar"; position: "right" | "left" } | { kind: "status"; position: "right" } | null {
     switch (position) {
         case "顶栏右": return { kind: "topbar", position: "right" };
         case "顶栏左": return { kind: "topbar", position: "left" };
-        case "底栏右": return { kind: "status", position: "right" };
-        case "底栏左": return { kind: "status", position: "left" };
-        case "侧栏左": return { kind: "dock", barSel: "#dockLeft .dock__items" };
-        case "侧栏右": return { kind: "dock", barSel: "#dockRight .dock__items" };
+        case "底栏": return { kind: "status", position: "right" };
         default: return null;
     }
-}
-
-/** 在停靠栏注入命令按钮（侧栏左/右） */
-function createDockItem(barSel: string, tb: EntryCommand): HTMLElement | null {
-    const bar = document.querySelector(barSel) as HTMLElement | null;
-    if (!bar) return null;
-    const btn = document.createElement("div");
-    btn.className = "dock__item";
-    btn.title = tb.label;
-    btn.innerHTML = `<svg style="width:14px;height:14px"><use xlink:href="#iconPlay"></use></svg>`;
-    btn.style.cssText = "display:flex;align-items:center;justify-content:center;width:22px;height:22px;margin:2px auto;cursor:pointer;color:var(--b3-theme-on-background);opacity:.85;";
-    btn.addEventListener("click", () => dispatchCommandById(tb.commandId, tb.commandParam));
-    bar.appendChild(btn);
-    return btn;
 }
 
 /** 注册原生命令面板命令（Ctrl+P + 可绑快捷键） */
@@ -149,7 +132,6 @@ export async function refreshEntryRegistrations() {
 
     const newTopBars: EntryCommand[] = [];
     const newStatusBars: EntryCommand[] = [];
-    const newDocks: EntryCommand[] = [];
     const newInlineBtns: InlineButtonCmd[] = [];
     const newPaletteCmds: PaletteCommand[] = [];
 
@@ -165,8 +147,6 @@ export async function refreshEntryRegistrations() {
                 newTopBars.push({ id, label: meta.label, commandId: id, commandParam: meta.commandParam, requiresParams: meta.requiresParams, position: pos.position });
             } else if (pos?.kind === "status") {
                 newStatusBars.push({ id, label: meta.label, commandId: id, commandParam: meta.commandParam, requiresParams: meta.requiresParams, position: pos.position });
-            } else if (pos?.kind === "dock") {
-                newDocks.push({ id, label: meta.label, commandId: id, commandParam: meta.commandParam, requiresParams: meta.requiresParams, barSel: pos.barSel });
             }
         }
     }
@@ -190,13 +170,12 @@ export async function refreshEntryRegistrations() {
         });
     }
 
-    applyEntryUpdates(newTopBars, newStatusBars, newDocks, newInlineBtns, newPaletteCmds);
+    applyEntryUpdates(newTopBars, newStatusBars, newInlineBtns, newPaletteCmds);
 }
 
 function applyEntryUpdates(
     newTopBars: EntryCommand[],
     newStatusBars: EntryCommand[],
-    newDocks: EntryCommand[],
     newInlineBtns: InlineButtonCmd[],
     newPaletteCmds: PaletteCommand[]
 ) {
@@ -206,13 +185,8 @@ function applyEntryUpdates(
     for (const rem of toRemove) if (rem.element) rem.element.remove();
     registeredTopBars = registeredTopBars.filter(r => newTopBars.find(n => n.id === r.id));
 
-    const toRemoveStatus = registeredStatusBars.filter(r => !newStatusBars.find(n => n.id === r.id));
-    for (const rem of toRemoveStatus) if (rem.element) rem.element.remove();
-    registeredStatusBars = registeredStatusBars.filter(r => newStatusBars.find(n => n.id === r.id));
-
-    const toRemoveDocks = registeredDocks.filter(r => !newDocks.find(n => n.id === r.id));
-    for (const rem of toRemoveDocks) if (rem.element) rem.element.remove();
-    registeredDocks = registeredDocks.filter(r => newDocks.find(n => n.id === r.id));
+    for (const rem of registeredStatusBars) if (rem.element) rem.element.remove();
+    registeredStatusBars = [];
 
     for (const tb of newTopBars) {
         if (!registeredTopBars.find(r => r.id === tb.id)) {
@@ -226,23 +200,39 @@ function applyEntryUpdates(
         }
     }
 
-    for (const tb of newStatusBars) {
-        if (!registeredStatusBars.find(r => r.id === tb.id)) {
-            const btn = document.createElement("button");
-            btn.innerHTML = `<svg style="width:13px;height:13px;fill:currentColor;flex-shrink:0"><use xlink:href="#iconPlay"></use></svg><span style="font-size:11px;margin-left:3px;">${tb.label}</span>`;
-            btn.style.cssText = "display:inline-flex;align-items:center;gap:3px;padding:0 6px;background:none;border:none;color:var(--b3-theme-on-surface);cursor:pointer;opacity:.8;";
-            btn.title = tb.label;
-            btn.addEventListener("click", () => dispatchCommandById(tb.commandId, tb.commandParam));
-            plugin.addStatusBar({ element: btn, position: tb.position === "left" ? "left" : "right" });
-            registeredStatusBars.push({ id: tb.id, element: btn });
-        }
-    }
-
-    for (const tb of newDocks) {
-        if (!registeredDocks.find(r => r.id === tb.id)) {
-            const el = createDockItem(tb.barSel || "#dockLeft .dock__items", tb);
-            if (el) registeredDocks.push({ id: tb.id, element: el, barSel: tb.barSel || "#dockLeft .dock__items" });
-        }
+    // 底栏：1 条直接执行；2 条及以上聚合成 1 个弹出菜单按钮
+    if (newStatusBars.length === 1) {
+        const tb = newStatusBars[0];
+        const btn = document.createElement("button");
+        btn.innerHTML = `<svg style="width:13px;height:13px;fill:currentColor;flex-shrink:0"><use xlink:href="#iconPlay"></use></svg><span style="font-size:11px;margin-left:3px;">${tb.label}</span>`;
+        btn.style.cssText = "display:inline-flex;align-items:center;gap:3px;padding:0 6px;background:none;border:none;color:var(--b3-theme-on-surface);cursor:pointer;opacity:.85;";
+        btn.title = tb.label;
+        btn.addEventListener("click", () => dispatchCommandById(tb.commandId, tb.commandParam));
+        plugin.addStatusBar({ element: btn, position: "right" });
+        registeredStatusBars.push({ id: tb.id, element: btn });
+    } else if (newStatusBars.length > 1) {
+        const btn = document.createElement("button");
+        btn.innerHTML = `<svg style="width:13px;height:13px;fill:currentColor;flex-shrink:0"><use xlink:href="#iconPlay"></use></svg><span style="font-size:11px;margin-left:3px;">快捷命令 (${newStatusBars.length})</span>`;
+        btn.style.cssText = "display:inline-flex;align-items:center;gap:3px;padding:0 6px;background:none;border:none;color:var(--b3-theme-on-surface);cursor:pointer;opacity:.85;";
+        btn.title = "点击选择要执行的命令";
+        btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = btn.getBoundingClientRect();
+            setTimeout(() => {
+                const menu = new Menu("indexos-statusbar-commands");
+                for (const tb of newStatusBars) {
+                    menu.addItem({
+                        icon: "iconPlay",
+                        label: tb.label,
+                        click: () => dispatchCommandById(tb.commandId, tb.commandParam)
+                    });
+                }
+                menu.open({ x: rect.left, y: rect.top - 4 });
+            }, 0);
+        });
+        plugin.addStatusBar({ element: btn, position: "right" });
+        registeredStatusBars.push({ id: "__statusbar_group__", element: btn });
     }
 
     updateInlineButtonList(newInlineBtns);
@@ -254,6 +244,4 @@ export function destroyEntryRegistrations() {
     registeredTopBars = [];
     for (const rem of registeredStatusBars) if (rem.element) rem.element.remove();
     registeredStatusBars = [];
-    for (const rem of registeredDocks) if (rem.element) rem.element.remove();
-    registeredDocks = [];
 }

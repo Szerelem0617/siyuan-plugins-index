@@ -5,7 +5,7 @@ import { refreshSupertagRegistry } from "./utils/sync-service";
 
 import { settings } from "../../core/settings";
 
-import { commandRegistry } from "./registry/command-registry";
+import { commandRegistry, type CommandDef } from "./registry/command-registry";
 import { getSeedCommandRows } from "./indexos/seed-data";
 
 export function isDevInitSysEnabled(): boolean {
@@ -60,6 +60,24 @@ export function setCommandBindings(val: Record<string, CommandBinding>) {
     if (val) {
         Object.assign(COMMAND_BINDINGS, val);
     }
+}
+
+export function isActiveLayer2Command(def: { id: string; meta?: { tier?: string } } | undefined | null): boolean {
+    if (!def) return false;
+    if (def.meta?.tier === "library") {
+        return Object.values(COMMAND_BINDINGS).some(b => b.commandRef === def.id);
+    }
+    return true;
+}
+
+export function getActiveLayer2CommandDefs(): CommandDef[] {
+    return commandRegistry
+        .getAllCommands()
+        .filter(c => isActiveLayer2Command(c))
+        .map(c => ({
+            ...c,
+            name: getLayer2CommandDisplayName(c.id, c.name)
+        }));
 }
 
 /**

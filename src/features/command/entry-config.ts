@@ -20,7 +20,7 @@ export interface EntryConfig {
 }
 
 export const ENTRY_POSITIONS = [
-    "顶栏右", "顶栏左", "底栏右", "底栏左", "侧栏左", "侧栏右",
+    "顶栏右", "顶栏左", "底栏",
     ";;菜单", "快捷键", "/菜单", "块菜单", "页面菜单", "编辑器菜单"
 ];
 
@@ -28,10 +28,7 @@ export const DEFAULT_ENTRY_CONFIG: EntryConfig = {
     positions: {
         "顶栏右": [],
         "顶栏左": [],
-        "底栏右": [],
-        "底栏左": [],
-        "侧栏左": [],
-        "侧栏右": [],
+        "底栏": [],
         ";;菜单": getDefaultCoreCommandIds(),
         "快捷键": [],
         "/菜单": [],
@@ -43,6 +40,7 @@ export const DEFAULT_ENTRY_CONFIG: EntryConfig = {
 
 /** 位置的补充说明（显示在入口配置对话框） */
 export const POSITION_HINTS: Record<string, string> = {
+    "底栏": "绑定 1 条命令时直接点击执行；绑定多条命令时合并为 1 个菜单按钮",
     "快捷键": "加入后可在 设置 → 快捷键 → 插件 → 目录插件 中找到该命令，并为其绑定快捷键（自动携带当前选中文本与所在块上下文）",
     "/菜单": "加入后可在编辑器内输入 / 呼出的菜单中找到该命令",
     ";;菜单": "在编辑器内输入 ;;（或；；）呼出的快捷命令面板"

@@ -3,6 +3,7 @@
     import { Dialog, showMessage } from "siyuan";
     import { commandRegistry } from "./registry/command-registry";
     import type { ContextNeed, TargetScope } from "./registry/command-registry";
+    import { isActiveLayer2Command, getActiveLayer2CommandDefs } from "./registration";
     import {
         loadEntryConfig, saveEntryConfig, suitableForPosition, ENTRY_POSITIONS, BLOCK_TYPES, POSITION_HINTS,
         type EntryConfig, type BlockMenuEntry
@@ -20,13 +21,21 @@
     let showAll = false;
 
     onMount(async () => {
-        cfg = await loadEntryConfig();
+        const loaded = await loadEntryConfig();
+        // 顺手清理已移除或未导入的过期命令勾选
+        const cleanedPositions: typeof loaded.positions = {};
+        for (const [pos, list] of Object.entries(loaded.positions || {})) {
+            cleanedPositions[pos] = (list || []).filter(entry => {
+                const id = typeof entry === "string" ? entry : entry.id;
+                return Boolean(id && isActiveLayer2Command(commandRegistry.getCommand(id)));
+            });
+        }
+        cfg = { ...loaded, positions: cleanedPositions };
         loading = false;
         console.log(`[EntryConfig] 已加载`, cfg);
     });
 
-    $: commands = commandRegistry
-        .getAllCommands()
+    $: commands = getActiveLayer2CommandDefs()
         .map((c) => ({
             id: c.id,
             name: c.name,
@@ -110,14 +119,19 @@
     {:else if cfg}
         <div style="display: flex; gap: 12px; flex: 1; min-height: 0;">
         <!-- 左：位置列表 -->
-        <div style="width: 150px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; border-right: 1px solid var(--indexos-border-divider, rgba(161,196,230,0.2)); padding-right: 8px;">
+        <div class="pos-list">
             {#each ENTRY_POSITIONS as pos}
                 <button
                     type="button"
-                    class="indexos-btn-bordered"
-                    style="text-align: left; font-size: 11px; padding: 5px 10px; {activePos === pos ? 'background: var(--indexos-accent-primary); color: #fff; border-color: var(--indexos-accent-primary);' : ''}"
+                    class="pos-btn"
+                    class:active={activePos === pos}
                     on:click={() => { activePos = pos; editingTypes = null; }}
-                >{pos}<span style="opacity: .7; margin-left: 6px;">{(cfg.positions[pos] || []).length}</span></button>
+                >
+                    <span>{pos}</span>
+                    {#if (cfg.positions[pos] || []).length > 0}
+                        <span class="pos-count">{(cfg.positions[pos] || []).length}</span>
+                    {/if}
+                </button>
             {/each}
         </div>
 
@@ -171,8 +185,8 @@
                             {#each BLOCK_TYPES as t}
                                 <button
                                     type="button"
-                                    class="indexos-btn-bordered"
-                                    style="font-size: 10px; padding: 1px 7px; {typesOf(cmd.id).includes(t) ? 'background: var(--indexos-accent-primary); color: #fff; border-color: var(--indexos-accent-primary);' : ''}"
+                                    class="type-chip"
+                                    class:active={typesOf(cmd.id).includes(t)}
                                     on:click={() => setTypes(cmd.id, t)}
                                 >{t}</button>
                             {/each}
@@ -198,3 +212,78 @@
         </div>
     {/if}
 </div>
+
+<style>
+    .pos-list {
+        width: 150px;
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        overflow-y: auto;
+        border-right: 1px solid var(--indexos-border-divider, rgba(161, 196, 230, 0.25));
+        padding-right: 10px;
+    }
+
+    .pos-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        text-align: left;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--indexos-text-main);
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .pos-btn:hover {
+        background: var(--indexos-bg-highlight);
+        border-color: var(--indexos-border-light);
+    }
+
+    .pos-btn.active {
+        background: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text, #fff);
+        border-color: var(--indexos-accent-primary);
+        font-weight: 600;
+        box-shadow: 0 2px 6px var(--indexos-accent-glow);
+    }
+
+    .pos-count {
+        font-size: 10px;
+        font-weight: 600;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--indexos-accent-badge-bg);
+        color: var(--indexos-accent-badge-text);
+    }
+
+    .pos-btn.active .pos-count {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+    }
+
+    .type-chip {
+        font-size: 10px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid var(--indexos-border-light);
+        background: var(--indexos-bg-container);
+        color: var(--indexos-text-main);
+        cursor: pointer;
+    }
+
+    .type-chip.active {
+        background: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text, #fff);
+        border-color: var(--indexos-accent-primary);
+        font-weight: 600;
+    }
+</style>

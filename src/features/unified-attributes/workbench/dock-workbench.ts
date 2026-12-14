@@ -14,14 +14,27 @@ let workbenchSvelteInstance: any = null;
 let workbenchContainerEl: HTMLElement | null = null;
 let isWorkbenchDockRegistered = false;
 
+function attachPreserveEditorFocus(el: HTMLElement) {
+    if (el.dataset.indexosFocusGuard === "1") return;
+    el.dataset.indexosFocusGuard = "1";
+    el.addEventListener("mousedown", (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        if (!target.closest("button") && target.closest('[draggable="true"]')) return;
+        e.preventDefault();
+    }, true);
+}
+
 function mountWorkbenchSvelte(container: HTMLElement) {
     if (workbenchSvelteInstance) {
         workbenchSvelteInstance.$destroy();
         workbenchSvelteInstance = null;
     }
     container.innerHTML = `<div id="indexos-dock-workbench-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
-    const root = container.querySelector("#indexos-dock-workbench-root");
+    const root = container.querySelector("#indexos-dock-workbench-root") as HTMLElement | null;
     if (root) {
+        attachPreserveEditorFocus(root);
         workbenchSvelteInstance = new IndexOSLeftDock({ target: root });
     }
 }
@@ -42,6 +55,7 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             btn.setAttribute("aria-label", "命令与超级标签");
             btn.setAttribute("title", "命令与超级标签");
             btn.setAttribute("data-title", "命令与超级标签");
+            attachPreserveEditorFocus(btn);
             const useEl = btn.querySelector("use");
             if (useEl) {
                 useEl.setAttribute("xlink:href", "#iconPlay");

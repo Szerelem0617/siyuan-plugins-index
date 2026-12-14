@@ -8,6 +8,7 @@
         type BackgroundEventType
     } from "../../background/background-scheduler";
     import { commandRegistry } from "../../registry/command-registry";
+    import { getActiveLayer2CommandDefs } from "../../registration";
     import { getSqliteEngine } from "../../../sqlite/sqlite-manager";
     import RegistryCommandSelectorDialog from "./RegistryCommandSelectorDialog.svelte";
 
@@ -92,7 +93,7 @@
             }
         } catch (_) {}
 
-        for (const c of commandRegistry.getAllCommands()) {
+        for (const c of getActiveLayer2CommandDefs()) {
             if (!map.has(c.id)) {
                 map.set(c.id, { id: c.id, name: c.name || c.id, description: c.description || "", isComposite: c.id.startsWith("composite.") || c.id.startsWith("pipeline.") });
             }
