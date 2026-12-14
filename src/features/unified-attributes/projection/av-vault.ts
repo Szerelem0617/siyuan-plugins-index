@@ -621,17 +621,10 @@ export async function ensureHostedDatabaseForTag(tagName: string): Promise<{ avI
                 }
             }
 
-            // 持久化绑定到 supertag-db、supertagBinder 与虚拟投影
-            try {
-                const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
-                const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-                const { db } = await getSqliteEngine();
-                db.run(
-                    `UPDATE "supertag-db" SET "Related av" = ?, _updated = ? WHERE lower("主键") = ?;`,
-                    [created.avId, Date.now(), rootTag]
-                );
-                await saveMetaToStorage();
-            } catch {}
+            // 持久化绑定到 SupertagStore、supertagBinder 与虚拟投影
+            const { supertagStore } = await import("../store/supertag-store");
+            await supertagStore.init();
+            supertagStore.setRelatedAv(rootTag, created.avId);
 
             const { supertagBinder } = await import("../core/supertag-binder");
             const { supertagAVProjector } = await import("./supertag-av-projector");

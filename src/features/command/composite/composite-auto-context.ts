@@ -5,7 +5,7 @@
  */
 
 import type { CommandDef } from "../registry/command-registry";
-import { COMMAND_BINDINGS } from "../registration";
+import { commandStore } from "../store/command-store";
 
 export interface OutputEndpoint {
     key: string;
@@ -30,17 +30,9 @@ export function formatVarToken(raw: string): string {
  * 从 Command-DB 最新配置或注册表中获取命令出参的真实 Token
  */
 export function getCompositeOutputToken(commandRefOrId: string, outputKey: string, schemaDefault?: string): string {
-    const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === commandRefOrId || b.methodName === commandRefOrId);
-    if (binding && binding.outputMapping) {
-        try {
-            const raw = binding.outputMapping.trim();
-            if (raw.startsWith("{")) {
-                const parsed = JSON.parse(raw);
-                if (parsed[outputKey]) return formatVarToken(String(parsed[outputKey]));
-            } else if (raw) {
-                return formatVarToken(raw);
-            }
-        } catch (_) {}
+    const entity = commandStore.get(commandRefOrId) || commandStore.findByNameOrId(commandRefOrId);
+    if (entity?.defaultOutput?.[outputKey]) {
+        return formatVarToken(String(entity.defaultOutput[outputKey]));
     }
 
     const defStr = schemaDefault || outputKey;

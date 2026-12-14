@@ -5,12 +5,28 @@
 
     let searchQuery = "";
 
-    $: filteredCommands = commands.filter(cmd => {
-        const q = searchQuery.toLowerCase();
-        return (cmd.name || "").toLowerCase().includes(q) ||
-            (cmd.id || "").toLowerCase().includes(q) ||
-            (cmd.description || "").toLowerCase().includes(q);
-    });
+    const PLUGIN_NATIVE_IDS = new Set([
+        "index.insertIndex",
+        "index.insertOutline",
+        "index.buildDocs",
+        "index.createListDatabase"
+    ]);
+
+    $: filteredCommands = commands
+        .filter(cmd => {
+            const q = searchQuery.toLowerCase();
+            return (cmd.name || "").toLowerCase().includes(q) ||
+                (cmd.id || "").toLowerCase().includes(q) ||
+                (cmd.description || "").toLowerCase().includes(q);
+        })
+        .sort((a, b) => {
+            const aNative = PLUGIN_NATIVE_IDS.has(a.id) ? 0 : 1;
+            const bNative = PLUGIN_NATIVE_IDS.has(b.id) ? 0 : 1;
+            if (aNative !== bNative) return aNative - bNative;
+            const aImp = a.alreadyImported ? 1 : 0;
+            const bImp = b.alreadyImported ? 1 : 0;
+            return aImp - bImp;
+        });
 </script>
 
 <div class="indexos-modal-shell">
@@ -49,23 +65,28 @@
         {#each filteredCommands as cmd}
             {@const isComposite = cmd.id?.startsWith("composite.") || cmd.id?.startsWith("pipeline.")}
             {@const isUser = cmd.id?.startsWith("user.")}
+            {@const isPluginNative = PLUGIN_NATIVE_IDS.has(cmd.id)}
             {@const isLibrary = !isComposite && !isUser && cmd.tier === "library"}
             <button
                 type="button"
                 class="selector-card"
+                class:is-plugin-native={isPluginNative && !cmd.alreadyImported}
                 class:is-imported={cmd.alreadyImported}
                 disabled={cmd.alreadyImported}
                 on:click={() => !cmd.alreadyImported && onSelect(cmd)}
             >
                 <div class="selector-card-top">
                     <div class="fn__flex" style="align-items: center; gap: 8px; min-width: 0;">
-                        <span class="selector-card-icon {isComposite ? 'is-composite' : ''}">
-                            {isComposite ? "🔀" : isUser ? "🤖" : isLibrary ? "🧩" : "⚡"}
+                        <span class="selector-card-icon {isComposite ? 'is-composite' : isPluginNative ? 'is-native' : ''}">
+                            {isComposite ? "🔀" : isUser ? "🤖" : isPluginNative ? "🌟" : isLibrary ? "🧩" : "⚡"}
                         </span>
                         <span class="selector-card-name">{cmd.name || cmd.id}</span>
+                        {#if isPluginNative}
+                            <span class="selector-card-tier is-native-pill">插件内置</span>
+                        {/if}
                         {#if cmd.alreadyImported}
                             <span class="selector-card-tier is-imported-pill">已添加</span>
-                        {:else if isLibrary}
+                        {:else if isLibrary && !isPluginNative}
                             <span class="selector-card-tier">扩展库</span>
                         {/if}
                     </div>
@@ -103,6 +124,12 @@
     .selector-clear:hover { color: var(--indexos-text-main); background: var(--indexos-bg-highlight); }
     .selector-card-tier { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--indexos-bg-highlight); color: var(--indexos-text-muted); flex-shrink: 0; }
     .selector-card-tier.is-imported-pill { background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-primary); }
+    .selector-card-tier.is-native-pill { background: color-mix(in srgb, var(--indexos-accent-primary, #3B82F6) 18%, transparent); color: var(--indexos-accent-primary, #3B82F6); }
+    .selector-card.is-plugin-native {
+        border-color: var(--indexos-accent-primary, #3B82F6);
+        background: color-mix(in srgb, var(--indexos-accent-primary, #3B82F6) 9%, var(--indexos-bg-card));
+        box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.22), 0 2px 8px rgba(59, 130, 246, 0.12);
+    }
     .selector-card.is-imported { opacity: 0.52; cursor: not-allowed; }
     .selector-card.is-imported:hover { background: var(--indexos-bg-card); border-color: var(--indexos-border-subtle); box-shadow: none; transform: none; }
     .selector-list { flex: 1; overflow-y: auto; padding: 6px 18px 14px; display: flex; flex-direction: column; gap: 8px; }
@@ -119,6 +146,7 @@
     .selector-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
     .selector-card-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; font-size: 12px; background: var(--indexos-accent-badge-bg); flex-shrink: 0; }
     .selector-card-icon.is-composite { background: rgba(124, 58, 237, 0.14); }
+    .selector-card-icon.is-native { background: color-mix(in srgb, var(--indexos-accent-primary, #3B82F6) 20%, transparent); }
     .selector-card-name { font-weight: 600; font-size: 13px; color: var(--indexos-text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .selector-card-id { font-family: ui-monospace, monospace; font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-divider); color: var(--indexos-text-accent); flex-shrink: 0; }
     .selector-card-desc { font-size: 11.5px; color: var(--indexos-text-muted); line-height: 1.45; padding-left: 30px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

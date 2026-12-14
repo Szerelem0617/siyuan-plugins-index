@@ -1,5 +1,5 @@
 // IndexOS Plugin Entry
-import { Plugin, Dialog } from "siyuan";
+import { Plugin } from "siyuan";
 import { setI18n, setPlugin } from "./shared/utils";
 import "./ui/styles/index.css";
 import { createDialog, initTopbar } from "./ui/topbar";
@@ -10,7 +10,7 @@ import { addAVMenuItems, avEventHandler } from "./features/av/attribute-view/eve
 import { updateIndex, execAutoUpdate } from "./events/protyle-event";
 import { initEmojiEvent, removeEmojiEvent } from "./events/emoji-event";
 import { addSlash } from "./core/slash";
-import { isDevInitSysEnabled, COMMAND_BINDINGS } from "./features/command/registration";
+import { isDevInitSysEnabled } from "./features/command/registration";
 import { decodeBtnHref } from "./features/command/global-registration/inline-button";
 import type { CommandContext } from "./features/command/command-dispatcher";
 import { addBlockEntryMenuItems, addPageEntryMenuItems } from "./features/command/menu-hooks";
@@ -40,10 +40,11 @@ import { initInlineButtonListener, destroyInlineButtonListener, handleBtnPaste, 
 import { initCommandPalette, destroyCommandPalette } from "./features/command/global-registration/command-palette";
 import { backgroundScheduler } from "./features/command/background/background-scheduler";
 import { initAvHeaderIndicators, destroyAvHeaderIndicators } from "./features/av/hint";
-import SQLiteStatus from "./features/sqlite/sqlite-status.svelte";
-import { getSqliteEngine, runQuery, executeWritableSql, instantiateAV, registerFriendlyTableName } from "./features/sqlite/sqlite-manager";
 import { version } from "../plugin.json";
-import { initSystemTables } from "./features/command/indexos/command-sqlite";
+import { commandStore } from "./features/command/store/command-store";
+import { flushAllStores } from "./features/command/store/persist-gate";
+import { supertagStore } from "./features/unified-attributes/store/supertag-store";
+import { runtimeStore } from "./features/unified-attributes/store/runtime-store";
 import { triggerVisualEffect } from "./features/command/effect/visual-effect";
 import { initAvVaultTreeHider, destroyAvVaultTreeHider } from "./features/unified-attributes/projection/av-vault";
 import { triggerShowMessage } from "./features/command/effect/show-message";
@@ -59,8 +60,7 @@ import {
     triggerInsertIndex,
     triggerInsertOutline,
     triggerBuildDocs,
-    triggerCreateListDatabase,
-    triggerFocusDatabaseView
+    triggerCreateListDatabase
 } from "./features/command/effect/moc-and-list";
 import { registerAllAgentCapabilities } from "./features/agentic";
 
@@ -72,7 +72,6 @@ export default class IndexPlugin extends Plugin {
     private protyleLoadedHandler?: (event: any) => void;
     private isDevFeaturesEnabled = false;
     private isDevRuntimeInitialized = false;
-    private searchObserver: MutationObserver | null = null;
 
     //加载插件
     async onload() {
@@ -144,12 +143,6 @@ export default class IndexPlugin extends Plugin {
         await supertagBinder.loadPrefs();
 
         (window as any).indexOS = {
-            db: {
-                runQuery,
-                executeWritableSql,
-                instantiateAV,
-                registerFriendlyTableName,
-            },
             commands: {
                 registerCommand: (def: any) => commandRegistry.registerCommand(def),
                 unregisterPlugin: (pluginName: string) => commandRegistry.unregisterPlugin(pluginName),
@@ -184,12 +177,10 @@ export default class IndexPlugin extends Plugin {
             ["index.insertIndex", triggerInsertIndex],
             ["index.insertOutline", triggerInsertOutline],
             ["index.buildDocs", triggerBuildDocs],
-            ["index.createListDatabase", triggerCreateListDatabase],
-            ["index.focusDatabaseView", triggerFocusDatabaseView]
+            ["index.createListDatabase", triggerCreateListDatabase]
         ];
         for (const [id, executor] of builtinExecutors) {
-            const cmd = commandRegistry.getCommand(id);
-            if (cmd) cmd.dispatch.executor = executor;
+            commandStore.bindExecutor(id, executor);
         }
 
         registerAllAgentCapabilities(this);
@@ -200,7 +191,8 @@ export default class IndexPlugin extends Plugin {
             if (url) {
                 const payload = decodeBtnHref(url);
                 if (payload && payload.command) {
-                    const commandRef = COMMAND_BINDINGS[payload.command]?.commandRef || payload.command;
+                    const resolved = commandStore.get(payload.command) || commandStore.findByNameOrId(payload.command);
+                    const commandRef = resolved?.id || payload.command;
                     const activeProtyle = (window as any).activeProtyleInstance;
                     const blockEl = activeProtyle?.element?.querySelector(".protyle-wysiwyg--select") || document.activeElement;
                     const context: CommandContext = {
@@ -213,16 +205,15 @@ export default class IndexPlugin extends Plugin {
         };
         this.eventBus.on("open-siyuan-url-plugin", this.openUrlPluginHandler);
 
-        getSqliteEngine().then(async () => {
-            await initSystemTables();
-            await commandRegistry.loadFromDatabase();
-            if (this.isDevFeaturesEnabled) {
-                await refreshSupertagRegistry();
-                await refreshEntryRegistrations();
-                await syncGlobalSupertagsCache();
-            }
-            window.dispatchEvent(new CustomEvent("indexos-ready", { detail: (window as any).indexOS }));
-        }).catch(e => console.error("[SQLite] Preload failed", e));
+        await Promise.all([
+            commandStore.init(),
+            supertagStore.init(),
+            runtimeStore.init()
+        ]);
+        if (this.isDevFeaturesEnabled) {
+            void syncGlobalSupertagsCache();
+        }
+        window.dispatchEvent(new CustomEvent("indexos-ready", { detail: (window as any).indexOS }));
     }
 
     /**
@@ -250,14 +241,13 @@ export default class IndexPlugin extends Plugin {
         avProjectionToggle.init();
         avEventHandler.init();
 
-        // 3. 命令系统与 SQLite
+        // 3. 命令系统
         refreshSupertagRegistry();
         await refreshEntryRegistrations();
         initInlineButtonListener();
         initCommandPalette();
         initAvHeaderIndicators();
         backgroundScheduler.init(this);
-        this.registerSqliteEntry();
 
         // 4. 事件监听挂载
         this.eventBus.on("click-blockicon", addDataMenuItems);
@@ -298,8 +288,8 @@ export default class IndexPlugin extends Plugin {
             this.eventBus.off("loaded-protyle-dynamic", this.protyleLoadedHandler);
         }
 
-        // 2. 命令系统与 SQLite 清理
-        this.unregisterSqliteEntry();
+        // 2. 命令系统与持久化刷盘清理
+        void flushAllStores();
         destroyInlineButtonListener();
         destroyCommandPalette();
         destroyAvHeaderIndicators();
@@ -398,74 +388,6 @@ export default class IndexPlugin extends Plugin {
 
     async openSetting() {
         await createDialog();
-    }
-
-    private handleSearchMouseDown = (e: MouseEvent) => {
-        if (e.altKey && this.isDevFeaturesEnabled) {
-            e.stopPropagation();
-            e.preventDefault();
-            this.openSqliteStatus();
-        }
-    };
-
-    private handleSqliteKeydown = (e: KeyboardEvent) => {
-        if (!this.isDevFeaturesEnabled) return;
-        if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === "s" || e.key === "S")) {
-            e.preventDefault();
-            e.stopPropagation();
-            this.openSqliteStatus();
-        }
-    };
-
-    private registerSqliteEntry() {
-        const addListener = () => {
-            const btn = document.querySelector("#barSearch");
-            if (btn) {
-                btn.addEventListener("mousedown", this.handleSearchMouseDown, true);
-                return true;
-            }
-            return false;
-        };
-        if (!addListener()) {
-            this.searchObserver = new MutationObserver(() => {
-                if (addListener()) {
-                    this.searchObserver?.disconnect();
-                    this.searchObserver = null;
-                }
-            });
-            this.searchObserver.observe(document.body, { childList: true, subtree: true });
-        }
-
-        window.addEventListener("keydown", this.handleSqliteKeydown, true);
-    }
-
-    private unregisterSqliteEntry() {
-        const btn = document.querySelector("#barSearch");
-        if (btn) {
-            btn.removeEventListener("mousedown", this.handleSearchMouseDown, true);
-        }
-        if (this.searchObserver) {
-            this.searchObserver.disconnect();
-            this.searchObserver = null;
-        }
-        window.removeEventListener("keydown", this.handleSqliteKeydown, true);
-    }
-
-    public openSqliteStatus() {
-        const dialog = new Dialog({
-            title: this.i18n.openSqliteStatus || "数据库管理",
-            content: `<div id="sqlite-status-container" class="fn__flex-1" style="height: 100%;"></div>`,
-            width: "850px",
-            height: "650px",
-        });
-        dialog.element.classList.add("indexos-dialog");
-
-        const container = dialog.element.querySelector("#sqlite-status-container");
-        if (container) {
-            new SQLiteStatus({
-                target: container,
-            });
-        }
     }
 
 }

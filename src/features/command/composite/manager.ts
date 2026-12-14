@@ -5,9 +5,8 @@
  */
 
 import { Dialog, showMessage } from "siyuan";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
-import { saveMetaToStorage } from "../indexos/command-sqlite";
 import { commandRegistry } from "../registry/command-registry";
+import { commandStore } from "../store/command-store";
 import type { CommandContext } from "../command-dispatcher";
 import { runRuleScript } from "./engine";
 import { parseRuleScript, type RuleScript } from "./script-dsl";
@@ -163,15 +162,16 @@ function cleanJsonOrEmpty(jsonStr?: string): string {
     return trimmed;
 }
 
-/** 在 Command-DB 创建一行复合命令记录（自动填充 Input, Output, Composite） */
+/** 在 CommandStore 创建一条复合命令记录（自动绑定执行器并持久化至 indexos-commands.json） */
 export async function createCompositeRow(
     name: string,
     script: string,
     inputParams?: string,
     outputParams?: string
 ): Promise<string> {
+    await commandStore.init();
     const rule = parseRuleScript(script);
-    let finalInputJson = inputParams || "";
+    const finalInputJson = cleanJsonOrEmpty(inputParams || "");
     let finalOutputJson = outputParams;
 
     if (finalOutputJson === undefined && rule) {
@@ -184,33 +184,39 @@ export async function createCompositeRow(
         }
         finalOutputJson = Object.keys(defaultOutputs).length > 0 ? JSON.stringify(defaultOutputs, null, 2) : "";
     }
+    const cleanOut = cleanJsonOrEmpty(finalOutputJson);
 
     // @ts-ignore
-    const rowId = (window as any).Lute?.NewNodeID?.() || `comp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const commandId = compositeCommandId(rowId);
+    const rawId = (window as any).Lute?.NewNodeID?.() || `comp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const commandId = compositeCommandId(rawId);
 
-    const { db } = await getSqliteEngine();
+    const parsedInput = (() => { try { return finalInputJson ? JSON.parse(finalInputJson) : {}; } catch { return {}; } })();
+    const parsedOutput = (() => { try { return cleanOut ? JSON.parse(cleanOut) : {}; } catch { return {}; } })();
 
-    // 确保 Composite 字段存在
-    try {
-        const pragma = db.exec(`PRAGMA table_info("command-db");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        if (!cols.includes("Composite")) {
-            db.run(`ALTER TABLE "command-db" ADD COLUMN "Composite" TEXT DEFAULT '';`);
-        }
-    } catch (_) {}
+    commandStore.upsertCustomCommand({
+        id: commandId,
+        source: "composite",
+        name: name || rule?.name || commandId,
+        description: `复合命令 (${rule?.steps.length || 0} 步)`,
+        category: "content",
+        sortOrder: 1000,
+        enabled: true,
+        params: [],
+        outputs: [],
+        constraints: { environment: "universal", targetScope: "any" },
+        dispatch: { method: "custom" },
+        meta: { contextNeed: "none", category: "content", source: "composite" },
+        defaultInput: parsedInput,
+        defaultOutput: parsedOutput,
+        compositeScript: script
+    });
 
-    db.run(
-        `INSERT INTO "command-db" (rowID, "主键", "Command ID", "Input", "Output", "Composite", _updated) VALUES (?, ?, ?, ?, ?, ?, ?);`,
-        [rowId, name, commandId, cleanJsonOrEmpty(finalInputJson), cleanJsonOrEmpty(finalOutputJson), script, Date.now()]
-    );
-
-    await saveMetaToStorage();
-    return rowId;
+    registerCompositeCommand(commandId, name || rule?.name || commandId, script, finalInputJson, cleanOut);
+    return commandId;
 }
 export const createPipelineRow = createCompositeRow;
 
-/** 读取一行复合命令的脚本与 Input/Output */
+/** 读取一条复合命令的脚本与 Input/Output */
 export async function readCompositeRow(rowId: string): Promise<{
     name: string;
     script: string;
@@ -218,33 +224,17 @@ export async function readCompositeRow(rowId: string): Promise<{
     outputStr: string;
     rule: RuleScript | null;
 } | null> {
-    try {
-        const { db } = await getSqliteEngine();
-        const tblCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='command-db';`);
-        if (tblCheck.length === 0 || tblCheck[0].values.length === 0) return null;
-
-        const pragma = db.exec(`PRAGMA table_info("command-db");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        if (!cols.includes("Composite")) return null;
-
-        const rows = db.exec(`SELECT "主键", "Composite", "Input", "Output" FROM "command-db" WHERE rowID = ?`, [rowId]);
-        if (rows.length === 0 || rows[0].values.length === 0) return null;
-        const r = rows[0].values[0];
-        const name = String(r[0] || "");
-        const script = String(r[1] || "").trim();
-        const inputStr = String(r[2] || "");
-        const outputStr = String(r[3] || "");
-
-        if (!script) return null;
-        return { name, script, inputStr, outputStr, rule: parseRuleScript(script) };
-    } catch (e) {
-        console.error("[Composite] readCompositeRow failed:", e);
-        return null;
-    }
+    await commandStore.init();
+    const entity = commandStore.get(rowId);
+    if (!entity?.compositeScript) return null;
+    const script = entity.compositeScript.trim();
+    const inputStr = Object.keys(entity.defaultInput || {}).length > 0 ? JSON.stringify(entity.defaultInput, null, 2) : "";
+    const outputStr = Object.keys(entity.defaultOutput || {}).length > 0 ? JSON.stringify(entity.defaultOutput, null, 2) : "";
+    return { name: entity.name, script, inputStr, outputStr, rule: parseRuleScript(script) };
 }
 export const readPipelineRow = readCompositeRow;
 
-/** 更新一行复合命令的名称、脚本与 Input/Output */
+/** 更新一条复合命令的名称、脚本与 Input/Output */
 export async function updateCompositeRow(
     rowId: string,
     name: string,
@@ -252,8 +242,10 @@ export async function updateCompositeRow(
     inputParams?: string,
     outputParams?: string
 ): Promise<void> {
+    await commandStore.init();
+    const existing = commandStore.get(rowId);
     const rule = parseRuleScript(script);
-    let finalInputJson = inputParams !== undefined ? inputParams : "";
+    const finalInputJson = cleanJsonOrEmpty(inputParams !== undefined ? inputParams : "");
     let finalOutputJson = outputParams;
 
     if (finalOutputJson === undefined && rule) {
@@ -266,73 +258,57 @@ export async function updateCompositeRow(
         }
         finalOutputJson = Object.keys(defaultOutputs).length > 0 ? JSON.stringify(defaultOutputs, null, 2) : "";
     }
+    const cleanOut = cleanJsonOrEmpty(finalOutputJson);
 
-    const { db } = await getSqliteEngine();
+    const parsedInput = (() => { try { return finalInputJson ? JSON.parse(finalInputJson) : {}; } catch { return {}; } })();
+    const parsedOutput = (() => { try { return cleanOut ? JSON.parse(cleanOut) : {}; } catch { return {}; } })();
 
-    // 确保 Composite 字段存在
-    try {
-        const pragma = db.exec(`PRAGMA table_info("command-db");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        if (!cols.includes("Composite")) {
-            db.run(`ALTER TABLE "command-db" ADD COLUMN "Composite" TEXT DEFAULT '';`);
-        }
-    } catch (_) {}
+    commandStore.upsertCustomCommand({
+        id: rowId,
+        source: "composite",
+        name: name || existing?.name || rowId,
+        description: existing?.description || `复合命令 (${rule?.steps.length || 0} 步)`,
+        category: existing?.category || "content",
+        sortOrder: existing?.sortOrder ?? 1000,
+        enabled: existing?.enabled ?? true,
+        params: existing?.params || [],
+        outputs: existing?.outputs || [],
+        constraints: existing?.constraints || { environment: "universal", targetScope: "any" },
+        dispatch: { method: "custom" },
+        meta: existing?.meta || { contextNeed: "none", category: "content", source: "composite" },
+        defaultInput: parsedInput,
+        defaultOutput: parsedOutput,
+        compositeScript: script
+    });
 
-    db.run(
-        `UPDATE "command-db" SET "主键" = ?, "Input" = ?, "Output" = ?, "Composite" = ?, _updated = ? WHERE rowID = ?;`,
-        [name, cleanJsonOrEmpty(finalInputJson), cleanJsonOrEmpty(finalOutputJson), script, Date.now(), rowId]
-    );
-
-    await saveMetaToStorage();
+    registerCompositeCommand(rowId, name || existing?.name || rowId, script, finalInputJson, cleanOut);
 }
 export const updatePipelineRow = updateCompositeRow;
 
-/** 从 Command-DB 同步所有复合命令脚本并注册 */
+/** 从 CommandStore 同步所有复合命令脚本并绑定执行器 */
 export async function syncCompositesFromCommandDb(): Promise<void> {
-    try {
-        const { db } = await getSqliteEngine();
-        const tblCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='command-db';`);
-        if (tblCheck.length === 0 || tblCheck[0].values.length === 0) return;
+    await commandStore.init();
+    const validIds = new Set<string>();
 
-        const pragma = db.exec(`PRAGMA table_info("command-db");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        if (!cols.includes("Composite")) return;
-
-        const rows = db.exec(`SELECT rowID, "主键", "Composite", "Input", "Command ID", "Output" FROM "command-db" WHERE "Composite" IS NOT NULL AND "Composite" != ''`);
-        if (rows.length === 0 || rows[0].values.length === 0) return;
-
-        const validIds = new Set<string>();
-
-        for (const row of rows[0].values) {
-            const rowId = String(row[0] || "");
-            const label = String(row[1] || "");
-            const script = String(row[2] || "").trim();
-            const globalParams = String(row[3] || "");
-            const storedCmdId = String(row[4] || "").trim();
-            const globalOutputs = String(row[5] || "");
-            if (!rowId || !script) continue;
-            const rule = parseRuleScript(script);
-            if (!rule) {
-                console.warn(`[Composite] 跳过无法解析的脚本行 "${label}"`);
-                continue;
-            }
-            const commandId = (storedCmdId.startsWith("composite.") || storedCmdId.startsWith("pipeline."))
-                ? storedCmdId
-                : compositeCommandId(rowId);
-            registerCompositeCommand(commandId, rule.name || label || rowId, script, globalParams, globalOutputs);
-            validIds.add(commandId);
+    for (const entity of commandStore.getAll()) {
+        if (entity.source !== "composite" || !entity.compositeScript?.trim()) continue;
+        const script = entity.compositeScript.trim();
+        const rule = parseRuleScript(script);
+        if (!rule) {
+            console.warn(`[Composite] 跳过无法解析的脚本 "${entity.name}"`);
+            continue;
         }
+        const globalParams = Object.keys(entity.defaultInput || {}).length > 0 ? JSON.stringify(entity.defaultInput) : "";
+        const globalOutputs = Object.keys(entity.defaultOutput || {}).length > 0 ? JSON.stringify(entity.defaultOutput) : "";
+        registerCompositeCommand(entity.id, rule.name || entity.name || entity.id, script, globalParams, globalOutputs);
+        validIds.add(entity.id);
+    }
 
-        // 仅移除数据库中已物理删除的复合命令，杜绝每次全量清空导致的控制台刷屏
-        for (const registeredId of Array.from(registeredComposites)) {
-            if (!validIds.has(registeredId)) {
-                commandRegistry.unregisterCommand(registeredId);
-                registeredComposites.delete(registeredId);
-                compositeFingerprints.delete(registeredId);
-            }
+    for (const registeredId of Array.from(registeredComposites)) {
+        if (!validIds.has(registeredId)) {
+            registeredComposites.delete(registeredId);
+            compositeFingerprints.delete(registeredId);
         }
-    } catch (e) {
-        console.error("[Composite] syncCompositesFromCommandDb failed:", e);
     }
 }
 export const syncPipelinesFromCommandDb = syncCompositesFromCommandDb;

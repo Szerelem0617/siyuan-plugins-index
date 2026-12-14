@@ -1,7 +1,6 @@
 import { client } from "../../shared/api-client";
 import { post } from "../../shared/api-client/request";
 import { getAttrFromIAL } from "../../shared/utils";
-import { registerFriendlyTableName } from "./sqlite-manager";
 
 export async function fetchAllAVBlocks() {
     try {
@@ -9,7 +8,6 @@ export async function fetchAllAVBlocks() {
         const res = await client.sql({ stmt: sql });
         const blocks = res.data || [];
 
-        // 收集所有 root_id 批量查询所属文档标题（作为数据库名备选）
         const rootIds = Array.from(new Set(blocks.map((b: any) => b.root_id).filter(Boolean)));
         const docTitleMap = new Map<string, string>();
         if (rootIds.length > 0) {
@@ -33,14 +31,11 @@ export async function fetchAllAVBlocks() {
                     if (match) avId = match[1];
                 }
             }
-            if (!avId) {
-                avId = block.id;
-            }
+            if (!avId) avId = block.id;
 
             const isIdLike = (str: string) => !str || /^av_\d{14}/i.test(str) || /^\d{14}-[a-z0-9]{7}$/i.test(str);
             let realName = "";
 
-            // 1. 优先从 /api/av/getAttributeView 获取原生数据库名称
             if (avId) {
                 try {
                     const avConfig = await post("/api/av/getAttributeView", { id: avId });
@@ -48,10 +43,9 @@ export async function fetchAllAVBlocks() {
                     if (cand && !isIdLike(cand) && cand !== "Unnamed Database" && cand !== "Unnamed") {
                         realName = cand.trim();
                     }
-                } catch { /* Error fallback */ }
+                } catch {}
             }
 
-            // 2. 其次尝试从 IAL 属性 custom-av-name 或 name 读取
             if (!realName) {
                 const ialName = getAttrFromIAL(block.ial, "custom-av-name") || getAttrFromIAL(block.ial, "name") || block.name;
                 if (ialName && !isIdLike(ialName) && ialName !== "Unnamed Database" && ialName !== "Unnamed") {
@@ -59,7 +53,6 @@ export async function fetchAllAVBlocks() {
                 }
             }
 
-            // 3. 再次尝试从所属文档标题读取
             if (!realName) {
                 const docTitle = docTitleMap.get(block.root_id);
                 if (docTitle && !isIdLike(docTitle) && docTitle !== "Unnamed Database" && docTitle !== "Unnamed") {
@@ -67,13 +60,7 @@ export async function fetchAllAVBlocks() {
                 }
             }
 
-            if (!realName) {
-                realName = "Unnamed Database";
-            }
-
-            if (realName && realName !== "Unnamed Database" && realName !== "Unnamed") {
-                registerFriendlyTableName(realName, avId);
-            }
+            if (!realName) realName = "Unnamed Database";
 
             return {
                 blockId: block.id,

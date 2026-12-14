@@ -7,9 +7,7 @@
         type ScheduledTask,
         type BackgroundEventType
     } from "../../background/background-scheduler";
-    import { commandRegistry } from "../../registry/command-registry";
-    import { getActiveLayer2CommandDefs } from "../../registration";
-    import { getSqliteEngine } from "../../../sqlite/sqlite-manager";
+    import { commandStore } from "../../store/command-store";
     import RegistryCommandSelectorDialog from "./RegistryCommandSelectorDialog.svelte";
 
     export let dialog: any;
@@ -81,27 +79,17 @@
     }
 
     async function loadAvailableCommands() {
-        const map = new Map<string, AvailableCmd>();
-        try {
-            const { db } = await getSqliteEngine();
-            const res = db.exec(`SELECT "主键", "Command ID" FROM "command-db";`);
-            for (const r of res[0]?.values || []) {
-                const id = String(r[1] || "").trim();
-                if (!id) continue;
-                const def = commandRegistry.getCommand(id);
-                map.set(id, { id, name: String(r[0] || id).trim(), description: def?.description || "", isComposite: id.startsWith("composite.") || id.startsWith("pipeline.") });
-            }
-        } catch (_) {}
-
-        for (const c of getActiveLayer2CommandDefs()) {
-            if (!map.has(c.id)) {
-                map.set(c.id, { id: c.id, name: c.name || c.id, description: c.description || "", isComposite: c.id.startsWith("composite.") || c.id.startsWith("pipeline.") });
-            }
-        }
-
-        availableCommands = Array.from(map.values()).sort((a, b) =>
-            a.isComposite !== b.isComposite ? (a.isComposite ? -1 : 1) : a.name.localeCompare(b.name, "zh")
-        );
+        await commandStore.init();
+        availableCommands = commandStore.getActive()
+            .map(c => ({
+                id: c.id,
+                name: c.name || c.id,
+                description: c.description || "",
+                isComposite: c.source === "composite" || c.id.startsWith("composite.") || c.id.startsWith("pipeline.")
+            }))
+            .sort((a, b) =>
+                a.isComposite !== b.isComposite ? (a.isComposite ? -1 : 1) : a.name.localeCompare(b.name, "zh")
+            );
     }
 
     async function loadTasks() {

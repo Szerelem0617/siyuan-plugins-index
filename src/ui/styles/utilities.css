@@ -72,7 +72,6 @@
 .indexos-dialog #index-settings,
 .indexos-dialog .config__panel,
 .indexos-dialog #db-config-container,
-.indexos-dialog #sqlite-status-container,
 .indexos-dialog #supertag-manager-container,
 .indexos-dialog #fields-config-container {
     background: var(--indexos-bg-base) !important;
@@ -416,7 +415,6 @@
 .indexos-weak-floating-panel ::-webkit-scrollbar,
 .indexos-dropdown-panel::-webkit-scrollbar,
 #index-settings ::-webkit-scrollbar,
-#sqlite-status-container ::-webkit-scrollbar,
 #supertag-manager-container ::-webkit-scrollbar,
 #fields-config-container ::-webkit-scrollbar,
 #db-config-container ::-webkit-scrollbar {
@@ -429,7 +427,6 @@
 .indexos-weak-floating-panel ::-webkit-scrollbar-track,
 .indexos-dropdown-panel::-webkit-scrollbar-track,
 #index-settings ::-webkit-scrollbar-track,
-#sqlite-status-container ::-webkit-scrollbar-track,
 #supertag-manager-container ::-webkit-scrollbar-track,
 #fields-config-container ::-webkit-scrollbar-track,
 #db-config-container ::-webkit-scrollbar-track {
@@ -442,7 +439,6 @@
 .indexos-weak-floating-panel ::-webkit-scrollbar-thumb,
 .indexos-dropdown-panel::-webkit-scrollbar-thumb,
 #index-settings ::-webkit-scrollbar-thumb,
-#sqlite-status-container ::-webkit-scrollbar-thumb,
 #supertag-manager-container ::-webkit-scrollbar-thumb,
 #fields-config-container ::-webkit-scrollbar-thumb,
 #db-config-container ::-webkit-scrollbar-thumb {
@@ -456,7 +452,6 @@
 .indexos-weak-floating-panel ::-webkit-scrollbar-thumb:hover,
 .indexos-dropdown-panel::-webkit-scrollbar-thumb:hover,
 #index-settings ::-webkit-scrollbar-thumb:hover,
-#sqlite-status-container ::-webkit-scrollbar-thumb:hover,
 #supertag-manager-container ::-webkit-scrollbar-thumb:hover,
 #fields-config-container ::-webkit-scrollbar-thumb:hover,
 #db-config-container ::-webkit-scrollbar-thumb:hover {

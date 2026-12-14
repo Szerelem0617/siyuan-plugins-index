@@ -13,25 +13,19 @@
 import { dispatchCommand, type CommandContext, type DispatchResult } from "../command-dispatcher";
 import { TransactionBatcher } from "../dispatcher/tx-batcher";
 import { getBlockId } from "../utils/context-extractor";
-import { COMMAND_BINDINGS } from "../registration";
+import { commandStore } from "../store/command-store";
 
-/** 按 commandRef 在 COMMAND_BINDINGS 中反查 inputMapping（Command-DB 配置） */
+/** 按 commandRef 在 CommandStore 中读取默认入参 */
 export function findCommandDbInputMapping(commandRef: string): string {
-    const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === commandRef);
-    return binding?.inputMapping || "";
+    const entity = commandStore.get(commandRef);
+    if (!entity?.defaultInput || Object.keys(entity.defaultInput).length === 0) return "";
+    return JSON.stringify(entity.defaultInput);
 }
 
-/** 解析 outputMapping 里的用户出参别名（{ 规范key: 别名 }） */
+/** 读取 CommandStore 中的出参别名映射（{ 规范key: 别名 }） */
 function parseOutputMapping(commandRef: string): Record<string, string> {
-    const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === commandRef);
-    const raw = binding?.outputMapping;
-    try {
-        const parsed = JSON.parse(raw || "{}");
-        if (parsed && typeof parsed === "object") {
-            return parsed as Record<string, string>;
-        }
-    } catch { /* ignore */ }
-    return {};
+    const entity = commandStore.get(commandRef);
+    return entity?.defaultOutput ? { ...entity.defaultOutput } : {};
 }
 
 /** dispatch 成功后把出参写入参数池（规范 key + var.用户别名） */

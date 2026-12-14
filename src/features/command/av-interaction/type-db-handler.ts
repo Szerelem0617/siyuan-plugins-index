@@ -1,9 +1,8 @@
 import { Dialog, showMessage } from "siyuan";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import UnifiedSupertagConfigDialog from "./dialogs/UnifiedSupertagConfigDialog.svelte";
 import PresetSupertagImportDialog from "./dialogs/PresetSupertagImportDialog.svelte";
-import { getSupertagDbRecords } from "../../unified-attributes/core/supertag-entity";
-import { initSystemTables, saveMetaToStorage } from "../indexos/command-sqlite";
+import { supertagStore, normalizeTagName } from "../../unified-attributes/store/supertag-store";
+import { parseSupertagRules } from "../utils/supertag-rules";
 
 export function openPresetSupertagImportDialog(onImportedCallback?: () => void) {
     const dialog = new Dialog({
@@ -30,65 +29,33 @@ export function openPresetSupertagImportDialog(onImportedCallback?: () => void) 
     });
 }
 
-/**
- * 向 supertag-db 核心表中插入或更新一条 Supertag 记录 (SQL-First 单一真理源)
- */
+/** 向 SupertagStore 中插入或更新一条 Supertag 记录 */
 export async function insertOrUpdateSupertagDbRecord(
     tag: string,
     options?: { rules?: string; relatedAv?: string; scope?: "entity" | "both" | "block"; sortOrder?: number }
 ): Promise<void> {
-    const cleanTag = tag.replace(/^#+/, "").trim().toLowerCase();
+    const cleanTag = normalizeTagName(tag);
     if (!cleanTag) return;
 
-    await initSystemTables();
-    const { db } = await getSqliteEngine();
-
-    const rulesVal = options?.rules || "[]";
-    const relatedAvVal = options?.relatedAv || "";
-    const scopeVal = options?.scope || "entity";
-    const sortOrderVal = options?.sortOrder ?? 1000;
-
-    const rowCheck = db.exec(`SELECT rowID FROM "supertag-db" WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`, [cleanTag, "#" + cleanTag]);
-    if (rowCheck.length > 0 && rowCheck[0].values.length > 0) {
-        db.run(
-            `UPDATE "supertag-db" SET "Rules" = ?, "Related av" = COALESCE(NULLIF(?, ''), "Related av"), "Scope" = ?, _updated = ? WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`,
-            [rulesVal, relatedAvVal, scopeVal, Date.now(), cleanTag, "#" + cleanTag]
-        );
-    } else {
-        const newRowId = `tag_${Date.now()}_${cleanTag}`;
-        db.run(
-            `INSERT INTO "supertag-db" (rowID, "主键", "Rules", "Related av", "Scope", "SortOrder", _updated) VALUES (?, ?, ?, ?, ?, ?, ?);`,
-            [newRowId, cleanTag, rulesVal, relatedAvVal, scopeVal, sortOrderVal, Date.now()]
-        );
-    }
-
-    await saveMetaToStorage();
+    await supertagStore.init();
+    const existing = supertagStore.get(cleanTag);
+    const rules = options?.rules !== undefined ? parseSupertagRules(options.rules) : (existing?.rules || []);
+    supertagStore.update(cleanTag, {
+        rules,
+        relatedAvId: options?.relatedAv ? options.relatedAv.trim() : (existing?.relatedAvId || ""),
+        scope: options?.scope || existing?.scope || "entity",
+        sortOrder: options?.sortOrder ?? existing?.sortOrder ?? 1000
+    });
 }
 
-/**
- * 根据标签名直接打开 Supertag 统一规则配置中心
- */
+/** 根据标签名直接打开 Supertag 统一规则配置中心 */
 export async function openSupertagUnifiedConfigByTag(supertag: string) {
-    const cleanTag = supertag.replace(/^#+/, "").trim().toLowerCase();
-    let currentRulesVal = "[]";
-    let relatedAvId = "";
+    const cleanTag = normalizeTagName(supertag);
+    await supertagStore.init();
 
-    try {
-        const { getUnifiedSupertagList } = await import("../../unified-attributes/core/supertag-entity");
-        const allList = await getUnifiedSupertagList();
-        const found = allList.find(item => item.typeName.toLowerCase() === cleanTag);
-        if (found) {
-            relatedAvId = found.selectedAvId || "";
-        }
-        const records = await getSupertagDbRecords();
-        const rec = records.find(r => r.typeTag.toLowerCase() === cleanTag);
-        if (rec) {
-            currentRulesVal = rec.rules || "[]";
-            if (rec.relatedAv) relatedAvId = rec.relatedAv;
-        }
-    } catch (e) {
-        console.warn("[Supertag-UnifiedConfig] Failed to fetch existing supertag records:", e);
-    }
+    const entity = supertagStore.get(cleanTag);
+    const currentRulesVal = entity?.rules ? JSON.stringify(entity.rules) : "[]";
+    const relatedAvId = entity?.relatedAvId || "";
 
     const dialog = new Dialog({
         title: `⚡ Supertag #${cleanTag} 规则配置`,
@@ -106,24 +73,11 @@ export async function openSupertagUnifiedConfigByTag(supertag: string) {
             supertag: cleanTag,
             currentRulesVal,
             onSave: async (rulesJson: string) => {
-                await initSystemTables();
-                const { db } = await getSqliteEngine();
-
-                const rowCheck = db.exec(`SELECT rowID FROM "supertag-db" WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`, [cleanTag, "#" + cleanTag]);
-                if (rowCheck.length > 0 && rowCheck[0].values.length > 0) {
-                    db.run(
-                        `UPDATE "supertag-db" SET "Rules" = ?, "Related av" = COALESCE(NULLIF(?, ''), "Related av"), _updated = ? WHERE LOWER("主键") = ? OR LOWER("主键") = ?;`,
-                        [rulesJson, relatedAvId, Date.now(), cleanTag, "#" + cleanTag]
-                    );
-                } else {
-                    const newRowId = `tag_${Date.now()}_${cleanTag}`;
-                    db.run(
-                        `INSERT INTO "supertag-db" (rowID, "主键", "Rules", "Related av", _updated) VALUES (?, ?, ?, ?, ?);`,
-                        [newRowId, cleanTag, rulesJson, relatedAvId, Date.now()]
-                    );
-                }
-
-                await saveMetaToStorage();
+                await supertagStore.init();
+                supertagStore.update(cleanTag, {
+                    rules: parseSupertagRules(rulesJson),
+                    relatedAvId: relatedAvId || supertagStore.get(cleanTag)?.relatedAvId || ""
+                });
                 const { refreshSupertagRegistry } = await import("../utils/sync-service");
                 await refreshSupertagRegistry();
                 window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));

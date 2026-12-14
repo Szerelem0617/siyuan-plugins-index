@@ -14,9 +14,9 @@ import { plugin } from "../../../shared/utils";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseSupertagRules } from "../../command/utils/supertag-rules";
-import { fetchAllAVBlocks } from "../../sqlite/sqlite-data-fetcher";
+import { fetchAllAVBlocks } from "../../av/av-data-fetcher";
 import { getAttrFromIAL } from "../../../shared/utils";
-import { hasSupertagSeedUpdate, getSupertagWidgetSync, type SupertagWidgetSpec } from "../../command/indexos/command-sqlite";
+import { supertagStore, type SupertagWidgetSpec } from "../store/supertag-store";
 
 export interface SupertagColumnInfo {
     id: string;
@@ -105,64 +105,24 @@ export const isIdLike = (str: string): boolean => {
 export const SYSTEM_EXCLUDED_SUPERTAGS = new Set(["commanddb", "command-db", "supertagdb", "supertag-db", "command", "supertag", "datadbs", "data-dbs", "新条目", "未命名", "untitled", "unnamed"]);
 
 /**
- * 结构化获取 supertag-db 系统表中的所有 Supertag 记录 (单一真理源)
+ * 结构化获取 SupertagStore 中的所有 Supertag 记录（单一真理源）
  */
 export async function getSupertagDbRecords(): Promise<SupertagDbRecord[]> {
+    await supertagStore.init();
     const records: SupertagDbRecord[] = [];
-    const SYSTEM_EXCLUDED = SYSTEM_EXCLUDED_SUPERTAGS;
-    
-    // 1. 优先从 SQLite 核心系统表 "supertag-db" (SQL-First 单一真理源) 查询
-    try {
-        const { initSystemTables } = await import("../../command/indexos/command-sqlite");
-        await initSystemTables();
-
-        const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
-        const { db } = await getSqliteEngine();
-
-        const sysCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='supertag-db';`);
-        if (sysCheck.length > 0 && sysCheck[0].values.length > 0) {
-            const pragma = db.exec(`PRAGMA table_info("supertag-db");`);
-            const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-            const hasDesc = cols.includes("Description");
-            const hasWidget = cols.includes("Widget");
-            const rows = db.exec(`SELECT rowID, "主键", "Rules", "Related av", "Scope", "SortOrder"${hasDesc ? ', "Description"' : ', ""'}${hasWidget ? ', "Widget"' : ', ""'} FROM "supertag-db";`);
-            if (rows.length > 0 && rows[0].values.length > 0) {
-                for (const r of rows[0].values) {
-                    const rowId = String(r[0] || "");
-                    const typeTag = String(r[1] || "").replace(/^#+/, "").trim().toLowerCase();
-                    const rules = String(r[2] || "[]").trim();
-                    const relatedAv = String(r[3] || "").trim();
-                    const rawScope = String(r[4] || "").trim();
-                    const scope: SupertagScope = (rawScope === "block" || rawScope === "both" || rawScope === "entity")
-                        ? rawScope
-                        : "entity";
-                    const sortOrder = Number(r[5] ?? 1000);
-                    const description = String(r[6] || "").trim();
-                    const widget = String(r[7] || "").trim();
-                    if (typeTag && !isIdLike(typeTag) && !SYSTEM_EXCLUDED.has(typeTag)) {
-                        records.push({ rowId, typeTag, rules, relatedAv, scope, sortOrder, description, widget });
-                    }
-                }
-                if (records.length > 0) {
-                    return records;
-                }
-            }
-        }
-    } catch (e) {
-        console.warn("[SupertagEntity] Failed to read supertag-db from SQLite:", e);
-    }
-
-    // 2. 初始预设状态：读取 seed-data.ts TS 常量种子 (单一真理源)
-    const seedRows = getSeedSupertagRows();
-    for (const seed of seedRows) {
+    for (const entity of supertagStore.getAll()) {
+        if (!entity.name || isIdLike(entity.name) || SYSTEM_EXCLUDED_SUPERTAGS.has(entity.name)) continue;
         records.push({
-            rowId: seed.rowID,
-            typeTag: seed.supertag.toLowerCase().trim(),
-            rules: seed.rules || "[]",
-            relatedAv: ""
+            rowId: `tag_${entity.name}`,
+            typeTag: entity.name,
+            rules: JSON.stringify(entity.rules || []),
+            relatedAv: entity.relatedAvId || "",
+            scope: entity.scope,
+            sortOrder: entity.sortOrder,
+            description: entity.description || "",
+            widget: entity.widget ? JSON.stringify(entity.widget) : ""
         });
     }
-
     return records;
 }
 
@@ -311,10 +271,10 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
             rulesCount,
             hasVirtualButton,
             conditionalScript,
-            hasSeedUpdate: hasSupertagSeedUpdate(cleanTag),
+            hasSeedUpdate: supertagStore.hasSeedUpdate(cleanTag),
             scope,
             sortOrder,
-            widgetConfig: getSupertagWidgetSync(cleanTag)
+            widgetConfig: supertagStore.getWidget(cleanTag)
         });
     }
 

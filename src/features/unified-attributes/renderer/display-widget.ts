@@ -13,11 +13,11 @@ import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { parseSupertags } from "../core/supertag-diff";
 import { getSupertagSchema, getPhysicalAttrKey, parsePhysicalAttrKey, type SupertagFieldSchema } from "../core/supertag-schema";
 import {
-    getSupertagWidgetSync,
+    supertagStore,
     type AggregateFieldType,
     type AggregateOp,
     type SupertagWidgetSpec
-} from "../../command/indexos/command-sqlite";
+} from "../store/supertag-store";
 
 export type WidgetSourceType = "self_attr" | "scoped_items";
 export type WidgetInlineMode =
@@ -102,7 +102,7 @@ export function buildWidgetConfigFromSpec(tagName: string, spec: SupertagWidgetS
 }
 
 export function getDisplayWidgetForSupertag(tagName: string): DisplayWidgetConfig | null {
-    return buildWidgetConfigFromSpec(tagName, getSupertagWidgetSync(tagName));
+    return buildWidgetConfigFromSpec(tagName, supertagStore.getWidget(tagName));
 }
 
 /**

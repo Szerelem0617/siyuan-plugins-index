@@ -51,52 +51,16 @@
 
     $: activeFilterCount = (filterSource !== "all" ? 1 : 0) + (filterDomain !== "all" ? 1 : 0) + (filterScope !== "all" ? 1 : 0);
 
-    import { COMMAND_BINDINGS } from "../registration";
-    import { getSeedCommandRows } from "../indexos/seed-data";
+    import { commandStore } from "../store/command-store";
 
-    $: layer2List = (() => {
-        const bindings = Object.values(COMMAND_BINDINGS);
-        if (bindings.length > 0) {
-            return bindings.map(b => {
-                const def = commandRegistry.getCommand(b.commandRef) || commandRegistry.findByNameOrId(b.methodName);
-                return {
-                    id: b.commandRef,
-                    name: b.methodName || def?.name || b.commandRef,
-                    def: def || ({
-                        id: b.commandRef,
-                        name: b.methodName,
-                        description: "",
-                        params: [],
-                        outputs: [],
-                        handler: async () => {}
-                    } as unknown as CommandDef),
-                    source: def ? inferCommandSource(def) : ("composite" as CommandSourceType),
-                    domain: def ? inferCommandDomain(def) : ("other" as CommandDomainType),
-                    scope: def ? inferCommandScope(def) : ("focused_block" as CommandScopeType)
-                };
-            });
-        }
-
-        // 若 bindings 尚未就绪，回退从 seed-data.ts 常量读取 Layer 2 种子命令
-        return getSeedCommandRows().map(row => {
-            const def = commandRegistry.getCommand(row.commandID) || commandRegistry.findByNameOrId(row.label);
-            return {
-                id: row.commandID,
-                name: row.label || def?.name || row.commandID,
-                def: def || ({
-                    id: row.commandID,
-                    name: row.label,
-                    description: "",
-                    params: [],
-                    outputs: [],
-                    handler: async () => {}
-                } as unknown as CommandDef),
-                source: def ? inferCommandSource(def) : ("builtin" as CommandSourceType),
-                domain: def ? inferCommandDomain(def) : ("other" as CommandDomainType),
-                scope: def ? inferCommandScope(def) : ("focused_block" as CommandScopeType)
-            };
-        });
-    })();
+    $: layer2List = commandStore.getActive().map(def => ({
+        id: def.id,
+        name: def.name || def.id,
+        def: def as CommandDef,
+        source: inferCommandSource(def),
+        domain: inferCommandDomain(def),
+        scope: inferCommandScope(def)
+    }));
 
     $: commands = layer2List.sort((a, b) => a.name.localeCompare(b.name, "zh"));
 

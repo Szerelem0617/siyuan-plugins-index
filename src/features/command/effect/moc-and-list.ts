@@ -11,7 +11,6 @@ import { insertAction, type MocCommandOptions } from "../../insert-moc/index/act
 import { insertOutlineAction } from "../../insert-moc/outline/action";
 import { ListProcessor } from "../../builder/builder";
 import { createDatabaseWithBlocks } from "../../av/list/create-db";
-import { focusDatabaseView } from "../../av/list/focus-db";
 import { getOutermostList } from "../../../shared/utils/dom-utils";
 
 function resolveOutermostListId(targetId: string, ctx: CommandContext): string {
@@ -104,26 +103,5 @@ export async function triggerCreateListDatabase(
         return dispatchSuccess(`Created database from list (${listId})`, { id: listId });
     } catch (err) {
         return dispatchFailure("[CreateListDatabase] 列表创建数据库失败", err);
-    }
-}
-
-export async function triggerFocusDatabaseView(
-    resolvedParams: Record<string, any>,
-    context?: CommandContext
-): Promise<DispatchResult> {
-    const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const targetId = resolveTargetId(resolvedParams, ctx);
-    if (!targetId) return dispatchFailure("[FocusDatabaseView] 缺失目标块 ID");
-
-    const mode = resolvedParams?.mode === "siblings" || resolvedParams?.mode === "descendants"
-        ? resolvedParams.mode
-        : "level";
-    const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
-
-    try {
-        await focusDatabaseView(targetId, activeProtyle, mode);
-        return dispatchSuccess(`Focused database view (${targetId}, ${mode})`, { id: targetId });
-    } catch (err) {
-        return dispatchFailure("[FocusDatabaseView] 聚焦数据库视图失败", err);
     }
 }

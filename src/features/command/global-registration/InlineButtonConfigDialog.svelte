@@ -9,8 +9,7 @@
         type CommandDomainType,
         type CommandScopeType
     } from "../registry/command-registry";
-    import { COMMAND_BINDINGS } from "../registration";
-    import { getSeedCommandRows } from "../indexos/seed-data";
+    import { commandStore } from "../store/command-store";
     import { encodeBtnHref } from "./inline-button";
 
     export let dialog: Dialog;
@@ -28,34 +27,16 @@
 
     $: activeFilterCount = (filterSource !== "all" ? 1 : 0) + (filterDomain !== "all" ? 1 : 0) + (filterScope !== "all" ? 1 : 0);
 
-    $: allCommands = (() => {
-        const bindings = Object.values(COMMAND_BINDINGS);
-        if (bindings.length > 0) {
-            return bindings.map(b => {
-                const def = commandRegistry.getCommand(b.commandRef) || commandRegistry.findByNameOrId(b.methodName);
-                return {
-                    id: b.commandRef,
-                    name: b.methodName || def?.name || b.commandRef,
-                    description: def?.description || "",
-                    source: def ? inferCommandSource(def) : ("composite" as CommandSourceType),
-                    domain: def ? inferCommandDomain(def) : ("other" as CommandDomainType),
-                    scope: def ? inferCommandScope(def) : ("focused_block" as CommandScopeType)
-                };
-            });
-        }
-
-        return getSeedCommandRows().map(row => {
-            const def = commandRegistry.getCommand(row.commandID) || commandRegistry.findByNameOrId(row.label);
-            return {
-                id: row.commandID,
-                name: row.label || def?.name || row.commandID,
-                description: def?.description || "",
-                source: def ? inferCommandSource(def) : ("builtin" as CommandSourceType),
-                domain: def ? inferCommandDomain(def) : ("other" as CommandDomainType),
-                scope: def ? inferCommandScope(def) : ("focused_block" as CommandScopeType)
-            };
-        });
-    })().sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    $: allCommands = commandStore.getActive()
+        .map(def => ({
+            id: def.id,
+            name: def.name || def.id,
+            description: def.description || "",
+            source: inferCommandSource(def),
+            domain: inferCommandDomain(def),
+            scope: inferCommandScope(def)
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, "zh"));
 
     $: filteredCommands = allCommands.filter(cmd => {
         if (filterSource !== "all" && cmd.source !== filterSource) return false;

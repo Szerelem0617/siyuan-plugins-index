@@ -4,14 +4,9 @@ import DbConfigDialog from "./db-config-dialog.svelte";
 import { getColIDMap, buildAvHierarchy, resolveInheritance, isValueEmpty } from "../../../shared/utils/av-utils";
 import { post } from "../../../shared/api-client/request";
 import { formatDate, i18n } from "../../../shared/utils";
-import { fetchAllAVBlocks } from "../../sqlite/sqlite-data-fetcher";
-import {
-    getAvConfig,
-    saveAvConfig,
-    getSupertagDefaults,
-    saveSupertagDefaults,
-    getAllSupertagDefaultsMap
-} from "../../command/indexos/command-sqlite";
+import { fetchAllAVBlocks } from "../av-data-fetcher";
+import { runtimeStore } from "../../unified-attributes/store/runtime-store";
+import { supertagStore } from "../../unified-attributes/store/supertag-store";
 
 export type { DbConfig, TypeConfig, InheritanceRule, TagDefaultRule, AvConfig } from "./types";
 import type { DbConfig, TypeConfig, InheritanceRule, TagDefaultRule } from "./types";
@@ -123,11 +118,12 @@ export async function syncInheritanceToDb(avId: string, config: { inheritanceRul
  * 从插件统一 SQLite 存储 (indexos-meta.json) 读取 AV 局部配置与可选 Supertag 默认规则
  */
 export async function loadDbConfig(avId: string, tagName?: string): Promise<DbConfig> {
+    await Promise.all([runtimeStore.init(), supertagStore.init()]);
     const cleanAvId = (avId || "").trim();
     const avCfg = cleanAvId
-        ? await getAvConfig(cleanAvId)
+        ? runtimeStore.getAvConfig(cleanAvId)
         : { avId: "", inheritanceRules: [], linkedListIds: [] };
-    const tagDefaults = tagName ? await getSupertagDefaults(tagName) : [];
+    const tagDefaults = tagName ? supertagStore.getDefaults(tagName) : [];
 
     return {
         avId: cleanAvId,
@@ -138,7 +134,7 @@ export async function loadDbConfig(avId: string, tagName?: string): Promise<DbCo
 }
 
 /**
- * 保存配置到插件统一 SQLite 存储 (supertag-db & av-config-db -> indexos-meta.json)
+ * 保存配置到插件纯内存 Store (SupertagStore & RuntimeStore)
  */
 export async function saveDbConfig(params: {
     avId: string;
@@ -148,18 +144,20 @@ export async function saveDbConfig(params: {
     linkedListIds?: string[];
 }) {
     const { avId, tagName, tagDefaults, inheritanceRules, linkedListIds } = params;
+    await Promise.all([runtimeStore.init(), supertagStore.init()]);
     if (tagName && tagDefaults !== undefined) {
-        await saveSupertagDefaults(tagName, tagDefaults, avId);
+        supertagStore.setDefaults(tagName, tagDefaults, avId);
     }
     if (avId && (inheritanceRules !== undefined || linkedListIds !== undefined)) {
-        await saveAvConfig(avId, { inheritanceRules, linkedListIds });
+        runtimeStore.saveAvConfig(avId, { inheritanceRules, linkedListIds });
     }
     window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
 }
 
 export async function setColumnWeakInheritance(avId: string, colId: string, avBlockId?: string) {
     console.log(`[DbConfig] Setting column ${colId} to weak inheritance`);
-    const config = await getAvConfig(avId);
+    await runtimeStore.init();
+    const config = runtimeStore.getAvConfig(avId);
     const rules = [...config.inheritanceRules];
     const existingRuleIndex = rules.findIndex(r => r.colId === colId);
     if (existingRuleIndex !== -1) {
@@ -168,7 +166,7 @@ export async function setColumnWeakInheritance(avId: string, colId: string, avBl
         rules.push({ colId, mode: "weak" });
     }
 
-    const updated = await saveAvConfig(avId, { inheritanceRules: rules });
+    const updated = runtimeStore.saveAvConfig(avId, { inheritanceRules: rules });
     window.dispatchEvent(new CustomEvent("index-plugin-refresh-supertags"));
     return await syncInheritanceToDb(avId, updated, avBlockId);
 }
@@ -182,10 +180,12 @@ export async function getGlobalTypeConfigs(): Promise<TypeConfig[]> {
         const seenKeys = new Set<string>();
         const SYSTEM_EXCLUDED = new Set(["commanddb", "command-db", "supertagdb", "supertag-db", "command", "supertag"]);
 
-        const [defaultsMap, rawAvBlocks] = await Promise.all([
-            getAllSupertagDefaultsMap(),
-            fetchAllAVBlocks()
-        ]);
+        await supertagStore.init();
+        const rawAvBlocks = await fetchAllAVBlocks();
+        const defaultsMap = new Map<string, { relatedAv: string; rules: TagDefaultRule[] }>();
+        for (const entity of supertagStore.getAll()) {
+            defaultsMap.set(entity.name, { relatedAv: entity.relatedAvId, rules: entity.defaults });
+        }
 
         const avByTag = new Map<string, { avId: string; blockId: string; name: string }>();
 
@@ -373,7 +373,8 @@ export async function applyDbTagDefaults(
     if (!blockId || !cleanTag) return;
 
     const rootTag = cleanTag.split(/[\.\/]/)[0];
-    const rules = await getSupertagDefaults(rootTag);
+    await supertagStore.init();
+    const rules = supertagStore.getDefaults(rootTag);
     if (!Array.isArray(rules) || rules.length === 0) return;
 
     const merged: Record<string, string> = {};

@@ -15,9 +15,7 @@
  * CommandBinding / COMMAND_BINDINGS，两者勿混用。
  */
 
-import commandsData from "./builtin";
-import { runQuery } from "../../sqlite/sqlite-manager";
-import { getSystemTableNames } from "../indexos/command-sqlite";
+import { commandStore, normalizeCommandCategory } from "../store/command-store";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types & Interfaces
@@ -207,254 +205,132 @@ export interface CommandDef {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class CommandRegistry {
-    private readonly store = new Map<string, CommandDef>();
-
-    /**
-     * 插件启动时调用。
-     * 将 commands.json 中定义的内置命令全部载入内存 Map。
-     */
+    /** 兼容入口：确保内置命令已加载（CommandStore 构造时已同步完成） */
     loadBuiltins(): void {
-        let loaded = 0;
-        for (const raw of (commandsData as any).commands) {
-            const def = raw as CommandDef;
-            if (!def.id) {
-                console.warn("[Registry] Skipped a command entry with no id:", raw);
-                continue;
-            }
-            this.store.set(def.id, def);
-            loaded++;
-        }
-        this.loadUserCommandsFromStorage();
+        // CommandStore constructor already loads builtin/*.json synchronously.
     }
 
-    /**
-     * 从 SQLite 数据库加载命令定义并刷新内存 Map。
-     * 这让 SQLite 成为命令定义的 Source of Truth。
-     */
-    async loadFromDatabase(): Promise<void> {
-        try {
-            const { registry: registryTable } = getSystemTableNames();
-            const res = await runQuery(`SELECT id, name, description, dispatch, params, constraints, meta FROM ${registryTable}`);
-            if (!res || !res.values || res.values.length === 0) {
-                console.warn("[Registry] No registry records found in SQLite, keeping existing builtins.");
-                return;
-            }
-
-            let loaded = 0;
-            for (const row of res.values) {
-                const id = row[0];
-                const name = row[1];
-                const description = row[2];
-                const dispatchRaw = row[3];
-                const paramsRaw = row[4];
-                const constraintsRaw = row[5];
-                const metaRaw = row[6];
-
-                if (!id) continue;
-
-                try {
-                    const existing = this.store.get(id);
-                    const constraintsObj = constraintsRaw ? JSON.parse(constraintsRaw) : {};
-
-                    const def: CommandDef = {
-                        id,
-                        name: name || "",
-                        description: description || "",
-                        outputs: existing?.outputs,
-                        prompt: existing?.prompt,
-                        dispatch: dispatchRaw ? JSON.parse(dispatchRaw) : { method: "custom" },
-                        params: paramsRaw ? JSON.parse(paramsRaw) : [],
-                        constraints: {
-                            environment: constraintsObj.environment || "universal",
-                            targetScope: constraintsObj.targetScope || "any",
-                            comment: constraintsObj.comment
-                        },
-                        meta: metaRaw ? JSON.parse(metaRaw) : { contextNeed: "none", category: "custom", source: "plugin" }
-                    };
-                    if (existing && existing.dispatch.executor) {
-                        def.dispatch.executor = existing.dispatch.executor;
-                    }
-                    this.store.set(id, def);
-                    loaded++;
-                } catch (parseErr) {
-                    console.error(`[Registry] Error parsing registry record ID "${id}":`, parseErr);
-                }
-            }
-        } catch (e) {
-            console.error("[Registry] Failed to load registry from database, keeping existing builtins:", e);
-        }
+    /** 异步从 indexos-commands.json 水合用户稀疏覆盖与自建/复合命令 */
+    async loadFromStorage(): Promise<void> {
+        await commandStore.init();
     }
 
-    /**
-     * 供第三方插件调用，动态注册一个自定义命令。
-     */
+    /** 供第三方插件或复合命令动态注册命令 */
     registerCommand(def: CommandDef): void {
         if (!def.id) throw new Error("[Registry] registerCommand: 'id' is required.");
-        
-        const isUserCmd = def.id.startsWith("user.") || def.meta?.source === "user";
 
-        if (!isUserCmd) {
+        const isUserCmd = def.id.startsWith("user.") || def.meta?.source === "user";
+        const isCompositeCmd = def.id.startsWith("composite.") || def.id.startsWith("pipeline.") || def.meta?.source === "composite";
+
+        if (!isUserCmd && !isCompositeCmd) {
             const pluginName = def.meta?.plugin;
             if (!pluginName || typeof pluginName !== "string") {
                 throw new Error(`[Registry] registerCommand: 'meta.plugin' is required and must be a string identifying the plugin.`);
             }
-
             const expectedPrefix = `plugin.${pluginName}.`;
             if (!def.id.startsWith(expectedPrefix)) {
                 throw new Error(`[Registry] registerCommand: Command ID "${def.id}" must start with "${expectedPrefix}" to follow naming conventions.`);
             }
         }
 
-        if (this.store.has(def.id)) {
-            console.warn(`[Registry] Command "${def.id}" is being overwritten.`);
+        if (isCompositeCmd && def.dispatch.executor) {
+            commandStore.bindExecutor(def.id, def.dispatch.executor);
+            if (!commandStore.has(def.id)) {
+                commandStore.registerPluginCommand({
+                    id: def.id,
+                    tier: "core",
+                    name: def.name,
+                    description: def.description || "",
+                    category: normalizeCommandCategory(def.meta?.category),
+                    params: def.params || [],
+                    outputs: def.outputs || [],
+                    constraints: def.constraints,
+                    dispatch: def.dispatch,
+                    meta: def.meta
+                });
+            }
+            return;
         }
-        this.store.set(def.id, def);
-        console.log(`[Registry] Successfully registered command:`, def.id, def.name);
+
+        commandStore.registerPluginCommand({
+            id: def.id,
+            tier: def.meta?.tier === "library" ? "library" : "core",
+            name: def.name,
+            description: def.description || "",
+            category: normalizeCommandCategory(def.meta?.category),
+            params: def.params || [],
+            outputs: def.outputs || [],
+            constraints: def.constraints,
+            dispatch: def.dispatch,
+            meta: def.meta
+        });
     }
 
-    /**
-     * 注册用户自定义 user. 命令 (符合 Layer 1 Registry 规范)
-     */
+    /** 注册用户自定义 user. 命令（写入 indexos-commands.json，支持思源跨端同步） */
     registerUserCommand(userCmd: { id: string; name: string; description?: string; prompt?: string; icon?: string }): CommandDef {
         let cleanId = userCmd.id.trim();
         if (!cleanId.startsWith("user.")) {
             cleanId = `user.${cleanId}`;
         }
 
-        const cmdDef: CommandDef = {
-            id: cleanId,
-            name: userCmd.name,
-            description: userCmd.description || "",
-            prompt: userCmd.prompt || "",
-            dispatch: {
-                method: "custom",
-                executor: async (_params, _ctx) => {
-                    console.log(`[UserCommand] Executing custom user command: ${cleanId}`, userCmd.prompt);
-                    const { showMessage } = await import("siyuan");
-                    showMessage(`🤖 执行自定义 User 命令: ${userCmd.name}`);
-                }
-            },
-            params: [],
-            constraints: { environment: "universal", targetScope: "none" },
-            meta: { contextNeed: "none", category: "user", source: "user", plugin: "user", icon: userCmd.icon || "iconSparkles" }
+        const executor: DispatchConfig["executor"] = async () => {
+            const { showMessage } = await import("siyuan");
+            showMessage(`🤖 执行自定义 User 命令: ${userCmd.name}`);
         };
 
-        this.registerCommand(cmdDef);
-        this.saveUserCommandsToStorage();
-        return cmdDef;
+        return commandStore.upsertCustomCommand({
+            id: cleanId,
+            source: "user",
+            name: userCmd.name,
+            description: userCmd.description || "",
+            category: "content",
+            sortOrder: 1000,
+            enabled: true,
+            params: [],
+            outputs: [],
+            constraints: { environment: "universal", targetScope: "none" },
+            dispatch: { method: "custom" },
+            meta: { contextNeed: "none", category: "content", source: "user", plugin: "user", icon: userCmd.icon || "iconSparkles" },
+            prompt: userCmd.prompt || "",
+            defaultInput: {},
+            defaultOutput: {}
+        }, executor);
     }
 
-    private saveUserCommandsToStorage() {
-        try {
-            const userCmds: any[] = [];
-            for (const [id, def] of this.store) {
-                if (id.startsWith("user.") || def.meta?.source === "user") {
-                    userCmds.push({
-                        id: def.id,
-                        name: def.name,
-                        description: def.description,
-                        prompt: def.prompt,
-                        icon: def.meta?.icon
-                    });
-                }
-            }
-            localStorage.setItem("indexos_custom_user_commands", JSON.stringify(userCmds));
-        } catch (_) {}
-    }
-
-    public loadUserCommandsFromStorage() {
-        try {
-            const raw = localStorage.getItem("indexos_custom_user_commands");
-            if (raw) {
-                const list = JSON.parse(raw);
-                if (Array.isArray(list)) {
-                    for (const item of list) {
-                        this.registerUserCommand(item);
-                    }
-                }
-            }
-        } catch (_) {}
-    }
-
-    /**
-     * 卸载插件时调用，移除该插件注册的所有命令。
-     */
     unregisterPlugin(pluginName: string): void {
-        let removed = 0;
-        for (const [id, def] of this.store) {
-            if (def.meta.source === "plugin" && def.meta.plugin === pluginName) {
-                this.store.delete(id);
-                removed++;
-            }
-        }
-        if (removed > 0) {
-            console.log(`[Registry] Unregistered ${removed} commands from plugin "${pluginName}".`);
-        }
+        commandStore.unregisterPlugin(pluginName);
     }
 
-    /** 按 ID 查询命令定义。找不到时返回 undefined。 */
     getCommand(id: string): CommandDef | undefined {
-        if (!id) return undefined;
-        const baseId = id.replace(/-\d+$/, "");
-        return this.store.get(baseId);
+        return commandStore.get(id);
     }
 
-    /**
-     * 注销命令（复合命令刷新 / 插件卸载用）。
-     */
     unregisterCommand(id: string): void {
-        if (!id) return;
-        const baseId = id.replace(/-\d+$/, "");
-        if (this.store.delete(baseId)) {
-            console.log(`[Registry] Unregistered command: ${baseId}`);
-        }
+        commandStore.deleteCommand(id);
     }
 
-    /** 检查某个命令 ID 是否存在于注册表中 */
     hasCommand(id: string): boolean {
-        if (!id) return false;
-        const baseId = id.replace(/-\d+$/, "");
-        return this.store.has(baseId);
+        return commandStore.has(id);
     }
 
-    /** 获取所有已注册命令的副本（用于 UI 浏览和 command-db 渲染） */
     getAllCommands(): CommandDef[] {
-        return Array.from(this.store.values());
+        return commandStore.getAll();
     }
 
-    /** 按分类筛选命令 */
+    getActiveCommands(): CommandDef[] {
+        return commandStore.getActive();
+    }
+
     getCommandsByCategory(category: CommandCategory): CommandDef[] {
-        return this.getAllCommands().filter(c => c.meta.category === category);
+        return commandStore.getAll().filter(c => c.category === category);
     }
 
-    /** 只返回可定时调度的命令（作为定时任务引擎的候选集：包含 universal 通用命令） */
     getSchedulableCommands(): CommandDef[] {
-        return this.getAllCommands().filter(c => c.constraints.environment === "universal");
+        return commandStore.getSchedulable();
     }
 
-    /**
-     * 精确与前缀查找：
-     * 1. 按 ID 精确匹配（最优先）
-     * 2. 按 name 完整精确匹配（忽略大小写）
-     * 3. 按 name 前缀/包含匹配（仅正向查找，严禁逆向匹配以防歧义误触发）
-     */
     findByNameOrId(idOrName: string): CommandDef | undefined {
-        const cleanIdOrName = idOrName.replace(/-\d+$/, "");
-        // 1. ID 精确匹配
-        const byId = this.store.get(cleanIdOrName);
-        if (byId) return byId;
-
-        // 2. name 完整精确匹配
-        const lower = cleanIdOrName.toLowerCase();
-        for (const def of this.store.values()) {
-            if (def.name.toLowerCase() === lower) return def;
-        }
-
-        // 3. name 前缀/包含匹配（仅正向：命令名称包含查询词）
-        for (const def of this.store.values()) {
-            if (def.name.toLowerCase().includes(lower)) return def;
-        }
-        return undefined;
+        return commandStore.findByNameOrId(idOrName);
     }
 }
 

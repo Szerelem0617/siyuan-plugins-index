@@ -6,7 +6,8 @@
 import { commandRegistry } from "./registry/command-registry";
 import { dispatchCommand } from "./command-dispatcher";
 import { executeSupertagCommand } from "./utils/supertag-rules";
-import { COMMAND_BINDINGS, SUPERTAG_REGISTRY, getLayer2CommandDisplayName } from "./registration";
+import { SUPERTAG_REGISTRY, getLayer2CommandDisplayName } from "./registration";
+import { commandStore } from "./store/command-store";
 import { getEntryConfigSync, positionCommands, blockMenuEntries, blockTypeOf, type BlockMenuEntry } from "./entry-config";
 import { parseSupertags } from "../unified-attributes/core/supertag-diff";
 
@@ -73,10 +74,11 @@ function addMenuEntry(
     if (blockType && entry.types && entry.types.length > 0 && !entry.types.includes(blockType)) {
         return false;
     }
-    const def = commandRegistry.getCommand(entry.id);
-    const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === entry.id);
-    const paramMapping = binding?.inputMapping || "";
-    const label = `⚡ ${def?.name || entry.id}`;
+    const entity = commandStore.get(entry.id);
+    const paramMapping = entity?.defaultInput && Object.keys(entity.defaultInput).length > 0
+        ? JSON.stringify(entity.defaultInput)
+        : "";
+    const label = `⚡ ${entity?.name || entry.id}`;
 
     const click = async () => {
         try {

@@ -11,7 +11,6 @@
  * - rerender-dispatcher.ts: 活动 Protyle 编辑器就地局部重绘与 WebSocket 广播调度
  */
 
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { post } from "../../../shared/api-client/request";
 import { showMessage } from "siyuan";
 import { type VirtualAVBinding } from "./types";
@@ -19,6 +18,9 @@ import { buildVirtualIAVFromSQL, buildEmptyIAV } from "./iav-builder";
 import { applyAvFilters, applyAvSorts, buildKeyToColMap } from "./view-query-helper";
 import { notifyFrontendToRerender } from "./rerender-dispatcher";
 import {
+    hasHotTable,
+    getHotTableDistinctValues,
+    queryHotTableMatrix,
     projectSupertagToSQLite,
     syncBlockToSQLite,
     removeBlockFromSQLite,
@@ -200,6 +202,11 @@ export class SupertagAVProjector implements IVirtualAvDriver {
         return this.bindings.get(avId.trim());
     }
 
+    public getBindingByTag(tagName: string): VirtualAVBinding | undefined {
+        const avId = this.getBoundAv(tagName);
+        return avId ? this.bindings.get(avId) : undefined;
+    }
+
     public getBoundAv(tagName: string): string | undefined {
         const clean = tagName.replace(/^#/, "").trim();
         const root = clean.split(/[\.\/]/)[0].toLowerCase();
@@ -270,29 +277,21 @@ export class SupertagAVProjector implements IVirtualAvDriver {
     }
 
     /**
-     * 从热 SQLite 表组装 IAV 协议 (支持真·流式分页，优先透传真实 AV 骨架与 keyID)
+     * 从内存热表组装 IAV 协议 (支持流式分页，优先透传真实 AV 骨架与 keyID)
      */
     public async generateVirtualIAVFromSQLite(avId: string, page = 1, pageSize = 50, nativeAvData?: any): Promise<any | null> {
         const binding = this.bindings.get(avId);
         if (!binding) return null;
 
         try {
-            const { db } = await getSqliteEngine();
-
-            // 检查表是否存在，若因重启导致内存表不存在则自动重构
-            const tableCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${binding.tableName}';`);
-            if (!tableCheck || tableCheck.length === 0 || tableCheck[0].values.length === 0) {
+            // 检查热表是否存在，若因重启导致内存表不存在则自动重构
+            if (!hasHotTable(binding.tableName)) {
                 await this.projectSupertagToAV(binding.tagName, avId);
             }
 
             const keyToAttrMap = new Map<string, string>();
-
-            // 1. 查询总行数
-            let totalCount = 0;
-            const countRes = db.exec(`SELECT count(*) FROM "${binding.tableName}";`);
-            if (countRes && countRes.length > 0 && countRes[0].values.length > 0) {
-                totalCount = Number(countRes[0].values[0][0]) || 0;
-            }
+            const { columns: queryCols, values: allValues } = queryHotTableMatrix(binding.tableName);
+            let totalCount = allValues.length;
 
             if (totalCount === 0) {
                 const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, page, pageSize, nativeAvData, keyToAttrMap);
@@ -300,7 +299,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 return emptyIav;
             }
 
-            // 2. 加载 schema 并执行筛选/排序/分页
+            // 加载 schema 并执行筛选/排序/分页
             const { getSupertagSchema } = await import("../core/supertag-schema");
             const schema = await getSupertagSchema(binding.tagName);
 
@@ -312,33 +311,23 @@ export class SupertagAVProjector implements IVirtualAvDriver {
             const sorts = nativeAvData?.view?.sorts;
             const hasViewQuery = (Array.isArray(filters) && filters.length > 0) || (Array.isArray(sorts) && sorts.length > 0);
 
-            let queryCols: string[] = [];
-            let queryRows: any[][] = [];
-
+            let queryRows: any[][];
             if (hasViewQuery) {
-                const fullRes = db.exec(`SELECT * FROM "${binding.tableName}" ORDER BY _updated DESC;`);
-                if (!fullRes || fullRes.length === 0 || fullRes[0].values.length === 0) {
-                    const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, safePage, safePageSize, nativeAvData, keyToAttrMap);
-                    this.avKeyToAttrMap.set(avId, keyToAttrMap);
-                    return emptyIav;
-                }
-                queryCols = fullRes[0].columns;
                 const nativeCols: any[] = Array.isArray(nativeAvData?.view?.columns) ? nativeAvData.view.columns : [];
                 const keyToColMap = buildKeyToColMap(nativeCols, queryCols, schema);
 
-                const filtered = applyAvFilters(queryCols, fullRes[0].values, filters, keyToColMap);
+                const filtered = applyAvFilters(queryCols, allValues, filters, keyToColMap);
                 const sorted = applyAvSorts(queryCols, filtered, sorts, keyToColMap);
                 totalCount = sorted.length;
                 queryRows = sorted.slice(offset, offset + safePageSize);
             } else {
-                const res = db.exec(`SELECT * FROM "${binding.tableName}" ORDER BY _updated DESC LIMIT ${safePageSize} OFFSET ${offset};`);
-                if (!res || res.length === 0 || res[0].values.length === 0) {
-                    const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, safePage, safePageSize, nativeAvData, keyToAttrMap);
-                    this.avKeyToAttrMap.set(avId, keyToAttrMap);
-                    return emptyIav;
-                }
-                queryCols = res[0].columns;
-                queryRows = res[0].values;
+                queryRows = allValues.slice(offset, offset + safePageSize);
+            }
+
+            if (queryRows.length === 0) {
+                const emptyIav = buildEmptyIAV(avId, binding.tagName, binding.attrNames, safePage, safePageSize, nativeAvData, keyToAttrMap);
+                this.avKeyToAttrMap.set(avId, keyToAttrMap);
+                return emptyIav;
             }
 
             const missingNativeCols: Array<{ attr: string; name: string; type: string }> = [];
@@ -349,7 +338,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 binding.tableName,
                 queryCols,
                 queryRows,
-                db,
+                (colName) => getHotTableDistinctValues(binding.tableName, colName),
                 schema,
                 totalCount,
                 safePage,

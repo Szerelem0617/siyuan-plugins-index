@@ -2,15 +2,15 @@ import { type SupertagFieldSchema } from "../core/supertag-schema";
 import { resolveAttrForNativeColumn } from "./view-query-helper";
 
 /**
- * 从 SQLite 热表结果集组装标准的 IAV 视图对象（优先透传真实 AV 的 Schema & View 骨架）
+ * 从内存热表结果集组装标准的 IAV 视图对象（优先透传真实 AV 的 Schema & View 骨架）
  */
 export function buildVirtualIAVFromSQL(
     avId: string,
     tagName: string,
-    tableName: string,
+    _tableName: string,
     columnsList: string[],
     valuesList: any[][],
-    db: any,
+    getDistinctValues: (colName: string) => string[],
     cachedSchema?: SupertagFieldSchema[],
     totalCount?: number,
     page: number = 1,
@@ -86,23 +86,18 @@ export function buildVirtualIAVFromSQL(
             });
         }
         if (attrCols.includes(matchedAttr)) {
-            try {
-                const optRes = db.exec(`SELECT DISTINCT "${matchedAttr}" FROM "${tableName}" WHERE "${matchedAttr}" IS NOT NULL AND "${matchedAttr}" != '';`);
-                if (optRes && optRes.length > 0) {
-                    optRes[0].values.forEach((valArr: any[], idx: number) => {
-                        const optVal = String(valArr[0]);
-                        if (!optMap.has(optVal)) {
-                            const item = {
-                                id: `opt_${matchedAttr}_${optVal}`,
-                                name: optVal,
-                                color: String(((options.length + idx) % 8) + 1)
-                            };
-                            options.push(item);
-                            optMap.set(optVal, item);
-                        }
-                    });
+            const distinctVals = getDistinctValues(matchedAttr);
+            distinctVals.forEach((optVal, idx) => {
+                if (!optMap.has(optVal)) {
+                    const item = {
+                        id: `opt_${matchedAttr}_${optVal}`,
+                        name: optVal,
+                        color: String(((options.length + idx) % 8) + 1)
+                    };
+                    options.push(item);
+                    optMap.set(optVal, item);
                 }
-            } catch (_) {}
+            });
         }
 
         const colType = nativeCol.type || schemaField?.type || "text";
@@ -133,21 +128,18 @@ export function buildVirtualIAVFromSQL(
             });
         }
 
-        const optRes = db.exec(`SELECT DISTINCT "${attr}" FROM "${tableName}" WHERE "${attr}" IS NOT NULL AND "${attr}" != '';`);
-        if (optRes && optRes.length > 0) {
-            optRes[0].values.forEach((valArr: any[], idx: number) => {
-                const optVal = String(valArr[0]);
-                if (!optMap.has(optVal)) {
-                    const item = {
-                        id: `opt_${attr}_${optVal}`,
-                        name: optVal,
-                        color: String(((options.length + idx) % 8) + 1)
-                    };
-                    options.push(item);
-                    optMap.set(optVal, item);
-                }
-            });
-        }
+        const distinctVals = getDistinctValues(attr);
+        distinctVals.forEach((optVal, idx) => {
+            if (!optMap.has(optVal)) {
+                const item = {
+                    id: `opt_${attr}_${optVal}`,
+                    name: optVal,
+                    color: String(((options.length + idx) % 8) + 1)
+                };
+                options.push(item);
+                optMap.set(optVal, item);
+            }
+        });
 
         const displayName = schemaField?.label || attr;
         const colType = schemaField?.type || "text";

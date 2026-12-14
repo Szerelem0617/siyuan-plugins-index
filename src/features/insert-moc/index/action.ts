@@ -3,6 +3,8 @@ import { getDocid, i18n, confirmDialog, getAttrFromIAL } from "../../../shared/u
 import { BlockService, client } from "../../../shared/api-client";
 import { IndexQueue } from "../../../shared/utils/index-queue";
 import { generateIndex, queuePopAll } from "./generator";
+import { isDevInitSysEnabled } from "../../command/registration";
+import { commandStore } from "../../command/store/command-store";
 
 export interface MocCommandOptions {
     docId?: string;
@@ -12,14 +14,52 @@ export interface MocCommandOptions {
     configOverrides?: Record<string, any>;
 }
 
+function getActiveSelectionBlockId(): string | undefined {
+    const sel = window.getSelection();
+    if (!sel || !sel.anchorNode) return undefined;
+    const node = sel.anchorNode.nodeType === Node.ELEMENT_NODE
+        ? (sel.anchorNode as HTMLElement)
+        : sel.anchorNode.parentElement;
+    const block = node?.closest?.("[data-node-id]") as HTMLElement | null;
+    if (!block || block.classList.contains("protyle-title")) return undefined;
+    return block.getAttribute("data-node-id") || undefined;
+}
+
+/**
+ * 若对应内置命令已在命令管理系统中导入并启用，则提取其配置的插入位置与前置标题，
+ * 使插件原生入口（顶栏/快捷键/斜杠菜单）自动应用命令配置。
+ */
+export function resolveManagedMocOptions(
+    commandId: "index.insertIndex" | "index.insertOutline",
+    targetBlockId?: string
+): MocCommandOptions | undefined {
+    if (!isDevInitSysEnabled()) return undefined;
+    const entity = commandStore.get(commandId);
+    if (!entity || !entity.enabled) return undefined;
+
+    const defaults = entity.defaultInput || {};
+    const position = defaults.position && defaults.position !== "inherit"
+        ? defaults.position
+        : undefined;
+    const title = typeof defaults.title === "string" ? defaults.title.trim() : "";
+    if (!position && !title) return undefined;
+
+    return {
+        anchorBlockId: targetBlockId || getActiveSelectionBlockId(),
+        position,
+        title
+    };
+}
+
 export async function insertAction(targetBlockId?: string, commandOptions?: MocCommandOptions) {
     await settings.load();
-    let forceLocalConfig: any = commandOptions?.configOverrides
-        ? settings.getMergedConfig(commandOptions.configOverrides)
+    const effectiveOptions = commandOptions || resolveManagedMocOptions("index.insertIndex", targetBlockId);
+    let forceLocalConfig: any = effectiveOptions?.configOverrides
+        ? settings.getMergedConfig(effectiveOptions.configOverrides)
         : null;
 
 
-    let parentId = commandOptions?.docId || getDocid();
+    let parentId = effectiveOptions?.docId || getDocid();
     if (!parentId) {
         // console.error("No doc ID"); 
         // Should show error msg
@@ -95,8 +135,8 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
             "index",
             targetBlockId,
             undefined,
-            commandOptions
-                ? { position: commandOptions.position, title: commandOptions.title, anchorBlockId: commandOptions.anchorBlockId }
+            effectiveOptions
+                ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
                 : undefined
         );
         // client.pushMsg({ msg: i18n.msg_success });

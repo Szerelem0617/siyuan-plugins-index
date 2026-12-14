@@ -1,7 +1,7 @@
 import { client } from "../../../shared/api-client";
 import { showMessage } from "siyuan";
 import { ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK, ATTR_ITEM_ID, ATTR_LAST_SYNC } from "../../../shared/constants";
-import { saveAvConfig } from "../../command/indexos/command-sqlite";
+import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { settings } from "../../../core/settings";
 import { post } from "../../../shared/api-client/request";
 import { formatDate } from "../../../shared/utils";
@@ -698,7 +698,8 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
         }
 
         if (sourceBlockIds.length > 0) {
-            await saveAvConfig(realAvID, { linkedListIds: sourceBlockIds });
+            await runtimeStore.init();
+            runtimeStore.saveAvConfig(realAvID, { linkedListIds: sourceBlockIds });
         }
 
         await post("/api/av/renderAttributeView", { id: realAvID, viewID: viewID, page: 1, pageSize: 50 });

@@ -6,7 +6,7 @@ import { dispatchCommand } from "../command-dispatcher";
 import { executeSupertagCommand } from "../utils/supertag-rules";
 import { SUPERTAG_REGISTRY, globalSupertagsCache, getLayer2CommandDisplayName } from "../registration";
 import { commandRegistry } from "../registry/command-registry";
-import { getCommandLayoutMap, normalizeCommandCategory } from "../indexos/command-sqlite";
+import { commandStore, normalizeCommandCategory } from "../store/command-store";
 import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
 import { FloatingPalette, type PaletteCardItem, type PaletteSection } from "../../../ui/components/floating-palette";
 
@@ -33,17 +33,11 @@ const commandPalette = new FloatingPalette({
     emptyText: "没有匹配的快捷命令",
     gridCols: 4,
     onRender: async (query, { triggerTextNode }) => {
-        const [{ blockCmds, pageCmds }, layoutMap] = await Promise.all([
-            Promise.resolve(resolveContextualSupertagCommands(triggerTextNode)),
-            getCommandLayoutMap().catch(() => new Map())
-        ]);
+        const { blockCmds, pageCmds } = resolveContextualSupertagCommands(triggerTextNode);
         const generalCmds = registeredCommands.map((c, idx) => {
-            const def = commandRegistry.getCommand(c.commandId);
-            const saved = layoutMap.get(c.commandId.toLowerCase()) || layoutMap.get(c.id.toLowerCase());
-            const category = saved?.category
-                ? normalizeCommandCategory(saved.category)
-                : normalizeCommandCategory(def?.meta?.category);
-            const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
+            const entity = commandStore.get(c.commandId);
+            const category = entity?.category || normalizeCommandCategory(c.section);
+            const sortOrder = entity?.sortOrder ?? (idx + 1) * 10;
             return {
                 cmd: { ...c, id: `general:${idx}:${c.id}`, section: "general" as const },
                 category,

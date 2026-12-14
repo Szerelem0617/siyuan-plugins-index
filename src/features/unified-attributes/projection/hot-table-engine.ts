@@ -1,15 +1,53 @@
 /**
  * hot-table-engine.ts
  *
- * SQLite 投影热表引擎
+ * 内存投影热表引擎 (Pure TS Map Cache)
  * 负责 proj_xxx 内存热表的生命周期、全库打标块扫描装配、单块动态同步、反向单元格编辑与延迟回写
  */
 
 import { post } from "../../../shared/api-client/request";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey, getPhysicalAttrKey } from "../core/supertag-schema";
 import { type VirtualAVBinding } from "./types";
+
+export interface HotTable {
+    cols: string[];
+    rows: Map<string, Record<string, any>>;
+}
+
+const hotTables = new Map<string, HotTable>();
+
+export function hasHotTable(tableName: string): boolean {
+    return hotTables.has(tableName);
+}
+
+export function getHotTable(tableName: string): HotTable | undefined {
+    return hotTables.get(tableName);
+}
+
+export function getHotTableDistinctValues(tableName: string, colName: string): string[] {
+    const table = hotTables.get(tableName);
+    if (!table) return [];
+    const set = new Set<string>();
+    for (const row of table.rows.values()) {
+        const val = row[colName];
+        if (val !== null && val !== undefined && String(val) !== "") {
+            set.add(String(val));
+        }
+    }
+    return Array.from(set);
+}
+
+export function queryHotTableMatrix(tableName: string): { columns: string[]; values: any[][] } {
+    const table = hotTables.get(tableName);
+    if (!table) return { columns: [], values: [] };
+    const columns = [...table.cols];
+    const sortedRows = Array.from(table.rows.values()).sort(
+        (a, b) => (Number(b._updated) || 0) - (Number(a._updated) || 0)
+    );
+    const values = sortedRows.map(row => columns.map(c => row[c] ?? ""));
+    return { columns, values };
+}
 
 export function parseIALString(ial: string): Record<string, string> {
     const result: Record<string, string> = {};
@@ -129,55 +167,36 @@ export async function projectSupertagToSQLite(
         const attrNames = Array.from(attrKeysSet);
         binding.attrNames = attrNames;
 
-        const { db } = await getSqliteEngine();
-        db.exec(`DROP TABLE IF EXISTS "${tableName}";`);
+        const cols = ["id", "title", "_root_id", "_updated", "_dirty", ...attrNames];
+        const tableRows = new Map<string, Record<string, any>>();
 
-        const colDefs = [
-            `"id" TEXT PRIMARY KEY`,
-            `"title" TEXT`,
-            `"_root_id" TEXT`,
-            `"_updated" INTEGER`,
-            `"_dirty" INTEGER DEFAULT 0`,
-            ...attrNames.map(a => `"${a}" TEXT`)
-        ].join(",\n    ");
-
-        const createSql = `CREATE TABLE "${tableName}" (\n    ${colDefs}\n);`;
-        db.exec(createSql);
-
-        // 批量插入初始数据
-        if (parsedRows.length > 0) {
-            const colNames = ["id", "title", "_root_id", "_updated", "_dirty", ...attrNames];
-            const placeholders = colNames.map(() => "?").join(", ");
-            const insertSql = `INSERT INTO "${tableName}" (${colNames.map(c => `"${c}"`).join(", ")}) VALUES (${placeholders});`;
-            const stmt = db.prepare(insertSql);
-
-            for (const r of parsedRows) {
-                const rowValues = [
-                    r.id,
-                    r.content,
-                    r.root_id,
-                    r.updated,
-                    0,
-                    ...attrNames.map(a => {
-                        const directKey = getPhysicalAttrKey(cleanTag, a);
-                        const rootKey = getPhysicalAttrKey(rootTag, a);
-                        return r.attrs[directKey] ?? r.attrs[rootKey] ?? "";
-                    })
-                ];
-                stmt.run(rowValues);
+        for (const r of parsedRows) {
+            const rowObj: Record<string, any> = {
+                id: r.id,
+                title: r.content,
+                _root_id: r.root_id,
+                _updated: r.updated,
+                _dirty: 0
+            };
+            for (const a of attrNames) {
+                const directKey = getPhysicalAttrKey(cleanTag, a);
+                const rootKey = getPhysicalAttrKey(rootTag, a);
+                rowObj[a] = r.attrs[directKey] ?? r.attrs[rootKey] ?? "";
             }
-            stmt.free();
+            tableRows.set(r.id, rowObj);
         }
+
+        hotTables.set(tableName, { cols, rows: tableRows });
 
         return { success: true, rowCount: parsedRows.length, attrNames };
     } catch (err) {
-        console.error(`[HotTableEngine] 初始化 SQLite 热表失败:`, err);
+        console.error(`[HotTableEngine] 初始化内存热表失败:`, err);
         return { success: false, rowCount: 0, attrNames: [], message: String(err) };
     }
 }
 
 /**
- * 将单个块的属性实时同步/插入到 SQLite 内存虚拟投影热表中 (0 延迟即时呈现)
+ * 将单个块的属性实时同步/插入到内存虚拟投影热表中 (0 延迟即时呈现)
  */
 export async function syncBlockToSQLite(
     binding: VirtualAVBinding,
@@ -191,56 +210,40 @@ export async function syncBlockToSQLite(
     const rootTag = cleanTag.split(/[\.\/]/)[0].toLowerCase();
 
     try {
-        const { db } = await getSqliteEngine();
-
-        // 确保表存在
-        const tableCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${binding.tableName}';`);
-        if (!tableCheck || tableCheck.length === 0 || tableCheck[0].values.length === 0) {
+        if (!hotTables.has(binding.tableName)) {
             await projectSupertagToSQLite(binding.tagName || rootTag, avId, binding);
         }
 
-        // 获取热表的列定义
-        const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
-        if (!colInfoRes || colInfoRes.length === 0) return;
+        const table = hotTables.get(binding.tableName);
+        if (!table) return;
 
-        const existingCols = colInfoRes[0].values.map((r: any) => String(r[1])); // 列名列表
-        
-        // 如果 customAttrs 中有热表中尚未建立的专属新列，动态 ALTER TABLE ADD COLUMN
+        // 如果 customAttrs 中有热表中尚未建立的专属新列，动态补列
         for (const [k] of Object.entries(customAttrs)) {
             const parsed = parsePhysicalAttrKey(k);
             if (parsed && parsed.tag) {
                 const pTag = parsed.tag.toLowerCase();
                 if (pTag === rootTag || pTag === cleanTag) {
                     const colName = parsed.slug;
-                    if (!existingCols.includes(colName) && colName !== "id" && colName !== "title" && !colName.startsWith("_")) {
-                        try {
-                            db.exec(`ALTER TABLE "${binding.tableName}" ADD COLUMN "${colName}" TEXT;`);
-                            existingCols.push(colName);
-                            if (!binding.attrNames.includes(colName)) {
-                                binding.attrNames.push(colName);
-                            }
-                        } catch (_) {}
+                    if (!table.cols.includes(colName) && colName !== "id" && colName !== "title" && !colName.startsWith("_")) {
+                        table.cols.push(colName);
+                        if (!binding.attrNames.includes(colName)) {
+                            binding.attrNames.push(colName);
+                        }
                     }
                 }
             }
         }
 
-        // 构造 INSERT OR REPLACE
+        // 构造行对象
+        const existingRow = table.rows.get(blockId);
         let content = (blockContent || "").replace(/#([^#\s]+)#?/g, "").trim();
-        if (!content) {
-            // 1. 保留内存热表中已有的 title
-            try {
-                const existingRow = db.exec(`SELECT title FROM "${binding.tableName}" WHERE id = '${blockId}';`);
-                if (existingRow && existingRow.length > 0 && existingRow[0].values.length > 0) {
-                    const existingTitle = String(existingRow[0].values[0][0] || "").trim();
-                    if (existingTitle && existingTitle !== "未命名项") {
-                        content = existingTitle;
-                    }
-                }
-            } catch (_) {}
+        if (!content && existingRow) {
+            const existingTitle = String(existingRow.title || "").trim();
+            if (existingTitle && existingTitle !== "未命名项") {
+                content = existingTitle;
+            }
         }
         if (!content) {
-            // 2. 从思源 SQL 查询真实块内容
             try {
                 const sqlRes = await post("/api/query/sql", {
                     stmt: `SELECT content FROM blocks WHERE id = '${blockId}' LIMIT 1`
@@ -255,22 +258,23 @@ export async function syncBlockToSQLite(
             content = "未命名项";
         }
 
-        const colNames = ["id", "title", "_updated", "_dirty"];
-        const colValues: any[] = [blockId, content, Date.now(), 0];
+        const nextRow: Record<string, any> = {
+            id: blockId,
+            title: content,
+            _root_id: existingRow?._root_id ?? "",
+            _updated: Date.now(),
+            _dirty: 0
+        };
 
-        for (const col of existingCols) {
+        for (const col of table.cols) {
             if (col !== "id" && col !== "title" && col !== "_root_id" && col !== "_updated" && col !== "_dirty") {
-                colNames.push(col);
                 const directKey = getPhysicalAttrKey(cleanTag, col);
                 const rootKey = getPhysicalAttrKey(rootTag, col);
-                const val = customAttrs[directKey] ?? customAttrs[rootKey] ?? "";
-                colValues.push(val);
+                nextRow[col] = customAttrs[directKey] ?? customAttrs[rootKey] ?? "";
             }
         }
 
-        const placeholders = colNames.map(() => "?").join(", ");
-        const sql = `INSERT OR REPLACE INTO "${binding.tableName}" (${colNames.map(c => `"${c}"`).join(", ")}) VALUES (${placeholders});`;
-        db.run(sql, colValues);
+        table.rows.set(blockId, nextRow);
     } catch (err) {
         console.error(`[HotTableEngine] 同步块到热表失败:`, err);
     }
@@ -280,14 +284,11 @@ export async function syncBlockToSQLite(
  * 当块被移除 Supertag 时，实时从内存热表中删除该行
  */
 export async function removeBlockFromSQLite(binding: VirtualAVBinding, blockId: string) {
-    try {
-        const { db } = await getSqliteEngine();
-        db.run(`DELETE FROM "${binding.tableName}" WHERE id = ?;`, [blockId]);
-    } catch (_) {}
+    hotTables.get(binding.tableName)?.rows.delete(blockId);
 }
 
 /**
- * 单元格反向编辑：在 SQLite 热表中更新并即时写回物理 Markdown 属性
+ * 单元格反向编辑：在内存热表中更新并即时写回物理 Markdown 属性
  */
 export async function handleCellUpdateInSQLite(
     binding: VirtualAVBinding,
@@ -307,23 +308,24 @@ export async function handleCellUpdateInSQLite(
         if (!cleanAttrName || cleanAttrName === "__block__" || cleanAttrName === "primary_block") return;
 
         const cleanValue = extractCleanValue(rawData);
-        const { db } = await getSqliteEngine();
+        const table = hotTables.get(binding.tableName);
+        if (table) {
+            if (!table.cols.includes(cleanAttrName)) {
+                table.cols.push(cleanAttrName);
+                if (!binding.attrNames.includes(cleanAttrName)) {
+                    binding.attrNames.push(cleanAttrName);
+                }
+            }
 
-        // 若是真实 AV 新增列首次在虚拟视图中编辑，自动补充 SQLite 热表列
-        const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
-        const existingCols = colInfoRes?.[0]?.values?.map((r: any) => String(r[1])) || [];
-        if (!existingCols.includes(cleanAttrName)) {
-            db.exec(`ALTER TABLE "${binding.tableName}" ADD COLUMN "${cleanAttrName}" TEXT;`);
-            if (!binding.attrNames.includes(cleanAttrName)) {
-                binding.attrNames.push(cleanAttrName);
+            const row = table.rows.get(blockId);
+            if (row) {
+                row[cleanAttrName] = cleanValue;
+                row._updated = Date.now();
+                row._dirty = 1;
             }
         }
 
-        // 1. 在 SQLite 热表中执行 SQL UPDATE (0 延迟即刻呈现，置 _dirty = 1)
-        const updateSql = `UPDATE "${binding.tableName}" SET "${cleanAttrName}" = ?, _updated = ?, _dirty = 1 WHERE id = ?;`;
-        db.run(updateSql, [cleanValue, Date.now(), blockId]);
-
-        // 2. 提交到批量写回协调器 (Debounced Batch Pipeline)
+        // 提交到批量写回协调器 (Debounced Batch Pipeline)
         const { writebackCoordinator } = await import("./writeback-coordinator");
         writebackCoordinator.enqueue(blockId, binding.tagName, cleanAttrName, cleanValue, avId);
     } catch (e) {
@@ -376,21 +378,23 @@ export async function renameColumnInSQLiteAndBlocks(
         }
     }
 
-    try {
-        const { db } = await getSqliteEngine();
-        const tableCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${binding.tableName}';`);
-        if (tableCheck && tableCheck.length > 0 && tableCheck[0].values.length > 0) {
-            const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
-            const existingCols = colInfoRes?.[0]?.values?.map((r: any) => String(r[1])) || [];
-
-            if (existingCols.includes(cleanOld) && !existingCols.includes(cleanNew)) {
-                db.exec(`ALTER TABLE "${binding.tableName}" RENAME COLUMN "${cleanOld}" TO "${cleanNew}";`);
-            } else if (existingCols.includes(cleanOld) && existingCols.includes(cleanNew)) {
-                db.exec(`UPDATE "${binding.tableName}" SET "${cleanNew}" = "${cleanOld}" WHERE "${cleanNew}" IS NULL OR "${cleanNew}" = '';`);
+    const table = hotTables.get(binding.tableName);
+    if (table) {
+        const oldIdx = table.cols.indexOf(cleanOld);
+        const newIdx = table.cols.indexOf(cleanNew);
+        if (oldIdx !== -1 && newIdx === -1) {
+            table.cols[oldIdx] = cleanNew;
+            for (const row of table.rows.values()) {
+                row[cleanNew] = row[cleanOld] ?? "";
+                delete row[cleanOld];
+            }
+        } else if (oldIdx !== -1 && newIdx !== -1) {
+            for (const row of table.rows.values()) {
+                if (!row[cleanNew]) {
+                    row[cleanNew] = row[cleanOld] ?? "";
+                }
             }
         }
-    } catch (err) {
-        console.warn("[HotTableEngine] SQLite 热表列改名失败:", err);
     }
 
     const idx = binding.attrNames.indexOf(cleanOld);
@@ -404,7 +408,7 @@ export async function renameColumnInSQLiteAndBlocks(
 }
 
 /**
- * 同步从 SQLite 热表与 binding.attrNames 中移除指定列（在删除请求发出前即可阻止渲染竞态复活）
+ * 同步从内存热表与 binding.attrNames 中移除指定列（在删除请求发出前即可阻止渲染竞态复活）
  */
 export async function dropHotTableColumnOnly(binding: VirtualAVBinding, colName: string): Promise<void> {
     const cleanCol = colName.trim();
@@ -412,29 +416,15 @@ export async function dropHotTableColumnOnly(binding: VirtualAVBinding, colName:
 
     binding.attrNames = binding.attrNames.filter(a => a.trim().toLowerCase() !== cleanCol.toLowerCase());
 
-    try {
-        const { db } = await getSqliteEngine();
-        const tableCheck = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${binding.tableName}';`);
-        if (tableCheck && tableCheck.length > 0 && tableCheck[0].values.length > 0) {
-            const colInfoRes = db.exec(`PRAGMA table_info("${binding.tableName}");`);
-            const existingCols: string[] = colInfoRes?.[0]?.values?.map((r: any) => String(r[1])) || [];
-            const exactCol = existingCols.find(c => c.toLowerCase() === cleanCol.toLowerCase());
-            if (exactCol) {
-                try {
-                    db.exec(`ALTER TABLE "${binding.tableName}" DROP COLUMN "${exactCol}";`);
-                } catch {
-                    const keepCols = existingCols.filter(c => c !== exactCol).map(c => `"${c}"`).join(", ");
-                    if (keepCols) {
-                        const tmpName = `${binding.tableName}_tmp_${Date.now()}`;
-                        db.exec(`CREATE TABLE "${tmpName}" AS SELECT ${keepCols} FROM "${binding.tableName}";`);
-                        db.exec(`DROP TABLE "${binding.tableName}";`);
-                        db.exec(`ALTER TABLE "${tmpName}" RENAME TO "${binding.tableName}";`);
-                    }
-                }
+    const table = hotTables.get(binding.tableName);
+    if (table) {
+        const exactCol = table.cols.find(c => c.toLowerCase() === cleanCol.toLowerCase());
+        if (exactCol) {
+            table.cols = table.cols.filter(c => c !== exactCol);
+            for (const row of table.rows.values()) {
+                delete row[exactCol];
             }
         }
-    } catch (err) {
-        console.warn("[HotTableEngine] SQLite 热表删除列失败:", err);
     }
 }
 
@@ -480,27 +470,14 @@ export async function deleteColumnInSQLiteAndBlocks(
     }
 
     try {
-        const { db } = await getSqliteEngine();
-        // 同步从 supertag-db 的 Schema 中移除该列，防止下次刷新时自动复活
+        // 同步从 SupertagStore 的 Schema 中移除该列，防止下次刷新时自动复活
         const cleanTag = binding.tagName.replace(/^#/, "").trim().toLowerCase();
-        const { getSystemTableNames, saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-        const { supertags: tableSupertags } = getSystemTableNames();
-        const schemaRes = db.exec(`SELECT rowID, "Schema" FROM "${tableSupertags}" WHERE lower("主键") = '${cleanTag}' LIMIT 1;`);
-        if (schemaRes?.[0]?.values?.[0]) {
-            const rowID = String(schemaRes[0].values[0][0]);
-            const rawSchema = String(schemaRes[0].values[0][1] || "[]");
-            try {
-                const parsed = JSON.parse(rawSchema);
-                if (Array.isArray(parsed)) {
-                    const filtered = parsed.filter((f: any) => String(f?.name || "").trim().toLowerCase() !== cleanCol.toLowerCase());
-                    if (filtered.length !== parsed.length) {
-                        const upd = db.prepare(`UPDATE "${tableSupertags}" SET "Schema" = ?, _updated = ? WHERE rowID = ?`);
-                        upd.run([JSON.stringify(filtered), Date.now(), rowID]);
-                        upd.free();
-                        await saveMetaToStorage();
-                    }
-                }
-            } catch {}
+        const { supertagStore } = await import("../store/supertag-store");
+        await supertagStore.init();
+        const current = supertagStore.getSchema(cleanTag);
+        const filtered = current.filter(f => String(f?.slug || f?.label || "").trim().toLowerCase() !== cleanCol.toLowerCase());
+        if (filtered.length !== current.length) {
+            supertagStore.setSchema(cleanTag, filtered);
         }
     } catch (err) {
         console.warn("[HotTableEngine] 清理 supertag-db Schema 列失败:", err);
@@ -510,11 +487,8 @@ export async function deleteColumnInSQLiteAndBlocks(
 }
 
 /**
- * 删除指定的 SQLite 投影热表
+ * 删除指定的内存投影热表
  */
 export async function dropHotTable(tableName: string) {
-    try {
-        const { db } = await getSqliteEngine();
-        db.exec(`DROP TABLE IF EXISTS "${tableName}";`);
-    } catch (_) {}
+    hotTables.delete(tableName);
 }

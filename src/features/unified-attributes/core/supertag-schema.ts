@@ -15,7 +15,7 @@ import { post } from "../../../shared/api-client/request";
 import { getSupertagDbRecords, SYSTEM_EXCLUDED_SUPERTAGS, isIdLike } from "./supertag-entity";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
-import { getAVSchema, resolveTableAvId, registerFriendlyTableName } from "../../sqlite/sqlite-manager";
+import { supertagStore } from "../store/supertag-store";
 
 export interface SupertagFieldOption {
     id: string;
@@ -219,9 +219,6 @@ export async function syncSupertagDatabaseName(cleanTag: string, avId: string): 
                     });
                 }
             } catch (_) {}
-
-            // 3. 注册新表名
-            registerFriendlyTableName(cleanTag, avId);
         }
     } catch (_) {}
 }
@@ -266,16 +263,6 @@ export async function ensureSupertagDatabase(tagName: string): Promise<string> {
                 supertagAVProjector.bindTagToAV(cleanTag, existingRec.relatedAv);
                 return existingRec.relatedAv;
             }
-
-            // 检查友好表名映射中是否已有显式命名的 AV ID
-            try {
-                const mappedId = resolveTableAvId(cleanTag);
-                if (mappedId && await checkAvExists(mappedId)) {
-                    await supertagBinder.setPref(cleanTag, mappedId);
-                    supertagAVProjector.bindTagToAV(cleanTag, mappedId);
-                    return mappedId;
-                }
-            } catch (_) {}
 
             return "";
         } catch (e) {
@@ -340,19 +327,19 @@ export async function preflightSupertagProperty(
         return { slug, physicalKey, keyId: "", keyType: "text" };
     }
 
-    let schema = await getAVSchema(avId);
-    let matchedCol = schema.find(c => 
-        c.keyName.toLowerCase() === rawProp.toLowerCase() || 
-        c.colName.toLowerCase() === rawProp.toLowerCase() ||
-        slugify(c.keyName) === slug
+    const avKeys = await fetchAVKeyDefinitions(avId);
+    const matchedCol = avKeys.find(c =>
+        c.label.toLowerCase() === rawProp.toLowerCase() ||
+        c.slug.toLowerCase() === rawProp.toLowerCase() ||
+        slugify(c.label) === slug
     );
 
     if (matchedCol) {
         return {
             slug,
             physicalKey,
-            keyId: matchedCol.keyId,
-            keyType: matchedCol.keyType
+            keyId: matchedCol.slug,
+            keyType: matchedCol.type
         };
     }
 
@@ -397,69 +384,48 @@ export function registerSupertagSchema(tagName: string, fields: SupertagFieldSch
 }
 
 /**
- * 读取 supertag-db 中的命令侧持久化 Core Schema
+ * 读取 SupertagStore 中的命令侧持久化 Core Schema
  */
 export async function getSupertagCommandSchema(tagName: string): Promise<SupertagFieldSchema[]> {
     const rawClean = tagName.replace(/^#+/, "").trim().toLowerCase();
     const cleanTag = rawClean.split(/[\.\/]/)[0];
     if (!cleanTag) return [];
 
-    try {
-        const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
-        const { db } = await getSqliteEngine();
-        const res = db.exec(`SELECT "Schema" FROM "supertag-db" WHERE lower("主键") = '${cleanTag}' LIMIT 1;`);
-        if (res && res.length > 0 && res[0].values.length > 0) {
-            const rawJson = String(res[0].values[0][0] || "[]");
-            const parsed = JSON.parse(rawJson);
-            if (Array.isArray(parsed)) {
-                return parsed.map((item: any) => {
-                    const unifiedName = slugify(item.name || item.label || item.slug || "");
-                    return {
-                        slug: unifiedName,
-                        label: unifiedName,
-                        type: item.type || "text",
-                        options: item.options,
-                        description: item.description || ""
-                    };
-                }).filter(f => f.slug);
-            }
-        }
-    } catch (e) {
-        console.warn(`[SupertagSchema] 读取命令 Schema 失败:`, e);
-    }
-    return [];
+    await supertagStore.init();
+    return supertagStore.getSchema(cleanTag)
+        .map((item: any) => {
+            const unifiedName = slugify(item.name || item.label || item.slug || "");
+            return {
+                slug: unifiedName,
+                label: unifiedName,
+                type: item.type || "text",
+                options: item.options,
+                description: item.description || ""
+            };
+        })
+        .filter(f => f.slug);
 }
 
 /**
- * 追加/更新 supertag-db 中的命令侧字段定义
+ * 追加/更新 SupertagStore 中的命令侧字段定义
  */
 export async function appendSupertagCommandField(tagName: string, field: SupertagFieldSchema): Promise<void> {
     const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
     if (!cleanTag || !field.slug) return;
 
-    try {
-        const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
-        const { db } = await getSqliteEngine();
-        const current = await getSupertagCommandSchema(cleanTag);
-        const existingIdx = current.findIndex(f => f.slug.toLowerCase() === field.slug.toLowerCase());
-        if (existingIdx >= 0) {
-            current[existingIdx] = { ...current[existingIdx], ...field };
-        } else {
-            current.push(field);
-        }
-
-        const newSchemaJson = JSON.stringify(current);
-        db.run(`UPDATE "supertag-db" SET "Schema" = ?, _updated = ? WHERE lower("主键") = ?;`, [newSchemaJson, Date.now(), cleanTag]);
-
-        const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-        await saveMetaToStorage();
-    } catch (e) {
-        console.warn(`[SupertagSchema] 更新命令 Schema 失败:`, e);
+    await supertagStore.init();
+    const current = await getSupertagCommandSchema(cleanTag);
+    const existingIdx = current.findIndex(f => f.slug.toLowerCase() === field.slug.toLowerCase());
+    if (existingIdx >= 0) {
+        current[existingIdx] = { ...current[existingIdx], ...field };
+    } else {
+        current.push(field);
     }
+    supertagStore.setSchema(cleanTag, current);
 }
 
 /**
- * 全量同步替换指定 Supertag 在 supertag-db 中的 Schema 字段定义
+ * 全量同步替换指定 Supertag 在 SupertagStore 中的 Schema 字段定义
  */
 export async function replaceSupertagCommandSchema(
     tagName: string,
@@ -468,35 +434,20 @@ export async function replaceSupertagCommandSchema(
     const cleanTag = tagName.replace(/^#+/, "").trim().toLowerCase();
     if (!cleanTag) return;
 
-    try {
-        const { getSqliteEngine } = await import("../../sqlite/sqlite-manager");
-        const { db } = await getSqliteEngine();
-        const normalized = fields
-            .filter(f => f.name && f.name.trim())
-            .map(f => ({
-                name: f.name.trim(),
-                type: f.type || "text",
+    await supertagStore.init();
+    const normalized: SupertagFieldSchema[] = fields
+        .filter(f => f.name && f.name.trim())
+        .map(f => {
+            const unified = slugify(f.name.trim());
+            return {
+                slug: unified,
+                label: unified,
+                type: (f.type || "text") as SupertagFieldSchema["type"],
                 ...(Array.isArray(f.options) && f.options.length > 0 ? { options: f.options } : {})
-            }));
-        const schemaJson = JSON.stringify(normalized);
-        const now = Date.now();
-        const existing = db.exec(`SELECT rowID FROM "supertag-db" WHERE lower("主键") = ? LIMIT 1;`, [cleanTag]);
-        if (existing?.[0]?.values?.length) {
-            db.run(
-                `UPDATE "supertag-db" SET "Schema" = ?, _updated = ? WHERE lower("主键") = ?;`,
-                [schemaJson, now, cleanTag]
-            );
-        } else {
-            db.run(
-                `INSERT INTO "supertag-db" (rowID, "主键", "Manual", "Auto", "Related av", "Schema", "Defaults", _seedHash, _updated) VALUES (?, ?, '', '', '', ?, '[]', '', ?);`,
-                [`tag_${now}_${cleanTag}`, cleanTag, schemaJson, now]
-            );
-        }
-        const { saveMetaToStorage } = await import("../../command/indexos/command-sqlite");
-        await saveMetaToStorage();
-    } catch (e) {
-        console.warn(`[SupertagSchema] 同步替换 Schema 失败:`, e);
-    }
+            };
+        })
+        .filter(f => f.slug);
+    supertagStore.setSchema(cleanTag, normalized);
 }
 
 /**

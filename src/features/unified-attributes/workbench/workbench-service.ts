@@ -5,17 +5,11 @@
  */
 
 import { getActiveEditor, showMessage } from "siyuan";
-import { commandRegistry, type CommandDef, type CommandCategory } from "../../command/registry/command-registry";
-import { getLayer2CommandDisplayName } from "../../command/registration";
+import { type CommandDef, type CommandCategory } from "../../command/registry/command-registry";
+import { commandStore } from "../../command/store/command-store";
+import { supertagStore } from "../store/supertag-store";
 import { dispatchCommand } from "../../command/command-dispatcher";
 import { type UnifiedSupertagDefinition } from "../core/supertag-entity";
-import {
-    getCommandLayoutMap,
-    normalizeCommandCategory,
-    initSystemTables,
-    saveMetaToStorage
-} from "../../command/indexos/command-sqlite";
-import { getSeedCommandRows } from "../../command/indexos/seed-data";
 import { parseSupertags } from "../core/supertag-diff";
 import {
     openHostedAvSubdoc,
@@ -26,7 +20,6 @@ import {
 import { post } from "../../../shared/api-client/request";
 import { supertagBinder } from "../core/supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { refreshSupertagRegistry } from "../../command/utils/sync-service";
 import { openDbConfigDialog } from "../../av/av-setting/db-config";
 import { insertOrUpdateSupertagDbRecord } from "../../command/av-interaction/type-db-handler";
@@ -52,59 +45,20 @@ export interface ExecutionTarget {
 }
 
 export async function loadWorkbenchCommands(): Promise<WorkbenchCommandItem[]> {
-    const rawCmds = commandRegistry.getAllCommands();
-    const layoutMap = await getCommandLayoutMap().catch(() => new Map());
-    const seedIds = new Set(getSeedCommandRows().map(s => s.commandID));
-    const dbMeta = new Map<string, { rowId: string; label: string; script: string; description: string; inputMapping: string }>();
-    try {
-        await initSystemTables();
-        const { db } = await getSqliteEngine();
-        const pragma = db.exec(`PRAGMA table_info("command-db");`);
-        const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-        const hasComposite = cols.includes("Composite");
-        const hasDesc = cols.includes("Description");
-        const sql = `SELECT rowID, "主键", "Command ID", "Input", ${hasComposite ? '"Composite"' : "''"}, ${hasDesc ? '"Description"' : "''"} FROM "command-db";`;
-        const res = db.exec(sql);
-        for (const r of (res[0]?.values || [])) {
-            const cmdId = String(r[2] || "").toLowerCase();
-            if (!cmdId) continue;
-            dbMeta.set(cmdId, {
-                rowId: String(r[0] || ""),
-                label: String(r[1] || ""),
-                inputMapping: String(r[3] || ""),
-                script: String(r[4] || ""),
-                description: String(r[5] || "")
-            });
-        }
-    } catch {
-        // 忽略 sqlite 尚未就绪时的读取异常
-    }
-
-    return rawCmds
-        .filter(cmd => !(cmd.meta?.tier === "library" && !dbMeta.has(cmd.id.toLowerCase())))
-        .map((cmd, idx) => {
-            const key = cmd.id.toLowerCase();
-            const saved = layoutMap.get(key);
-            const meta = dbMeta.get(key);
-            const category = saved?.category
-                ? normalizeCommandCategory(saved.category)
-                : normalizeCommandCategory(cmd.meta?.category);
-            const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
-            const displayName = meta?.label || getLayer2CommandDisplayName(cmd.id, cmd.name);
-            const description = meta?.description || cmd.description || (category === "interactive" ? "交互命令" : "系统命令");
-            return {
-                cmd,
-                displayName,
-                description,
-                category,
-                sortOrder,
-                isDefault: seedIds.has(cmd.id),
-                rowId: meta?.rowId,
-                script: meta?.script || undefined,
-                inputMapping: meta?.inputMapping || undefined
-            };
-        })
-        .sort((a, b) => a.sortOrder - b.sortOrder);
+    await commandStore.init();
+    return commandStore.getActive().map(entity => ({
+        cmd: entity as CommandDef,
+        displayName: entity.name || entity.id,
+        description: entity.description || (entity.category === "view" ? "交互命令" : "系统命令"),
+        category: entity.category,
+        sortOrder: entity.sortOrder,
+        isDefault: entity.source === "builtin" && entity.tier === "core",
+        rowId: entity.id,
+        script: entity.compositeScript || undefined,
+        inputMapping: entity.defaultInput && Object.keys(entity.defaultInput).length > 0
+            ? JSON.stringify(entity.defaultInput)
+            : undefined
+    }));
 }
 
 export async function fetchSupertagCounts(): Promise<Map<string, number>> {
@@ -219,33 +173,21 @@ export async function persistCommandField(
     column: "主键" | "Description",
     value: string
 ): Promise<void> {
-    await initSystemTables();
-    const { db } = await getSqliteEngine();
-    if (item.rowId) {
-        db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE rowID = ?;`, [value, Date.now(), item.rowId]);
+    await commandStore.init();
+    if (column === "主键") {
+        commandStore.updateCommand(item.cmd.id, { name: value });
     } else {
-        db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE "Command ID" = ?;`, [value, Date.now(), item.cmd.id]);
+        commandStore.updateCommand(item.cmd.id, { description: value });
     }
-    const def = commandRegistry.getCommand(item.cmd.id);
-    if (def) {
-        if (column === "主键") def.name = value;
-        else def.description = value;
-    }
-    await saveMetaToStorage();
-    await refreshSupertagRegistry();
+    const { refreshEntryRegistrations } = await import("../../command/global-registration/entry-registration");
+    await refreshEntryRegistrations();
 }
 
 export async function deleteWorkbenchCommandRecord(item: WorkbenchCommandItem): Promise<void> {
-    const { db } = await getSqliteEngine();
-    if (item.rowId) {
-        db.run(`DELETE FROM "command-db" WHERE rowID = ?;`, [item.rowId]);
-    }
-    db.run(`DELETE FROM "command-db" WHERE "Command ID" = ?;`, [item.cmd.id]);
-    if (item.cmd.id.startsWith("composite.") || item.cmd.id.startsWith("pipeline.") || item.cmd.id.startsWith("user.")) {
-        commandRegistry.unregisterCommand(item.cmd.id);
-    }
-    await saveMetaToStorage();
-    await refreshSupertagRegistry();
+    await commandStore.init();
+    commandStore.deleteCommand(item.cmd.id);
+    const { refreshEntryRegistrations } = await import("../../command/global-registration/entry-registration");
+    await refreshEntryRegistrations();
 }
 
 export async function openOrCreateTagDatabaseSettings(
@@ -290,9 +232,8 @@ export async function openOrCreateTagDatabaseSettings(
 
 export async function deleteCustomSupertagRecord(tag: UnifiedSupertagDefinition): Promise<void> {
     const clean = tag.typeName.toLowerCase().trim();
-    await initSystemTables();
-    const { db } = await getSqliteEngine();
-    db.run(`DELETE FROM "supertag-db" WHERE lower("主键") = ?;`, [clean]);
+    await supertagStore.init();
+    supertagStore.delete(clean);
     await supertagBinder.setPref(clean, "");
     if (tag.selectedAvId) {
         if (supertagAVProjector.isVirtualProjection(tag.selectedAvId)) {
@@ -300,20 +241,13 @@ export async function deleteCustomSupertagRecord(tag: UnifiedSupertagDefinition)
         }
         await deleteHostedAvSubdoc(tag.selectedAvId);
     }
-    await saveMetaToStorage();
     await refreshSupertagRegistry();
 }
 
 export async function saveTagDescription(tag: UnifiedSupertagDefinition, trimmed: string): Promise<void> {
     const clean = tag.typeName.replace(/^#+/, "").trim().toLowerCase();
-    await initSystemTables();
-    const { db } = await getSqliteEngine();
-    const exists = db.exec(`SELECT rowID FROM "supertag-db" WHERE lower("主键") = ? LIMIT 1;`, [clean]);
-    if (!exists.length || !exists[0].values.length) {
-        await insertOrUpdateSupertagDbRecord(clean);
-    }
-    db.run(`UPDATE "supertag-db" SET "Description" = ?, _updated = ? WHERE lower("主键") = ?;`, [trimmed, Date.now(), clean]);
-    await saveMetaToStorage();
+    await supertagStore.init();
+    supertagStore.update(clean, { description: trimmed });
 }
 
 export async function createNewSupertagRecord(clean: string): Promise<void> {

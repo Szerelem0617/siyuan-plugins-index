@@ -13,8 +13,7 @@
 
 import { Plugin } from "siyuan";
 import { dispatchCommand, type CommandContext } from "../command-dispatcher";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
-import { initSystemTables, saveMetaToStorage } from "../indexos/command-sqlite";
+import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 
 export type BackgroundEventType =
     | "cron"
@@ -166,60 +165,44 @@ class BackgroundScheduler {
     }
 
     /**
-     * 从 SQLite "background-tasks" 全量重载任务
+     * 从纯内存 RuntimeStore 全量重载任务
      */
     public async reloadTasks(): Promise<ScheduledTask[]> {
         try {
-            await initSystemTables();
-            const { db } = await getSqliteEngine();
-            const res = db.exec(
-                `SELECT rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError FROM "background-tasks" ORDER BY _updated ASC;`
-            );
-
+            await runtimeStore.init();
             const nextMap = new Map<string, ScheduledTask>();
             const now = Date.now();
 
-            if (res.length > 0 && res[0].values.length > 0) {
-                for (const row of res[0].values) {
-                    const id = String(row[0] || "");
-                    if (!id) continue;
+            for (const saved of runtimeStore.getTasks()) {
+                if (!saved?.id) continue;
+                const triggerType = saved.triggerType === "event" ? "event" : "cron";
+                const cronExpr = String(saved.cronExpr || "0 9 * * *");
+                const eventType = (saved.eventType || "doc_opened") as Exclude<BackgroundEventType, "cron">;
+                const enabled = saved.enabled !== false;
 
-                    let triggerConfig: any = {};
-                    let commandIds: string[] = [];
-                    let commandParams: Record<string, Record<string, any>> = {};
-                    try { triggerConfig = JSON.parse(String(row[4] || "{}")); } catch {}
-                    try { commandIds = JSON.parse(String(row[5] || "[]")); } catch {}
-                    try { commandParams = JSON.parse(String(row[6] || "{}")); } catch {}
+                const prev = this.tasksMap.get(saved.id);
+                const isSameCron = prev?.triggerType === "cron" && prev?.cronExpr === cronExpr;
+                const nextRunTime =
+                    triggerType === "cron" && enabled
+                        ? (isSameCron && prev?.nextRunTime && prev.nextRunTime > now
+                            ? prev.nextRunTime
+                            : calculateNextCronTimestamp(cronExpr, now))
+                        : undefined;
 
-                    const triggerType = String(row[3]) === "event" ? "event" : "cron";
-                    const cronExpr = String(triggerConfig.cron || "0 9 * * *");
-                    const eventType = (triggerConfig.event || "doc_opened") as Exclude<BackgroundEventType, "cron">;
-                    const enabled = Number(row[2]) !== 0;
-
-                    const prev = this.tasksMap.get(id);
-                    const isSameCron = prev?.triggerType === "cron" && prev?.cronExpr === cronExpr;
-                    const nextRunTime =
-                        triggerType === "cron" && enabled
-                            ? (isSameCron && prev?.nextRunTime && prev.nextRunTime > now
-                                ? prev.nextRunTime
-                                : calculateNextCronTimestamp(cronExpr, now))
-                            : undefined;
-
-                    nextMap.set(id, {
-                        id,
-                        name: String(row[1] || "未命名任务"),
-                        enabled,
-                        triggerType,
-                        cronExpr,
-                        eventType,
-                        boundCommands: Array.isArray(commandIds) ? commandIds : [],
-                        commandParams: commandParams || {},
-                        lastRunTime: Number(row[7] || 0),
-                        nextRunTime,
-                        status: (String(row[8] || "idle") as ScheduledTask["status"]),
-                        lastError: String(row[9] || "")
-                    });
-                }
+                nextMap.set(saved.id, {
+                    id: saved.id,
+                    name: saved.name || "未命名任务",
+                    enabled,
+                    triggerType,
+                    cronExpr,
+                    eventType,
+                    boundCommands: Array.isArray(saved.boundCommands) ? saved.boundCommands : [],
+                    commandParams: saved.commandParams || {},
+                    lastRunTime: Number(saved.lastRunTime || 0),
+                    nextRunTime,
+                    status: saved.status || "idle",
+                    lastError: saved.lastError || ""
+                });
             }
 
             this.tasksMap = nextMap;
@@ -235,33 +218,13 @@ class BackgroundScheduler {
      * 新增或更新一条后台任务
      */
     public async upsertTask(task: ScheduledTask): Promise<void> {
-        await initSystemTables();
-        const { db } = await getSqliteEngine();
-
-        const triggerConfig = task.triggerType === "cron"
-            ? JSON.stringify({ cron: task.cronExpr || "0 9 * * *" })
-            : JSON.stringify({ event: task.eventType || "doc_opened" });
-
-        db.run(
-            `INSERT OR REPLACE INTO "background-tasks" (rowID, name, enabled, triggerType, triggerConfig, commandIds, commandParams, lastRunTime, lastStatus, lastError, _updated)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-            [
-                task.id,
-                task.name.trim() || "未命名后台任务",
-                task.enabled ? 1 : 0,
-                task.triggerType,
-                triggerConfig,
-                JSON.stringify(task.boundCommands || []),
-                JSON.stringify(task.commandParams || {}),
-                task.lastRunTime || 0,
-                task.status || "idle",
-                task.lastError || "",
-                Date.now()
-            ]
-        );
-
-        await saveMetaToStorage();
-        // 清除旧缓存，确保保存后强制按最新规则重算 nextRunTime 与闹钟
+        await runtimeStore.init();
+        runtimeStore.upsertTask({
+            ...task,
+            name: task.name.trim() || "未命名后台任务",
+            boundCommands: task.boundCommands || [],
+            commandParams: task.commandParams || {}
+        });
         this.tasksMap.delete(task.id);
         await this.reloadTasks();
     }
@@ -270,10 +233,8 @@ class BackgroundScheduler {
      * 删除一条后台任务
      */
     public async deleteTask(taskId: string): Promise<void> {
-        await initSystemTables();
-        const { db } = await getSqliteEngine();
-        db.run(`DELETE FROM "background-tasks" WHERE rowID = ?;`, [taskId]);
-        await saveMetaToStorage();
+        await runtimeStore.init();
+        runtimeStore.deleteTask(taskId);
         this.tasksMap.delete(taskId);
         await this.reloadTasks();
     }
@@ -379,16 +340,12 @@ class BackgroundScheduler {
     }
 
     private async persistTaskStatus(task: ScheduledTask) {
-        try {
-            const { db } = await getSqliteEngine();
-            db.run(
-                `UPDATE "background-tasks" SET lastRunTime = ?, lastStatus = ?, lastError = ? WHERE rowID = ?;`,
-                [task.lastRunTime, task.status, task.lastError, task.id]
-            );
-            await saveMetaToStorage();
-        } catch (e) {
-            console.warn("[BackgroundScheduler] Persist status failed:", e);
-        }
+        runtimeStore.patchTaskStatus(task.id, {
+            lastRunTime: task.lastRunTime,
+            nextRunTime: task.nextRunTime,
+            status: task.status,
+            lastError: task.lastError
+        });
     }
 }
 

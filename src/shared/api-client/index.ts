@@ -107,7 +107,7 @@ export class BlockService {
                 let attrTargetId = opId;
 
                 const customTitle = (insertOptions?.title || "").trim();
-                if (customTitle && !targetBlockId) {
+                if (customTitle) {
                     await client.insertBlock({
                         data: customTitle,
                         dataType: "markdown",

@@ -7,17 +7,15 @@
     import { showMessage, confirm } from "siyuan";
     import { i18n } from "../../../shared/utils";
     import { openIndexDropdown } from "../../../ui/components/index-dropdown";
-    import { executeWritableSql, runQuery } from "../../sqlite/sqlite-manager";
     import { post } from "../../../shared/api-client/request";
     import { replaceSupertagCommandSchema } from "../../unified-attributes/core/supertag-schema";
     import { supertagAVProjector } from "../../unified-attributes/projection/supertag-av-projector";
     import {
-        getSupertagWidgetSync,
-        saveSupertagWidget,
+        supertagStore,
         type AggregateFieldType,
         type AggregateOp,
         type SupertagWidgetSpec
-    } from "../../command/indexos/command-sqlite";
+    } from "../../unified-attributes/store/supertag-store";
 
     export let avId: string;
     export let blockId: string;
@@ -142,7 +140,7 @@
 
     let attrRows: EditableAttrRow[] = initAttrRows();
 
-    const initialWidget = resolvedTag ? getSupertagWidgetSync(resolvedTag) : null;
+    const initialWidget = resolvedTag ? supertagStore.getWidget(resolvedTag) : null;
     let badgeFieldName = (initialWidget && initialWidget.type !== "progress_checklist") ? initialWidget.attr : "";
     let aggregateActive = initialWidget?.type === "progress_checklist";
     let aggregateAttr = aggregateActive
@@ -450,11 +448,12 @@
 
         try {
             let viewExists = false;
+            let avColumns: any[] = [];
             try {
-                const queryRes = await runQuery(`SELECT id FROM _av_views WHERE av_id = '${avId}'`);
-                const idIdx = queryRes.columns.indexOf("id");
-                const viewsList = queryRes.values.map(r => String(r[idIdx]));
-                if (sub.viewId && viewsList.includes(sub.viewId)) {
+                const renderRes = await post("/api/av/renderAttributeView", { id: avId });
+                const viewsList: any[] = renderRes?.views || renderRes?.view?.views || [];
+                avColumns = renderRes?.view?.columns || [];
+                if (sub.viewId && viewsList.some((v: any) => v.id === sub.viewId)) {
                     viewExists = true;
                 }
             } catch {}
@@ -471,11 +470,46 @@
                 return;
             }
 
-            const cleanAvId = avId.replace(/[^a-zA-Z0-9]/g, "_");
-            const sql = `CREATE TABLE VIEW "${subName}" AS SELECT * FROM "av_${cleanAvId}" WHERE "${firstAssign.field.trim()}" = '${firstAssign.value.trim()}'`;
+            const newViewId = (window as any).Lute?.NewNodeID?.() || `${Date.now().toString().slice(0, 14)}-${Math.random().toString(36).slice(2, 9)}`;
+            const targetField = firstAssign.field.trim();
+            const targetVal = firstAssign.value.trim();
+            const matchedCol = avColumns.find((c: any) => c.name === targetField) || columns.find((c: any) => c.name === targetField);
+
             showMessage("⏳ 正在创建过滤视图...", 2000);
-            const res = await executeWritableSql(sql);
-            if (res?.success && res.viewId) {
+            await post("/api/transactions", {
+                reqId: Date.now(),
+                app: "plugin-index",
+                transactions: [{
+                    doOperations: [
+                        { action: "addAttrViewView", avID: avId, id: newViewId, blockID: blockId, layout: "table" },
+                        { action: "setAttrViewViewName", avID: avId, id: newViewId, blockID: blockId, data: subName },
+                        { action: "setAttrViewBlockView", avID: avId, id: newViewId, blockID: blockId }
+                    ]
+                }]
+            });
+
+            if (matchedCol?.id) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                const colType = matchedCol.type || "text";
+                const filterVal: any = colType === "select" || colType === "mSelect"
+                    ? { type: colType, mSelect: [{ content: targetVal, color: "1" }] }
+                    : { type: "text", text: { content: targetVal } };
+                await post("/api/transactions", {
+                    reqId: Date.now(),
+                    app: "plugin-index",
+                    transactions: [{
+                        doOperations: [{
+                            action: "setAttrViewFilters",
+                            avID: avId,
+                            blockID: blockId,
+                            data: [{ column: matchedCol.id, operator: "==", value: filterVal }]
+                        }]
+                    }]
+                });
+            }
+
+            const res = { success: true, viewId: newViewId };
+            if (res.success && res.viewId) {
                 sub.viewId = res.viewId;
                 subtagRules = subtagRules;
                 await saveDbConfig({
@@ -548,7 +582,7 @@
                         aggregateDraft: draft
                     };
                 }
-                await saveSupertagWidget(resolvedTag, nextSpec);
+                supertagStore.setWidget(resolvedTag, nextSpec);
                 if (typeof window !== "undefined") {
                     window.dispatchEvent(new CustomEvent("index-widget-refresh", { detail: { tagName: resolvedTag } }));
                 }

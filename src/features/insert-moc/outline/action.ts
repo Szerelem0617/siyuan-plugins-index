@@ -6,15 +6,16 @@ import { settings } from "../../../core/settings";
 import { generateOutlineMarkdown } from "./generator";
 
 
-import type { MocCommandOptions } from "../index/action";
+import { resolveManagedMocOptions, type MocCommandOptions } from "../index/action";
 
 export async function insertOutlineAction(targetBlockId?: string, commandOptions?: MocCommandOptions) {
     await settings.load();
-    let forceLocalConfig: any = commandOptions?.configOverrides
-        ? settings.getMergedConfigForOutline(commandOptions.configOverrides)
+    const effectiveOptions = commandOptions || resolveManagedMocOptions("index.insertOutline", targetBlockId);
+    let forceLocalConfig: any = effectiveOptions?.configOverrides
+        ? settings.getMergedConfigForOutline(effectiveOptions.configOverrides)
         : null;
 
-    let parentId = commandOptions?.docId || getDocid();
+    let parentId = effectiveOptions?.docId || getDocid();
     if (parentId == null) {
         console.error("No doc ID found");
         return;
@@ -81,8 +82,8 @@ export async function insertOutlineAction(targetBlockId?: string, commandOptions
             "outline",
             targetBlockId,
             undefined,
-            commandOptions
-                ? { position: commandOptions.position, title: commandOptions.title, anchorBlockId: commandOptions.anchorBlockId }
+            effectiveOptions
+                ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
                 : undefined
         );
     } else {

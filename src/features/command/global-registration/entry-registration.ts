@@ -7,7 +7,7 @@ import { commandRegistry } from "../registry/command-registry";
 import { plugin } from "../../../shared/utils";
 import { dispatchCommand } from "../command-dispatcher";
 import { captureSelectionContext } from "../utils/context-extractor";
-import { COMMAND_BINDINGS } from "../registration";
+import { commandStore } from "../store/command-store";
 import { updateInlineButtonList, InlineButtonCmd } from "./inline-button";
 import { updateCommandPaletteList, PaletteCommand } from "./command-palette";
 import { loadEntryConfig, positionCommands } from "../entry-config";
@@ -99,21 +99,16 @@ async function toggleBarPalette(anchorEl: HTMLElement, palette: FloatingPalette)
 }
 
 function isActiveEntryCommand(id: string): boolean {
-    const def = commandRegistry.getCommand(id);
-    if (!def) return false;
-    if (def.meta?.tier === "library") {
-        return Object.values(COMMAND_BINDINGS).some(b => b.commandRef === id);
-    }
-    return true;
+    return Boolean(commandStore.get(id)?.enabled);
 }
 
 function commandMeta(id: string): { label: string; commandParam: string; requiresParams: string } {
-    const def = commandRegistry.getCommand(id);
-    const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === id);
+    const entity = commandStore.get(id);
+    const hasDefaultInput = entity?.defaultInput && Object.keys(entity.defaultInput).length > 0;
     return {
-        label: binding?.methodName || def?.name || id,
-        commandParam: binding?.inputMapping || "",
-        requiresParams: def && def.params && def.params.length > 0 ? "true" : "false"
+        label: entity?.name || id,
+        commandParam: hasDefaultInput ? JSON.stringify(entity!.defaultInput) : "",
+        requiresParams: entity && entity.params && entity.params.length > 0 ? "true" : "false"
     };
 }
 
@@ -243,6 +238,22 @@ export async function refreshEntryRegistrations() {
     applyEntryUpdates(newTopBars, newStatusBars, newInlineBtns, newPaletteCmds);
 }
 
+function removePluginBarElement(el: HTMLElement | undefined, list: Element[] | undefined) {
+    if (!el) return;
+    el.remove();
+    if (Array.isArray(list)) {
+        const idx = list.indexOf(el);
+        if (idx !== -1) list.splice(idx, 1);
+    }
+}
+
+function clearRegisteredBars() {
+    for (const rem of registeredTopBars) removePluginBarElement(rem.element, plugin?.topBarIcons);
+    registeredTopBars = [];
+    for (const rem of registeredStatusBars) removePluginBarElement(rem.element, plugin?.statusBarIcons);
+    registeredStatusBars = [];
+}
+
 function applyEntryUpdates(
     newTopBars: EntryCommand[],
     newStatusBars: EntryCommand[],
@@ -251,11 +262,7 @@ function applyEntryUpdates(
 ) {
     if (!plugin) return;
 
-    for (const rem of registeredTopBars) if (rem.element) rem.element.remove();
-    registeredTopBars = [];
-
-    for (const rem of registeredStatusBars) if (rem.element) rem.element.remove();
-    registeredStatusBars = [];
+    clearRegisteredBars();
 
     const leftTopBars = newTopBars.filter(tb => tb.position === "left");
     const rightTopBars = newTopBars.filter(tb => tb.position === "right");
@@ -342,8 +349,5 @@ export function destroyEntryRegistrations() {
     currentStatusBarCommands = [];
     currentTopLeftCommands = [];
     setTopbarFoldedCommands([]);
-    for (const rem of registeredTopBars) if (rem.element) rem.element.remove();
-    registeredTopBars = [];
-    for (const rem of registeredStatusBars) if (rem.element) rem.element.remove();
-    registeredStatusBars = [];
+    clearRegisteredBars();
 }

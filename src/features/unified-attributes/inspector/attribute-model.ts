@@ -12,7 +12,6 @@
 import { post } from "../../../shared/api-client/request";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
 import { supertagBinder } from "../core/supertag-binder";
-import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { getColIDMap } from "../../../shared/utils/av-utils";
 import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey, getPhysicalAttrKey } from "../core/supertag-schema";
@@ -577,21 +576,18 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
         console.error("[AttributeModel] 数据库关联解析异常:", err);
     }
 
-    // 7. 虚拟投影状态感知
+    // 7. 虚拟投影状态感知（直接从内存 SupertagAVProjector 读取）
     let projectionInfo = undefined;
     for (const tag of supertags) {
-        try {
-            const { db } = await getSqliteEngine();
-            const res = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'proj_%';`);
-            if (res && res.length > 0 && res[0].values.length > 0) {
-                projectionInfo = {
-                    isProjected: true,
-                    tagName: tag,
-                    tableName: String(res[0].values[0][0])
-                };
-                break;
-            }
-        } catch (_) {}
+        const binding = supertagAVProjector.getBindingByTag(tag);
+        if (binding) {
+            projectionInfo = {
+                isProjected: true,
+                tagName: tag,
+                tableName: binding.tableName
+            };
+            break;
+        }
     }
 
 

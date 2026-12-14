@@ -91,7 +91,7 @@
         const menu = new Menu("governed-add-av-menu");
 
         try {
-            const { fetchAllAVBlocks } = await import("../../sqlite/sqlite-data-fetcher");
+            const { fetchAllAVBlocks } = await import("../../av/av-data-fetcher");
             const avBlocks = await fetchAllAVBlocks();
             const curAvIds = (data?.avGroups || []).map(g => g.avId);
 

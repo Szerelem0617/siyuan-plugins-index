@@ -2,7 +2,8 @@ import { dispatchCommand } from "../command-dispatcher";
 import { executeSupertagCommand } from "../utils/supertag-rules";
 import { commandRegistry } from "../registry/command-registry";
 import { showMessage, Dialog } from "siyuan";
-import { isDevInitSysEnabled, SUPERTAG_REGISTRY, COMMAND_BINDINGS, getLayer2CommandDisplayName } from "../registration";
+import { isDevInitSysEnabled, SUPERTAG_REGISTRY, getLayer2CommandDisplayName } from "../registration";
+import { commandStore } from "../store/command-store";
 import { refreshSupertagRegistry } from "../utils/sync-service";
 import { openIndexDropdown } from "../../../ui/components/index-dropdown";
 import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
@@ -216,11 +217,11 @@ export async function handleInlineButtonClick(event: MouseEvent) {
             }
         }
 
-        // Priority 2: Use mapping defined for the command globally in Command-DB
+        // Priority 2: Use defaultInput defined for the command globally in CommandStore
         if (paramMapping === null) {
-            const cmdConfig = Object.values(COMMAND_BINDINGS).find(c => c.commandRef === payload.command || c.commandRef === def.id);
-            if (cmdConfig) {
-                paramMapping = cmdConfig.inputMapping;
+            const entity = commandStore.get(payload.command) || commandStore.get(def.id);
+            if (entity?.defaultInput && Object.keys(entity.defaultInput).length > 0) {
+                paramMapping = entity.defaultInput;
             }
         }
     }
@@ -329,16 +330,11 @@ export function handleBtnPaste(event: CustomEvent) {
         return;
     }
 
-    // 查找命令，决定显示名称（优先从 Command-DB / COMMAND_BINDINGS 匹配精准别名）
+    // 查找命令，决定显示名称
     let displayName = payload.command;
     if (payload.command !== "sys.configure") {
-        const binding = Object.values(COMMAND_BINDINGS).find(b => b.commandRef === payload.command);
-        if (binding?.methodName) {
-            displayName = binding.methodName;
-        } else {
-            const def = commandRegistry.findByNameOrId(payload.command);
-            if (def) displayName = def.name;
-        }
+        const def = commandStore.get(payload.command) || commandStore.findByNameOrId(payload.command);
+        if (def) displayName = def.name;
     }
 
     const href = encodeBtnHref({ command: payload.command, param: payload.param });

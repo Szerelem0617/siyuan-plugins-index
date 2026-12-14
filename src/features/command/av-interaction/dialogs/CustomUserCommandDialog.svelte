@@ -1,7 +1,6 @@
 <script lang="ts">
     import { showMessage } from "siyuan";
     import { commandRegistry } from "../../registry/command-registry";
-    import { runQuery } from "../../../sqlite/sqlite-manager";
 
     export let dialog: any;
     export let onCreated: (newCmdId: string) => void;
@@ -41,17 +40,12 @@
         }
 
         try {
-            // 1. 优先注册到 Layer 1 Registry (符合 Layer 1 规范)
             commandRegistry.registerUserCommand({
                 id: fullId,
                 name: name.trim(),
                 description: description.trim(),
                 prompt: codeContent.trim()
             });
-
-            // 2. 使用插件 SQL 引擎 (guide-sqlite.md) 插入 "command-db"
-            const insertSql = `INSERT INTO "command-db" ("主键", "Command ID") VALUES ('${name.trim()}', '${fullId}') ON CONFLICT("主键") DO UPDATE SET "Command ID" = EXCLUDED."Command ID"`;
-            await runQuery(insertSql);
 
             showMessage(`✓ 成功注册自定义 user. 命令: ${name.trim()} (${fullId})`);
             onCreated(fullId);

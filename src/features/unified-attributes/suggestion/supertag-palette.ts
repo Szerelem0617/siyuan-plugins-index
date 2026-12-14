@@ -13,7 +13,7 @@ import { findActiveBlock } from "../../command/utils/context-extractor";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { getBlockType } from "../../command/command-dispatcher";
 import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-import { getAllSupertagDefaultsMap } from "../../command/indexos/command-sqlite";
+import { supertagStore } from "../store/supertag-store";
 import { FloatingPalette, type PaletteCardItem, type PaletteSection } from "../../../ui/components/floating-palette";
 
 const supertagPalette = new FloatingPalette({
@@ -24,17 +24,16 @@ const supertagPalette = new FloatingPalette({
     gridCols: 4,
     stopOnSpace: true,
     onRender: async (query, { protyle }) => {
-        const [baseSupertags, defaultsMap] = await Promise.all([
-            getUnifiedSupertagList(),
-            getAllSupertagDefaultsMap()
-        ]);
+        await supertagStore.init();
+        const baseSupertags = await getUnifiedSupertagList();
 
         const allSupertags: UnifiedSupertagDefinition[] = [...baseSupertags];
         const baseByTag = new Map(baseSupertags.map(t => [t.typeName.toLowerCase(), t]));
-        for (const [rootTag, info] of defaultsMap.entries()) {
+        for (const entity of supertagStore.getAll()) {
+            const rootTag = entity.name;
             const parent = baseByTag.get(rootTag);
             if (!parent || !parent.enabled) continue;
-            for (const rule of info.rules) {
+            for (const rule of entity.defaults) {
                 const pat = (rule.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
                 if (!pat) continue;
                 const fullSub = pat.includes(".") ? pat : `${rootTag}.${pat}`;

@@ -4,11 +4,8 @@
     import { type CommandCategory } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
-    import {
-        updateSupertagLayout,
-        updateCommandLayout,
-        applySupertagSeedUpdate
-    } from "../../command/indexos/command-sqlite";
+    import { commandStore } from "../../command/store/command-store";
+    import { supertagStore } from "../store/supertag-store";
     import { type SupertagScope } from "../../command/indexos/seed-data";
     import { hasExternalAvBlock } from "../projection/av-vault";
     import { supertagBinder } from "../core/supertag-binder";
@@ -290,7 +287,7 @@
             "确认更新内置定义",
             `确定要将 #${tag.typeName} 更新为最新内置定义吗？这会覆盖当前的脚本与字段配置（保留已绑定的数据库）。`,
             async () => {
-                const ok = await applySupertagSeedUpdate(tag.typeName);
+                const ok = supertagStore.applySeedUpdate(tag.typeName);
                 if (ok) {
                     showMessage(`✓ 已将 #${tag.typeName} 更新为最新内置定义`);
                     await reloadSupertags();
@@ -439,9 +436,9 @@
             sortOrder: (idx + 1) * 10
         }));
         commands = reindexed;
-        await updateCommandLayout(
+        commandStore.updateLayout(
             reindexed.map(item => ({
-                commandId: item.cmd.id,
+                id: item.cmd.id,
                 category: item.category,
                 sortOrder: item.sortOrder
             }))
@@ -529,7 +526,7 @@
             sortOrder: (idx + 1) * 10
         }));
         supertags = reindexed;
-        await updateSupertagLayout(
+        supertagStore.updateLayout(
             reindexed.map(item => ({
                 tagName: item.typeName,
                 scope: item.scope,

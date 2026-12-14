@@ -10,7 +10,7 @@ import { getBlockId, getParentIdAndRootId, getBlockAttrs, resolveLayer4Params } 
 import { renderTemplate, formatDate, formatTime } from "../utils/template-engine";
 import { promptUserModal } from "../utils/prompt-modal";
 import { navigateTopology, resolveEntityField, fetchNodeMeta, type TopologyEntityField } from "../utils/topology-navigator";
-import { COMMAND_BINDINGS } from "../registration";
+import { commandStore } from "../store/command-store";
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, ParamSources } from "./types";
 
@@ -50,15 +50,11 @@ export async function resolveCommandParams(
     // Layer 3 客制化入参 (最高优先级)
     const layer3Params = parseParam(sources.sources || sources.manual);
 
-    // Layer 2 默认入参（优先精准匹配当前分身 commandRef，如 index.setBlockAttribute-1）
-    let liveDbParam: any = null;
-    try {
-        const liveDbBinding = Object.values(COMMAND_BINDINGS).find(b => 
-            b.commandRef === actualId || b.methodName === actualId || b.commandRef === def.id || b.methodName === def.name
-        );
-        liveDbParam = liveDbBinding?.inputMapping || liveDbBinding?.paramMapping;
-    } catch (e) {
-    }
+    // 命令全局默认入参（直接从 Layer 1 CommandStore 读取）
+    const entity = commandStore.get(actualId) || commandStore.get(def.id);
+    const liveDbParam = entity?.defaultInput && Object.keys(entity.defaultInput).length > 0
+        ? entity.defaultInput
+        : null;
     const layer2Params = parseParam(liveDbParam || sources.commandDb);
 
     const effectiveSources: ParamSources = {

@@ -165,8 +165,9 @@
             }
 
             if (Array.isArray(preset.defaults) && preset.defaults.length > 0) {
-                const { saveSupertagDefaults } = await import("../../indexos/command-sqlite");
-                await saveSupertagDefaults(cleanTag, preset.defaults, subAvId || undefined);
+                const { supertagStore } = await import("../../../unified-attributes/store/supertag-store");
+                await supertagStore.init();
+                supertagStore.setDefaults(cleanTag, preset.defaults, subAvId || undefined);
             }
 
             // 3. 全局刷新注册表与快捷面板

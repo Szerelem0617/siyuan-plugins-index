@@ -4,7 +4,6 @@ import {
 import { insertAction } from "../features/insert-moc/index/action";
 import { insertOutlineAction } from "../features/insert-moc/outline/action";
 import { i18n, isMobile, plugin } from "../shared/utils";
-import { isDevInitSysEnabled } from "../features/command/registration";
 import { attachPreserveEditorFocus } from "../features/unified-attributes/inspector/active-block-tracker";
 import SettingsTab from "./components/setting.svelte";
 
@@ -59,15 +58,6 @@ export async function initTopbar() {
         hotkey: "⌥⌘O",
         callback: async () => {
             insertOutlineAction();
-        }
-    });
-
-    plugin.addCommand({
-        langKey: "openSqliteStatus",
-        hotkey: "⌥⌘S",
-        callback: async () => {
-            if (!isDevInitSysEnabled()) return;
-            (plugin as any).openSqliteStatus?.();
         }
     });
 }

@@ -36,7 +36,7 @@
     "outputs": [],
     "constraints": {
         "environment": "universal",
-        "targetScope": "doc",
+        "targetScope": "any",
         "comment": "样式与深度跟随插件基础设置，仅扩展插入位置与前置标题"
     },
     "meta": {

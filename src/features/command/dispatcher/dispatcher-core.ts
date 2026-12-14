@@ -40,6 +40,7 @@ export async function dispatchCommand(
         const targetNodeType = context.blockEl ? (context.blockEl.getAttribute("data-type") || "") : undefined;
         const constraintCheck = evaluateCommandConstraints(def, mode, targetNodeType);
         if (!constraintCheck.allowed) {
+            console.warn(`[Dispatcher] ${constraintCheck.reason || "Skipped by constraint"}`);
             return { success: true, method: def.dispatch.method, detail: constraintCheck.reason || "Skipped" };
         }
 
