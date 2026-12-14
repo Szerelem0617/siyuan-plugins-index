@@ -7,24 +7,13 @@
 import type { Plugin } from "siyuan";
 import IndexOSLeftDock from "./IndexOSLeftDock.svelte";
 import { settings } from "../../../core/settings";
+import { attachPreserveEditorFocus } from "../inspector/active-block-tracker";
 
 export const WORKBENCH_DOCK_TYPE = "indexos_workbench_right_top_dock";
 
 let workbenchSvelteInstance: any = null;
 let workbenchContainerEl: HTMLElement | null = null;
 let isWorkbenchDockRegistered = false;
-
-function attachPreserveEditorFocus(el: HTMLElement) {
-    if (el.dataset.indexosFocusGuard === "1") return;
-    el.dataset.indexosFocusGuard = "1";
-    el.addEventListener("mousedown", (e: MouseEvent) => {
-        const target = e.target as HTMLElement | null;
-        if (!target) return;
-        if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
-        if (!target.closest("button") && target.closest('[draggable="true"]')) return;
-        e.preventDefault();
-    }, true);
-}
 
 function mountWorkbenchSvelte(container: HTMLElement) {
     if (workbenchSvelteInstance) {

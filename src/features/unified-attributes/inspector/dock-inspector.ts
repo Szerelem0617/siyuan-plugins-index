@@ -6,7 +6,7 @@
 
 import type { Plugin } from "siyuan";
 import DockAttributeInspector from "./DockAttributeInspector.svelte";
-import { activeBlockTracker } from "./active-block-tracker";
+import { activeBlockTracker, attachPreserveEditorFocus } from "./active-block-tracker";
 import { settings } from "../../../core/settings";
 
 export const DOCK_TYPE = "indexos_inspector_right_bottom_dock";
@@ -14,17 +14,6 @@ export const DOCK_TYPE = "indexos_inspector_right_bottom_dock";
 let inspectorSvelteInstance: any = null;
 let inspectorContainerEl: HTMLElement | null = null;
 let isInspectorDockRegistered = false;
-
-function attachPreserveEditorFocus(el: HTMLElement) {
-    if (el.dataset.indexosFocusGuard === "1") return;
-    el.dataset.indexosFocusGuard = "1";
-    el.addEventListener("mousedown", (e: MouseEvent) => {
-        const target = e.target as HTMLElement | null;
-        if (!target) return;
-        if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
-        e.preventDefault();
-    }, true);
-}
 
 function mountInspectorSvelte(container: HTMLElement) {
     if (inspectorSvelteInstance) {

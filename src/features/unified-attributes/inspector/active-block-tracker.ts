@@ -27,6 +27,7 @@ export class ActiveBlockTracker {
     private highlightedEl: HTMLElement | null = null;
     private observer: MutationObserver | null = null;
     private docRootInspectLockUntil: number = 0;
+    private lastVisible = false;
 
     public init() {
         if (this.isInitialized) return;
@@ -36,13 +37,18 @@ export class ActiveBlockTracker {
         document.addEventListener("click", this.handleClick);
         document.addEventListener("keyup", this.handleKeyup);
 
-        // 监听 Dock 展开/折叠、Tab 切换与弹窗关闭，当面板不可见时即刻清理高亮
+        // 监听 Dock 展开/折叠、Tab 切换与弹窗关闭：不可见时清理高亮，变为可见时刷新高亮
+        this.lastVisible = this.isInspectorVisible();
         this.observer = new MutationObserver(() => {
-            if (!this.isInspectorVisible()) {
-                if (this.highlightedEl || document.querySelector(".indexos-inspected-highlight, .indexos-inspected-page-highlight")) {
+            const nowVisible = this.isInspectorVisible();
+            if (!nowVisible) {
+                if (this.lastVisible || this.highlightedEl || document.querySelector(".indexos-inspected-highlight, .indexos-inspected-page-highlight")) {
                     this.clearHighlight();
                 }
+            } else if (!this.lastVisible) {
+                this.triggerDetectionDebounced();
             }
+            this.lastVisible = nowVisible;
         });
 
         this.observer.observe(document.body, {
@@ -120,6 +126,7 @@ export class ActiveBlockTracker {
         this.listeners.add(cb);
         if (this.isInspectorVisible()) {
             if (this.currentCtx) {
+                this.applyHighlight(this.currentCtx);
                 cb(this.currentCtx);
             } else {
                 this.detectCurrentActiveBlock();
@@ -436,3 +443,52 @@ export class ActiveBlockTracker {
 }
 
 export const activeBlockTracker = new ActiveBlockTracker();
+
+function findSelectionWysiwyg(): HTMLElement | null {
+    const active = document.activeElement as HTMLElement | null;
+    const activeWysiwyg = active?.closest?.(".protyle-wysiwyg") as HTMLElement | null;
+    if (activeWysiwyg) return activeWysiwyg;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    const node = sel.anchorNode;
+    const anchorEl = node?.nodeType === 1 ? (node as HTMLElement) : node?.parentElement;
+    return (anchorEl?.closest?.(".protyle-wysiwyg") as HTMLElement | null) || null;
+}
+
+/**
+ * 保护正文编辑器焦点与光标：
+ * 1. 在 mousedown 捕获阶段阻止非输入控件抢走 .protyle-wysiwyg 的焦点；
+ * 2. 在 click 后若 SiYuan Dock.toggleModel() 主动调用了 activeElement.blur()，
+ *    于下一帧把焦点无滚动地归还给原 .protyle-wysiwyg，保证光标与选区依然可见。
+ */
+export function attachPreserveEditorFocus(el: HTMLElement): void {
+    if (el.dataset.indexosFocusGuard === "1") return;
+    el.dataset.indexosFocusGuard = "1";
+    let savedWysiwyg: HTMLElement | null = null;
+
+    el.addEventListener("mousedown", (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+            savedWysiwyg = null;
+            return;
+        }
+        savedWysiwyg = findSelectionWysiwyg();
+        if (!target.closest("button") && target.closest('[draggable="true"]')) return;
+        e.preventDefault();
+    }, true);
+
+    el.addEventListener("click", (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        if (!target || target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        const wysiwyg = savedWysiwyg;
+        savedWysiwyg = null;
+        if (!wysiwyg || !wysiwyg.isConnected) return;
+        requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (!active || active === document.body || active === document.documentElement) {
+                wysiwyg.focus({ preventScroll: true });
+            }
+        });
+    }, true);
+}
