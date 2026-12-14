@@ -82,7 +82,13 @@ export class ActiveBlockTracker {
             return true;
         }
 
-        // 2. 属性面板与快捷面板任一处于可见状态，即视为需要追踪并框选当前块/页面
+        // 2. 底栏快捷命令浮层面板开启时，同样视为需要追踪并框选当前块/页面
+        const statusBarPalette = document.getElementById("indexos-statusbar-cmd-palette");
+        if (statusBarPalette && !statusBarPalette.classList.contains("fn__none")) {
+            return true;
+        }
+
+        // 3. 属性面板与快捷面板任一处于可见状态，即视为需要追踪并框选当前块/页面
         return (
             this.isDockPanelVisible("#indexos-dock-inspector-root", "indexos_inspector_right_bottom_dock") ||
             this.isDockPanelVisible("#indexos-dock-workbench-root", "indexos_workbench_right_top_dock")

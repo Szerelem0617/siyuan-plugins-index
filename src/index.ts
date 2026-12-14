@@ -13,7 +13,7 @@ import { addSlash } from "./core/slash";
 import { isDevInitSysEnabled, COMMAND_BINDINGS } from "./features/command/registration";
 import { decodeBtnHref } from "./features/command/global-registration/inline-button";
 import type { CommandContext } from "./features/command/command-dispatcher";
-import { addCommandTestMenuItem, addDoctreeMenuItems, addEditorTitleIconMenuItems, addBlockEntryMenuItems, addPageEntryMenuItems, addEditorEntryMenuItems } from "./features/command/menu-hooks";
+import { addCommandTestMenuItem, addDoctreeMenuItems, addEditorTitleIconMenuItems, addBlockEntryMenuItems, addPageEntryMenuItems } from "./features/command/menu-hooks";
 import { refreshSupertagRegistry, syncGlobalSupertagsCache } from "./features/command/utils/sync-service";
 import { commandRegistry } from "./features/command/registry/command-registry";
 import { dispatchCommand } from "./features/command/command-dispatcher";
@@ -273,7 +273,7 @@ export default class IndexPlugin extends Plugin {
         this.eventBus.on("open-menu-content", addBlockEntryMenuItems);
         this.eventBus.on("open-menu-doctree", addPageEntryMenuItems);
         this.eventBus.on("open-menu-doctree", addDoctreeMenuItems);
-        this.eventBus.on("click-editortitleicon", addEditorEntryMenuItems);
+        this.eventBus.on("click-editortitleicon", addPageEntryMenuItems);
         this.eventBus.on("click-editortitleicon", addEditorTitleIconMenuItems);
         this.eventBus.on("open-menu-av", addAVMenuItems);
 
@@ -302,7 +302,7 @@ export default class IndexPlugin extends Plugin {
         this.eventBus.off("open-menu-content", addBlockEntryMenuItems);
         this.eventBus.off("open-menu-doctree", addPageEntryMenuItems);
         this.eventBus.off("open-menu-doctree", addDoctreeMenuItems);
-        this.eventBus.off("click-editortitleicon", addEditorEntryMenuItems);
+        this.eventBus.off("click-editortitleicon", addPageEntryMenuItems);
         this.eventBus.off("click-editortitleicon", addEditorTitleIconMenuItems);
         this.eventBus.off("open-menu-av", addAVMenuItems);
 

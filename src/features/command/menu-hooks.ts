@@ -157,7 +157,7 @@ function addSupertagIconMenuItems(menu: any, blockEl: HTMLElement | null, protyl
     return addedCount;
 }
 
-function addEntryMenuSection(detail: any, position: "块菜单" | "页面菜单" | "编辑器菜单") {
+function addEntryMenuSection(detail: any, position: "块菜单" | "页面菜单") {
     const cfg = getEntryConfigSync();
 
     const entries = position === "块菜单"
@@ -202,10 +202,6 @@ export function addBlockEntryMenuItems({ detail }: any) {
 
 export function addPageEntryMenuItems({ detail }: any) {
     addEntryMenuSection(detail, "页面菜单");
-}
-
-export function addEditorEntryMenuItems({ detail }: any) {
-    addEntryMenuSection(detail, "编辑器菜单");
 }
 
 export function addCommandTestMenuItem(_?: any) {}

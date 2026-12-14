@@ -34,7 +34,7 @@ export interface FloatingPaletteOptions {
     stopOnSpace?: boolean;
     onRender: (
         query: string,
-        ctx: { triggerTextNode: Text | null; range: Range; protyle: any }
+        ctx: { triggerTextNode: Text | null; range: Range | null; protyle: any }
     ) => Promise<PaletteSection[]> | PaletteSection[];
     onSelect: (
         item: PaletteCardItem,
@@ -58,6 +58,8 @@ export class FloatingPalette {
     private isComposing = false;
     private lastCompositionEndTime = 0;
     private dismissedTrigger: { node: Text; pos: number } | null = null;
+    private anchorEl: HTMLElement | null = null;
+    private onCloseCallback: (() => void) | null = null;
 
     constructor(options: FloatingPaletteOptions) {
         this.opts = options;
@@ -93,6 +95,20 @@ export class FloatingPalette {
         this.isComposing = false;
     }
 
+    public isOpened(): boolean {
+        return this.isOpen;
+    }
+
+    public async openAtAnchor(anchorEl: HTMLElement, onClose?: () => void): Promise<void> {
+        this.init();
+        this.triggerTextNode = null;
+        this.dismissedTrigger = null;
+        this.activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle || null;
+        this.anchorEl = anchorEl;
+        this.onCloseCallback = onClose || null;
+        await this.open("", anchorEl.getBoundingClientRect());
+    }
+
     public close = (): void => {
         if (this.paletteEl) {
             this.paletteEl.classList.add("fn__none");
@@ -101,6 +117,10 @@ export class FloatingPalette {
         this.isOpen = false;
         this.triggerTextNode = null;
         this.displayedItems = [];
+        this.anchorEl = null;
+        const cb = this.onCloseCallback;
+        this.onCloseCallback = null;
+        if (cb) cb();
     };
 
     private ensureEl(): HTMLElement {
@@ -154,6 +174,7 @@ export class FloatingPalette {
     }
 
     private onEditorInput = (e: Event): void => {
+        if (this.opts.triggers.length === 0) return;
         if (this.isComposing || (e as InputEvent)?.isComposing) return;
         const target = e.target as HTMLElement | null;
         if (!target || !target.closest) return;
@@ -215,7 +236,7 @@ export class FloatingPalette {
             this.dismissCurrentTrigger();
             return;
         }
-        if (e.key === " " && this.opts.stopOnSpace !== false) {
+        if (e.key === " " && this.opts.triggers.length > 0 && this.opts.stopOnSpace !== false) {
             this.dismissCurrentTrigger();
             return;
         }
@@ -257,19 +278,20 @@ export class FloatingPalette {
 
     private onOutsideClick = (e: MouseEvent): void => {
         if (!this.isOpen || !this.paletteEl) return;
+        if (this.anchorEl && this.anchorEl.contains(e.target as Node)) return;
         if (!this.paletteEl.contains(e.target as Node)) {
             this.close();
         }
     };
 
-    private async open(query: string, range: Range): Promise<void> {
+    private async open(query: string, target: Range | DOMRect): Promise<void> {
         const seq = ++this.renderSeq;
         this.isOpen = true;
         const el = this.ensureEl();
 
         const sections = await this.opts.onRender(query, {
             triggerTextNode: this.triggerTextNode,
-            range,
+            range: target instanceof Range ? target : null,
             protyle: this.activeProtyle
         });
 
@@ -280,7 +302,7 @@ export class FloatingPalette {
 
         if (this.displayedItems.length === 0) {
             el.innerHTML = `<div style="padding: 12px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--indexos-text-muted); text-align: center;">${escapeHtml(this.opts.emptyText)}</div>`;
-            this.reposition(range);
+            this.reposition(target);
             return;
         }
 
@@ -318,7 +340,7 @@ export class FloatingPalette {
         }).join("");
 
         el.innerHTML = header + sectionsHtml;
-        this.reposition(range);
+        this.reposition(target);
     }
 
     private dismissCurrentTrigger(): void {
@@ -394,9 +416,9 @@ export class FloatingPalette {
         }
     }
 
-    private reposition(range: Range): void {
+    private reposition(target: Range | DOMRect): void {
         if (!this.paletteEl) return;
-        const rect = range.getBoundingClientRect();
+        const rect = target instanceof Range ? target.getBoundingClientRect() : target;
         const viewportH = window.innerHeight;
         const viewportW = window.innerWidth;
 
