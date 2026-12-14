@@ -192,7 +192,7 @@ export async function updateWidgetItemAttr(
     notifyBoundAvForAttr(itemId, attrKey);
     scheduleRefreshVisibleProjectPills();
     try {
-        const { dispatchScopeEvents } = await import("../core/supertag-trigger");
+        const { dispatchScopeEvents } = await import("../core/trigger");
         await dispatchScopeEvents(itemId, "block_attribute_changed");
     } catch (_) {}
 }

@@ -35,17 +35,10 @@ export function encodeBtnHref(payload: BtnPayload): string {
     return `${PROTOCOL}exec/${cmdPart}${query ? "?" + query : ""}`;
 }
 
-/** 从 siyuan:// URL 解析 payload */
+/** 从 siyuan://plugins/siyuan-plugins-index/ URL 解析 payload */
 export function decodeBtnHref(href: string): BtnPayload | null {
-    if (!href) return null;
-    // 严格精准判断：必须以前缀协议开头，防止普通的 GitHub 地址/文件路径误触
-    if (!href.startsWith(PROTOCOL) && !href.startsWith("siyuan://plugins/siyuan-plugins-index/") && !href.startsWith("siyuan-btn://")) {
-        return null;
-    }
-    let rest = href;
-    if (href.startsWith(PROTOCOL)) rest = href.slice(PROTOCOL.length);
-    else if (href.startsWith("siyuan://plugins/siyuan-plugins-index/")) rest = href.slice("siyuan://plugins/siyuan-plugins-index/".length);
-    else if (href.startsWith("siyuan-btn://")) rest = href.slice("siyuan-btn://".length);
+    if (!href || !href.startsWith(PROTOCOL)) return null;
+    const rest = href.slice(PROTOCOL.length);
 
     if (rest.startsWith("exec/")) {
         try {
@@ -65,199 +58,6 @@ export function decodeBtnHref(href: string): BtnPayload | null {
     } catch {
         return null;
     }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// CSS & DOM helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-function injectButtonCSS() {
-    if (document.getElementById("siyuan-plugin-btn-css")) return;
-    const style = document.createElement("style");
-    style.id = "siyuan-plugin-btn-css";
-    style.innerHTML = `
-        /* 核心 60fps GPU 绝对平滑扫光切线 keyframes */
-        @keyframes indexos-laser-sweep {
-            0% {
-                transform: translateX(-150%) skewX(-20deg);
-            }
-            60%, 100% {
-                transform: translateX(250%) skewX(-20deg);
-            }
-        }
-
-        @keyframes indexos-hover-sweep {
-            0% {
-                transform: translateX(-150%) skewX(-20deg);
-            }
-            100% {
-                transform: translateX(250%) skewX(-20deg);
-            }
-        }
-
-        /* ─── 0. 通用单色号变量基准 (茵蒂克丝蓝 Token 驱动) ─── */
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-        span[data-type~="a"][data-href^="siyuan-btn://"],
-        .indexos-btn-inline,
-        .indexos-virtual-button {
-            --btn-color: var(--indexos-index-blue, #A1C4E6);
-        }
-
-        /* ─── 1. ☀️ 浅色模式：水润冰蓝 (标准 Token 驱动极光 Glassmorphism) ─── */
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-        span[data-type~="a"][data-href^="siyuan-btn://"],
-        .indexos-btn-inline,
-        .indexos-virtual-button {
-            position: relative !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            padding: 3px 10px !important;
-            margin: 0 4px !important;
-            font-size: 12px !important;
-            font-weight: 600 !important;
-            line-height: 1.3 !important;
-            border-radius: 3px !important;
-            border: 1px solid var(--indexos-index-blue, #A1C4E6) !important;
-            background: linear-gradient(
-                125deg,
-                color-mix(in srgb, var(--indexos-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
-                color-mix(in srgb, var(--btn-color) 70%, #FFFFFF 30%) 50%,
-                color-mix(in srgb, var(--btn-color) 85%, var(--indexos-accent-primary, #007ACC) 15%) 100%
-            ) !important;
-            backdrop-filter: blur(8px) saturate(140%) !important;
-            -webkit-backdrop-filter: blur(8px) saturate(140%) !important;
-            color: var(--indexos-text-main, #0F243B) !important;
-            box-shadow:
-                inset 0 1px 1px rgba(255, 255, 255, 0.9),
-                inset 0 -1px 2px color-mix(in srgb, var(--btn-color) 60%, var(--indexos-accent-primary, #007ACC) 40%),
-                0 2px 6px rgba(0, 122, 204, 0.15) !important;
-            cursor: pointer !important;
-            overflow: hidden !important;
-            vertical-align: middle !important;
-            user-select: none !important;
-            text-decoration: none !important;
-            isolation: isolate !important;
-            z-index: 1 !important;
-            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
-        }
-
-        .indexos-btn-inline.index-tag-pinned-action {
-            padding: 0 6px !important;
-            margin: 0 !important;
-            height: 15px !important;
-            font-size: 10px !important;
-            line-height: 1 !important;
-            border-radius: 3px !important;
-            box-shadow:
-                inset 0 1px 1px rgba(255, 255, 255, 0.85),
-                0 1px 2px rgba(0, 122, 204, 0.12) !important;
-        }
-
-        /* 45度斜角纯净晶透扫光切线 (::before) */
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]::before,
-        span[data-type~="a"][data-href^="siyuan-btn://"]::before,
-        .indexos-btn-inline::before,
-        .indexos-virtual-button::before {
-            content: "" !important;
-            position: absolute !important;
-            top: -50% !important;
-            left: -100% !important;
-            width: 100% !important;
-            height: 200% !important;
-            background: linear-gradient(
-                45deg,
-                transparent 0%,
-                rgba(255, 255, 255, 0) 30%,
-                rgba(255, 255, 255, 0.45) 45%,
-                rgba(255, 255, 255, 0.95) 50%,
-                rgba(255, 255, 255, 0.45) 55%,
-                rgba(255, 255, 255, 0) 70%,
-                transparent 100%
-            ) !important;
-            animation: indexos-laser-sweep 3.2s ease-in-out infinite !important;
-            pointer-events: none !important;
-            z-index: -1 !important;
-            will-change: transform !important;
-        }
-
-        /* 悬停 (Hover) 触发单次快速划过 + 全息发光 */
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-        span[data-type~="a"][data-href^="siyuan-btn://"]:hover,
-        .indexos-btn-inline:hover,
-        .indexos-virtual-button:hover {
-            border-color: color-mix(in srgb, var(--btn-color) 80%, #0284C7 20%) !important;
-            color: color-mix(in srgb, var(--btn-color) 30%, #0284C7 70%) !important;
-            background: var(--btn-color) !important;
-            box-shadow:
-                inset 0 1px 2px rgba(255, 255, 255, 1),
-                0 0 16px color-mix(in srgb, var(--btn-color) 50%, transparent 50%) !important;
-            transform: translateY(-1px) !important;
-        }
-
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover::before,
-        span[data-type~="a"][data-href^="siyuan-btn://"]:hover::before,
-        .indexos-btn-inline:hover::before,
-        .indexos-virtual-button:hover::before {
-            animation: indexos-hover-sweep 0.75s ease-out 1 !important;
-        }
-
-        /* ─── 2. 🌙 深色模式：单色号混黑压暗 (color-mix 32% Base + 68% Black/Dark) ─── */
-        html[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-        html[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan-btn://"],
-        html[data-theme-mode="dark"] .indexos-btn-inline,
-        html[data-theme-mode="dark"] .indexos-virtual-button,
-        body[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-        body[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan-btn://"],
-        body[data-theme-mode="dark"] .indexos-btn-inline,
-        body[data-theme-mode="dark"] .indexos-virtual-button,
-        .theme-dark span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-        .theme-dark span[data-type~="a"][data-href^="siyuan-btn://"],
-        .theme-dark .indexos-btn-inline,
-        .theme-dark .indexos-virtual-button {
-            background: color-mix(in srgb, var(--btn-color) 32%, #0F172A 68%) !important;
-            border-color: color-mix(in srgb, var(--btn-color) 45%, #0F172A 55%) !important;
-            color: color-mix(in srgb, var(--btn-color) 85%, #FFFFFF 15%) !important;
-            border-radius: 3px !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.15) !important;
-        }
-
-        html[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-        html[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan-btn://"]:hover,
-        html[data-theme-mode="dark"] .indexos-btn-inline:hover,
-        html[data-theme-mode="dark"] .indexos-virtual-button:hover,
-        body[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-        body[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan-btn://"]:hover,
-        body[data-theme-mode="dark"] .indexos-btn-inline:hover,
-        body[data-theme-mode="dark"] .indexos-virtual-button:hover,
-        .theme-dark span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-        .theme-dark span[data-type~="a"][data-href^="siyuan-btn://"]:hover,
-        .theme-dark .indexos-btn-inline:hover,
-        .theme-dark .indexos-virtual-button:hover {
-            background: color-mix(in srgb, var(--btn-color) 45%, #0F172A 55%) !important;
-            color: #FFFFFF !important;
-            border-color: color-mix(in srgb, var(--btn-color) 70%, #FFFFFF 30%) !important;
-            box-shadow: 0 0 14px color-mix(in srgb, var(--btn-color) 40%, transparent 60%) !important;
-        }
-
-        /* 👑 Detached commands styling (茵蒂克丝刺绣金 Index Gold - 包含独立参数 ?p=) */
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"][data-href*="?p="],
-        span[data-type~="a"][data-href^="siyuan-btn://"][data-href*="?p="] {
-            --btn-color: var(--indexos-detached-gold, #D9A74A) !important;
-            background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important;
-            border-color: var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60)) !important;
-            color: var(--indexos-detached-gold, #D9A74A) !important;
-            font-weight: 600 !important;
-        }
-
-        span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"][data-href*="?p="]:hover,
-        span[data-type~="a"][data-href^="siyuan-btn://"][data-href*="?p="]:hover {
-            background: rgba(217, 167, 74, 0.18) !important;
-            border-color: var(--indexos-detached-gold, #D9A74A) !important;
-            box-shadow: 0 0 12px var(--indexos-detached-gold-glow, rgba(217, 167, 74, 0.35)) !important;
-        }
-    `;
-    document.head.appendChild(style);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -613,7 +413,6 @@ function handleInlineButtonHover(event: MouseEvent) {
 let listenerAttached = false;
 
 export function initInlineButtonListener() {
-    injectButtonCSS();
     if (!listenerAttached) {
         window.addEventListener("click", handleInlineButtonClick, true);
         window.addEventListener("mouseover", handleInlineButtonHover, true);

@@ -1,34 +1,39 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
-    import { showMessage, confirm, getActiveEditor } from "siyuan";
-    import { commandRegistry, type CommandDef, type CommandCategory } from "../../command/registry/command-registry";
-    import { getLayer2CommandDisplayName } from "../../command/registration";
+    import { showMessage, confirm } from "siyuan";
+    import { type CommandCategory } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
-    import { dispatchCommand } from "../../command/command-dispatcher";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
     import {
         updateSupertagLayout,
-        getCommandLayoutMap,
         updateCommandLayout,
-        normalizeCommandCategory,
-        initSystemTables,
-        saveMetaToStorage,
         applySupertagSeedUpdate
     } from "../../command/indexos/command-sqlite";
-    import { getSeedCommandRows, type SupertagScope } from "../../command/indexos/seed-data";
-    import { parseSupertags } from "../core/supertag-diff";
-    import { openHostedAvSubdoc, ensureHostedDatabaseForTag, createHostedAvForTag, deleteHostedAvSubdoc, hasExternalAvBlock } from "../projection/av-vault";
-    import { post } from "../../../shared/api-client/request";
+    import { type SupertagScope } from "../../command/indexos/seed-data";
+    import { hasExternalAvBlock } from "../projection/av-vault";
     import { supertagBinder } from "../core/supertag-binder";
-    import { supertagAVProjector } from "../projection/supertag-av-projector";
-    import { getSqliteEngine } from "../../sqlite/sqlite-manager";
-    import { refreshSupertagRegistry } from "../../command/utils/sync-service";
-    import { openDbConfigDialog } from "../../av/av-setting/db-config";
-    import { openSupertagUnifiedConfigByTag, openPresetSupertagImportDialog, insertOrUpdateSupertagDbRecord } from "../../command/av-interaction/type-db-handler";
+    import { openSupertagUnifiedConfigByTag, openPresetSupertagImportDialog } from "../../command/av-interaction/type-db-handler";
     import { openGlobalAutomationDialog, openConfigForCommand, openRegistryCommandSelectorDialog, openCustomUserCommandDialog } from "../../command/av-interaction/command-db-handler";
     import { openEntryConfigDialog } from "../../command/entry-config-ui";
     import { openCompositeEditor, openCompositeEditorForRow } from "../../command/composite/manager";
     import { activeBlockTracker } from "../inspector/active-block-tracker";
+    import {
+        type WorkbenchCommandItem,
+        loadWorkbenchCommands,
+        fetchSupertagCounts,
+        executeWorkbenchCommand,
+        applySupertagToTargets,
+        openSupertagDatabase,
+        persistCommandField,
+        deleteWorkbenchCommandRecord,
+        openOrCreateTagDatabaseSettings,
+        deleteCustomSupertagRecord,
+        saveTagDescription,
+        createNewSupertagRecord,
+        detectDropAxisAndPos,
+        reorderByCardDrop,
+        reorderByGroupDrop
+    } from "./workbench-service";
 
     let isManageMode = false;
     let commandsExpanded = true;
@@ -99,77 +104,10 @@
         window.removeEventListener("index-plugin-refresh-commands", handleCommandsRefresh);
     });
 
-    type WorkbenchCommandItem = {
-        cmd: CommandDef;
-        displayName: string;
-        description: string;
-        category: CommandCategory;
-        sortOrder: number;
-        isDefault: boolean;
-        rowId?: string;
-        script?: string;
-    };
-
     let commands: WorkbenchCommandItem[] = [];
 
     async function reloadCommands() {
-        const rawCmds = commandRegistry.getAllCommands();
-        const layoutMap = await getCommandLayoutMap().catch(() => new Map());
-        const seedIds = new Set(getSeedCommandRows().map(s => s.commandID));
-        const dbMeta = new Map<string, { rowId: string; label: string; script: string; description: string }>();
-        try {
-            await initSystemTables();
-            const { db } = await getSqliteEngine();
-            const pragma = db.exec(`PRAGMA table_info("command-db");`);
-            const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
-            const hasComposite = cols.includes("Composite");
-            const hasDesc = cols.includes("Description");
-            const sql = `SELECT rowID, "主键", "Command ID", ${hasComposite ? '"Composite"' : "''"}, ${hasDesc ? '"Description"' : "''"} FROM "command-db";`;
-            const res = db.exec(sql);
-            for (const r of (res[0]?.values || [])) {
-                const cmdId = String(r[2] || "").toLowerCase();
-                if (!cmdId) continue;
-                dbMeta.set(cmdId, {
-                    rowId: String(r[0] || ""),
-                    label: String(r[1] || ""),
-                    script: String(r[3] || ""),
-                    description: String(r[4] || "")
-                });
-            }
-        } catch {
-            // 忽略 sqlite 尚未就绪时的读取异常
-        }
-
-        commands = rawCmds
-            .filter(cmd => {
-                const key = cmd.id.toLowerCase();
-                if (cmd.meta?.tier === "library" && !dbMeta.has(key)) {
-                    return false;
-                }
-                return true;
-            })
-            .map((cmd, idx) => {
-                const key = cmd.id.toLowerCase();
-                const saved = layoutMap.get(key);
-                const meta = dbMeta.get(key);
-                const category = saved?.category
-                    ? normalizeCommandCategory(saved.category)
-                    : normalizeCommandCategory(cmd.meta?.category);
-                const sortOrder = saved?.sortOrder ?? (idx + 1) * 10;
-                const displayName = meta?.label || getLayer2CommandDisplayName(cmd.id, cmd.name);
-                const description = meta?.description || cmd.description || (category === "interactive" ? "交互命令" : "系统命令");
-                return {
-                    cmd,
-                    displayName,
-                    description,
-                    category,
-                    sortOrder,
-                    isDefault: seedIds.has(cmd.id),
-                    rowId: meta?.rowId,
-                    script: meta?.script || undefined
-                };
-            })
-            .sort((a, b) => a.sortOrder - b.sortOrder);
+        commands = await loadWorkbenchCommands();
     }
 
     async function reloadAll() {
@@ -183,7 +121,7 @@
             supertags = await getUnifiedSupertagList();
             await refreshTagCounts();
         } catch (err) {
-            console.error("[IndexOSLeftDock] 加载 Supertag 列表失败:", err);
+            console.error("[IndexOSWorkbenchDock] 加载 Supertag 列表失败:", err);
         } finally {
             loadingTags = false;
         }
@@ -191,21 +129,7 @@
 
     async function refreshTagCounts() {
         try {
-            const rows = await post("/api/query/sql", {
-                stmt: `SELECT value FROM attributes WHERE name = 'custom-supertags' LIMIT 99999`
-            });
-            const counts = new Map<string, number>();
-            const list = Array.isArray(rows) ? rows : (rows?.data || []);
-            for (const row of list) {
-                const tags = parseSupertags(row?.value);
-                for (const t of tags) {
-                    const clean = t.replace(/^#/, "").trim().toLowerCase();
-                    if (clean) {
-                        counts.set(clean, (counts.get(clean) || 0) + 1);
-                    }
-                }
-            }
-            tagCounts = counts;
+            tagCounts = await fetchSupertagCounts();
         } catch {
             // 忽略统计查询异常，保持已有计数
         }
@@ -227,120 +151,30 @@
         }
     }
 
-    /**
-     * 解析当前操作目标：
-     * 1. 若焦点在文档树 (.file-tree / .b3-list--files)，返回文档树中选中的文档节点（支持多选）
-     * 2. 否则解析当前激活编辑器的光标所在块/标题上下文（配合 mousedown|preventDefault 保持光标不丢失）
-     */
-    function resolveExecutionTargets(): Array<{
-        protyleEl: HTMLElement | null;
-        blockEl: HTMLElement | null;
-        blockId: string;
-        docId: string;
-        source: "filetree" | "editor";
-    }> {
-        const activeEl = document.activeElement as HTMLElement | null;
-        const fileTreeContainer = activeEl?.closest(".file-tree, .b3-list--files") as HTMLElement | null;
-        if (fileTreeContainer) {
-            const selectedFiles = Array.from(
-                fileTreeContainer.querySelectorAll('.b3-list-item--focus[data-type="navigation-file"][data-node-id]')
-            ) as HTMLElement[];
-            if (selectedFiles.length > 0) {
-                return selectedFiles
-                    .map(el => ({
-                        protyleEl: null,
-                        blockEl: el,
-                        blockId: el.getAttribute("data-node-id") || "",
-                        docId: el.getAttribute("data-node-id") || "",
-                        source: "filetree" as const
-                    }))
-                    .filter(t => Boolean(t.blockId));
-            }
-        }
-
-        const editor = getActiveEditor();
-        const protyleEl = (editor?.protyle?.element as HTMLElement | undefined) || null;
-        const docId = editor?.protyle?.block?.rootID || "";
-        let blockEl: HTMLElement | null = null;
-
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount > 0 && protyleEl) {
-            const anchor = sel.anchorNode;
-            const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement;
-            if (anchorEl && protyleEl.contains(anchorEl)) {
-                blockEl = anchorEl.closest("[data-node-id]") as HTMLElement | null;
-            }
-        }
-        if (!blockEl && protyleEl) {
-            blockEl = protyleEl.querySelector(".protyle-wysiwyg [data-node-id].protyle-wysiwyg--select") as HTMLElement | null;
-        }
-        const blockId = blockEl?.getAttribute("data-node-id") || docId;
-        if (!protyleEl && !blockId) return [];
-        return [{ protyleEl, blockEl, blockId, docId, source: "editor" }];
-    }
-
     async function handleExecuteCommand(item: WorkbenchCommandItem) {
-        const targets = resolveExecutionTargets();
-        if (targets.length === 0) {
-            showMessage("请先将光标置于笔记正文，或在文档树中选择页面", 2500, "info");
-            return;
-        }
         try {
-            for (const ctx of targets) {
-                await dispatchCommand(item.cmd.id, {}, {
-                    blockEl: ctx.blockEl || ctx.protyleEl,
-                    protyleEl: ctx.protyleEl,
-                    blockId: ctx.blockId || undefined,
-                    docId: ctx.docId || undefined
-                });
-            }
+            await executeWorkbenchCommand(item);
         } catch (err: any) {
-            console.error("[IndexOSLeftDock] 执行命令失败:", err);
+            console.error("[IndexOSWorkbenchDock] 执行命令失败:", err);
             showMessage(`执行失败: ${err?.message || err}`, 3500, "error");
         }
     }
 
     async function handleApplySupertagToCursor(tagName: string) {
-        const cleanTag = tagName.replace(/^#+/, "").trim();
-        const targets = resolveExecutionTargets();
-        if (targets.length === 0) {
-            showMessage("请先将光标置于笔记块/标题，或在文档树中选择页面", 2500, "info");
-            return;
-        }
         try {
-            for (const ctx of targets) {
-                const targetId = ctx.blockId || ctx.docId;
-                if (!targetId) continue;
-                await dispatchCommand("index.toggleSupertag", { tag: cleanTag, id: targetId, action: "add" }, {
-                    blockEl: ctx.blockEl || ctx.protyleEl,
-                    protyleEl: ctx.protyleEl,
-                    blockId: targetId,
-                    docId: ctx.docId || undefined
-                });
-            }
-            const suffix = targets.length > 1 ? `（共 ${targets.length} 项）` : "";
-            showMessage(`🏷️ 已添加 #${cleanTag}${suffix}`);
-            void refreshTagCounts();
+            const ok = await applySupertagToTargets(tagName);
+            if (ok) void refreshTagCounts();
         } catch (err: any) {
-            console.error("[IndexOSLeftDock] 打标失败:", err);
+            console.error("[IndexOSWorkbenchDock] 打标失败:", err);
             showMessage(`打标失败: ${err?.message || err}`, 3500, "error");
         }
     }
 
     async function handleOpenSupertagDb(tag: UnifiedSupertagDefinition) {
         try {
-            if (tag.selectedAvId) {
-                const opened = await openHostedAvSubdoc(tag.selectedAvId, tag.typeName);
-                if (opened) return;
-            }
-            const ensured = await ensureHostedDatabaseForTag(tag.typeName);
-            if (ensured?.avId) {
-                await openHostedAvSubdoc(ensured.avId, tag.typeName, ensured.docId || undefined);
-            } else {
-                showMessage(`无法打开 #${tag.typeName} 数据库`, 3000, "error");
-            }
+            await openSupertagDatabase(tag);
         } catch (err) {
-            console.error("[IndexOSLeftDock] 打开标签数据库失败:", err);
+            console.error("[IndexOSWorkbenchDock] 打开标签数据库失败:", err);
             showMessage("打开标签数据库失败", 3000, "error");
         }
     }
@@ -380,24 +214,6 @@
         editingCmdDesc = "";
     }
 
-    async function persistCommandField(item: WorkbenchCommandItem, column: "主键" | "Description", value: string) {
-        await initSystemTables();
-        const { db } = await getSqliteEngine();
-        if (item.rowId) {
-            db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE rowID = ?;`, [value, Date.now(), item.rowId]);
-        } else {
-            db.run(`UPDATE "command-db" SET "${column}" = ?, _updated = ? WHERE "Command ID" = ?;`, [value, Date.now(), item.cmd.id]);
-        }
-        const def = commandRegistry.getCommand(item.cmd.id);
-        if (def) {
-            if (column === "主键") def.name = value;
-            else def.description = value;
-        }
-        await saveMetaToStorage();
-        await refreshSupertagRegistry();
-        await reloadCommands();
-    }
-
     async function commitCmdRename(item: WorkbenchCommandItem) {
         if (editingCmdId !== item.cmd.id) return;
         const trimmed = editingCmdName.trim();
@@ -405,6 +221,7 @@
         if (!trimmed || trimmed === item.displayName) return;
         try {
             await persistCommandField(item, "主键", trimmed);
+            await reloadCommands();
             showMessage(`✓ 已重命名为: ${trimmed}`);
         } catch (e: any) {
             showMessage(`重命名失败: ${e?.message || e}`, 3500, "error");
@@ -418,6 +235,7 @@
         if (trimmed === item.description) return;
         try {
             await persistCommandField(item, "Description", trimmed);
+            await reloadCommands();
             showMessage("✓ 已更新命令描述");
         } catch (e: any) {
             showMessage(`更新描述失败: ${e?.message || e}`, 3500, "error");
@@ -444,16 +262,7 @@
             `确定要删除「${item.displayName}」(${item.cmd.id}) 吗？删除后将从命令管理与快捷入口中移除。`,
             async () => {
                 try {
-                    const { db } = await getSqliteEngine();
-                    if (item.rowId) {
-                        db.run(`DELETE FROM "command-db" WHERE rowID = ?;`, [item.rowId]);
-                    }
-                    db.run(`DELETE FROM "command-db" WHERE "Command ID" = ?;`, [item.cmd.id]);
-                    if (item.cmd.id.startsWith("composite.") || item.cmd.id.startsWith("pipeline.") || item.cmd.id.startsWith("user.")) {
-                        commandRegistry.unregisterCommand(item.cmd.id);
-                    }
-                    await saveMetaToStorage();
-                    await refreshSupertagRegistry();
+                    await deleteWorkbenchCommandRecord(item);
                     await reloadCommands();
                     showMessage(`✓ 已删除命令: ${item.displayName}`);
                 } catch (e: any) {
@@ -465,40 +274,7 @@
 
     // ==================== 管理模式：Supertag 操作 ====================
     async function openOrCreateDatabaseSettings(tag: UnifiedSupertagDefinition) {
-        const tagName = tag.typeName;
-        let avId = tag.selectedAvId;
-        let avBlockId = tag.matchedAvBlocks?.find(b => b.id === avId)?.blockId || tag.matchedAvBlocks?.[0]?.blockId || "";
-
-        if (avId && !avBlockId) {
-            try {
-                const checkRes = await post("/api/query/sql", {
-                    stmt: `SELECT id FROM blocks WHERE type = 'av' AND (id = '${avId}' OR markdown LIKE '%data-av-id="${avId}"%') LIMIT 1`
-                });
-                const rows = Array.isArray(checkRes) ? checkRes : (checkRes?.data || []);
-                if (rows.length > 0 && rows[0]?.id) {
-                    avBlockId = rows[0].id;
-                } else {
-                    avId = "";
-                }
-            } catch {
-                avId = "";
-            }
-        }
-
-        if (!avId || !avBlockId) {
-            const created = await createHostedAvForTag(tagName);
-            if (!created?.avId) {
-                showMessage(`无法为 #${tagName} 创建数据库`, 3000, "error");
-                return;
-            }
-            avId = created.avId;
-            avBlockId = created.blockId || created.avId;
-            await supertagBinder.setPref(tagName, avId);
-            const { SupertagAVProjector } = await import("../projection/supertag-av-projector");
-            await SupertagAVProjector.getInstance().projectSupertagToAV(tagName, avId);
-            await reloadSupertags();
-        }
-        openDbConfigDialog(avId, avBlockId);
+        await openOrCreateTagDatabaseSettings(tag, reloadSupertags);
     }
 
     async function handleApplySeedUpdate(tag: UnifiedSupertagDefinition) {
@@ -518,19 +294,7 @@
     }
 
     async function deleteCustomSupertag(tag: UnifiedSupertagDefinition) {
-        const clean = tag.typeName.toLowerCase().trim();
-        await initSystemTables();
-        const { db } = await getSqliteEngine();
-        db.run(`DELETE FROM "supertag-db" WHERE lower("主键") = ?;`, [clean]);
-        await supertagBinder.setPref(clean, "");
-        if (tag.selectedAvId) {
-            if (supertagAVProjector.isVirtualProjection(tag.selectedAvId)) {
-                await supertagAVProjector.unbindTagFromAV(tag.selectedAvId);
-            }
-            await deleteHostedAvSubdoc(tag.selectedAvId);
-        }
-        await saveMetaToStorage();
-        await refreshSupertagRegistry();
+        await deleteCustomSupertagRecord(tag);
         await reloadSupertags();
         showMessage(`✓ 已删除超级标签 #${tag.typeName}`);
     }
@@ -579,15 +343,7 @@
         if (trimmed === (tag.description || "")) return;
 
         try {
-            const clean = tag.typeName.replace(/^#+/, "").trim().toLowerCase();
-            await initSystemTables();
-            const { db } = await getSqliteEngine();
-            const exists = db.exec(`SELECT rowID FROM "supertag-db" WHERE lower("主键") = ? LIMIT 1;`, [clean]);
-            if (!exists.length || !exists[0].values.length) {
-                await insertOrUpdateSupertagDbRecord(clean);
-            }
-            db.run(`UPDATE "supertag-db" SET "Description" = ?, _updated = ? WHERE lower("主键") = ?;`, [trimmed, Date.now(), clean]);
-            await saveMetaToStorage();
+            await saveTagDescription(tag, trimmed);
             await reloadSupertags();
             showMessage("✓ 已更新标签描述");
         } catch (e: any) {
@@ -610,10 +366,7 @@
         }
         try {
             showMessage(`正在创建超级标签 #${clean}...`, 1500, "info");
-            await supertagBinder.setPref(clean, "enabled");
-            await insertOrUpdateSupertagDbRecord(clean);
-            await createHostedAvForTag(clean);
-            await refreshSupertagRegistry();
+            await createNewSupertagRecord(clean);
             showMessage(`✓ 成功创建超级标签 #${clean}！`, 3000);
             showCreateTagInput = false;
             newTagName = "";
@@ -646,20 +399,6 @@
     let cmdDragOverPos: "before" | "after" = "before";
     let cmdDragOverAxis: "vertical" | "horizontal" = "vertical";
     let dragOverCategory: CommandCategory | null = null;
-
-    function detectDropAxisAndPos(e: DragEvent): { axis: "vertical" | "horizontal"; pos: "before" | "after" } {
-        const el = e.currentTarget as HTMLElement | null;
-        if (!el) return { axis: "vertical", pos: "before" };
-        const rect = el.getBoundingClientRect();
-        const grid = el.parentElement;
-        const colCount = grid
-            ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
-            : 1;
-        if (colCount > 1) {
-            return { axis: "horizontal", pos: e.clientX < rect.left + rect.width / 2 ? "before" : "after" };
-        }
-        return { axis: "vertical", pos: e.clientY < rect.top + rect.height / 2 ? "before" : "after" };
-    }
 
     function handleCmdDragStart(e: DragEvent, cmdId: string) {
         draggedCmdId = cmdId;
@@ -699,48 +438,6 @@
                 sortOrder: item.sortOrder
             }))
         );
-    }
-
-    function reorderByCardDrop<T>(
-        sourceList: T[],
-        draggedKey: string,
-        targetKey: string,
-        pos: "before" | "after",
-        getKey: (item: T) => string,
-        setGroup: (item: T) => void
-    ): T[] | null {
-        const list = [...sourceList];
-        const fromIdx = list.findIndex(item => getKey(item) === draggedKey);
-        if (fromIdx === -1) return null;
-        const [moved] = list.splice(fromIdx, 1);
-        setGroup(moved);
-        const toIdx = list.findIndex(item => getKey(item) === targetKey);
-        if (toIdx === -1) list.push(moved);
-        else list.splice(pos === "after" ? toIdx + 1 : toIdx, 0, moved);
-        return list;
-    }
-
-    function reorderByGroupDrop<T>(
-        sourceList: T[],
-        draggedKey: string,
-        getKey: (item: T) => string,
-        inTargetGroup: (item: T) => boolean,
-        setGroup: (item: T) => void
-    ): T[] | null {
-        const list = [...sourceList];
-        const fromIdx = list.findIndex(item => getKey(item) === draggedKey);
-        if (fromIdx === -1) return null;
-        const [moved] = list.splice(fromIdx, 1);
-        setGroup(moved);
-        let insertIdx = list.length;
-        for (let i = list.length - 1; i >= 0; i--) {
-            if (inTargetGroup(list[i])) {
-                insertIdx = i + 1;
-                break;
-            }
-        }
-        list.splice(insertIdx, 0, moved);
-        return list;
     }
 
     async function handleDropOnCmd(targetCmdId: string, targetCategory: CommandCategory) {

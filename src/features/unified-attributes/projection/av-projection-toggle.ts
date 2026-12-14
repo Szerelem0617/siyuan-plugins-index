@@ -22,7 +22,6 @@ export class AVProjectionToggleManager {
     private observer: MutationObserver | null = null;
     private isObserving = false;
     private sqlCheckingAvIds = new Set<string>();
-    private resizeHandler: (() => void) | null = null;
 
     public static getInstance(): AVProjectionToggleManager {
         if (!AVProjectionToggleManager.instance) {
@@ -55,20 +54,12 @@ export class AVProjectionToggleManager {
             childList: true,
             subtree: true
         });
-
-        // 窗口尺寸变化与全局点击时兜底补齐扫描
-        this.resizeHandler = () => this.scanAndMountToggles();
-        window.addEventListener("resize", this.resizeHandler, { passive: true });
     }
 
     public destroy() {
         if (this.observer) {
             this.observer.disconnect();
             this.observer = null;
-        }
-        if (this.resizeHandler) {
-            window.removeEventListener("resize", this.resizeHandler);
-            this.resizeHandler = null;
         }
         this.isObserving = false;
         document.querySelectorAll(".indexos-av-mode-toggle").forEach(el => el.remove());
@@ -280,31 +271,12 @@ export class AVProjectionToggleManager {
                     return;
                 }
 
-                // 优先从 ial 中提取 custom-supertag-tag 或 custom-supertag-id
+                // 仅从 ial 中提取显式绑定的 custom-supertag-tag 或 custom-supertag-id
                 const customTagMatch = ial.match(/custom-supertag-tag="([^"]+)"/) || ial.match(/custom-supertag-id="([^"]+)"/);
                 if (customTagMatch && customTagMatch[1]) {
                     const tag = customTagMatch[1].trim().toLowerCase();
                     if (!this.SYSTEM_EXCLUDED_TAGS.has(tag) && !/^(supertag|command|data)[-_]dbs?$/i.test(tag) && tag !== "db") {
                         supertagAVProjector.bindTagToAV(tag, avId);
-                        this.mountToggleToHeader(headerEl);
-                    }
-                    return;
-                }
-
-                // 兜底从 supertag-* 名字匹配并自愈写入属性
-                const combined = `${content} ${ial}`;
-                const match = combined.match(/supertag-([a-zA-Z0-9_\-\u4e00-\u9fa5]+)/i);
-                if (match && match[1]) {
-                    const tag = match[1].trim().toLowerCase();
-                    if (!this.SYSTEM_EXCLUDED_TAGS.has(tag) && !/^(supertag|command|data)[-_]dbs?$/i.test(tag) && tag !== "db") {
-                        supertagAVProjector.bindTagToAV(tag, avId);
-                        await post("/api/attr/setBlockAttrs", {
-                            id: blockId,
-                            attrs: {
-                                "custom-supertag-tag": tag,
-                                "custom-supertag-id": tag
-                            }
-                        });
                         this.mountToggleToHeader(headerEl);
                     }
                 }

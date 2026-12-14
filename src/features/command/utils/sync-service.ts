@@ -1,7 +1,6 @@
 import { post } from "../../../shared/api-client/request";
 import { getSqliteEngine } from "../../sqlite/sqlite-manager";
 import { initSystemTables } from "../indexos/command-sqlite";
-import { getSeedCommandRows, getSeedSupertagRows } from "../indexos/seed-data";
 import { syncCompositesFromCommandDb } from "../composite/manager";
 import { parseSupertagRules, deriveShortTagButtonLabel, type SupertagRule } from "./supertag-rules";
 import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
@@ -44,20 +43,10 @@ export async function syncGlobalSupertagsCache() {
  * 保证不论是否在思源建库，SQL 始终为唯一高效真理源
  */
 export async function refreshSupertagRegistry() {
-    let success = false;
-    try {
-        await initSystemTables();
-        const coreOk = await refreshRegistryFromSqliteCore();
-        if (coreOk && SUPERTAG_REGISTRY.length > 0) {
-            success = true;
-        }
-    } catch (e) {
-        console.warn("[Supertag Sync] SQLite core check failed, using seed data fallback:", e);
-    }
-
-    if (!success) {
-        // 兜底：从 seed-data.ts 常量构建
-        refreshRegistryFromSeed();
+    await initSystemTables();
+    const coreOk = await refreshRegistryFromSqliteCore();
+    if (!coreOk) {
+        console.error("[Supertag Sync] SQLite core tables (command-db / supertag-db) unavailable.");
     }
 
     // 触发前端编辑器重新渲染 Supertag 与 Virtual Buttons
@@ -165,31 +154,6 @@ function pushRulesToRegistry(cleanTag: string, rules: SupertagRule[], newRegistr
             uiLocation: "IconMenu"
         });
     }
-}
-
-function refreshRegistryFromSeed() {
-    const newCommandBindings: Record<string, CommandBinding> = {};
-    for (const row of getSeedCommandRows()) {
-        const label = row.label.trim();
-        if (label && row.commandID) {
-            newCommandBindings[label] = {
-                methodName: label,
-                commandRef: row.commandID.trim(),
-                inputMapping: row.inputMapping.trim(),
-                outputMapping: row.outputMapping.trim()
-            };
-        }
-    }
-    setCommandBindings(newCommandBindings);
-
-    const newRegistry: SupertagCommand[] = [];
-    for (const row of getSeedSupertagRows()) {
-        const cleanTag = row.supertag.replace(/\\/g, "").replace(/#/g, "").split("|")[0].split("(")[0].trim().toLowerCase();
-        if (!cleanTag) continue;
-        const rules = parseSupertagRules(row.rules || "");
-        pushRulesToRegistry(cleanTag, rules, newRegistry);
-    }
-    setSupertagRegistry(newRegistry);
 }
 
 export const syncService = {

@@ -39,7 +39,7 @@ export {
     dispatchScopeEvents,
     type TriggerCommandRef,
     type TriggerRule
-} from "./core/supertag-trigger";
+} from "./core/trigger";
 
 // 2. Projection
 export {

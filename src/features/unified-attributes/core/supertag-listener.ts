@@ -11,7 +11,7 @@ import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
 import { parseSupertags, diffSupertags, cleanTagString } from "./supertag-diff";
 import { supertagBinder } from "./supertag-binder";
-import { triggerConditionalCommands, dispatchScopeEvents, type TargetBlockInfo } from "./supertag-trigger";
+import { triggerConditionalCommands, dispatchScopeEvents, type TargetBlockInfo } from "./trigger";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { encodeBtnHref } from "../../command/global-registration/inline-button";

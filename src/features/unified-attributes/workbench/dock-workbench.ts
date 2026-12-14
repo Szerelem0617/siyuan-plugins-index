@@ -5,7 +5,7 @@
  */
 
 import type { Plugin } from "siyuan";
-import IndexOSLeftDock from "./IndexOSLeftDock.svelte";
+import IndexOSWorkbenchDock from "./IndexOSWorkbenchDock.svelte";
 import { settings } from "../../../core/settings";
 import { attachPreserveEditorFocus } from "../inspector/active-block-tracker";
 
@@ -24,7 +24,7 @@ function mountWorkbenchSvelte(container: HTMLElement) {
     const root = container.querySelector("#indexos-dock-workbench-root") as HTMLElement | null;
     if (root) {
         attachPreserveEditorFocus(root);
-        workbenchSvelteInstance = new IndexOSLeftDock({ target: root });
+        workbenchSvelteInstance = new IndexOSWorkbenchDock({ target: root });
     }
 }
 

@@ -6,7 +6,7 @@
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
-import { triggerConditionalCommands, dispatchScopeEvents } from "../../unified-attributes/core/supertag-trigger";
+import { triggerConditionalCommands, dispatchScopeEvents } from "../../unified-attributes/core/trigger";
 import { parseSupertags, serializeSupertags } from "../../unified-attributes/core/supertag-diff";
 import { globalSupertagsCache } from "../registration";
 import { SupertagRenderer } from "../../unified-attributes/renderer/SupertagRenderer";
