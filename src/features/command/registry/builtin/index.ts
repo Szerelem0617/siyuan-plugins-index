@@ -17,6 +17,11 @@ import safeUpdateBlock from "./safe-update-block.json";
 import setBlockAttribute from "./set-block-attribute.json";
 import moveContent from "./move-content.json";
 import createPage from "./create-page.json";
+import insertIndex from "./insert-index.json";
+import insertOutline from "./insert-outline.json";
+import buildDocs from "./build-docs.json";
+import createListDatabase from "./create-list-database.json";
+import focusDatabaseView from "./focus-database-view.json";
 
 export const BUILTIN_COMMANDS = [
     open,
@@ -30,7 +35,12 @@ export const BUILTIN_COMMANDS = [
     safeUpdateBlock,
     setBlockAttribute,
     moveContent,
-    createPage
+    createPage,
+    insertIndex,
+    insertOutline,
+    buildDocs,
+    createListDatabase,
+    focusDatabaseView
 ];
 
 /** 单一真理源：获取所有标记为 core 的默认核心命令 ID */

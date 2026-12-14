@@ -55,6 +55,13 @@ import { triggerMoveContent } from "./features/command/effect/move-content";
 import { triggerDeleteContent } from "./features/command/effect/delete-content";
 import { triggerDuplicateContent } from "./features/command/effect/duplicate-content";
 import { triggerToggleFlashcard } from "./features/command/effect/toggle-flashcard";
+import {
+    triggerInsertIndex,
+    triggerInsertOutline,
+    triggerBuildDocs,
+    triggerCreateListDatabase,
+    triggerFocusDatabaseView
+} from "./features/command/effect/moc-and-list";
 import { registerAllAgentCapabilities } from "./features/agentic";
 
 export default class IndexPlugin extends Plugin {
@@ -173,7 +180,12 @@ export default class IndexPlugin extends Plugin {
             ["index.deleteContent", triggerDeleteContent],
             ["index.toggleFlashcard", triggerToggleFlashcard],
             ["index.duplicateContent", triggerDuplicateContent],
-            ["index.createPage", triggerCreatePage]
+            ["index.createPage", triggerCreatePage],
+            ["index.insertIndex", triggerInsertIndex],
+            ["index.insertOutline", triggerInsertOutline],
+            ["index.buildDocs", triggerBuildDocs],
+            ["index.createListDatabase", triggerCreateListDatabase],
+            ["index.focusDatabaseView", triggerFocusDatabaseView]
         ];
         for (const [id, executor] of builtinExecutors) {
             const cmd = commandRegistry.getCommand(id);

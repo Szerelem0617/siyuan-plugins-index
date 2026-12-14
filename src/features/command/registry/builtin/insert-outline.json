@@ -1,0 +1,29 @@
+{
+    "id": "index.insertOutline",
+    "name": "插入/更新大纲",
+    "description": "在当前文档插入或更新标题大纲",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{doc.id}}",
+            "description": "目标文档 ID。默认使用当前文档。"
+        }
+    ],
+    "outputs": [],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "doc",
+        "comment": "封装自目录插件原有插入/更新大纲能力"
+    },
+    "meta": {
+        "contextNeed": "doc",
+        "category": "content",
+        "source": "builtin",
+        "tier": "library"
+    }
+}

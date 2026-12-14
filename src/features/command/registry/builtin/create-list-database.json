@@ -1,0 +1,29 @@
+{
+    "id": "index.createListDatabase",
+    "name": "列表创建数据库",
+    "description": "将当前大纲列表转换为结构化 AV 数据库",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "目标列表块或其内部任一块 ID"
+        }
+    ],
+    "outputs": [],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "block",
+        "comment": "封装自列表建库 createDatabaseWithBlocks"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "attribute",
+        "source": "builtin",
+        "tier": "library"
+    }
+}
