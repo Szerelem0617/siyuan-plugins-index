@@ -63,45 +63,10 @@ export async function triggerSafeUpdateBlock(
                     : `${data}${sep}${currentTitle}`.trim();
             }
 
-            let renamed = false;
-            // 策略 A: 优先使用当前活动 Protyle 的 notebook 与 path
-            const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
-            if (activeProtyle?.notebookId && activeProtyle?.path && (activeProtyle?.block?.rootID === id || activeProtyle?.blockId === id)) {
-                try {
-                    await post("/api/filetree/renameDoc", {
-                        notebook: activeProtyle.notebookId,
-                        path: activeProtyle.path,
-                        title: finalTitle
-                    });
-                    renamed = true;
-                } catch (_) {}
-            }
-
-            // 策略 B: 尝试通过解析元数据获取 path 与 notebook 进行重命名
-            if (!renamed) {
-                try {
-                    const { resolveEntityMetadata } = await import("../utils/command-helpers");
-                    const meta = await resolveEntityMetadata(id, ctx.blockEl);
-                    if (meta?.box && meta?.path) {
-                        await post("/api/filetree/renameDoc", {
-                            notebook: meta.box,
-                            path: meta.path,
-                            title: finalTitle
-                        });
-                        renamed = true;
-                    }
-                } catch (_) {}
-            }
-
-            // 策略 C: 尝试通过 getBlockInfo 预热内核索引缓存后再重命名
-            if (!renamed) {
-                try {
-                    await post("/api/block/getBlockInfo", { id });
-                } catch (_) {}
-                await post("/api/filetree/renameDocByID", { id, title: finalTitle });
-            }
+            await post("/api/filetree/renameDocByID", { id, title: finalTitle });
 
             // 实时同步当前打开编辑器的标题 DOM 与左侧页签标题
+            const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
             const titleEl = resolveTargetElement(id, ctx);
             if (titleEl) {
                 const titleInput = titleEl.querySelector(".protyle-title__input") as HTMLElement | null;

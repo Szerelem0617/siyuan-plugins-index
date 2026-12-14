@@ -77,6 +77,3 @@ export function inspectCompositeSteps(rule: RuleScript | null): StepSchemaItem[]
         };
     });
 }
-
-// 别名兼容
-export const inspectPipelineSteps = inspectCompositeSteps;
