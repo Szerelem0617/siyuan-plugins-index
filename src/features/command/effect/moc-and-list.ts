@@ -7,7 +7,7 @@
 
 import type { CommandContext, DispatchResult } from "../command-dispatcher";
 import { resolveTargetId, resolveTargetElement, dispatchSuccess, dispatchFailure } from "../utils/command-helpers";
-import { insertAction } from "../../insert-moc/index/action";
+import { insertAction, type MocCommandOptions } from "../../insert-moc/index/action";
 import { insertOutlineAction } from "../../insert-moc/outline/action";
 import { ListProcessor } from "../../builder/builder";
 import { createDatabaseWithBlocks } from "../../av/list/create-db";
@@ -26,15 +26,28 @@ function resolveOutermostListId(targetId: string, ctx: CommandContext): string {
     return targetId;
 }
 
+function buildMocCommandOptions(
+    resolvedParams: Record<string, any>,
+    ctx: CommandContext
+): MocCommandOptions {
+    const docId = resolveTargetId(resolvedParams, ctx) || ctx.docId || undefined;
+    const anchorBlockId = ctx.blockEl?.getAttribute?.("data-node-id") || ctx.blockId || undefined;
+    const position = resolvedParams?.position && resolvedParams.position !== "inherit"
+        ? resolvedParams.position
+        : undefined;
+    const title = typeof resolvedParams?.title === "string" ? resolvedParams.title.trim() : "";
+    return { docId, anchorBlockId, position, title };
+}
+
 export async function triggerInsertIndex(
     resolvedParams: Record<string, any>,
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const targetId = resolveTargetId(resolvedParams, ctx);
+    const opts = buildMocCommandOptions(resolvedParams, ctx);
     try {
-        await insertAction(targetId || undefined);
-        return dispatchSuccess("Inserted/updated index", targetId ? { id: targetId } : undefined);
+        await insertAction(undefined, opts);
+        return dispatchSuccess("Inserted/updated index", opts.docId ? { id: opts.docId } : undefined);
     } catch (err) {
         return dispatchFailure("[InsertIndex] 插入目录失败", err);
     }
@@ -45,10 +58,10 @@ export async function triggerInsertOutline(
     context?: CommandContext
 ): Promise<DispatchResult> {
     const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const targetId = resolveTargetId(resolvedParams, ctx);
+    const opts = buildMocCommandOptions(resolvedParams, ctx);
     try {
-        await insertOutlineAction(targetId || undefined);
-        return dispatchSuccess("Inserted/updated outline", targetId ? { id: targetId } : undefined);
+        await insertOutlineAction(undefined, opts);
+        return dispatchSuccess("Inserted/updated outline", opts.docId ? { id: opts.docId } : undefined);
     } catch (err) {
         return dispatchFailure("[InsertOutline] 插入大纲失败", err);
     }

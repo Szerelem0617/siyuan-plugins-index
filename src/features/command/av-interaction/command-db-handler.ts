@@ -44,13 +44,33 @@ export function openCustomUserCommandDialog(onCreatedCallback?: (newCmdId: strin
 }
 
 export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd: any) => void) {
-    let commands = commandRegistry.getAllCommands().map(c => ({
-        id: c.id,
-        name: c.name,
-        description: c.description || "",
-        params: c.params || [],
-        tier: c.meta?.tier || "library"
-    }));
+    const existingIds = new Set<string>();
+    try {
+        const { db } = await getSqliteEngine();
+        const cmdCheck = db.exec(`SELECT "Command ID" FROM "command-db";`);
+        for (const r of (cmdCheck[0]?.values || [])) {
+            const raw = String(r[0] || "").trim().toLowerCase();
+            if (raw) existingIds.add(raw.replace(/-\d+$/, ""));
+        }
+    } catch (e) {
+        console.warn("[openRegistryCommandSelectorDialog] SQLite query failed:", e);
+    }
+
+    const commands = commandRegistry.getAllCommands()
+        .map(c => {
+            const tier = c.meta?.tier || "library";
+            const alreadyImported = tier === "core" || existingIds.has(c.id.toLowerCase());
+            return {
+                id: c.id,
+                name: c.name,
+                description: c.description || "",
+                params: c.params || [],
+                outputs: c.outputs || [],
+                tier,
+                alreadyImported
+            };
+        })
+        .sort((a, b) => Number(a.alreadyImported) - Number(b.alreadyImported));
 
     if (commands.length === 0) {
         showMessage("系统命令注册表为空或查询失败");
@@ -73,14 +93,14 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
             onClose: () => dialog.destroy(),
             onSelect: async (cmd: any) => {
                 dialog.destroy();
-                await insertCommandIntoAv("", cmd);
-                if (onSelectCallback) onSelectCallback(cmd);
+                const importedId = await insertCommandIntoAv("", cmd);
+                if (onSelectCallback) onSelectCallback({ ...cmd, importedId });
             }
         }
     });
 }
 
-async function insertCommandIntoAv(_avId: string, cmd: any) {
+async function insertCommandIntoAv(_avId: string, cmd: any): Promise<string | null> {
     try {
         const { db } = await getSqliteEngine();
         
@@ -96,50 +116,41 @@ async function insertCommandIntoAv(_avId: string, cmd: any) {
         }
 
         const baseId = cmd.id;
+        const lowerBase = String(baseId).toLowerCase();
         const hasParams = Array.isArray(cmd.params) && cmd.params.length > 0;
-        const duplicateExists = existingIds.includes(baseId) || existingIds.some(id => id.startsWith(baseId + "-"));
-        let finalId = baseId;
-        let finalName = cmd.name;
+        const duplicateExists = cmd.tier === "core" || existingIds.some(id => {
+            const lower = id.toLowerCase();
+            return lower === lowerBase || lower.startsWith(lowerBase + "-");
+        });
 
         if (duplicateExists) {
-            if (!hasParams) {
-                showMessage("不允许重复添加无参命令", 3000, "error");
-                return;
-            } else {
-                let maxSuffix = 0;
-                const pattern = new RegExp(`^${baseId.replace(/\./g, "\\.")}-(\\d+)$`);
-                for (const id of existingIds) {
-                    const match = id.match(pattern);
-                    if (match) {
-                        const num = parseInt(match[1], 10);
-                        if (num > maxSuffix) maxSuffix = num;
-                    }
-                }
-                const nextSuffixNum = maxSuffix + 1;
-                finalId = `${baseId}-${nextSuffixNum}`;
-                finalName = `${cmd.name}-${nextSuffixNum}`;
-            }
+            showMessage(`命令「${cmd.name || baseId}」已存在，无需重复导入`, 2500, "info");
+            return baseId;
         }
 
         const hasOutputs = cmd.outputs && Array.isArray(cmd.outputs) && cmd.outputs.length > 0;
         const inputVal = hasParams ? "{}" : "";
         const outputVal = hasOutputs ? "{}" : "";
-        const newRowId = `cmd_${Date.now()}_${finalId.replace(/[^a-zA-Z0-9]/g, "_")}`;
+        const newRowId = `cmd_${Date.now()}_${baseId.replace(/[^a-zA-Z0-9]/g, "_")}`;
 
         // 2. 写入 SQLite 核心 command-db 表并持久化
         db.run(
             `INSERT INTO "command-db" (rowID, "主键", "Command ID", "Input", "Output", _updated) VALUES (?, ?, ?, ?, ?, ?);`,
-            [newRowId, finalName, finalId, inputVal, outputVal, Date.now()]
+            [newRowId, cmd.name || baseId, baseId, inputVal, outputVal, Date.now()]
         );
         const { saveMetaToStorage } = await import("../indexos/command-sqlite");
         await saveMetaToStorage();
 
         const { refreshSupertagRegistry } = await import("../utils/sync-service");
         await refreshSupertagRegistry();
-        showMessage(`✓ 已成功添加命令: ${finalName}`);
+        const { refreshEntryRegistrations } = await import("../global-registration/entry-registration");
+        await refreshEntryRegistrations();
+        showMessage(`✓ 已成功添加命令: ${cmd.name || baseId}`);
+        return baseId;
     } catch (e: any) {
         console.error("[FooterClick] Failed to insert command:", e);
         showMessage(`添加命令失败: ${e.message || e}`, 5000, "error");
+        return null;
     }
 }
 
@@ -226,6 +237,9 @@ export async function openConfigForCommand(cmdDef: any, cleanLabel: string) {
 
                     const { refreshSupertagRegistry } = await import("../utils/sync-service");
                     await refreshSupertagRegistry();
+                    const { refreshEntryRegistrations } = await import("../global-registration/entry-registration");
+                    await refreshEntryRegistrations();
+                    window.dispatchEvent(new CustomEvent("index-plugin-refresh-commands"));
                     showMessage(`✓ 已保存命令 "${cleanLabel}" 参数配置`);
                 }
             }

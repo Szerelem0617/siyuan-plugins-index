@@ -25,7 +25,8 @@ export class BlockService {
         attrValue: any,
         type: "index" | "outline",
         targetBlockId?: string,
-        existingBlockInfo?: { id: string, type: string, parent_id: string }
+        existingBlockInfo?: { id: string, type: string, parent_id: string },
+        insertOptions?: { position?: "inherit" | "top" | "bottom" | "after" | "before"; title?: string; anchorBlockId?: string }
     ) {
         const attrs = { [attrName]: JSON.stringify(attrValue) };
 
@@ -68,11 +69,31 @@ export class BlockService {
                 }
 
                 let result;
+                const pos = insertOptions?.position;
+                const anchorId = insertOptions?.anchorBlockId;
                 if (targetBlockId) {
                     result = await client.updateBlock({
                         data: data,
                         dataType: 'markdown',
                         id: targetBlockId
+                    });
+                } else if (pos === "bottom") {
+                    result = await client.appendBlock({
+                        data: data,
+                        dataType: 'markdown',
+                        parentID: rootId
+                    });
+                } else if (pos === "after" && anchorId && anchorId !== rootId) {
+                    result = await client.insertBlock({
+                        data: data,
+                        dataType: 'markdown',
+                        previousID: anchorId
+                    });
+                } else if (pos === "before" && anchorId && anchorId !== rootId) {
+                    result = await client.insertBlock({
+                        data: data,
+                        dataType: 'markdown',
+                        nextID: anchorId
                     });
                 } else {
                     result = await client.prependBlock({
@@ -84,6 +105,15 @@ export class BlockService {
 
                 let opId = result.data[0].doOperations[0].id;
                 let attrTargetId = opId;
+
+                const customTitle = (insertOptions?.title || "").trim();
+                if (customTitle && !targetBlockId) {
+                    await client.insertBlock({
+                        data: customTitle,
+                        dataType: "markdown",
+                        nextID: opId
+                    });
+                }
 
                 // If the returned block is a wrapper (Blockquote for outline, Super Block for index with col>1),
                 // find the inner List block to bind the attribute to

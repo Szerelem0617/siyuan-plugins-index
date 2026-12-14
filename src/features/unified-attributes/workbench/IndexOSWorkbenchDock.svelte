@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from "svelte";
+    import { onMount, onDestroy, tick } from "svelte";
     import { showMessage, confirm } from "siyuan";
     import { type CommandCategory } from "../../command/registry/command-registry";
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
@@ -52,6 +52,14 @@
     let editingCmdDesc = "";
     let editingTagDescName: string | null = null;
     let editingTagDesc = "";
+
+    async function scrollToImportedCommand(cmdId?: string | null) {
+        await reloadCommands();
+        if (!cmdId) return;
+        await tick();
+        const cardEl = document.querySelector(`.indexos-left-workbench .workbench-card[data-cmd-id="${CSS.escape(cmdId)}"]`) as HTMLElement | null;
+        cardEl?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
 
     let tooltipVisible = false;
     let tooltipX = 0;
@@ -637,7 +645,7 @@
                                 type="button"
                                 class="manage-pill-btn"
                                 title="从系统内置注册表导入命令"
-                                on:click={() => openRegistryCommandSelectorDialog(() => void reloadCommands())}
+                                on:click={() => openRegistryCommandSelectorDialog((imported) => void scrollToImportedCommand(imported?.importedId || imported?.id))}
                             >
                                 <span>+ 导入</span>
                             </button>
@@ -709,6 +717,8 @@
                                                 {@const hasConfig = (item.cmd.params && item.cmd.params.length > 0) || isComposite}
                                                 <div
                                                     class="workbench-card"
+                                                    data-cmd-id={item.cmd.id}
+                                                    class:is-newly-imported={!item.isDefault}
                                                     class:dragging-card={draggedCmdId === item.cmd.id}
                                                     class:drag-over-top={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "before"}
                                                     class:drag-over-bottom={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "after"}
@@ -1747,6 +1757,13 @@
     .workbench-card.dragging-card {
         opacity: 0.38;
         cursor: grabbing;
+    }
+
+    .workbench-card.is-newly-imported {
+        border-color: var(--indexos-accent-primary, #3B82F6) !important;
+        background: color-mix(in srgb, var(--indexos-accent-primary, #3B82F6) 12%, var(--indexos-bg-base)) !important;
+        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.28), 0 4px 12px rgba(59, 130, 246, 0.16) !important;
+        transition: all 0.25s ease;
     }
 
     /* 仿思源块拖拽插入指示线（支持单列上下 / 多列左右） */

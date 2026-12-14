@@ -6,11 +6,15 @@ import { settings } from "../../../core/settings";
 import { generateOutlineMarkdown } from "./generator";
 
 
-export async function insertOutlineAction(targetBlockId?: string) {
-    await settings.load();
-    let forceLocalConfig: any = null;
+import type { MocCommandOptions } from "../index/action";
 
-    let parentId = getDocid();
+export async function insertOutlineAction(targetBlockId?: string, commandOptions?: MocCommandOptions) {
+    await settings.load();
+    let forceLocalConfig: any = commandOptions?.configOverrides
+        ? settings.getMergedConfigForOutline(commandOptions.configOverrides)
+        : null;
+
+    let parentId = commandOptions?.docId || getDocid();
     if (parentId == null) {
         console.error("No doc ID found");
         return;
@@ -21,7 +25,7 @@ export async function insertOutlineAction(targetBlockId?: string) {
         stmt: `SELECT * FROM blocks WHERE root_id = '${parentId}' AND ial like '%custom-outline-create%' order by updated desc limit 1`
     });
 
-    if (rs.data[0]?.id != undefined) {
+    if (!commandOptions && rs.data[0]?.id != undefined) {
         let ial = await client.getBlockAttrs({ id: rs.data[0].id });
         let str = ial.data["custom-outline-create"];
         let localSettings: any = {};
@@ -75,7 +79,11 @@ export async function insertOutlineAction(targetBlockId?: string) {
             "custom-outline-create",
             currentConfig,
             "outline",
-            targetBlockId
+            targetBlockId,
+            undefined,
+            commandOptions
+                ? { position: commandOptions.position, title: commandOptions.title, anchorBlockId: commandOptions.anchorBlockId }
+                : undefined
         );
     } else {
         client.pushMsg({ msg: i18n.msg_no_outline, timeout: 3000 });

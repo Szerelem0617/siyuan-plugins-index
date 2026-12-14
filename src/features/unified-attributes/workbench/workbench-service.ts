@@ -40,6 +40,7 @@ export interface WorkbenchCommandItem {
     isDefault: boolean;
     rowId?: string;
     script?: string;
+    inputMapping?: string;
 }
 
 export interface ExecutionTarget {
@@ -54,7 +55,7 @@ export async function loadWorkbenchCommands(): Promise<WorkbenchCommandItem[]> {
     const rawCmds = commandRegistry.getAllCommands();
     const layoutMap = await getCommandLayoutMap().catch(() => new Map());
     const seedIds = new Set(getSeedCommandRows().map(s => s.commandID));
-    const dbMeta = new Map<string, { rowId: string; label: string; script: string; description: string }>();
+    const dbMeta = new Map<string, { rowId: string; label: string; script: string; description: string; inputMapping: string }>();
     try {
         await initSystemTables();
         const { db } = await getSqliteEngine();
@@ -62,7 +63,7 @@ export async function loadWorkbenchCommands(): Promise<WorkbenchCommandItem[]> {
         const cols = (pragma[0]?.values || []).map((v: any) => String(v[1]));
         const hasComposite = cols.includes("Composite");
         const hasDesc = cols.includes("Description");
-        const sql = `SELECT rowID, "主键", "Command ID", ${hasComposite ? '"Composite"' : "''"}, ${hasDesc ? '"Description"' : "''"} FROM "command-db";`;
+        const sql = `SELECT rowID, "主键", "Command ID", "Input", ${hasComposite ? '"Composite"' : "''"}, ${hasDesc ? '"Description"' : "''"} FROM "command-db";`;
         const res = db.exec(sql);
         for (const r of (res[0]?.values || [])) {
             const cmdId = String(r[2] || "").toLowerCase();
@@ -70,8 +71,9 @@ export async function loadWorkbenchCommands(): Promise<WorkbenchCommandItem[]> {
             dbMeta.set(cmdId, {
                 rowId: String(r[0] || ""),
                 label: String(r[1] || ""),
-                script: String(r[3] || ""),
-                description: String(r[4] || "")
+                inputMapping: String(r[3] || ""),
+                script: String(r[4] || ""),
+                description: String(r[5] || "")
             });
         }
     } catch {
@@ -98,7 +100,8 @@ export async function loadWorkbenchCommands(): Promise<WorkbenchCommandItem[]> {
                 sortOrder,
                 isDefault: seedIds.has(cmd.id),
                 rowId: meta?.rowId,
-                script: meta?.script || undefined
+                script: meta?.script || undefined,
+                inputMapping: meta?.inputMapping || undefined
             };
         })
         .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -167,7 +170,7 @@ export async function executeWorkbenchCommand(item: WorkbenchCommandItem): Promi
         return;
     }
     for (const ctx of targets) {
-        await dispatchCommand(item.cmd.id, {}, {
+        await dispatchCommand(item.cmd.id, item.inputMapping || "", {
             blockEl: ctx.blockEl || ctx.protyleEl,
             protyleEl: ctx.protyleEl,
             blockId: ctx.blockId || undefined,

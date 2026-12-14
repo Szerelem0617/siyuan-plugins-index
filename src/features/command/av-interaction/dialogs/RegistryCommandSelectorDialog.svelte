@@ -50,14 +50,22 @@
             {@const isComposite = cmd.id?.startsWith("composite.") || cmd.id?.startsWith("pipeline.")}
             {@const isUser = cmd.id?.startsWith("user.")}
             {@const isLibrary = !isComposite && !isUser && cmd.tier === "library"}
-            <button type="button" class="selector-card" on:click={() => onSelect(cmd)}>
+            <button
+                type="button"
+                class="selector-card"
+                class:is-imported={cmd.alreadyImported}
+                disabled={cmd.alreadyImported}
+                on:click={() => !cmd.alreadyImported && onSelect(cmd)}
+            >
                 <div class="selector-card-top">
                     <div class="fn__flex" style="align-items: center; gap: 8px; min-width: 0;">
                         <span class="selector-card-icon {isComposite ? 'is-composite' : ''}">
                             {isComposite ? "🔀" : isUser ? "🤖" : isLibrary ? "🧩" : "⚡"}
                         </span>
                         <span class="selector-card-name">{cmd.name || cmd.id}</span>
-                        {#if isLibrary}
+                        {#if cmd.alreadyImported}
+                            <span class="selector-card-tier is-imported-pill">已添加</span>
+                        {:else if isLibrary}
                             <span class="selector-card-tier">扩展库</span>
                         {/if}
                     </div>
@@ -94,6 +102,9 @@
     .selector-clear { appearance: none; border: none; background: transparent; color: var(--indexos-text-muted); cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
     .selector-clear:hover { color: var(--indexos-text-main); background: var(--indexos-bg-highlight); }
     .selector-card-tier { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--indexos-bg-highlight); color: var(--indexos-text-muted); flex-shrink: 0; }
+    .selector-card-tier.is-imported-pill { background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-primary); }
+    .selector-card.is-imported { opacity: 0.52; cursor: not-allowed; }
+    .selector-card.is-imported:hover { background: var(--indexos-bg-card); border-color: var(--indexos-border-subtle); box-shadow: none; transform: none; }
     .selector-list { flex: 1; overflow-y: auto; padding: 6px 18px 14px; display: flex; flex-direction: column; gap: 8px; }
     .selector-card {
         appearance: none; text-align: left; width: 100%;

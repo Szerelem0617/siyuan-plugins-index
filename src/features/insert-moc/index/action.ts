@@ -4,12 +4,22 @@ import { BlockService, client } from "../../../shared/api-client";
 import { IndexQueue } from "../../../shared/utils/index-queue";
 import { generateIndex, queuePopAll } from "./generator";
 
-export async function insertAction(targetBlockId?: string) {
+export interface MocCommandOptions {
+    docId?: string;
+    anchorBlockId?: string;
+    position?: "inherit" | "top" | "bottom" | "after" | "before";
+    title?: string;
+    configOverrides?: Record<string, any>;
+}
+
+export async function insertAction(targetBlockId?: string, commandOptions?: MocCommandOptions) {
     await settings.load();
-    let forceLocalConfig: any = null;
+    let forceLocalConfig: any = commandOptions?.configOverrides
+        ? settings.getMergedConfig(commandOptions.configOverrides)
+        : null;
 
 
-    let parentId = getDocid();
+    let parentId = commandOptions?.docId || getDocid();
     if (!parentId) {
         // console.error("No doc ID"); 
         // Should show error msg
@@ -21,7 +31,7 @@ export async function insertAction(targetBlockId?: string) {
         stmt: `SELECT * FROM blocks WHERE root_id = '${parentId}' AND ial like '%custom-index-create%' order by updated desc limit 1`
     });
 
-    if (rs.data[0]?.id != undefined) {
+    if (!commandOptions && rs.data[0]?.id != undefined) {
         let ial = await client.getBlockAttrs({ id: rs.data[0].id });
         let str = ial.data["custom-index-create"];
 
@@ -83,7 +93,11 @@ export async function insertAction(targetBlockId?: string) {
             "custom-index-create",
             currentConfig,
             "index",
-            targetBlockId
+            targetBlockId,
+            undefined,
+            commandOptions
+                ? { position: commandOptions.position, title: commandOptions.title, anchorBlockId: commandOptions.anchorBlockId }
+                : undefined
         );
         // client.pushMsg({ msg: i18n.msg_success });
     } else {
