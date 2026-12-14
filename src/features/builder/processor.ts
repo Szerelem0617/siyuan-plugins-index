@@ -350,38 +350,56 @@ export class IBlockProcessor {
             return { id: docId, notebook, path, hpath };
         }
 
-        let notebook, path, hpath = "";
-        if (ctx.parentInfo) {
+        let notebook = "";
+        let parentDocId: string | null = null;
+        let hpath = "";
+
+        if (ctx.parentInfo?.id && ctx.parentInfo?.notebook) {
             notebook = ctx.parentInfo.notebook;
-            hpath = `${ctx.parentInfo.hpath}/${title}`;
-            path = hpath;
+            parentDocId = ctx.parentInfo.id;
+            hpath = `${ctx.parentInfo.hpath || ""}/${title}`;
         } else if (ctx.parentId) {
             const parentPathRes = await post("/api/filetree/getPathByID", { id: ctx.parentId });
             const parentHPathRes = await post("/api/filetree/getHPathByID", { id: ctx.parentId });
-            if (parentPathRes && parentHPathRes) {
+            if (parentPathRes) {
                 notebook = parentPathRes.notebook;
-                hpath = `${parentHPathRes}/${title}`;
-                path = hpath;
+                parentDocId = ctx.parentId;
+                hpath = `${parentHPathRes || ""}/${title}`;
             }
         }
 
-        if (!notebook || !path) {
+        if (!notebook || !parentDocId) {
+            const blockInfo = await client.getBlockInfo({ id: core.containerId });
+            if (blockInfo?.data) {
+                notebook = blockInfo.data.box;
+                parentDocId = blockInfo.data.rootID;
+            }
             const hPathRes = await post("/api/filetree/getHPathByID", { id: core.containerId });
-            const pathRes = await post("/api/filetree/getPathByID", { id: core.containerId });
-            notebook = pathRes.notebook;
-            hpath = `${hPathRes}/${title}`;
-            path = hpath;
+            hpath = `${hPathRes || ""}/${title}`;
         }
 
-        const newIdRes = await client.createDocWithMd({ notebook, path, markdown: finalMarkdown });
-        const newId = newIdRes.data;
+        const newDocId = (window as any).Lute?.NewNodeID?.();
+        if (!newDocId) {
+            throw new Error("Lute.NewNodeID is unavailable");
+        }
+        const safeTitle = String(title).replace(/\u200B/g, "").replace(/[\r\n]+/g, " ").replace(/[\\/]/g, "／").trim() || "Untitled";
+        const docRes = await post("/api/filetree/createDocByParent", {
+            notebook,
+            parentID: parentDocId === notebook ? null : parentDocId,
+            id: newDocId,
+            title: { format: "plain", text: safeTitle },
+            markdown: finalMarkdown || "\u200B"
+        });
+        const newId = typeof docRes === "string" ? docRes : (docRes?.id || docRes?.data?.id || "");
 
         if (newId) {
-            let physicalPath = null;
-            try {
-                const pRes = await post("/api/filetree/getPathByID", { id: newId });
-                if (pRes) physicalPath = pRes.path;
-            } catch (e) { }
+            let physicalPath = docRes?.document?.path || null;
+            if (!physicalPath) {
+                try {
+                    const pRes = await post("/api/filetree/getPathByID", { id: newId });
+                    if (pRes) physicalPath = pRes.path;
+                } catch (e) { }
+            }
             await client.setBlockAttrs({ id: core.containerId, attrs: { [ATTR_INDEX]: newId } });
 
             const existingDocAttrs: any = {};
@@ -396,7 +414,7 @@ export class IBlockProcessor {
             const newMd = await this.constructListItemMarkdown(containerAttrs, containerAttrs[ATTR_OUTLINE], core.syncMd, newId, displayIcon);
             await client.updateBlock({ id: core.contentId, dataType: "markdown", data: newMd });
             if (Object.keys(stylesToKeep).length > 0) await client.setBlockAttrs({ id: core.contentId, attrs: stylesToKeep });
-            return { id: newId, notebook, path: physicalPath, hpath: hpath || path };
+            return { id: newId, notebook, path: physicalPath, hpath: docRes?.document?.hpath || hpath };
         }
         return null;
     }

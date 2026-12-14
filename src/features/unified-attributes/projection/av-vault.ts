@@ -237,11 +237,28 @@ async function ensureVaultNotebook(): Promise<string | null> {
     }
 }
 
-async function createDocWithMdRetry(payload: Record<string, any>, maxRetries = 8): Promise<string> {
+async function createDocByParentRetry(
+    notebook: string,
+    parentID: string | null,
+    title: string,
+    markdown = "",
+    maxRetries = 8
+): Promise<string> {
+    const newDocId = (window as any).Lute?.NewNodeID?.();
+    if (!newDocId) {
+        throw new Error("Lute.NewNodeID is unavailable");
+    }
+    const safeTitle = String(title || "Untitled").replace(/\u200B/g, "").replace(/[\r\n]+/g, " ").replace(/[\\/]/g, "／").trim() || "Untitled";
     for (let i = 0; i < maxRetries; i++) {
         try {
-            const res = await post("/api/filetree/createDocWithMd", payload);
-            return typeof res === "string" ? res : (res?.data || "");
+            const res = await post("/api/filetree/createDocByParent", {
+                notebook,
+                parentID,
+                id: newDocId,
+                title: { format: "plain", text: safeTitle },
+                markdown: markdown || "\u200B"
+            });
+            return typeof res === "string" ? res : (res?.id || res?.data?.id || "");
         } catch (err: any) {
             const msg = String(err?.message || err || "");
             if (msg.includes("not ready") && i < maxRetries - 1) {
@@ -350,11 +367,7 @@ async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath
         }
 
         const hpath = "/IndexOS_AV_Vault";
-        const docId = await createDocWithMdRetry({
-            notebook: vaultBox,
-            path: hpath,
-            markdown: ""
-        });
+        const docId = await createDocByParentRetry(vaultBox, null, "IndexOS_AV_Vault", "");
         if (!docId) return null;
 
         await setBlockAttrsWithRetry(docId, { [VAULT_ROOT_ATTR]: "root" });
@@ -414,13 +427,7 @@ export async function ensureHostedAvSubdoc(
 
             if (!subdocId) {
                 const cleanTitle = (title || cleanAvId).replace(/[\/\\:*?"<>|]/g, "_").trim();
-                const subPath = `${root.hpath}/${cleanTitle}`;
-                subdocId = await createDocWithMdRetry({
-                    notebook: root.box,
-                    parentID: root.docId,
-                    path: subPath,
-                    markdown: ""
-                });
+                subdocId = await createDocByParentRetry(root.box, root.docId, cleanTitle, "");
                 if (!subdocId) return null;
 
                 await setBlockAttrsWithRetry(subdocId, { [VAULT_AV_ATTR]: cleanAvId });
@@ -489,13 +496,7 @@ export async function createHostedAvForTag(tagName: string): Promise<{ avId: str
         if (!root) return null;
 
         const cleanTitle = cleanTag.replace(/[\/\\:*?"<>|]/g, "_");
-        const subPath = `${root.hpath}/${cleanTitle}`;
-        const subdocId = await createDocWithMdRetry({
-            notebook: root.box,
-            parentID: root.docId,
-            path: subPath,
-            markdown: ""
-        });
+        const subdocId = await createDocByParentRetry(root.box, root.docId, cleanTitle, "");
         if (!subdocId) return null;
 
         const newAvId = (window as any).Lute?.NewNodeID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
