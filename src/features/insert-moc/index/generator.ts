@@ -1,6 +1,7 @@
 import { client } from "../../../shared/api-client";
 import { escapeHtml } from "../../../shared/utils";
 import { getProcessedDocIcon } from "../../../shared/utils/icon-utils";
+import { getDocTitleInfo } from "../../../shared/utils/doc-title-utils";
 import { IndexQueue, IndexQueueNode } from "../../../shared/utils/index-queue";
 import { settings } from "../../../core/settings";
 import { generateOutlineMarkdown } from "../outline/generator";
@@ -16,7 +17,36 @@ export interface IndexConfig {
     fold?: number;
 }
 
-export async function generateIndex(notebookId: any, ppath: any, pitem: IndexQueue, tab = 0, config?: IndexConfig) {
+async function resolveDocTitleForRender(
+    doc: any,
+    allHaveSySuffix: boolean,
+    linkType: string,
+    syncMapOut?: Record<string, string>
+): Promise<string> {
+    const rawName = allHaveSySuffix ? doc.name.slice(0, -3) : doc.name;
+    try {
+        const info = await getDocTitleInfo(doc.id);
+        if (info) {
+            if (syncMapOut) syncMapOut[doc.id] = info.markdown;
+            if (linkType === "link") {
+                return info.markdown || escapeHtml(rawName);
+            }
+            return escapeHtml(info.text || rawName);
+        }
+    } catch (_) {}
+    const fallback = escapeHtml(rawName);
+    if (syncMapOut) syncMapOut[doc.id] = rawName;
+    return fallback;
+}
+
+export async function generateIndex(
+    notebookId: any,
+    ppath: any,
+    pitem: IndexQueue,
+    tab = 0,
+    config?: IndexConfig,
+    syncMapOut?: Record<string, string>
+) {
     const depth = config?.depth !== undefined ? config.depth : settings.get("depth");
     const listTypeSetting = config?.listType !== undefined ? config.listType : settings.get("listType");
     const linkTypeSetting = config?.linkType !== undefined ? config.linkType : settings.get("linkType");
@@ -48,11 +78,14 @@ export async function generateIndex(notebookId: any, ppath: any, pitem: IndexQue
     tab++;
 
     const allHaveSySuffix = docs.data.files.every((f: any) => f.name.endsWith(".sy"));
+    const resolvedTitles = await Promise.all(
+        docs.data.files.map((doc: any) => resolveDocTitleForRender(doc, allHaveSySuffix, linkTypeSetting, syncMapOut))
+    );
 
-    for (let doc of docs.data.files) {
+    for (let i = 0; i < docs.data.files.length; i++) {
+        const doc = docs.data.files[i];
         const id = doc.id;
-        const rawName = allHaveSySuffix ? doc.name.slice(0, -3) : doc.name;
-        const name = escapeHtml(rawName);
+        const name = resolvedTitles[i];
         const subFileCount = doc.subFileCount;
         const path = doc.path;
 
@@ -75,7 +108,7 @@ export async function generateIndex(notebookId: any, ppath: any, pitem: IndexQue
         pitem.push(item);
 
         if (subFileCount > 0) {
-            await generateIndex(notebookId, path, item.children, tab, config);
+            await generateIndex(notebookId, path, item.children, tab, config, syncMapOut);
         }
     }
 }
@@ -112,12 +145,15 @@ export async function generateIndexAndOutline(notebookId: any, ppath: any, pitem
     tab++;
 
     const allHaveSySuffix = docs.data.files.every((f: any) => f.name.endsWith(".sy"));
+    const resolvedTitles = await Promise.all(
+        docs.data.files.map((doc: any) => resolveDocTitleForRender(doc, allHaveSySuffix, linkTypeSetting))
+    );
 
-    for (let doc of docs.data.files) {
+    for (let i = 0; i < docs.data.files.length; i++) {
+        const doc = docs.data.files[i];
         try {
             const id = doc.id;
-            const rawName = allHaveSySuffix ? doc.name.slice(0, -3) : doc.name;
-            const name = escapeHtml(rawName);
+            const name = resolvedTitles[i];
             const subFileCount = doc.subFileCount;
             const path = doc.path;
 

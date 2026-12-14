@@ -132,24 +132,15 @@ class Settings {
         if (linkType === "embed") linkType = "reference";
         if (localData.useDynamicAnchor === true && linkType !== "dynamic-ref") linkType = "dynamic-ref";
 
-        const merged = {
+        return {
             depth: localData.depth ?? global.depth ?? def.depth,
             listType: localData.listType ?? global.listType ?? def.listType,
-            linkType: linkType,
+            linkType: linkType === "tree" ? "link" : linkType,
             fold: localData.fold ?? global.fold ?? def.fold,
             col: localData.col ?? global.col ?? def.col,
             icon: localData.icon ?? global.icon ?? def.icon,
             autoUpdate: localData.autoUpdate ?? global.autoUpdate ?? def.autoUpdate,
         };
-
-        if (linkType === "tree") {
-            merged.depth = 0;
-            merged.fold = 0;
-            merged.col = 1;
-            merged.icon = true;
-        }
-
-        return merged;
     }
 
     getMergedConfigForOutline(localData: any) {
@@ -161,19 +152,13 @@ class Settings {
         if (outlineType === "embed") outlineType = "reference";
         if (localData.useDynamicAnchorOutline === true && outlineType !== "dynamic-ref") outlineType = "dynamic-ref";
 
-        const merged = {
-            outlineType: outlineType,
+        return {
+            outlineType: outlineType === "tree" ? "link" : outlineType,
             depthOutline: localData.depthOutline ?? global.depthOutline ?? def.depthOutline,
             outlineAutoUpdate: localData.outlineAutoUpdate ?? global.outlineAutoUpdate ?? def.outlineAutoUpdate,
             listTypeOutline: localData.listTypeOutline ?? global.listTypeOutline ?? def.listTypeOutline,
             iconOutline: localData.iconOutline ?? global.iconOutline ?? def.iconOutline,
         };
-
-        if (outlineType === "tree") {
-            merged.iconOutline = true; // Force rich text icon formatting for tree mode
-        }
-
-        return merged;
     }
 }
 

@@ -31,18 +31,12 @@ export class LinkStrategy implements MOCStrategy {
         const marker = context.listType === "unordered" ? "* " : "1. ";
         const ialStr = item.ial ? `\n${indent}   {: ${item.ial}}` : "";
 
-        // If icon is enabled and NOT outline/tree, icon is a prefix, title is the link
-        if (context.iconEnabled && !context.isOutline && context.linkType !== "tree") {
-             const icon = item.anchor || "➖"; 
-             return `${indent}${marker}${icon} [${item.text}](siyuan://blocks/${item.id})${ialStr}`;
+        if (context.iconEnabled && item.text) {
+            const anchor = item.anchor || "➖";
+            return `${indent}${marker}[${anchor}](siyuan://blocks/${item.id}) ${item.text}${ialStr}`;
         }
 
-        // Outline or Tree: Icon is the link anchor
         const anchor = item.anchor || (context.iconEnabled ? "➖" : item.text);
-        // FIX: In outline mode, if icon is enabled, ALWAYS append the main text.
-        if (context.isOutline && context.iconEnabled && item.text) {
-             return `${indent}${marker}[${anchor}](siyuan://blocks/${item.id}) ${item.text}${ialStr}`;
-        }
         return `${indent}${marker}[${anchor}](siyuan://blocks/${item.id})${ialStr}`;
     }
 }
@@ -55,19 +49,12 @@ export class RefStrategy implements MOCStrategy {
         const marker = context.listType === "unordered" ? "* " : "1. ";
         const ialStr = item.ial ? `\n${indent}   {: ${item.ial}}` : "";
 
-        // Index mode with icons: Icon as prefix, title as block ref
-        if (context.iconEnabled && !context.isOutline && context.linkType !== "tree") {
-            const icon = item.anchor || "➖";
-            const safeText = item.text.replace(/"/g, "&quot;");
-            return `${indent}${marker}${icon} ((${item.id} "${safeText}"))${ialStr}`;
+        if (context.iconEnabled && item.text) {
+            const icon = (item.anchor || "➖").replace(/"/g, "&quot;");
+            return `${indent}${marker}((${item.id} "${icon}")) ${item.text}${ialStr}`;
         }
 
-        // Outline or Tree mode: Block ref as the anchor
         const display = (item.anchor || (context.iconEnabled ? "➖" : item.text)).replace(/"/g, "&quot;");
-        // FIX: In outline mode, if icon is enabled, ALWAYS append the main text.
-        if (context.isOutline && context.iconEnabled && item.text) {
-            return `${indent}${marker}((${item.id} "${display}")) ${item.text}${ialStr}`;
-        }
         return `${indent}${marker}((${item.id} "${display}"))${ialStr}`;
     }
 }
@@ -83,10 +70,7 @@ export class DynamicRefStrategy implements MOCStrategy {
 
         if (context.iconEnabled) {
             const icon = item.anchor || "➖";
-            if (context.isOutline || context.linkType === "tree") {
-                return `${indent}${marker}[${icon}](siyuan://blocks/${item.id}) ${span}${ialStr}`;
-            }
-            return `${indent}${marker}${icon} ${span}${ialStr}`;
+            return `${indent}${marker}[${icon}](siyuan://blocks/${item.id}) ${item.text}${ialStr}`;
         }
         return `${indent}${marker}${span}${ialStr}`;
     }

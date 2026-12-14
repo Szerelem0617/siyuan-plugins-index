@@ -1,5 +1,5 @@
 import { client } from "../../shared/api-client";
-import { IBlockProcessor, ATTR_INDEX, ATTR_OUTLINE } from "./processor";
+import { IBlockProcessor, ATTR_INDEX, ATTR_OUTLINE, ATTR_SYNC_BASE, ATTR_SYNC_DOC_UPDATED } from "./processor";
 import { ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK } from "../../shared/constants";
 import { loadDbConfig } from "../av/av-setting/db-config";
 import { buildAvHierarchy, getColIDMap } from "../../shared/utils/av-utils";
@@ -119,7 +119,7 @@ export class ListProcessor {
         let targetMap = new Map();
         if (targetIds.size > 0) {
             const targetRes = await client.sql({
-                stmt: `SELECT id, content, type, sort, ial, markdown, box, path, hpath FROM blocks WHERE id IN (${Array.from(targetIds).join(",")})`
+                stmt: `SELECT id, content, type, sort, updated, ial, markdown, box, path, hpath FROM blocks WHERE id IN (${Array.from(targetIds).join(",")})`
             });
             targetRes.data?.forEach((t: any) => targetMap.set(t.id, t));
         }
@@ -168,21 +168,38 @@ export class ListProcessor {
                     console.log(`[Builder] Item ${child.id} has no target doc, PUSH needed.`);
                     needsUpdate = true;
                 } else {
-                    if (docTarget.content !== core.syncText) {
-                        console.log(`[Builder] Item ${child.id} content mismatch: "${docTarget.content}" !== "${core.syncText}". Update needed.`);
+                    const itemAttrs = this.ibp.parseIAL(sourceItem?.ial);
+                    const syncBase = itemAttrs[ATTR_SYNC_BASE] ?? "";
+                    const syncDocUpdated = itemAttrs[ATTR_SYNC_DOC_UPDATED] ?? "";
+                    const docUpdatedStr = String(docTarget.updated || "");
+
+                    const docMaybeChanged = !syncDocUpdated || docUpdatedStr !== syncDocUpdated || docTarget.content !== syncBase;
+                    const listChanged = !syncBase || core.syncMd !== syncBase;
+
+                    if (docMaybeChanged) {
+                        const docRichMd = (await this.ibp.fetchRichDocTitle(docTarget.id)) ?? docTarget.content;
+                        if (docRichMd && docRichMd !== syncBase) {
+                            // 页面为主：文档标题偏离基线时，将文档富文本标题拉回列表项
+                            await this.ibp.pullDocTitleToListItem(child.id, docTarget.id, docRichMd, docUpdatedStr);
+                        } else if (listChanged) {
+                            needsUpdate = true;
+                        } else if (docUpdatedStr !== syncDocUpdated) {
+                            await client.setBlockAttrs({ id: child.id, attrs: { [ATTR_SYNC_DOC_UPDATED]: docUpdatedStr } });
+                        }
+                    } else if (listChanged) {
                         needsUpdate = true;
-                    } else {
-                        const localValues = await this.ibp.getLinkedAVData(child.id, this.ibp.parseIAL(sourceItem?.ial), ctx.avId);
+                    }
+
+                    if (!needsUpdate) {
+                        const localValues = await this.ibp.getLinkedAVData(child.id, itemAttrs, ctx.avId);
 
                         let desiredIcon = localValues?.icon ? (/[^\u0000-\u007F]/.test(localValues.icon) ? this.ibp.emojiToHex(localValues.icon) : localValues.icon) : (core.currentIcon ? this.ibp.emojiToHex(core.currentIcon) : "");
 
-                        // USER REQUEST: Ignore default text emojis 📄, 📑 and separator ➖ to prevent infinite update loop.
                         if (desiredIcon === "📄" || desiredIcon === "📑" || desiredIcon === "➖" ||
                             desiredIcon === "1f4c4" || desiredIcon === "1f4d1" || desiredIcon === "2796") {
                             desiredIcon = "";
                         }
 
-                        // USER REQUEST: Ignore dynamic icons and custom SVG images for target property inheritance.
                         if (desiredIcon.startsWith("api/icon/") || desiredIcon.includes(".")) {
                             desiredIcon = "";
                         }
@@ -207,7 +224,7 @@ export class ListProcessor {
 
             if (actionType === "PUSH_TO_BOTTOM" || actionType === "PUSH_COMBINED") {
                 if (!headingTarget) needsUpdate = true;
-                else if (!headingTarget.content.includes(core.syncText)) needsUpdate = true;
+                else if (!headingTarget.content.includes(core.syncMd)) needsUpdate = true;
             }
 
             let result = null;

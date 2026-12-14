@@ -47,13 +47,12 @@
         "options": [
           { "value": "link", "label": "Link" },
           { "value": "reference", "label": "Reference" },
-          { "value": "dynamic-ref", "label": "Dynamic Reference" },
-          { "value": "tree", "label": "Sub-doc Tree (Beta, Not recommended)" }
+          { "value": "dynamic-ref", "label": "Dynamic Reference" }
         ]
       },
       "icon": {
-        "title": "Show Icon",
-        "content": "Show document icons in index"
+        "title": "Show Icon & Two-way Sync",
+        "content": "Bind links to icons so index titles stay cleanly editable with rich-text two-way auto-sync (page-first)"
       },
       "depth": {
         "title": "Depth",
@@ -95,13 +94,12 @@
         "options": [
           { "value": "link", "label": "Link" },
           { "value": "reference", "label": "Reference" },
-          { "value": "dynamic-ref", "label": "Dynamic Reference" },
-          { "value": "tree", "label": "Heading Tree (Beta, Not recommended)" }
+          { "value": "dynamic-ref", "label": "Dynamic Reference" }
         ]
       },
       "iconOutline": {
-        "title": "Rich Text Sync",
-        "content": "Sync rich text content for headings"
+        "title": "Show Icon & Two-way Sync",
+        "content": "Bind links to icons, sync inline rich text for headings, and enable two-way auto-sync (page-first)"
       },
       "depthOutline": {
         "title": "Outline Depth",

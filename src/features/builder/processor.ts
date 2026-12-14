@@ -1,5 +1,6 @@
 import { client } from "../../shared/api-client";
 import { getProcessedDocIcon } from "../../shared/utils/icon-utils";
+import { getDocTitleInfo, setDocTitleRich, inlineMdToPlainText, normalizeInlineMd } from "../../shared/utils/doc-title-utils";
 
 import { ATTR_LINKED_AV, ATTR_ITEM_ID } from "../../shared/constants";
 import { getColIDMap } from "../../shared/utils/av-utils";
@@ -8,6 +9,8 @@ import { getColIDMap } from "../../shared/utils/av-utils";
 // Constants
 export const ATTR_INDEX = "custom-index-subdoc-id";
 export const ATTR_OUTLINE = "custom-index-heading-id";
+export const ATTR_SYNC_BASE = "custom-index-sync-base";
+export const ATTR_SYNC_DOC_UPDATED = "custom-index-sync-doc-updated";
 export const SEP_CHAR = "➖";
 export const DEFAULT_ICON = "📄";
 
@@ -170,8 +173,8 @@ export class IBlockProcessor {
     }
 
     async handlePushToDoc(core: any, containerAttrs: any, ctx: any) {
-        const title = core.syncText;
-        if (!title) return null;
+        const titleMd = core.syncMd;
+        if (!titleMd) return null;
 
         const coreAttrsRes = await client.getBlockAttrs({ id: core.contentId });
         const stylesToKeep = this.filterSystemAttrs(coreAttrsRes.data);
@@ -179,11 +182,11 @@ export class IBlockProcessor {
 
         let existingDocIcon = "";
         if (docId) {
-            const checkRes = await client.sql({ stmt: `SELECT id, icon FROM blocks WHERE id = '${docId}' LIMIT 1` });
+            const checkRes = await client.sql({ stmt: `SELECT id, ial FROM blocks WHERE id = '${docId}' LIMIT 1` });
             if (!checkRes.data[0]) {
                 docId = null;
             } else {
-                existingDocIcon = checkRes.data[0].icon || "";
+                existingDocIcon = this.parseIAL(checkRes.data[0].ial || "").icon || "";
             }
         }
 
@@ -330,7 +333,7 @@ export class IBlockProcessor {
                     notebook = pathRes.notebook;
                     path = pathRes.path;
                     hpath = await post("/api/filetree/getHPathByID", { id: docId });
-                    await client.renameDoc({ notebook, path, title });
+                    await setDocTitleRich(docId, titleMd);
 
                     const existingDocAttrs: any = {};
                     existingDocAttrs.icon = targetIcon || "";
@@ -343,6 +346,12 @@ export class IBlockProcessor {
             } catch (e) {
                 console.error(`[Builder-Debug] Error updating existing document ${docId}:`, e);
             }
+            const docUpdatedRes = await client.sql({ stmt: `SELECT updated FROM blocks WHERE id = '${docId}' LIMIT 1` });
+            const docUpdated = String(docUpdatedRes.data?.[0]?.updated || "");
+            await client.setBlockAttrs({
+                id: core.containerId,
+                attrs: { [ATTR_SYNC_BASE]: titleMd, [ATTR_SYNC_DOC_UPDATED]: docUpdated }
+            });
             const displayIcon = getProcessedDocIcon(targetIcon || core.currentIcon || "", false);
             const newMd = await this.constructListItemMarkdown(containerAttrs, containerAttrs[ATTR_OUTLINE], core.syncMd, docId, displayIcon);
             await client.updateBlock({ id: core.contentId, dataType: "markdown", data: newMd });
@@ -350,6 +359,7 @@ export class IBlockProcessor {
             return { id: docId, notebook, path, hpath };
         }
 
+        const plainTitle = inlineMdToPlainText(titleMd) || "Untitled";
         let notebook = "";
         let parentDocId: string | null = null;
         let hpath = "";
@@ -357,14 +367,14 @@ export class IBlockProcessor {
         if (ctx.parentInfo?.id && ctx.parentInfo?.notebook) {
             notebook = ctx.parentInfo.notebook;
             parentDocId = ctx.parentInfo.id;
-            hpath = `${ctx.parentInfo.hpath || ""}/${title}`;
+            hpath = `${ctx.parentInfo.hpath || ""}/${plainTitle}`;
         } else if (ctx.parentId) {
             const parentPathRes = await post("/api/filetree/getPathByID", { id: ctx.parentId });
             const parentHPathRes = await post("/api/filetree/getHPathByID", { id: ctx.parentId });
             if (parentPathRes) {
                 notebook = parentPathRes.notebook;
                 parentDocId = ctx.parentId;
-                hpath = `${parentHPathRes || ""}/${title}`;
+                hpath = `${parentHPathRes || ""}/${plainTitle}`;
             }
         }
 
@@ -375,24 +385,27 @@ export class IBlockProcessor {
                 parentDocId = blockInfo.data.rootID;
             }
             const hPathRes = await post("/api/filetree/getHPathByID", { id: core.containerId });
-            hpath = `${hPathRes || ""}/${title}`;
+            hpath = `${hPathRes || ""}/${plainTitle}`;
         }
 
         const newDocId = (window as any).Lute?.NewNodeID?.();
         if (!newDocId) {
             throw new Error("Lute.NewNodeID is unavailable");
         }
-        const safeTitle = String(title).replace(/\u200B/g, "").replace(/[\r\n]+/g, " ").replace(/[\\/]/g, "／").trim() || "Untitled";
+        const safePlainTitle = plainTitle.replace(/\u200B/g, "").replace(/[\r\n]+/g, " ").replace(/[\\/]/g, "／").trim() || "Untitled";
         const docRes = await post("/api/filetree/createDocByParent", {
             notebook,
             parentID: parentDocId === notebook ? null : parentDocId,
             id: newDocId,
-            title: { format: "plain", text: safeTitle },
+            title: { format: "plain", text: safePlainTitle },
             markdown: finalMarkdown || "\u200B"
         });
         const newId = typeof docRes === "string" ? docRes : (docRes?.id || docRes?.data?.id || "");
 
         if (newId) {
+            if (titleMd !== safePlainTitle) {
+                await setDocTitleRich(newId, titleMd);
+            }
             let physicalPath = docRes?.document?.path || null;
             if (!physicalPath) {
                 try {
@@ -400,7 +413,16 @@ export class IBlockProcessor {
                     if (pRes) physicalPath = pRes.path;
                 } catch (e) { }
             }
-            await client.setBlockAttrs({ id: core.containerId, attrs: { [ATTR_INDEX]: newId } });
+            const docUpdatedRes = await client.sql({ stmt: `SELECT updated FROM blocks WHERE id = '${newId}' LIMIT 1` });
+            const docUpdated = String(docUpdatedRes.data?.[0]?.updated || "");
+            await client.setBlockAttrs({
+                id: core.containerId,
+                attrs: {
+                    [ATTR_INDEX]: newId,
+                    [ATTR_SYNC_BASE]: titleMd,
+                    [ATTR_SYNC_DOC_UPDATED]: docUpdated
+                }
+            });
 
             const existingDocAttrs: any = {};
             existingDocAttrs.icon = targetIcon || "";
@@ -417,6 +439,46 @@ export class IBlockProcessor {
             return { id: newId, notebook, path: physicalPath, hpath: docRes?.document?.hpath || hpath };
         }
         return null;
+    }
+
+    /**
+     * 从文档标题拉取最新富文本标题回列表项（以页面为主）
+     */
+    async pullDocTitleToListItem(listItemId: string, docId: string, docTitleMd: string, docUpdated: string) {
+        const core = await this.getCoreContentInfo(listItemId);
+        if (!core || !docTitleMd) return;
+
+        const [containerAttrsRes, coreAttrsRes] = await Promise.all([
+            client.getBlockAttrs({ id: core.containerId }),
+            client.getBlockAttrs({ id: core.contentId })
+        ]);
+        const containerAttrs = containerAttrsRes.data || {};
+        const stylesToKeep = this.filterSystemAttrs(coreAttrsRes.data || {});
+        const displayIcon = getProcessedDocIcon(core.currentIcon || "", false);
+
+        const newMd = await this.constructListItemMarkdown(
+            containerAttrs,
+            containerAttrs[ATTR_OUTLINE],
+            docTitleMd,
+            docId,
+            displayIcon
+        );
+        await client.updateBlock({ id: core.contentId, dataType: "markdown", data: newMd });
+        if (Object.keys(stylesToKeep).length > 0) {
+            await client.setBlockAttrs({ id: core.contentId, attrs: stylesToKeep });
+        }
+        await client.setBlockAttrs({
+            id: core.containerId,
+            attrs: {
+                [ATTR_SYNC_BASE]: docTitleMd,
+                [ATTR_SYNC_DOC_UPDATED]: docUpdated
+            }
+        });
+    }
+
+    async fetchRichDocTitle(docId: string): Promise<string | null> {
+        const info = await getDocTitleInfo(docId);
+        return info ? info.markdown : null;
     }
 
     emojiToHex(icon: string) {
@@ -504,36 +566,8 @@ export class IBlockProcessor {
             }
             tempMd = tempMd.replace(sepLinkRegex, "");
         }
-        let syncMd = tempMd.trim();
-        // Derive syncText from SQL `content` field.
-        // STRIP all MD markers (refs, links) to treat the body as pure text for unified builder logic.
-        const sepCharIdx = content.indexOf("➖");
-        let rawSyncText = sepCharIdx !== -1
-            ? content.substring(sepCharIdx + 1).trim()
-            : content.replace(/^(\p{Extended_Pictographic}\uFE0F?|\p{Emoji_Presentation}|:[^:]+:)\s*/u, "").trim();
-        
-        // Strip all MD link/ref markers to maintain pure-text syncText.
-        // This regex handles various anchor styles and multi-level escaping that might occur in the SQL 'content' field.
-        const syncText = rawSyncText
-            // 1. Remove block references with specific anchors ((id "anchor")) or just ((id))
-            .replace(/\(\([a-zA-Z0-9-]{16,22}(?:\s+.*?)?\)\)/g, (match) => {
-                // Extract inner anchor text if present
-                const innerMatch = match.match(/\(\([a-zA-Z0-9-]{16,22}\s+(.*)\)\)/);
-                if (innerMatch && innerMatch[1]) {
-                    // Strip potential outer quotes (including escaped ones)
-                    let anchor = innerMatch[1].trim();
-                    anchor = anchor.replace(/^(['"]|&quot;|&apos;)(.*)\1$/, "$2");
-                    return anchor;
-                }
-                return "";
-            })
-            // 2. Remove standard Markdown links [text](url) and SiYuan-style links
-            .replace(/\[(.*?)\]\((?:siyuan:\/\/blocks\/[a-zA-Z0-9-]+|#.*?|.*?)\)/g, "$1")
-            // 3. Cleanup HTML-like artifacts of Dynamic Ref Spans
-            .replace(/<span data-type="block-ref".*?>(.*?)<\/span>/g, "$1")
-            .trim();
-
-        return { containerId: listItemId, contentId: contentId, hasSeparator, syncText, syncMd, markdown: md, content: content, currentIcon };
+        const syncMd = normalizeInlineMd(tempMd);
+        return { containerId: listItemId, contentId: contentId, hasSeparator, syncMd, markdown: md, content: content, currentIcon };
     }
 
     filterSystemAttrs(attrs: any) {

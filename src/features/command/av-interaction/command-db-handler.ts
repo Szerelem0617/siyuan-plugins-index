@@ -49,6 +49,7 @@ export function openCustomUserCommandDialog(onCreatedCallback?: (newCmdId: strin
 export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd: any) => void) {
     await commandStore.init();
     const commands = commandStore.getAll()
+        .filter(c => !(c.source === "builtin" && c.tier === "core"))
         .map(c => ({
             id: c.id,
             name: c.name,

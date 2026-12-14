@@ -1,5 +1,6 @@
 import { settings } from "../../../core/settings";
 import { getDocid, i18n, confirmDialog, getAttrFromIAL } from "../../../shared/utils";
+import { getDocTitleInfo, setDocTitleRich, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { BlockService, client } from "../../../shared/api-client";
 import { IndexQueue } from "../../../shared/utils/index-queue";
 import { generateIndex, queuePopAll } from "./generator";
@@ -117,13 +118,14 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
     let indexQueue = new IndexQueue();
     // Use the forced local config if available, otherwise use global/merged defaults
     const currentConfig = forceLocalConfig || settings.getMergedConfig({});
-    
+
     // 适配 3.7.3 顶层笔记本文档：顶层笔记本文档的 rootID 就是 notebookID (box)，即 block.data.rootID === block.data.box。
     // 在顶层笔记本文档中，listDocsByPath 需要传 "/" 才能获取到笔记本根层的一级子文档。
     const isNotebookDoc = block.data.rootID === block.data.box || block.data.path === `/${block.data.box}.sy`;
     const targetPath = isNotebookDoc ? "/" : block.data.path;
 
-    await generateIndex(block.data.box, targetPath, indexQueue, 0, currentConfig);
+    const syncMap: Record<string, string> = {};
+    await generateIndex(block.data.box, targetPath, indexQueue, 0, currentConfig, syncMap);
     let data = queuePopAll(indexQueue, "", currentConfig);
 
     if (data != '') {
@@ -131,7 +133,7 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
             parentId,
             data,
             "custom-index-create",
-            currentConfig,
+            { ...currentConfig, syncMap },
             "index",
             targetBlockId,
             undefined,
@@ -188,12 +190,32 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
         // Check if final effective autoUpdate is enabled
         if (!localConfig.autoUpdate) return;
 
+        // 双向同步：仅当开启「显示图标且双向更新」时，将目录中修改的标题推送回未改动的子文档（以页面为主）
+        const prevSyncMap: Record<string, string> = localSettings.syncMap || {};
+        const existingMd = existingBlock?.markdown || "";
+        if (localConfig.icon && existingMd && Object.keys(prevSyncMap).length > 0) {
+            const currentItems = parseIconBoundTitlesFromMarkdown(existingMd);
+            for (const [docId, listTitleMd] of currentItems.entries()) {
+                const base = prevSyncMap[docId];
+                if (!base || listTitleMd === base) continue;
+                try {
+                    const docInfo = await getDocTitleInfo(docId);
+                    if (docInfo && docInfo.markdown === base) {
+                        await setDocTitleRich(docId, listTitleMd);
+                    }
+                } catch (err) {
+                    console.warn(`[IndexAutoUpdate] 反向同步标题失败 (${docId}):`, err);
+                }
+            }
+        }
+
         let indexQueue = new IndexQueue();
-        
+
         // 适配 3.7.3 顶层笔记本文档：顶层笔记本文档的 path 为 /<boxID>.sy 或 /
         const targetPath = path === `/${notebookId}.sy` ? "/" : path;
 
-        await generateIndex(notebookId, targetPath, indexQueue, 0, localConfig);
+        const nextSyncMap: Record<string, string> = {};
+        await generateIndex(notebookId, targetPath, indexQueue, 0, localConfig, nextSyncMap);
         let data = queuePopAll(indexQueue, "", localConfig);
 
         if (data != '') {
@@ -202,7 +224,7 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
                 parentId,
                 data,
                 "custom-index-create",
-                localConfig,
+                { ...localConfig, syncMap: nextSyncMap },
                 "index",
                 undefined,
                 existingBlock // Pass existing block info to skip SQL in BlockService

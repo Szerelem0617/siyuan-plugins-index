@@ -82,9 +82,7 @@ export function generateOutlineMarkdown(
         for (let n = 1; n <= stab; n++) {
             indent += '    ';
         }
-        if (effectiveConfig.outlineType !== "tree") {
-            indent += "> ";
-        }
+        indent += "> ";
         for (let n = 1; n < tab - stab; n++) {
             indent += '    ';
         }

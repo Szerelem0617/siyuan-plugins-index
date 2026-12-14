@@ -85,7 +85,7 @@ export default class IndexPlugin extends Plugin {
 
         // 基础稳定功能：目录构建与自动更新（完全独立于实验性 IndexOS 功能）
         this.eventBus.on("click-blockicon", buildDocNew);
-        this.eventBus.on("loaded-protyle-static", updateIndex);
+        this.eventBus.on("loaded-protyle-static", this.onStaticProtyleLoaded);
 
         this.switchHandler = this.onTabSwitch.bind(this);
         this.eventBus.on("switch-protyle", this.switchHandler);
@@ -97,6 +97,13 @@ export default class IndexPlugin extends Plugin {
             const protyle = event?.detail?.protyle;
             if (protyle) {
                 (window as any).activeProtyleInstance = protyle;
+                if (!this.lastActiveDoc && protyle.block?.rootID && !protyle.block?.showAll) {
+                    this.lastActiveDoc = {
+                        rootId: protyle.block.rootID,
+                        notebookId: protyle.notebookId,
+                        path: protyle.path
+                    };
+                }
                 if (this.isDevFeaturesEnabled) {
                     SupertagRenderer.render(protyle);
                 }
@@ -318,7 +325,7 @@ export default class IndexPlugin extends Plugin {
 
         // 2. 清理基础功能监听器
         this.eventBus.off("click-blockicon", buildDocNew);
-        this.eventBus.off("loaded-protyle-static", updateIndex);
+        this.eventBus.off("loaded-protyle-static", this.onStaticProtyleLoaded);
         this.eventBus.off("switch-protyle", this.switchHandler);
         removeEmojiEvent();
         this.eventBus.off("paste", handleBtnPaste);
@@ -337,6 +344,21 @@ export default class IndexPlugin extends Plugin {
         // Clean up global API
         delete (window as any).indexOS;
     }
+
+    private onStaticProtyleLoaded = ({ detail }: any) => {
+        const protyle = detail?.protyle;
+        if (protyle?.block?.rootID && !protyle?.block?.showAll) {
+            (window as any).activeProtyleInstance = protyle;
+            if (!this.lastActiveDoc) {
+                this.lastActiveDoc = {
+                    rootId: protyle.block.rootID,
+                    notebookId: protyle.notebookId,
+                    path: protyle.path
+                };
+            }
+        }
+        void updateIndex({ detail });
+    };
 
     private async onTabSwitch({ detail }: any) {
         // Trigger update for the PREVIOUS doc

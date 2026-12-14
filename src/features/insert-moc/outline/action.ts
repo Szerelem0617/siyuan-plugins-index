@@ -1,9 +1,31 @@
 import { client, BlockService } from "../../../shared/api-client";
 import { getBlocksData, collectOutlineIds, requestGetDocOutline } from "../../../shared/api-client/query";
 import { getDocid, i18n, confirmDialog, getAttrFromIAL } from "../../../shared/utils";
+import { parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { extractAnchors, isValidSeparator } from "../../../shared/utils/anchor-utils";
 import { settings } from "../../../core/settings";
 import { generateOutlineMarkdown } from "./generator";
+
+function buildOutlineSyncMap(
+    outlineData: any[],
+    extraData: Record<string, { ial: string; markdown: string; content: string }>,
+    syncMapOut: Record<string, string> = {}
+): Record<string, string> {
+    for (const item of outlineData || []) {
+        const rawMd = extraData?.[item.id]?.markdown || "";
+        const cleanMd = rawMd.replace(/^#+\s+/, "").replace(/\s*\{:[^}]+\}\s*$/, "").trim();
+        if (cleanMd) {
+            syncMapOut[item.id] = cleanMd;
+        }
+        if (item.blocks?.length) {
+            buildOutlineSyncMap(item.blocks, extraData, syncMapOut);
+        }
+        if (item.children?.length) {
+            buildOutlineSyncMap(item.children, extraData, syncMapOut);
+        }
+    }
+    return syncMapOut;
+}
 
 
 import { resolveManagedMocOptions, type MocCommandOptions } from "../index/action";
@@ -72,13 +94,14 @@ export async function insertOutlineAction(targetBlockId?: string, commandOptions
 
     // Manual insert: Pass empty map to reset anchors
     let data = generateOutlineMarkdown(outlineData, 0, 0, extraData, new Map<string, string>(), currentConfig);
+    const syncMap = buildOutlineSyncMap(outlineData, extraData);
 
     if (data != '') {
         await BlockService.insertOrUpdate(
             parentId,
             data,
             "custom-outline-create",
-            currentConfig,
+            { ...currentConfig, syncMap },
             "outline",
             targetBlockId,
             undefined,
@@ -146,7 +169,28 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any) {
         let ids = collectOutlineIds(outlineData, [], 0, localConfig.depthOutline);
         let extraData = await getBlocksData(ids);
 
+        // 双向同步：开启「显示图标且双向更新」时，若大纲项文字被修改且对应标题块本身未偏离基线（以页面标题为主），反向同步回标题块
+        const prevSyncMap: Record<string, string> = localSettings.syncMap || {};
+        if (localConfig.iconOutline && markdown && Object.keys(prevSyncMap).length > 0) {
+            const currentItems = parseIconBoundTitlesFromMarkdown(markdown);
+            for (const [headingId, itemMd] of currentItems.entries()) {
+                const base = prevSyncMap[headingId];
+                const rawHeadingMd = extraData?.[headingId]?.markdown || "";
+                const headingPrefixMatch = rawHeadingMd.match(/^(#+)\s+/);
+                const actualHeadingMd = rawHeadingMd.replace(/^#+\s+/, "").replace(/\s*\{:[^}]+\}\s*$/, "").trim();
+                if (!base || itemMd === base || actualHeadingMd !== base || !headingPrefixMatch) continue;
+                try {
+                    const nextHeadingMd = `${headingPrefixMatch[1]} ${itemMd}`;
+                    await client.updateBlock({ id: headingId, dataType: "markdown", data: nextHeadingMd });
+                    extraData[headingId].markdown = nextHeadingMd;
+                } catch (err) {
+                    console.warn(`[OutlineAutoUpdate] 反向同步标题块失败 (${headingId}):`, err);
+                }
+            }
+        }
+
         let data = generateOutlineMarkdown(outlineData, 0, 0, extraData, existingAnchors, localConfig);
+        const nextSyncMap = buildOutlineSyncMap(outlineData, extraData);
 
         if (data != '') {
             // Write back the MIGRATED local settings to preserve per-block config
@@ -154,7 +198,7 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any) {
                 parentId,
                 data,
                 "custom-outline-create",
-                localConfig,
+                { ...localConfig, syncMap: nextSyncMap },
                 "outline",
                 undefined,
                 existingBlock // Pass existing block info
