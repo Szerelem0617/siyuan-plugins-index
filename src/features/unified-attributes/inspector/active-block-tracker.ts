@@ -189,7 +189,7 @@ export class ActiveBlockTracker {
 
         const activeProtyle = (window as any).activeProtyleInstance;
 
-        // 1. 如果检查的是整篇页面根块 (NodeDocument / isDocRoot)：高亮整个页面编辑区
+        // 1. 如果检查的是整篇页面根块 (NodeDocument / isDocRoot)：高亮整个页面编辑区，并在文档树高亮对应文档项
         if (ctx.isDocRoot || ctx.blockType === "NodeDocument") {
             const pageEditorEl = activeProtyle?.element?.querySelector(".protyle-content") as HTMLElement
                 || activeProtyle?.element?.querySelector(".protyle-wysiwyg") as HTMLElement
@@ -199,8 +199,17 @@ export class ActiveBlockTracker {
             if (pageEditorEl) {
                 pageEditorEl.classList.add("indexos-inspected-page-highlight");
                 this.highlightedEl = pageEditorEl;
-                return;
             }
+
+            const docId = ctx.rootId || ctx.blockId;
+            const fileTreeDocEl = document.querySelector(
+                `.sy__file .b3-list-item[data-node-id="${docId}"], .file-tree .b3-list-item[data-node-id="${docId}"], [data-type="sidebar-file"] .b3-list-item[data-node-id="${docId}"]`
+            ) as HTMLElement | null;
+            if (fileTreeDocEl) {
+                fileTreeDocEl.classList.add("indexos-inspected-highlight");
+                if (!this.highlightedEl) this.highlightedEl = fileTreeDocEl;
+            }
+            return;
         }
 
         // 2. 如果检查的是具体的内容块：精准定位在 .protyle-wysiwyg 内部的内容块 (绝不框选到顶部的面包屑导航区)

@@ -36,6 +36,7 @@ const statusBarPalette = new FloatingPalette({
     headerTitle: "STATUS BAR COMMANDS",
     emptyText: "暂无底栏命令",
     gridCols: 4,
+    persistent: true,
     onRender: () => [{
         title: "⚡ 底栏快捷命令",
         items: currentStatusBarCommands.map(tb => {
@@ -49,9 +50,8 @@ const statusBarPalette = new FloatingPalette({
             };
         })
     }],
-    onSelect: (item, { close }) => {
+    onSelect: (item) => {
         const tb = item.meta as EntryCommand | undefined;
-        close();
         if (tb) void dispatchCommandById(tb.commandId, tb.commandParam);
     }
 });

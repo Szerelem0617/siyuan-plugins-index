@@ -32,6 +32,7 @@ export interface FloatingPaletteOptions {
     emptyText: string;
     gridCols?: number;
     stopOnSpace?: boolean;
+    persistent?: boolean;
     onRender: (
         query: string,
         ctx: { triggerTextNode: Text | null; range: Range | null; protyle: any }
@@ -236,6 +237,7 @@ export class FloatingPalette {
             this.dismissCurrentTrigger();
             return;
         }
+        if (this.opts.persistent) return;
         if (e.key === " " && this.opts.triggers.length > 0 && this.opts.stopOnSpace !== false) {
             this.dismissCurrentTrigger();
             return;
@@ -278,6 +280,7 @@ export class FloatingPalette {
 
     private onOutsideClick = (e: MouseEvent): void => {
         if (!this.isOpen || !this.paletteEl) return;
+        if (this.opts.persistent) return;
         if (this.anchorEl && this.anchorEl.contains(e.target as Node)) return;
         if (!this.paletteEl.contains(e.target as Node)) {
             this.close();
@@ -308,7 +311,7 @@ export class FloatingPalette {
 
         const header = `<div style="padding: 8px 12px 6px; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); border-bottom: 1px solid var(--indexos-border-light); display: flex; justify-content: space-between; align-items: center; text-transform: uppercase; letter-spacing: 0.08em; background: var(--indexos-bg-surface);">
             <span>${escapeHtml(this.opts.headerTitle)}</span>
-            <span style="font-size: 10px; opacity: 0.7; font-weight: normal;">↑↓←→ 导航  Enter 执行  Esc 关闭</span>
+            <span style="font-size: 10px; opacity: 0.7; font-weight: normal;">${this.opts.persistent ? "点击执行  Esc / 按钮关闭" : "↑↓←→ 导航  Enter 执行  Esc 关闭"}</span>
         </div>`;
 
         let globalIdx = 0;
