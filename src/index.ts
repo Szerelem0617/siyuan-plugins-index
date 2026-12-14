@@ -13,7 +13,7 @@ import { addSlash } from "./core/slash";
 import { isDevInitSysEnabled, COMMAND_BINDINGS } from "./features/command/registration";
 import { decodeBtnHref } from "./features/command/global-registration/inline-button";
 import type { CommandContext } from "./features/command/command-dispatcher";
-import { addCommandTestMenuItem, addDoctreeMenuItems, addEditorTitleIconMenuItems, addBlockEntryMenuItems, addPageEntryMenuItems } from "./features/command/menu-hooks";
+import { addBlockEntryMenuItems, addPageEntryMenuItems } from "./features/command/menu-hooks";
 import { refreshSupertagRegistry, syncGlobalSupertagsCache } from "./features/command/utils/sync-service";
 import { commandRegistry } from "./features/command/registry/command-registry";
 import { dispatchCommand } from "./features/command/command-dispatcher";
@@ -157,46 +157,27 @@ export default class IndexPlugin extends Plugin {
 
         commandRegistry.loadBuiltins();
 
-        const visualEffectCmd = commandRegistry.getCommand("index.visualEffect");
-        if (visualEffectCmd) visualEffectCmd.dispatch.executor = triggerVisualEffect;
-
-        const showMsgCmd = commandRegistry.getCommand("index.showToast");
-        if (showMsgCmd) showMsgCmd.dispatch.executor = triggerShowMessage;
-
-        const safeUpdateCmd = commandRegistry.getCommand("index.safeUpdateBlock");
-        if (safeUpdateCmd) safeUpdateCmd.dispatch.executor = triggerSafeUpdateBlock;
-
-        const toggleSupertagCmd = commandRegistry.getCommand("index.toggleSupertag");
-        if (toggleSupertagCmd) toggleSupertagCmd.dispatch.executor = triggerToggleSupertag;
-
-        const openCmd = commandRegistry.getCommand("index.openTarget");
-        if (openCmd) openCmd.dispatch.executor = handleOpenTargetCommand;
-
-        const insertContentBelowCmd = commandRegistry.getCommand("index.insertContentBelow") || commandRegistry.getCommand("index.insertBlockBelow");
-        if (insertContentBelowCmd) insertContentBelowCmd.dispatch.executor = triggerInsertBlockBelow;
-
-        const updateAttrCmd = commandRegistry.getCommand("index.updateBlockAttribute");
-        if (updateAttrCmd) {
-            const { updateBlockAttribute } = await import("./features/command/effect/set-block-attribute");
-            updateAttrCmd.dispatch.executor = updateBlockAttribute;
-        }
-
-        const moveContentCmd = commandRegistry.getCommand("index.moveContent");
-        if (moveContentCmd) moveContentCmd.dispatch.executor = triggerMoveContent;
-
-        const deleteContentCmd = commandRegistry.getCommand("index.deleteContent");
-        if (deleteContentCmd) deleteContentCmd.dispatch.executor = triggerDeleteContent;
-
-        const toggleFlashcardCmd = commandRegistry.getCommand("index.toggleFlashcard");
-        if (toggleFlashcardCmd) toggleFlashcardCmd.dispatch.executor = triggerToggleFlashcard;
-
-        const duplicateContentCmd = commandRegistry.getCommand("index.duplicateContent");
-        if (duplicateContentCmd) duplicateContentCmd.dispatch.executor = triggerDuplicateContent;
-
-        const createPageCmd = commandRegistry.getCommand("index.createPage");
-        if (createPageCmd) {
-            const { triggerCreatePage } = await import("./features/command/effect/create-page");
-            createPageCmd.dispatch.executor = triggerCreatePage;
+        const [{ updateBlockAttribute }, { triggerCreatePage }] = await Promise.all([
+            import("./features/command/effect/set-block-attribute"),
+            import("./features/command/effect/create-page")
+        ]);
+        const builtinExecutors: [string, any][] = [
+            ["index.visualEffect", triggerVisualEffect],
+            ["index.showToast", triggerShowMessage],
+            ["index.safeUpdateBlock", triggerSafeUpdateBlock],
+            ["index.toggleSupertag", triggerToggleSupertag],
+            ["index.openTarget", handleOpenTargetCommand],
+            ["index.insertContentBelow", triggerInsertBlockBelow],
+            ["index.updateBlockAttribute", updateBlockAttribute],
+            ["index.moveContent", triggerMoveContent],
+            ["index.deleteContent", triggerDeleteContent],
+            ["index.toggleFlashcard", triggerToggleFlashcard],
+            ["index.duplicateContent", triggerDuplicateContent],
+            ["index.createPage", triggerCreatePage]
+        ];
+        for (const [id, executor] of builtinExecutors) {
+            const cmd = commandRegistry.getCommand(id);
+            if (cmd) cmd.dispatch.executor = executor;
         }
 
         registerAllAgentCapabilities(this);
@@ -269,12 +250,9 @@ export default class IndexPlugin extends Plugin {
         // 4. 事件监听挂载
         this.eventBus.on("click-blockicon", addDataMenuItems);
         this.eventBus.on("click-blockicon", addBlockEntryMenuItems);
-        this.eventBus.on("click-blockicon", addCommandTestMenuItem);
         this.eventBus.on("open-menu-content", addBlockEntryMenuItems);
         this.eventBus.on("open-menu-doctree", addPageEntryMenuItems);
-        this.eventBus.on("open-menu-doctree", addDoctreeMenuItems);
         this.eventBus.on("click-editortitleicon", addPageEntryMenuItems);
-        this.eventBus.on("click-editortitleicon", addEditorTitleIconMenuItems);
         this.eventBus.on("open-menu-av", addAVMenuItems);
 
         if (this.protyleLoadedHandler) {
@@ -298,12 +276,9 @@ export default class IndexPlugin extends Plugin {
         // 1. 解绑事件总线
         this.eventBus.off("click-blockicon", addDataMenuItems);
         this.eventBus.off("click-blockicon", addBlockEntryMenuItems);
-        this.eventBus.off("click-blockicon", addCommandTestMenuItem);
         this.eventBus.off("open-menu-content", addBlockEntryMenuItems);
         this.eventBus.off("open-menu-doctree", addPageEntryMenuItems);
-        this.eventBus.off("open-menu-doctree", addDoctreeMenuItems);
         this.eventBus.off("click-editortitleicon", addPageEntryMenuItems);
-        this.eventBus.off("click-editortitleicon", addEditorTitleIconMenuItems);
         this.eventBus.off("open-menu-av", addAVMenuItems);
 
         if (this.protyleLoadedHandler) {

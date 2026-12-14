@@ -21,15 +21,7 @@ function extractSupertagsFromBlock(blockEl: HTMLElement | null, protyleEl: HTMLE
         if (rawCustomSupertags) {
             parseSupertags(rawCustomSupertags).forEach(t => tagsSet.add(t.toLowerCase()));
         }
-        // 2. 兼容读取 custom-index-tags, tag, tags
-        const altTags = el.getAttribute("custom-index-tags") || el.getAttribute("tag") || el.getAttribute("tags") || "";
-        if (altTags) {
-            altTags.split(/[,\s]+/).forEach(t => {
-                const clean = t.trim().replace(/^#/, "").toLowerCase();
-                if (clean) tagsSet.add(clean);
-            });
-        }
-        // 3. 读取 DOM 内思源标签节点 span[data-type="tag"]
+        // 2. 读取 DOM 内思源标签节点 span[data-type="tag"]
         const tagDoms = el.querySelectorAll('span[data-type="tag"]');
         tagDoms.forEach(tagDom => {
             const txt = (tagDom.textContent || "").trim().replace(/^#/, "").toLowerCase();
@@ -54,6 +46,22 @@ function extractSupertagsFromBlock(blockEl: HTMLElement | null, protyleEl: HTMLE
     return Array.from(tagsSet);
 }
 
+function extractBlockVars(blockEl: HTMLElement | null): Record<string, any> {
+    const vars: Record<string, any> = {};
+    if (!blockEl?.attributes) return vars;
+    for (const attr of Array.from(blockEl.attributes)) {
+        if (!attr.name.startsWith("custom-")) continue;
+        const rawClean = attr.name.replace(/^custom-/, "");
+        const baseKey = rawClean.replace(/^var-/, "");
+        vars[attr.name] = attr.value;
+        vars[rawClean] = attr.value;
+        vars[baseKey] = attr.value;
+        vars[`var.${baseKey}`] = attr.value;
+        vars[`{{var.${baseKey}}}`] = attr.value;
+    }
+    return vars;
+}
+
 /** 统一使用思源官方标准 menu.addItem 注入菜单项 */
 function addMenuEntry(
     menu: any,
@@ -72,22 +80,9 @@ function addMenuEntry(
 
     const click = async () => {
         try {
-            const vars: Record<string, any> = {};
-            if (blockEl && blockEl.attributes) {
-                for (const attr of Array.from(blockEl.attributes)) {
-                    if (attr.name.startsWith("custom-")) {
-                        const rawClean = attr.name.replace(/^custom-/, "");
-                        const baseKey = rawClean.replace(/^var-/, "");
-                        vars[attr.name] = attr.value;
-                        vars[rawClean] = attr.value;
-                        vars[baseKey] = attr.value;
-                        vars[`var.${baseKey}`] = attr.value;
-                    }
-                }
-            }
             const tags = extractSupertagsFromBlock(blockEl, protyleEl);
             const activeSupertag = tags.length > 0 ? tags[0] : "";
-            const ctx = { blockEl: blockEl || document.body, protyleEl, supertag: activeSupertag, vars };
+            const ctx = { blockEl: blockEl || document.body, protyleEl, supertag: activeSupertag, vars: extractBlockVars(blockEl) };
             await dispatchCommand(entry.id, paramMapping, ctx as any);
         } catch (err) {
             console.error(`[MenuHooks] 菜单项点击执行异常:`, err);
@@ -133,21 +128,7 @@ function addSupertagIconMenuItems(menu: any, blockEl: HTMLElement | null, protyl
                 icon: "iconTags",
                 label,
                 click: async () => {
-                    const vars: Record<string, any> = {};
-                    if (blockEl && blockEl.attributes) {
-                        for (const attr of Array.from(blockEl.attributes)) {
-                            if (attr.name.startsWith("custom-")) {
-                                const rawClean = attr.name.replace(/^custom-/, "");
-                                const baseKey = rawClean.replace(/^var-/, "");
-                                vars[attr.name] = attr.value;
-                                vars[rawClean] = attr.value;
-                                vars[baseKey] = attr.value;
-                                vars[`var.${baseKey}`] = attr.value;
-                                vars[`{{var.${baseKey}}}`] = attr.value;
-                            }
-                        }
-                    }
-                    const ctx = { blockEl: blockEl || document.body, protyleEl, supertag: tag, vars };
+                    const ctx = { blockEl: blockEl || document.body, protyleEl, supertag: tag, vars: extractBlockVars(blockEl) };
                     await executeSupertagCommand(entry, ctx as any);
                 }
             });
@@ -203,7 +184,3 @@ export function addBlockEntryMenuItems({ detail }: any) {
 export function addPageEntryMenuItems({ detail }: any) {
     addEntryMenuSection(detail, "页面菜单");
 }
-
-export function addCommandTestMenuItem(_?: any) {}
-export function addDoctreeMenuItems(_?: any) {}
-export function addEditorTitleIconMenuItems(_?: any) {}

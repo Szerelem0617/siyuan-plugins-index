@@ -5,6 +5,7 @@ import { showMessage, Dialog } from "siyuan";
 import { isDevInitSysEnabled, SUPERTAG_REGISTRY, COMMAND_BINDINGS, getLayer2CommandDisplayName } from "../registration";
 import { refreshSupertagRegistry } from "../utils/sync-service";
 import { openIndexDropdown } from "../../../ui/components/index-dropdown";
+import { parseSupertags } from "../../unified-attributes/core/supertag-diff";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Protocol helpers
@@ -402,8 +403,7 @@ export async function handleInlineButtonClick(event: MouseEvent) {
     } else {
         if (parentBlock) {
             // Priority 1: Check if the parent block has any supertags
-            const ialString = parentBlock.getAttribute("custom-index-tags") || parentBlock.getAttribute("tag") || parentBlock.getAttribute("tags") || "";
-            const blockTags = ialString.split(/[,\s]+/).map((t: string) => t.trim().replace(/#/g, "")).filter(Boolean);
+            const blockTags = parseSupertags(parentBlock.getAttribute("custom-supertags") || "");
             
             for (const tag of blockTags) {
                 const match = SUPERTAG_REGISTRY.find(item =>

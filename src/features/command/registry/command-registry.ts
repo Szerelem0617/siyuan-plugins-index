@@ -395,10 +395,7 @@ class CommandRegistry {
     /** 按 ID 查询命令定义。找不到时返回 undefined。 */
     getCommand(id: string): CommandDef | undefined {
         if (!id) return undefined;
-        let baseId = id.replace(/-\d+$/, "");
-        if (baseId === "index.insertBlockBelow") {
-            baseId = "index.insertContentBelow";
-        }
+        const baseId = id.replace(/-\d+$/, "");
         return this.store.get(baseId);
     }
 
