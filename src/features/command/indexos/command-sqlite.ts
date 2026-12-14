@@ -12,7 +12,6 @@ const TABLE_BACKGROUND = "background-tasks";
 const TABLE_AV_CONFIGS = "av-config-db";
 const STORAGE_KEY = "indexos-meta.json";
 
-const pendingCommandUpdates = new Set<string>();
 const pendingSupertagUpdates = new Set<string>();
 
 /** 轻量确定性 FNV-1a 哈希，用于判断内置种子是否被用户定制过 */
@@ -277,9 +276,6 @@ export async function initSystemTables(): Promise<void> {
                         });
                         metaNeedsPersist = true;
                         continue;
-                    }
-                    if (normalized.seedHash !== currentHash && normalized.seedHash !== latestHash) {
-                        pendingCommandUpdates.add(normalized.rowID);
                     }
                     mergedCmds.push(normalized);
                 } else {
@@ -573,10 +569,6 @@ export async function saveMetaToStorage() {
     } catch (err) {
         console.error("[SystemTables] Failed to save meta to storage:", err);
     }
-}
-
-export function hasCommandSeedUpdate(rowID: string): boolean {
-    return pendingCommandUpdates.has(rowID);
 }
 
 export function hasSupertagSeedUpdate(tagName: string): boolean {

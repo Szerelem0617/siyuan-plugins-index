@@ -39,7 +39,7 @@ import { refreshEntryRegistrations, destroyEntryRegistrations } from "./features
 import { initInlineButtonListener, destroyInlineButtonListener, handleBtnPaste, handleTitleTagPaste } from "./features/command/global-registration/inline-button";
 import { initCommandPalette, destroyCommandPalette } from "./features/command/global-registration/command-palette";
 import { backgroundScheduler } from "./features/command/background/background-scheduler";
-import { initButtonLinkListener, destroyButtonLinkListener } from "./features/command/av-interaction";
+import { initAvHeaderIndicators, destroyAvHeaderIndicators } from "./features/av/hint";
 import SQLiteStatus from "./features/sqlite/sqlite-status.svelte";
 import { getSqliteEngine, runQuery, executeWritableSql, instantiateAV, registerFriendlyTableName } from "./features/sqlite/sqlite-manager";
 import { version } from "../plugin.json";
@@ -243,7 +243,7 @@ export default class IndexPlugin extends Plugin {
         await refreshEntryRegistrations();
         initInlineButtonListener();
         initCommandPalette();
-        initButtonLinkListener();
+        initAvHeaderIndicators();
         backgroundScheduler.init(this);
         this.registerSqliteEntry();
 
@@ -290,7 +290,7 @@ export default class IndexPlugin extends Plugin {
         this.unregisterSqliteEntry();
         destroyInlineButtonListener();
         destroyCommandPalette();
-        destroyButtonLinkListener();
+        destroyAvHeaderIndicators();
         destroyEntryRegistrations();
         backgroundScheduler.stop();
 

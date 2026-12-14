@@ -2,7 +2,7 @@ import { Dialog, showMessage } from "siyuan";
 import { commandRegistry } from "../registry/command-registry";
 import { decodeBtnHref, encodeBtnHref } from "./inline-button";
 import { TransactionBatcher } from "../dispatcher/tx-batcher";
-import InputConfigDialog from "../av-interaction/dialogs/InputConfigDialog.svelte";
+import UnifiedCommandConfigDialog from "../av-interaction/dialogs/UnifiedCommandConfigDialog.svelte";
 
 export function configureDetachedCommand(linkEl: HTMLElement) {
     const href = linkEl.getAttribute("data-href");
@@ -50,7 +50,7 @@ export function configureDetachedCommand(linkEl: HTMLElement) {
     dialog.element.classList.add("indexos-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
 
-    new InputConfigDialog({
+    new UnifiedCommandConfigDialog({
         target: dialog.element.querySelector("#detached-param-config-container")!,
         props: {
             dialog,
@@ -58,6 +58,7 @@ export function configureDetachedCommand(linkEl: HTMLElement) {
             commandId: cmdDef.id,
             paramsSchema,
             currentInputParams,
+            inputOnly: true,
             onSave: async (updatedInput: Record<string, any>) => {
                 // 生成携带最新独立参数的脱钩 url
                 const newHref = encodeBtnHref({

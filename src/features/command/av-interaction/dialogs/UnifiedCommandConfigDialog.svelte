@@ -10,6 +10,7 @@
     export let outputsSchema: any[] = [];
     export let currentInputParams: Record<string, any> = {};
     export let currentOutputMapping: Record<string, string> = {};
+    export let inputOnly: boolean = false;
     export let onSave: (updatedInput: Record<string, any>, updatedOutput: Record<string, string>) => Promise<void>;
 
     let activeTab: "input" | "output" = initialTab;
@@ -103,31 +104,33 @@
         <span style="font-family: monospace; font-size: 11px; opacity: 0.6;">{commandId}</span>
     </div>
 
-    <!-- 顶部 Tab 导航 (规范级 Segmented TabBar) -->
-    <div class="indexos-tabbar">
-        <button 
-            type="button"
-            class="indexos-tab-item" 
-            class:active={activeTab === 'input'}
-            on:click={() => activeTab = "input"}
-        >
-            <span>📥 输入参数 (Input)</span>
-            {#if paramsSchema.length > 0}
-                <span class="indexos-tab-badge">{paramsSchema.length}</span>
-            {/if}
-        </button>
-        <button 
-            type="button"
-            class="indexos-tab-item" 
-            class:active={activeTab === 'output'}
-            on:click={() => activeTab = "output"}
-        >
-            <span>📤 输出变量 (Output)</span>
-            {#if outputsSchema.length > 0}
-                <span class="indexos-tab-badge">{outputsSchema.length}</span>
-            {/if}
-        </button>
-    </div>
+    {#if !inputOnly}
+        <!-- 顶部 Tab 导航 (规范级 Segmented TabBar) -->
+        <div class="indexos-tabbar">
+            <button 
+                type="button"
+                class="indexos-tab-item" 
+                class:active={activeTab === 'input'}
+                on:click={() => activeTab = "input"}
+            >
+                <span>📥 输入参数 (Input)</span>
+                {#if paramsSchema.length > 0}
+                    <span class="indexos-tab-badge">{paramsSchema.length}</span>
+                {/if}
+            </button>
+            <button 
+                type="button"
+                class="indexos-tab-item" 
+                class:active={activeTab === 'output'}
+                on:click={() => activeTab = "output"}
+            >
+                <span>📤 输出变量 (Output)</span>
+                {#if outputsSchema.length > 0}
+                    <span class="indexos-tab-badge">{outputsSchema.length}</span>
+                {/if}
+            </button>
+        </div>
+    {/if}
 
     <!-- 内容区域 -->
     <div style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px;">
