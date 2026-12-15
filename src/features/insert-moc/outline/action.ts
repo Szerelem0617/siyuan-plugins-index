@@ -169,10 +169,17 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any) {
         let ids = collectOutlineIds(outlineData, [], 0, localConfig.depthOutline);
         let extraData = await getBlocksData(ids);
 
-        // 双向同步：开启「显示图标且双向更新」时，若大纲项文字被修改且对应标题块本身未偏离基线（以页面标题为主），反向同步回标题块
+        // 双向同步：开启「显示图标且双向更新」时，实时读取 Kramdown 避免 SQLite 索引滞后
         const prevSyncMap: Record<string, string> = localSettings.syncMap || {};
-        if (localConfig.iconOutline && markdown && Object.keys(prevSyncMap).length > 0) {
-            const currentItems = parseIconBoundTitlesFromMarkdown(markdown);
+        let liveOutlineMd = markdown || "";
+        try {
+            const kramRes = await client.getBlockKramdown({ id });
+            if (kramRes?.data?.kramdown) {
+                liveOutlineMd = kramRes.data.kramdown;
+            }
+        } catch (_) {}
+        if (localConfig.iconOutline && liveOutlineMd && Object.keys(prevSyncMap).length > 0) {
+            const currentItems = parseIconBoundTitlesFromMarkdown(liveOutlineMd);
             for (const [headingId, itemMd] of currentItems.entries()) {
                 const base = prevSyncMap[headingId];
                 const rawHeadingMd = extraData?.[headingId]?.markdown || "";

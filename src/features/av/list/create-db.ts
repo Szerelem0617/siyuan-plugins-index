@@ -5,8 +5,6 @@ import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { settings } from "../../../core/settings";
 import { post } from "../../../shared/api-client/request";
 import { formatDate } from "../../../shared/utils";
-import { confirmTransformation } from "../../../shared/utils/transformation-utils";
-import { transformToTree } from "../../builder/transformation";
 import { getBlockAttribute } from "../../../shared/utils/dom-utils";
 export interface DBItemProp {
     icon: string;
@@ -106,30 +104,12 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
     }
 
     try {
-        // --- 0. 预检查并执行可能需要的转换 (Index/Outline -> Static Tree) ---
-        for (const listId of sourceBlockIds) {
-            const initialAttrsRes = await client.getBlockAttrs({ id: listId });
-            const initialAttrs = initialAttrsRes.data || {};
-
-            if (initialAttrs["custom-index-create"] || initialAttrs["custom-outline-create"]) {
-                const confirmed = await confirmTransformation('database');
-                if (!confirmed) return; // 用户取消
-
-                const success = await transformToTree(listId);
-                if (!success) {
-                    // @ts-ignore
-                    client.pushErrMsg({ msg: "转换失败，无法创建数据库", timeout: 3000 });
-                    return;
-                }
-            }
-        }
-
-        // --- 0.6 检测是否有连接 builder 的情况 ---
+        // 检测是否已绑定目录/大纲
         let hasBuilderConnection = false;
         for (const listId of sourceBlockIds) {
             const attrsRes = await client.getBlockAttrs({ id: listId });
             const attrs = attrsRes.data || {};
-            if (attrs["custom-tree-create"]) {
+            if (attrs["custom-index-create"] || attrs["custom-outline-create"]) {
                 hasBuilderConnection = true;
                 break;
             }

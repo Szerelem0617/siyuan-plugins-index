@@ -166,7 +166,7 @@ export function parseIconBoundTitlesFromMarkdown(md: string): Map<string, string
     if (!md) return result;
 
     for (const rawLine of md.split("\n")) {
-        const line = normalizeInlineMd(rawLine);
+        const line = normalizeInlineMd(rawLine.replace(/\{:[^}]+\}/g, ""));
         if (!line) continue;
 
         const iconLinkMatch = line.match(/^(?:>\s*)*(?:[*+-]|\d+\.)\s+\[[^\]]+\]\(siyuan:\/\/blocks\/([a-zA-Z0-9-]+)\)\s+(.+)$/);

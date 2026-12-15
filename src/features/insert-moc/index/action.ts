@@ -1,11 +1,213 @@
 import { settings } from "../../../core/settings";
 import { getDocid, i18n, confirmDialog, getAttrFromIAL } from "../../../shared/utils";
-import { getDocTitleInfo, setDocTitleRich, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
+import { getDocTitleInfo, setDocTitleRich, inlineMdToPlainText, normalizeInlineMd, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
+import { post } from "../../../shared/api-client/request";
 import { BlockService, client } from "../../../shared/api-client";
 import { IndexQueue } from "../../../shared/utils/index-queue";
 import { generateIndex, queuePopAll } from "./generator";
 import { isDevInitSysEnabled } from "../../command/registration";
 import { commandStore } from "../../command/store/command-store";
+
+function normalizeIndexMdForDiff(md: string): string {
+    return String(md || "")
+        .split("\n")
+        .map(line => line
+            .replace(/\{:[^}]+\}/g, "")
+            .replace(/[\u200B\u2060]/g, "")
+            .replace(/^(\s*)[*+-]\s+/, "$1- ")
+            .trimEnd()
+        )
+        .filter(line => line.trim() !== "")
+        .join("\n");
+}
+
+/**
+ * 扫描目录列表 Markdown，识别用户新敲入的未绑定链接行，按缩进层级自动新建子文档（含行内富文本标题），
+ * 并对包含新增项的父层级调用 /api/filetree/changeSort，保持文档树与目录中的插入位置一致。
+ */
+async function createDocsForNewIndexLines(
+    existingMd: string,
+    notebookId: string,
+    rootDocId: string,
+    options?: {
+        chunkSize?: number;
+        onChunk?: (createdSoFar: number, totalNew: number) => Promise<void> | void;
+    }
+): Promise<number> {
+    if (!existingMd) return 0;
+    const isNotebookRoot = rootDocId === notebookId;
+    const baseParentId: string | null = isNotebookRoot ? null : rootDocId;
+    const stack: Array<{ indent: number; docId: string | null }> = [];
+    const orderedChildrenByParent = new Map<string, string[]>();
+    const parentsWithNewDocs = new Set<string>();
+    const knownPaths = new Map<string, string>();
+    let createdCount = 0;
+
+    // 预统计待新建文档总数，便于按 chunk 触发进度刷新
+    const rawLines = existingMd.split("\n");
+    let totalNew = 0;
+    for (const rawLine of rawLines) {
+        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
+        const listMatch = cleanLine.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
+        if (!listMatch) continue;
+        const body = normalizeInlineMd(listMatch[2]);
+        if (!body) continue;
+        if (!/^\[[^\]]+\]\(siyuan:\/\/blocks\/[a-zA-Z0-9-]+\)/.test(body) && !/^\(\([a-zA-Z0-9-]+\s+"[^"]*"\)\)/.test(body)) {
+            totalNew++;
+        }
+    }
+    const chunkSize = options?.chunkSize ?? 8;
+
+    const pushChildOrder = (parentDocId: string | null, childId: string) => {
+        const key = parentDocId || "__root__";
+        if (!orderedChildrenByParent.has(key)) orderedChildrenByParent.set(key, []);
+        orderedChildrenByParent.get(key)!.push(childId);
+    };
+
+    for (const rawLine of rawLines) {
+        // Kramdown 列表项的 IAL 可能出现在 `- {: id="..."}` 开头或独立行上，先全部剥离
+        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
+        const listMatch = cleanLine.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
+        if (!listMatch) continue;
+
+        const indent = listMatch[1].replace(/\t/g, "    ").length;
+        const body = normalizeInlineMd(listMatch[2]);
+        if (!body) continue;
+
+        while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
+            stack.pop();
+        }
+
+        const parentDocId = stack.length > 0 ? stack[stack.length - 1].docId : baseParentId;
+
+        const existingLinkMatch = body.match(/^\[[^\]]+\]\(siyuan:\/\/blocks\/([a-zA-Z0-9-]+)\)/)
+            || body.match(/^\(\(([a-zA-Z0-9-]+)\s+"[^"]*"\)\)/);
+        if (existingLinkMatch) {
+            const docId = existingLinkMatch[1];
+            stack.push({ indent, docId });
+            pushChildOrder(parentDocId, docId);
+            continue;
+        }
+
+        const newDocId = (window as any).Lute?.NewNodeID?.();
+        if (!newDocId) continue;
+
+        const plainTitle = inlineMdToPlainText(body) || "Untitled";
+        const safePlainTitle = plainTitle.replace(/[\\/]/g, "／").trim() || "Untitled";
+        const nextCount = createdCount + 1;
+        const isChunkBoundary = nextCount % chunkSize === 0 || nextCount === totalNew;
+
+        try {
+            const docRes = await post("/api/filetree/createDocByParent", {
+                notebook: notebookId,
+                parentID: parentDocId === notebookId ? null : parentDocId,
+                id: newDocId,
+                title: { format: "plain", text: safePlainTitle },
+                markdown: "\u200B",
+                listDocTree: isChunkBoundary
+            });
+            const createdId = typeof docRes === "string" ? docRes : (docRes?.id || docRes?.data?.id || "");
+            if (createdId) {
+                const createdPath = docRes?.document?.path;
+                if (createdPath) knownPaths.set(createdId, createdPath);
+                if (body !== safePlainTitle) {
+                    await setDocTitleRich(createdId, body);
+                }
+                stack.push({ indent, docId: createdId });
+                pushChildOrder(parentDocId, createdId);
+                parentsWithNewDocs.add(parentDocId || "__root__");
+                createdCount = nextCount;
+
+                if (isChunkBoundary && options?.onChunk && createdCount < totalNew) {
+                    await options.onChunk(createdCount, totalNew);
+                }
+            }
+        } catch (err) {
+            console.warn(`[IndexAutoUpdate] 为新增目录行创建子文档失败 (${body}):`, err);
+        }
+    }
+
+    // 同步排序：将包含新增文档的层级按当前列表顺序写入思源文档树排序
+    if (parentsWithNewDocs.size > 0) {
+        const missingPathIds = new Set<string>();
+        for (const parentKey of parentsWithNewDocs) {
+            for (const cid of orderedChildrenByParent.get(parentKey) || []) {
+                if (!knownPaths.has(cid)) missingPathIds.add(cid);
+            }
+        }
+        if (missingPathIds.size > 0) {
+            await Promise.all(Array.from(missingPathIds).map(async (cid) => {
+                try {
+                    const pRes = await post("/api/filetree/getPathByID", { id: cid });
+                    if (pRes?.path) knownPaths.set(cid, pRes.path);
+                } catch (_) {}
+            }));
+        }
+        for (const parentKey of parentsWithNewDocs) {
+            const paths = (orderedChildrenByParent.get(parentKey) || [])
+                .map(cid => knownPaths.get(cid))
+                .filter((p): p is string => Boolean(p));
+            if (paths.length > 1) {
+                try {
+                    await post("/api/filetree/changeSort", { notebook: notebookId, paths });
+                } catch (err) {
+                    console.warn(`[IndexAutoUpdate] 同步文档树排序失败:`, err);
+                }
+            }
+        }
+    }
+
+    return createdCount;
+}
+
+/**
+ * 高速批量从列表构建子文档并转为标准双向目录：
+ * 1 次 getBlockKramdown ➔ 每篇 1 次 createDocByParent(listDocTree:false) ➔ 按层 1 次 changeSort ➔ 1 次整体更新目录块
+ */
+export async function buildDocsFromListFast(listBlockId: string): Promise<{ createdCount: number }> {
+    await settings.load();
+    const blockInfo = await client.getBlockInfo({ id: listBlockId });
+    if (!blockInfo?.data) {
+        throw new Error(`无法获取列表块信息: ${listBlockId}`);
+    }
+    const { box: notebookId, rootID: rootDocId, path: docPath } = blockInfo.data;
+    const kramRes = await client.getBlockKramdown({ id: listBlockId });
+    const existingMd = kramRes?.data?.kramdown || "";
+    if (!existingMd) return { createdCount: 0 };
+
+    const mergedConfig = settings.getMergedConfig({ icon: true });
+    const isNotebookDoc = rootDocId === notebookId || docPath === `/${notebookId}.sy`;
+    const targetPath = isNotebookDoc ? "/" : docPath;
+
+    const flushIndexView = async () => {
+        const indexQueue = new IndexQueue();
+        const syncMap: Record<string, string> = {};
+        await generateIndex(notebookId, targetPath, indexQueue, 0, mergedConfig, syncMap);
+        const data = queuePopAll(indexQueue, "", mergedConfig);
+        if (data !== "") {
+            await BlockService.insertOrUpdate(
+                rootDocId,
+                data,
+                "custom-index-create",
+                { ...mergedConfig, syncMap },
+                "index",
+                listBlockId
+            );
+        }
+    };
+
+    const createdCount = await createDocsForNewIndexLines(existingMd, notebookId, rootDocId, {
+        chunkSize: 8,
+        onChunk: async (done, total) => {
+            client.pushMsg({ msg: `⏳ 正在构建子文档 (${done}/${total})...`, timeout: 2000 });
+            await flushIndexView();
+        }
+    });
+
+    await flushIndexView();
+
+    return { createdCount };
+}
 
 export interface MocCommandOptions {
     docId?: string;
@@ -190,21 +392,33 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
         // Check if final effective autoUpdate is enabled
         if (!localConfig.autoUpdate) return;
 
-        // 双向同步：仅当开启「显示图标且双向更新」时，将目录中修改的标题推送回未改动的子文档（以页面为主）
+        // 双向同步：从内核实时读取 Kramdown（避免 SQLite 索引延迟导致读到旧内容把用户刚敲的行覆写丢掉）
         const prevSyncMap: Record<string, string> = localSettings.syncMap || {};
-        const existingMd = existingBlock?.markdown || "";
-        if (localConfig.icon && existingMd && Object.keys(prevSyncMap).length > 0) {
-            const currentItems = parseIconBoundTitlesFromMarkdown(existingMd);
-            for (const [docId, listTitleMd] of currentItems.entries()) {
-                const base = prevSyncMap[docId];
-                if (!base || listTitleMd === base) continue;
-                try {
-                    const docInfo = await getDocTitleInfo(docId);
-                    if (docInfo && docInfo.markdown === base) {
-                        await setDocTitleRich(docId, listTitleMd);
+        let existingMd = existingBlock?.markdown || "";
+        try {
+            const kramRes = await client.getBlockKramdown({ id });
+            if (kramRes?.data?.kramdown) {
+                existingMd = kramRes.data.kramdown;
+            }
+        } catch (_) {}
+        let createdNewDocs = 0;
+        let pushedTitleToDoc = false;
+        if (localConfig.icon && existingMd) {
+            createdNewDocs = await createDocsForNewIndexLines(existingMd, notebookId, parentId);
+            if (Object.keys(prevSyncMap).length > 0) {
+                const currentItems = parseIconBoundTitlesFromMarkdown(existingMd);
+                for (const [docId, listTitleMd] of currentItems.entries()) {
+                    const base = prevSyncMap[docId];
+                    if (!base || listTitleMd === base) continue;
+                    try {
+                        const docInfo = await getDocTitleInfo(docId);
+                        if (docInfo && docInfo.markdown === base) {
+                            const ok = await setDocTitleRich(docId, listTitleMd);
+                            if (ok) pushedTitleToDoc = true;
+                        }
+                    } catch (err) {
+                        console.warn(`[IndexAutoUpdate] 反向同步标题失败 (${docId}):`, err);
                     }
-                } catch (err) {
-                    console.warn(`[IndexAutoUpdate] 反向同步标题失败 (${docId}):`, err);
                 }
             }
         }
@@ -219,16 +433,28 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
         let data = queuePopAll(indexQueue, "", localConfig);
 
         if (data != '') {
-            // Write back the MIGRATED local settings to preserve per-block config
-            await BlockService.insertOrUpdate(
-                parentId,
-                data,
-                "custom-index-create",
-                { ...localConfig, syncMap: nextSyncMap },
-                "index",
-                undefined,
-                existingBlock // Pass existing block info to skip SQL in BlockService
-            );
+            const contentUnchanged = createdNewDocs === 0
+                && !pushedTitleToDoc
+                && existingMd
+                && normalizeIndexMdForDiff(existingMd) === normalizeIndexMdForDiff(data);
+
+            if (!contentUnchanged) {
+                // Write back the MIGRATED local settings to preserve per-block config
+                await BlockService.insertOrUpdate(
+                    parentId,
+                    data,
+                    "custom-index-create",
+                    { ...localConfig, syncMap: nextSyncMap },
+                    "index",
+                    undefined,
+                    existingBlock // Pass existing block info to skip SQL in BlockService
+                );
+            }
+
+            if (createdNewDocs > 0 && ialStr?.includes("custom-index-linked-av")) {
+                const { createDatabaseWithBlocks } = await import("../../av/list/create-db");
+                await createDatabaseWithBlocks([id], true, true);
+            }
         }
     }
 }

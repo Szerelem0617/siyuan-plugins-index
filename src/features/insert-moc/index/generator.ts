@@ -17,6 +17,8 @@ export interface IndexConfig {
     fold?: number;
 }
 
+const richTitleCache = new Map<string, { revision: string; markdown: string }>();
+
 async function resolveDocTitleForRender(
     doc: any,
     allHaveSySuffix: boolean,
@@ -24,9 +26,31 @@ async function resolveDocTitleForRender(
     syncMapOut?: Record<string, string>
 ): Promise<string> {
     const rawName = allHaveSySuffix ? doc.name.slice(0, -3) : doc.name;
+
+    // 思源 3.9+ listDocsByPath 直接在内存中返回 titleFormat 与 titleRevision（零 SQLite 延迟）：
+    // 1. 纯文本标题 (titleFormat === "plain") 无需任何 getDocTitle 请求
+    // 2. 富文本标题 (titleFormat === "inline-ast") 按 titleRevision 命中内存缓存时同样 0 请求
+    if (doc.titleFormat === "plain") {
+        if (syncMapOut) syncMapOut[doc.id] = rawName;
+        return linkType === "link" ? rawName : escapeHtml(rawName);
+    }
+
+    const rev = String(doc.titleRevision || "");
+    if (rev) {
+        const cached = richTitleCache.get(doc.id);
+        if (cached && cached.revision === rev) {
+            if (syncMapOut) syncMapOut[doc.id] = cached.markdown;
+            return linkType === "link" ? (cached.markdown || rawName) : escapeHtml(rawName);
+        }
+    }
+
     try {
         const info = await getDocTitleInfo(doc.id);
         if (info) {
+            const finalRev = rev || info.revision;
+            if (finalRev) {
+                richTitleCache.set(doc.id, { revision: finalRev, markdown: info.markdown });
+            }
             if (syncMapOut) syncMapOut[doc.id] = info.markdown;
             if (linkType === "link") {
                 return info.markdown || escapeHtml(rawName);
@@ -82,6 +106,7 @@ export async function generateIndex(
         docs.data.files.map((doc: any) => resolveDocTitleForRender(doc, allHaveSySuffix, linkTypeSetting, syncMapOut))
     );
 
+    const childTasks: Promise<void>[] = [];
     for (let i = 0; i < docs.data.files.length; i++) {
         const doc = docs.data.files[i];
         const id = doc.id;
@@ -108,8 +133,11 @@ export async function generateIndex(
         pitem.push(item);
 
         if (subFileCount > 0) {
-            await generateIndex(notebookId, path, item.children, tab, config, syncMapOut);
+            childTasks.push(generateIndex(notebookId, path, item.children, tab, config, syncMapOut));
         }
+    }
+    if (childTasks.length > 0) {
+        await Promise.all(childTasks);
     }
 }
 

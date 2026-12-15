@@ -7,7 +7,7 @@
 
 import type { CommandContext, DispatchResult } from "../command-dispatcher";
 import { resolveTargetId, resolveTargetElement, dispatchSuccess, dispatchFailure } from "../utils/command-helpers";
-import { insertAction, type MocCommandOptions } from "../../insert-moc/index/action";
+import { insertAction, buildDocsFromListFast, type MocCommandOptions } from "../../insert-moc/index/action";
 import { insertOutlineAction } from "../../insert-moc/outline/action";
 import { ListProcessor } from "../../builder/builder";
 import { createDatabaseWithBlocks } from "../../av/list/create-db";
@@ -78,6 +78,10 @@ export async function triggerBuildDocs(
     const mode = resolvedParams?.mode === "PUSH_TO_BOTTOM" ? "PUSH_TO_BOTTOM" : "PUSH_TO_DOC";
 
     try {
+        if (mode === "PUSH_TO_DOC") {
+            await buildDocsFromListFast(listId);
+            return dispatchSuccess(`Built docs from list (${listId}, ${mode})`, { id: listId });
+        }
         const processor = new ListProcessor();
         await processor.processRecursive(listId, "NodeList", mode);
         if (processor.ibp.errors.length > 0) {

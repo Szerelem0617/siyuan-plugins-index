@@ -98,6 +98,68 @@ function renderPreviewAsset(path: string, previewEl: HTMLElement) {
 }
 
 /**
+ * 将模板应用到指定空白文档列表（非空白文档自动跳过，绝不覆盖正文）
+ */
+export async function applyTemplateToEmptyDocs(docIds: string[], templatePath: string): Promise<number> {
+    const cleanPath = (templatePath || "").trim();
+    if (!cleanPath || docIds.length === 0) return 0;
+
+    const dataDir = (window as any).siyuan?.config?.system?.dataDir;
+    let absPath = cleanPath;
+    if (dataDir && !cleanPath.startsWith(dataDir)) {
+        let relPath = cleanPath.startsWith("/") ? cleanPath : "/" + cleanPath;
+        if (!relPath.startsWith("/templates/")) relPath = "/templates" + relPath;
+        const fullPath = relPath.endsWith(".md") ? relPath : relPath + ".md";
+        absPath = (dataDir + fullPath).replace(/\/+/g, "/");
+    }
+
+    let applied = 0;
+    for (const docId of docIds) {
+        if (!docId) continue;
+        try {
+            const docRes = await post("/api/query/sql", {
+                stmt: `SELECT id FROM blocks WHERE id = '${docId}' AND type = 'd' LIMIT 1`
+            });
+            const docRows = Array.isArray(docRes) ? docRes : (docRes?.data || []);
+            if (docRows.length === 0) continue;
+
+            const childRes = await post("/api/query/sql", {
+                stmt: `SELECT id, type, content FROM blocks WHERE root_id = '${docId}' AND parent_id = '${docId}' ORDER BY sort ASC LIMIT 2`
+            });
+            const children = Array.isArray(childRes) ? childRes : (childRes?.data || []);
+            let emptyBlockId: string | undefined;
+            if (children.length === 1) {
+                const b = children[0];
+                if (b.type === "p" && (!b.content || !String(b.content).replace(/\u200B/g, "").trim())) {
+                    emptyBlockId = b.id;
+                } else {
+                    continue; // 非空文档，跳过
+                }
+            } else if (children.length > 1) {
+                continue; // 非空文档，跳过
+            }
+
+            const renderRes = await post("/api/template/render", { id: docId, path: absPath, preview: false });
+            const dom = renderRes?.content || renderRes?.dom || "";
+            if (!dom) continue;
+
+            await post("/api/block/prependBlock", {
+                dataType: "dom",
+                data: dom,
+                parentID: docId
+            });
+            if (emptyBlockId) {
+                await post("/api/block/deleteBlock", { id: emptyBlockId });
+            }
+            applied++;
+        } catch (err) {
+            console.warn(`[TemplateAutoApply] 应用模板到空白页失败 (${docId}):`, err);
+        }
+    }
+    return applied;
+}
+
+/**
  * 核心更新逻辑：更新单个单元格
  */
 export async function updateCellValue(protyleInstance: any, avID: string, rowID: string, colID: string, newValue: string) {
@@ -111,6 +173,7 @@ export async function updateCellValue(protyleInstance: any, avID: string, rowID:
 
         if (!row || cellIndex === -1) throw new Error("Row or Column not found in current view");
 
+        const targetCol = columns[cellIndex];
         const cellData = row.cells[cellIndex];
         const cellValue = cellData.value || {};
         const cellType = cellValue.type || cellData.valueType || "text";
@@ -142,7 +205,21 @@ export async function updateCellValue(protyleInstance: any, avID: string, rowID:
         
         // 广播 AV 单元格更新事件，即时通知 BackgroundScheduler 清除/重载后台任务
         window.dispatchEvent(new CustomEvent("indexos-av-updated"));
-        showMessage(`✅ 已保存: ${newValue.substring(0, 20)}${newValue.length > 20 ? '...' : ''}`, 3000);
+
+        const isTemplateCol = cellType === "template" || /^template$/i.test(targetCol?.name || "");
+        let appliedTemplate = 0;
+        if (isTemplateCol && newValue.trim()) {
+            const primaryCell = row.cells.find((c: any) => c?.valueType === "block" || c?.value?.type === "block");
+            const targetDocId = primaryCell?.value?.block?.id || rowID;
+            appliedTemplate = await applyTemplateToEmptyDocs([targetDocId], newValue);
+        }
+
+        showMessage(
+            appliedTemplate > 0
+                ? `✅ 已保存并自动应用模板到空白页`
+                : `✅ 已保存: ${newValue.substring(0, 20)}${newValue.length > 20 ? '...' : ''}`,
+            3000
+        );
     } catch (e: any) {
         console.error("Update Value Error", e);
         showMessage(`❌ 保存失败: ${e.message}`, 3000, "error");

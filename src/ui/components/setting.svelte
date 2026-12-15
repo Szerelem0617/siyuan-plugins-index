@@ -5,7 +5,6 @@
     import { eventBus } from "../../shared/eventbus";
     import IndexTab from "./tab/index-tab.svelte";
     import OutlineTab from "./tab/outline-tab.svelte";
-    import BuilderTab from "./tab/builder-tab.svelte";
     import DataTab from "./tab/data-tab.svelte";
 
     let settingsStrings = new SettingsProperty();
@@ -68,23 +67,6 @@
             <span class="item__text">{i18n.outlineSettings}</span>
             <span class="fn__flex-1"></span>
         </div>
-        <!-- Builder Tab -->
-        <div
-            class={tabbarfocus === "builder"
-                ? "item item--full item--focus"
-                : "item item--full"}
-            on:click={() => {
-                tabbarfocus = "builder";
-                eventBus.emit("updateSettings");
-            }}
-        >
-            <span class="fn__flex-1"></span>
-            <span class="item__icon"
-                ><svg><use xlink:href="#iconSQL" /></svg></span
-            >
-            <span class="item__text">{i18n.builderSettings}</span>
-            <span class="fn__flex-1"></span>
-        </div>
         <!-- Data Tab -->
         <div
             class={tabbarfocus === "data"
@@ -110,7 +92,6 @@
     >
         <IndexTab {tabbarfocus} {settingsStrings} />
         <OutlineTab {tabbarfocus} {settingsStrings} />
-        <BuilderTab {tabbarfocus} {settingsStrings} />
         <DataTab {tabbarfocus} {settingsStrings} />
     </div>
 </div>

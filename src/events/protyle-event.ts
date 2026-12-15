@@ -1,57 +1,71 @@
 import { autoUpdateIndex } from "../features/insert-moc/index/action";
 import { autoUpdateOutline } from "../features/insert-moc/outline/action";
-import { autoUpdateBuilder } from "../features/builder/auto-update";
 import { autoUpdateListAVs } from "../features/av/list/auto-update";
 import { isMobile } from "../shared/utils";
 import { client } from "../shared/api-client";
 // import { settings } from "./settings";
 
+const inFlightAutoUpdates = new Map<string, Promise<void>>();
+const recentCompletedAt = new Map<string, number>();
+
 export async function execAutoUpdate(parentId: string, notebookId: string, path: string) {
-    // Single query for Index, Outline, Builder, and bound List AVs
-    let rs = await client.sql({
-        stmt: `SELECT * FROM blocks WHERE root_id = '${parentId}' AND (ial like '%custom-index-create%' OR ial like '%custom-outline-create%' OR ial like '%custom-tree-create%' OR ial like '%custom-index-linked-av%') order by updated desc limit 50`
-    });
+    if (!parentId) return;
 
+    // 并发互斥锁 + 短时去重：防止 loaded-protyle-static 与 switch-protyle 同时触发导致重复建文档
+    const existingTask = inFlightAutoUpdates.get(parentId);
+    if (existingTask) {
+        return existingTask;
+    }
+    const lastDone = recentCompletedAt.get(parentId) || 0;
+    if (Date.now() - lastDone < 400) {
+        return;
+    }
 
-    let indexBlock = null;
-    let outlineBlock = null;
-    let builderBlock = null;
-    let listBlocks = [];
+    const task = (async () => {
+        try {
+            // Single query for Index, Outline, and bound List AVs
+            let rs = await client.sql({
+                stmt: `SELECT * FROM blocks WHERE root_id = '${parentId}' AND (ial like '%custom-index-create%' OR ial like '%custom-outline-create%' OR ial like '%custom-index-linked-av%') order by updated desc limit 50`
+            });
 
-    if (rs.data) {
-        for (const block of rs.data) {
-            // console.log(`[IndexPlugin] Checking block ${block.id}: ${block.ial}`);
-            if (block.ial.includes("custom-index-create") && !indexBlock) {
-                indexBlock = block;
+            let indexBlock = null;
+            let outlineBlock = null;
+            let listBlocks = [];
+
+            if (rs.data) {
+                for (const block of rs.data) {
+                    if (block.ial.includes("custom-index-create") && !indexBlock) {
+                        indexBlock = block;
+                    }
+                    if (block.ial.includes("custom-outline-create") && !outlineBlock) {
+                        outlineBlock = block;
+                    }
+                    if (block.ial.includes("custom-index-linked-av")) {
+                        listBlocks.push(block);
+                    }
+                }
             }
-            if (block.ial.includes("custom-outline-create") && !outlineBlock) {
-                outlineBlock = block;
+
+            if (listBlocks.length > 0) {
+                for (const listBlock of listBlocks) {
+                    await autoUpdateListAVs(listBlock);
+                }
             }
-            if (block.ial.includes("custom-tree-create") && !builderBlock) {
-                builderBlock = block;
+
+            if (indexBlock) {
+                await autoUpdateIndex(notebookId, path, parentId, indexBlock);
             }
-            if (block.ial.includes("custom-index-linked-av")) {
-                listBlocks.push(block);
+            if (outlineBlock) {
+                await autoUpdateOutline(parentId, outlineBlock);
             }
+        } finally {
+            inFlightAutoUpdates.delete(parentId);
+            recentCompletedAt.set(parentId, Date.now());
         }
-    }
+    })();
 
-    if (listBlocks.length > 0) {
-        for (const listBlock of listBlocks) {
-            await autoUpdateListAVs(listBlock);
-        }
-    }
-
-    // 2. Others
-    if (indexBlock) {
-        await autoUpdateIndex(notebookId, path, parentId, indexBlock);
-    }
-    if (outlineBlock) {
-        await autoUpdateOutline(parentId, outlineBlock);
-    }
-    if (builderBlock) {
-        await autoUpdateBuilder(parentId, builderBlock);
-    }
+    inFlightAutoUpdates.set(parentId, task);
+    return task;
 }
 
 /**

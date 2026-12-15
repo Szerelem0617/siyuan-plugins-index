@@ -361,31 +361,45 @@ export default class IndexPlugin extends Plugin {
     };
 
     private async onTabSwitch({ detail }: any) {
-        // Trigger update for the PREVIOUS doc
-        if (this.lastActiveDoc) {
-            await execAutoUpdate(this.lastActiveDoc.rootId, this.lastActiveDoc.notebookId, this.lastActiveDoc.path);
+        const prevDoc = this.lastActiveDoc;
+        const protyle = detail?.protyle;
+        const nextRootId = protyle?.block?.rootID;
+
+        // 同步更新活动文档指针，避免快速连续切页时状态错位
+        if (protyle) {
+            (window as any).activeProtyleInstance = protyle;
+            if (protyle.block?.rootID) {
+                this.lastActiveDoc = {
+                    rootId: protyle.block.rootID,
+                    notebookId: protyle.notebookId,
+                    path: protyle.path
+                };
+            }
         }
 
-        // Update current
-        if (detail && detail.protyle) {
-            (window as any).activeProtyleInstance = detail.protyle;
-            if (detail.protyle.block) {
-                this.lastActiveDoc = {
-                    rootId: detail.protyle.block.rootID,
-                    notebookId: detail.protyle.notebookId,
-                    path: detail.protyle.path
-                };
+        // 1. 切走上一个文档时触发自动更新（略等 150ms 让编辑器最后一次输入事务落盘）
+        if (prevDoc && prevDoc.rootId !== nextRootId) {
+            await new Promise(r => setTimeout(r, 150));
+            await execAutoUpdate(prevDoc.rootId, prevDoc.notebookId, prevDoc.path);
+        }
+
+        // 2. 切入新文档时同样触发自动更新与视图刷新
+        if (protyle) {
+            if (protyle.block) {
+                if (!protyle.block.showAll) {
+                    await execAutoUpdate(protyle.block.rootID, protyle.notebookId, protyle.path);
+                }
                 if (this.isDevFeaturesEnabled) {
-                    activeBlockTracker.forceInspectDocRoot(detail.protyle.block.rootID);
+                    activeBlockTracker.forceInspectDocRoot(protyle.block.rootID);
                     void backgroundScheduler.triggerEventTasks("doc_opened", {
-                        block_id: detail.protyle.block.rootID,
-                        root_id: detail.protyle.block.rootID,
-                        id: detail.protyle.block.rootID
+                        block_id: protyle.block.rootID,
+                        root_id: protyle.block.rootID,
+                        id: protyle.block.rootID
                     });
                 }
             }
             if (this.isDevFeaturesEnabled) {
-                SupertagRenderer.render(detail.protyle);
+                SupertagRenderer.render(protyle);
             }
         }
     }

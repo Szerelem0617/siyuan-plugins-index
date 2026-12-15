@@ -6,7 +6,6 @@ export class SettingsProperty {
     depth: number;
     listType: string;
     linkType: string;
-    builderAutoUpdate: boolean;
     autoUpdate: boolean;
     col: number;
     fold: number;
@@ -28,7 +27,6 @@ export class SettingsProperty {
         this.depth = 0;
         this.listType = "unordered";
         this.linkType = "link";
-        this.builderAutoUpdate = true;
         this.autoUpdate = true;
         this.col = 1;
         this.fold = 0;
@@ -51,7 +49,6 @@ export class SettingsProperty {
         this.depth = settings.get("depth");
         this.listType = settings.get("listType");
         this.linkType = settings.get("linkType");
-        this.builderAutoUpdate = settings.get("builderAutoUpdate");
         this.autoUpdate = settings.get("autoUpdate");
         this.col = settings.get("col");
         this.fold = settings.get("fold");

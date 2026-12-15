@@ -1,10 +1,9 @@
 import { client } from "../../shared/api-client";
 import { ListProcessor } from "./builder";
-
+import { settings } from "../../core/settings";
+import { buildDocsFromListFast } from "../insert-moc/index/action";
 import { getOutermostList } from "../../shared/utils/dom-utils";
-import { confirmTransformation } from "../../shared/utils/transformation-utils";
 import { i18n } from "../../shared/utils";
-import { transformToTree } from "./transformation";
 import { addPluginMenuItem } from "../../shared/utils/menu-utils";
 
 /**
@@ -27,88 +26,61 @@ export function buildDoc({ detail }: any) {
     const outermostList = getOutermostList(blockElement);
     if (outermostList !== blockElement) return;
 
-    // Add Smart Selector menu items
+    const wysiwyg = blockElement.closest(".protyle-wysiwyg");
+    const hasIndex = blockElement.hasAttribute("custom-index-create")
+        || Boolean(wysiwyg?.querySelector("[custom-index-create]"));
+    const hasOutline = blockElement.hasAttribute("custom-outline-create")
+        || Boolean(wysiwyg?.querySelector("[custom-outline-create]"));
+
+    if (hasIndex && hasOutline) return;
+
     menu.addSeparator();
 
-    addPluginMenuItem(menu, {
-        id: "indexos-build-doc",
-        icon: "iconLeft",
-        label: i18n.builderMenu.buildDoc,
-        click: () => syncManager(blockId, blockType, "PUSH_TO_DOC")
-    });
-
-    addPluginMenuItem(menu, {
-        id: "indexos-build-heading",
-        icon: "iconDown",
-        label: i18n.builderMenu.buildHeading,
-        click: () => syncManager(blockId, blockType, "PUSH_TO_BOTTOM")
-    });
-}
-
-async function syncManager(sourceBlockId: string, sourceType: string, actionType: string) {
-    // Check for Index/Outline attributes to intercept and transform
-    const attrsRes = await client.getBlockAttrs({ id: sourceBlockId });
-    let attrs = attrsRes.data || {};
-
-    if (attrs["custom-index-create"] || attrs["custom-outline-create"]) {
-        const confirmed = await confirmTransformation('builder');
-        if (!confirmed) return;
-
-        const success = await transformToTree(sourceBlockId);
-        if (!success) {
-            // @ts-ignore
-            client.pushErrMsg({ msg: i18n.builderMenu.transformFail, timeout: 3000 });
-            return;
-        }
-
-        // Refresh attributes after transformation
-        const refreshedAttrs = await client.getBlockAttrs({ id: sourceBlockId });
-        attrs = refreshedAttrs.data || {};
-    }
-
-    // Update tree-create logic
-    const treeAttr = attrs["custom-tree-create"];
-    let currentData: any = {};
-    if (treeAttr) {
-        try {
-            // Need robust decoding here too? Usually getBlockAttrs returns decoded JSON if it's stored as such? 
-            // Or string. "custom-tree-create" is a string containing JSON.
-            // Siyuan returns it as string. It might have &quot;.
-            // Let's use simple parse for now, assuming standard behavior, or the same robust method if needed.
-            // But menu.ts runs in browser context too? Yes.
-            let val = treeAttr;
-            if (val.includes("&quot;")) val = val.replace(/&quot;/g, '"');
-            currentData = JSON.parse(val);
-        } catch (e) {
-            console.error("Failed to parse custom-tree-create", e);
-        }
-    }
-
-    let currentType = currentData.treeType;
-
-    let newType = currentType;
-    if (!currentType) {
-        if (actionType === "PUSH_TO_DOC") newType = "doc-tree";
-        else if (actionType === "PUSH_TO_BOTTOM") newType = "heading-tree";
-    } else {
-        if (currentType === "doc-tree" && actionType === "PUSH_TO_BOTTOM") newType = "composite-tree";
-        else if (currentType === "heading-tree" && actionType === "PUSH_TO_DOC") newType = "composite-tree";
-    }
-
-    if (newType && newType !== currentType) {
-        currentData.treeType = newType;
-        if (currentData.builderAutoUpdate === undefined) {
-            currentData.builderAutoUpdate = true;
-        }
-        await client.setBlockAttrs({
-            id: sourceBlockId,
-            attrs: { "custom-tree-create": JSON.stringify(currentData) }
+    if (!hasIndex) {
+        addPluginMenuItem(menu, {
+            id: "indexos-build-doc",
+            icon: "iconLeft",
+            label: i18n.builderMenu.buildDoc,
+            click: () => syncManager(blockId, blockType, "PUSH_TO_DOC")
         });
     }
 
+    if (!hasOutline) {
+        addPluginMenuItem(menu, {
+            id: "indexos-build-heading",
+            icon: "iconDown",
+            label: i18n.builderMenu.buildHeading,
+            click: () => syncManager(blockId, blockType, "PUSH_TO_BOTTOM")
+        });
+    }
+}
+
+async function syncManager(sourceBlockId: string, sourceType: string, actionType: string) {
     try {
+        if (actionType === "PUSH_TO_DOC") {
+            await buildDocsFromListFast(sourceBlockId);
+            // @ts-ignore
+            client.pushMsg({
+                msg: i18n.builderMenu.syncSuccess,
+                timeout: 3000
+            });
+            return;
+        }
+
         const processor = new ListProcessor();
         await processor.processRecursive(sourceBlockId, sourceType, actionType);
+
+        // 统一纳入标准大纲自动更新体系（开启图标与双向更新）
+        const attrsRes = await client.getBlockAttrs({ id: sourceBlockId });
+        const attrs = attrsRes.data || {};
+        if (actionType === "PUSH_TO_BOTTOM" && !attrs["custom-outline-create"]) {
+            await settings.load();
+            const merged = settings.getMergedConfigForOutline({ iconOutline: true });
+            await client.setBlockAttrs({
+                id: sourceBlockId,
+                attrs: { "custom-outline-create": JSON.stringify(merged) }
+            });
+        }
 
         if (processor.ibp.errors.length > 0) { // Access via ibp
             // @ts-ignore
