@@ -67,18 +67,24 @@ export function blockDOMToInlineMd(blockDOM: string): string {
     return normalizeInlineMd(stdMd);
 }
 
+const INLINE_PARSE_SENTINEL = "INDEXOSINLINE";
+
 /**
- * 将行内 Markdown 转为思源文档标题接口要求的单段 NodeParagraph blockDOM
+ * 将行内 Markdown 转为思源文档标题接口要求的单段 NodeParagraph blockDOM。
+ * 使用行首哨兵阻止 Lute 将 `1. ` / `- ` / `> ` / `# ` 等前缀误解析为块级列表/引述/标题。
  */
 export function inlineMdToParagraphDOM(inlineMd: string, nodeId?: string): string {
     const safeMd = normalizeInlineMd(inlineMd);
     const lute = getConfiguredLute();
-    const rawDom = String(lute.Md2BlockDOM(safeMd) || "");
+    const rawDom = String(lute.Md2BlockDOM(INLINE_PARSE_SENTINEL + safeMd) || "");
 
     const tpl = document.createElement("template");
     tpl.innerHTML = rawDom;
-    const firstEditable = tpl.content.querySelector("[contenteditable]");
-    const innerHtml = firstEditable ? firstEditable.innerHTML : safeMd;
+    const firstEditable = tpl.content.querySelector('[contenteditable="true"]');
+    let innerHtml = firstEditable ? firstEditable.innerHTML : safeMd;
+    if (innerHtml.startsWith(INLINE_PARSE_SENTINEL)) {
+        innerHtml = innerHtml.slice(INLINE_PARSE_SENTINEL.length);
+    }
     const id = nodeId || (window as any).Lute?.NewNodeID?.() || "";
 
     return `<div data-node-id="${id}" data-type="NodeParagraph" class="p"><div contenteditable="true" spellcheck="false">${innerHtml}</div><div class="protyle-attr" contenteditable="false"></div></div>`;
@@ -150,10 +156,15 @@ export function inlineMdToPlainText(inlineMd: string): string {
     const clean = normalizeInlineMd(inlineMd);
     if (!clean) return "";
     const lute = getConfiguredLute();
-    const dom = String(lute.Md2BlockDOM(clean) || "");
+    const dom = String(lute.Md2BlockDOM(INLINE_PARSE_SENTINEL + clean) || "");
     const tpl = document.createElement("template");
     tpl.innerHTML = dom;
-    return (tpl.content.textContent || "").replace(/[\u200B\u2060]/g, "").trim() || clean;
+    const editable = tpl.content.querySelector('[contenteditable="true"]');
+    let text = (editable?.textContent || tpl.content.textContent || "").replace(/[\u200B\u2060]/g, "");
+    if (text.startsWith(INLINE_PARSE_SENTINEL)) {
+        text = text.slice(INLINE_PARSE_SENTINEL.length);
+    }
+    return text.trim() || clean;
 }
 
 /**

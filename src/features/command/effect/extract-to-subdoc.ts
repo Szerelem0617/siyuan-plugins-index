@@ -20,6 +20,7 @@ import { autoUpdateIndex } from "../../insert-moc/index/action";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import {
     resolveTargetId,
+    resolveEntityMetadata,
     dispatchSuccess,
     dispatchFailure
 } from "../utils/command-helpers";
@@ -29,8 +30,8 @@ type ExtractLinkMode = "none" | "ref" | "link" | "embed";
 function buildReplacementMarkdown(linkMode: ExtractLinkMode, docId: string, titleMd: string, plainTitle: string): string {
     switch (linkMode) {
         case "ref": {
-            const safeAnchor = plainTitle.replace(/"/g, "&quot;");
-            return `((${docId} "${safeAnchor}"))`;
+            const safeAnchor = plainTitle.replace(/'/g, "&apos;");
+            return `((${docId} '${safeAnchor}'))`;
         }
         case "link":
             return `[${titleMd || plainTitle}](siyuan://blocks/${docId})`;
@@ -104,10 +105,46 @@ async function moveBlocksIntoDoc(docId: string, blockIds: string[]): Promise<num
     return moved;
 }
 
+async function flushSqliteIndex(): Promise<void> {
+    await post("/api/sqlite/flushTransaction", {});
+}
+
+interface InsertAnchor {
+    previousID?: string;
+    nextID?: string;
+    parentID?: string;
+}
+
+/**
+ * 在移动普通块前，先解析其原位锚点，确保先 moveBlock + flushSqliteIndex 后再插入替换块（避免嵌入块闪现“未找到内容”）
+ */
+async function resolveInsertAnchor(
+    blockId: string,
+    blockType: string,
+    parentId: string,
+    rootDocId: string
+): Promise<InsertAnchor> {
+    const containerId = parentId || rootDocId;
+    const children = await post("/api/block/getChildBlocks", { id: containerId });
+    if (Array.isArray(children) && children.length > 0) {
+        const idx = children.findIndex((c: any) => c.id === blockId);
+        if (idx > 0) return { previousID: children[idx - 1].id };
+        if (idx === 0 && children.length > 1) return { nextID: children[1].id };
+    }
+    // 若为列表中唯一一项，移走后空列表会被内核自动删除，需上溯一层取列表本身的锚点
+    if (blockType === "i" && containerId !== rootDocId) {
+        const parentSql = await client.sql({ stmt: `SELECT type, parent_id FROM blocks WHERE id = '${containerId}' LIMIT 1` });
+        const grandParentId = parentSql.data?.[0]?.parent_id || rootDocId;
+        const parentType = parentSql.data?.[0]?.type || "";
+        return resolveInsertAnchor(containerId, parentType, grandParentId, rootDocId);
+    }
+    return { parentID: containerId };
+}
+
 async function extractSingleHeading(
     headingId: string,
-    notebookId: string,
-    parentDocId: string,
+    destNotebookId: string,
+    destParentDocId: string | null,
     linkMode: ExtractLinkMode,
     recursive: boolean,
     listDocTree = true
@@ -119,8 +156,8 @@ async function extractSingleHeading(
     const childIds: string[] = Array.isArray(rawChildIds) ? rawChildIds.filter(Boolean) : [];
 
     const { id: newDocId, path: newDocPath, plainTitle } = await createSubdocWithTitle(
-        notebookId,
-        parentDocId,
+        destNotebookId,
+        destParentDocId,
         headingMd,
         listDocTree
     );
@@ -131,12 +168,16 @@ async function extractSingleHeading(
     if (linkMode === "none") {
         await post("/api/block/deleteBlock", { id: headingId });
     } else {
+        // 嵌入块依赖 SQLite 实时检索，插入前强制落盘索引，避免先闪现“未找到内容”再刷新
+        if (linkMode === "embed") {
+            await flushSqliteIndex();
+        }
         const replacement = buildReplacementMarkdown(linkMode, newDocId, headingMd, plainTitle);
         await client.updateBlock({ id: headingId, dataType: "markdown", data: replacement });
     }
 
     if (recursive && movedCount > 0) {
-        await extractHeadingsInDoc(newDocId, notebookId, linkMode, true);
+        await extractHeadingsInDoc(newDocId, destNotebookId, newDocId, linkMode, true);
     }
 
     return { id: newDocId, path: newDocPath };
@@ -148,12 +189,13 @@ function parseHeadingLevel(subType?: string): number {
 }
 
 async function extractHeadingsInDoc(
-    docId: string,
-    notebookId: string,
+    sourceDocId: string,
+    destNotebookId: string,
+    destParentDocId: string | null,
     linkMode: ExtractLinkMode,
     recursive: boolean
 ): Promise<Array<{ id: string; path: string }>> {
-    const children = await post("/api/block/getChildBlocks", { id: docId });
+    const children = await post("/api/block/getChildBlocks", { id: sourceDocId });
     if (!Array.isArray(children) || children.length === 0) return [];
 
     const headings = children.filter((c: any) => c.type === "h");
@@ -171,16 +213,60 @@ async function extractHeadingsInDoc(
     for (let i = 0; i < topHeadings.length; i++) {
         const h = topHeadings[i];
         const isLast = i === topHeadings.length - 1;
-        const res = await extractSingleHeading(h.id, notebookId, docId, linkMode, recursive, isLast || (i + 1) % 5 === 0);
+        const res = await extractSingleHeading(h.id, destNotebookId, destParentDocId, linkMode, recursive, isLast || (i + 1) % 5 === 0);
         created.push(res);
     }
 
     const paths = created.map(c => c.path).filter(Boolean);
     if (paths.length > 1) {
-        await post("/api/filetree/changeSort", { notebook: notebookId, paths }).catch(() => {});
+        await post("/api/filetree/changeSort", { notebook: destNotebookId, paths }).catch(() => {});
     }
 
     return created;
+}
+
+async function resolveDestinationParent(
+    rawParent: string,
+    fallbackNotebookId: string,
+    fallbackDocId: string,
+    fallbackDocPath: string
+): Promise<{ notebookId: string; parentDocId: string | null; parentDocPath: string }> {
+    const trimmed = rawParent.trim();
+    if (!trimmed || trimmed.includes("{{") || trimmed === fallbackDocId) {
+        return { notebookId: fallbackNotebookId, parentDocId: fallbackDocId, parentDocPath: fallbackDocPath };
+    }
+    const meta = await resolveEntityMetadata(trimmed);
+    if (meta) {
+        const targetDocId = meta.isDoc ? meta.id : meta.rootId;
+        const info = await client.getBlockInfo({ id: targetDocId });
+        return {
+            notebookId: meta.box,
+            parentDocId: targetDocId,
+            parentDocPath: info?.data?.path || ""
+        };
+    }
+    // 非块/文档 ID 时按笔记本根目录处理
+    return { notebookId: trimmed, parentDocId: null, parentDocPath: "" };
+}
+
+async function refreshDestDirectoryIfPresent(
+    destNotebookId: string,
+    destParentDocId: string | null,
+    destParentDocPath: string,
+    lockedDocId: string
+): Promise<void> {
+    if (!destParentDocId || !destParentDocPath) return;
+    const run = async () => {
+        const existingIndex = await findExistingMocBlock(destParentDocId, "custom-index-create");
+        if (existingIndex) {
+            await autoUpdateIndex(destNotebookId, destParentDocPath, destParentDocId, existingIndex);
+        }
+    };
+    if (destParentDocId === lockedDocId) {
+        await run();
+    } else {
+        await withDocWriteLock(destParentDocId, run);
+    }
 }
 
 export async function triggerExtractToSubdoc(
@@ -204,18 +290,21 @@ export async function triggerExtractToSubdoc(
         }
         const { box: notebookId, rootID: rootDocId, path: docPath } = blockInfo.data;
         const isDoc = targetId === rootDocId;
+        const dest = await resolveDestinationParent(
+            String(resolvedParams?.parent ?? ""),
+            notebookId,
+            rootDocId,
+            docPath
+        );
 
         return await withDocWriteLock(rootDocId, async () => {
             if (isDoc) {
-                const created = await extractHeadingsInDoc(targetId, notebookId, linkMode, recursive);
+                const created = await extractHeadingsInDoc(targetId, dest.notebookId, dest.parentDocId, linkMode, recursive);
                 if (created.length === 0) {
                     showMessage("当前页面没有可提取的标题块", 3000, "info");
                     return dispatchSuccess("No headings to extract");
                 }
-                const existingIndex = await findExistingMocBlock(targetId, "custom-index-create");
-                if (existingIndex) {
-                    await autoUpdateIndex(notebookId, docPath, targetId, existingIndex);
-                }
+                await refreshDestDirectoryIfPresent(dest.notebookId, dest.parentDocId, dest.parentDocPath, rootDocId);
                 showMessage(`✅ 已将 ${created.length} 个标题章节提取为子文档`, 3000);
                 return dispatchSuccess(`Extracted ${created.length} headings to subdocs`, {
                     id: created[0].id,
@@ -224,17 +313,15 @@ export async function triggerExtractToSubdoc(
                 });
             }
 
-            // 检查目标块类型（标题 vs 普通块）
-            const sqlRes = await client.sql({ stmt: `SELECT type FROM blocks WHERE id = '${targetId}' LIMIT 1` });
+            // 检查目标块类型与父容器（标题 vs 普通块）
+            const sqlRes = await client.sql({ stmt: `SELECT type, parent_id FROM blocks WHERE id = '${targetId}' LIMIT 1` });
             const blockType = sqlRes.data?.[0]?.type || ctx.blockEl?.getAttribute("data-type") || "";
+            const parentId = sqlRes.data?.[0]?.parent_id || rootDocId;
             const isHeading = blockType === "h" || blockType === "NodeHeading";
 
             if (isHeading) {
-                const res = await extractSingleHeading(targetId, notebookId, rootDocId, linkMode, recursive, true);
-                const existingIndex = await findExistingMocBlock(rootDocId, "custom-index-create");
-                if (existingIndex) {
-                    await autoUpdateIndex(notebookId, docPath, rootDocId, existingIndex);
-                }
+                const res = await extractSingleHeading(targetId, dest.notebookId, dest.parentDocId, linkMode, recursive, true);
+                await refreshDestDirectoryIfPresent(dest.notebookId, dest.parentDocId, dest.parentDocPath, rootDocId);
                 showMessage("✅ 已将该标题章节提取为子文档", 3000);
                 return dispatchSuccess(`Extracted heading to subdoc ${res.id}`, {
                     id: res.id,
@@ -243,23 +330,30 @@ export async function triggerExtractToSubdoc(
                 });
             }
 
-            // 普通内容块提取：取首行作为子文档标题，整块无损移入新子文档
+            // 普通内容块提取：先取首行纯文本长度判断是否截断，避免直接 slice 原始 Markdown 把链接/引用语法拦腰截断
             const rawKram = await readLiveBlockKramdown(targetId);
             const firstLine = normalizeInlineMd(rawKram.split("\n")[0] || "").replace(/^(?:[*+-]|\d+\.|>)\s+/, "");
-            const titleMd = firstLine.length > 40 ? firstLine.slice(0, 40) : (firstLine || "未命名文档");
+            const plainFirstLine = inlineMdToPlainText(firstLine);
+            const titleMd = plainFirstLine.length > 40
+                ? plainFirstLine.slice(0, 40).trim()
+                : (firstLine || "未命名文档");
 
-            const { id: newDocId, plainTitle } = await createSubdocWithTitle(notebookId, rootDocId, titleMd, true);
+            const anchor = linkMode !== "none"
+                ? await resolveInsertAnchor(targetId, blockType, parentId, rootDocId)
+                : null;
 
-            if (linkMode !== "none") {
-                const replacement = buildReplacementMarkdown(linkMode, newDocId, titleMd, plainTitle);
-                await client.insertBlock({ previousID: targetId, dataType: "markdown", data: replacement });
-            }
+            const { id: newDocId, plainTitle } = await createSubdocWithTitle(dest.notebookId, dest.parentDocId, titleMd, true);
             await moveBlocksIntoDoc(newDocId, [targetId]);
 
-            const existingIndex = await findExistingMocBlock(rootDocId, "custom-index-create");
-            if (existingIndex) {
-                await autoUpdateIndex(notebookId, docPath, rootDocId, existingIndex);
+            if (linkMode !== "none" && anchor) {
+                if (linkMode === "embed") {
+                    await flushSqliteIndex();
+                }
+                const replacement = buildReplacementMarkdown(linkMode, newDocId, titleMd, plainTitle);
+                await client.insertBlock({ ...anchor, dataType: "markdown", data: replacement });
             }
+
+            await refreshDestDirectoryIfPresent(dest.notebookId, dest.parentDocId, dest.parentDocPath, rootDocId);
             showMessage("✅ 已将内容块提取为子文档", 3000);
             return dispatchSuccess(`Extracted block to subdoc ${newDocId}`, {
                 id: newDocId,

@@ -14,6 +14,13 @@
             "description": "目标标题块、普通块或页面 ID"
         },
         {
+            "key": "parent",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{doc.id}}",
+            "description": "新建子文档的父文档或笔记本 ID（默认当前文档；支持指定固定页面实现异地沉淀，传入普通块时自动取其所属文档）"
+        },
+        {
             "key": "linkMode",
             "type": "enum",
             "default": "none",
