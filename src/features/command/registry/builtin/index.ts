@@ -19,7 +19,6 @@ import moveContent from "./move-content.json";
 import createPage from "./create-page.json";
 import insertIndex from "./insert-index.json";
 import insertOutline from "./insert-outline.json";
-import createListDatabase from "./create-list-database.json";
 import extractToSubdoc from "./extract-to-subdoc.json";
 
 export const BUILTIN_COMMANDS = [
@@ -37,7 +36,6 @@ export const BUILTIN_COMMANDS = [
     createPage,
     insertIndex,
     insertOutline,
-    createListDatabase,
     extractToSubdoc
 ];
 
@@ -46,8 +44,7 @@ export const BUILTIN_COMMANDS = [
  */
 export const PLUGIN_NATIVE_COMMAND_IDS = new Set([
     "index.insertIndex",
-    "index.insertOutline",
-    "index.createListDatabase"
+    "index.insertOutline"
 ]);
 
 /** 单一真理源：获取所有标记为 core 的默认核心命令 ID */

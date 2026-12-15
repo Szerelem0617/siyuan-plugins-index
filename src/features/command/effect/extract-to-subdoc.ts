@@ -15,9 +15,8 @@ import {
     normalizeInlineMd,
     setDocTitleRich
 } from "../../../shared/utils/doc-title-utils";
-import { getOutermostList } from "../../../shared/utils/dom-utils";
 import { readLiveBlockKramdown, findExistingMocBlock } from "../../insert-moc/shared/moc-common";
-import { autoUpdateIndex, buildDocsFromListFast } from "../../insert-moc/index/action";
+import { autoUpdateIndex } from "../../insert-moc/index/action";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import {
     resolveTargetId,
@@ -205,27 +204,6 @@ export async function triggerExtractToSubdoc(
         }
         const { box: notebookId, rootID: rootDocId, path: docPath } = blockInfo.data;
         const isDoc = targetId === rootDocId;
-
-        if (!isDoc) {
-            const preSql = await client.sql({ stmt: `SELECT type FROM blocks WHERE id = '${targetId}' LIMIT 1` });
-            const preType = preSql.data?.[0]?.type || ctx.blockEl?.getAttribute("data-type") || "";
-            const isList = preType === "l" || preType === "NodeList" || preType === "i" || preType === "NodeListItem";
-            if (isList) {
-                let listId = targetId;
-                const el = ctx.blockEl;
-                if (el && el !== document.body) {
-                    const listEl = el.getAttribute("data-type") === "NodeList"
-                        ? getOutermostList(el)
-                        : getOutermostList(el.closest('[data-type="NodeList"]') as HTMLElement);
-                    const foundId = listEl?.getAttribute("data-node-id");
-                    if (foundId) listId = foundId;
-                }
-                // buildDocsFromListFast 内部已持有 withDocWriteLock(rootDocId)，不可嵌套重入
-                const { createdCount } = await buildDocsFromListFast(listId);
-                showMessage(`✅ 已从列表构建 ${createdCount} 篇子文档并转为双向目录`, 3000);
-                return dispatchSuccess(`Built ${createdCount} subdocs from list (${listId})`, { id: listId });
-            }
-        }
 
         return await withDocWriteLock(rootDocId, async () => {
             if (isDoc) {

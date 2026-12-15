@@ -6,23 +6,9 @@
  */
 
 import type { CommandContext, DispatchResult } from "../command-dispatcher";
-import { resolveTargetId, resolveTargetElement, dispatchSuccess, dispatchFailure } from "../utils/command-helpers";
+import { resolveTargetId, dispatchSuccess, dispatchFailure } from "../utils/command-helpers";
 import { insertAction, type MocCommandOptions } from "../../insert-moc/index/action";
 import { insertOutlineAction } from "../../insert-moc/outline/action";
-import { createDatabaseWithBlocks } from "../../av/list/create-db";
-import { getOutermostList } from "../../../shared/utils/dom-utils";
-
-function resolveOutermostListId(targetId: string, ctx: CommandContext): string {
-    const el = resolveTargetElement(targetId, ctx) || ctx.blockEl;
-    if (el && el !== document.body) {
-        const listEl = el.getAttribute("data-type") === "NodeList"
-            ? getOutermostList(el)
-            : getOutermostList(el.closest('[data-type="NodeList"]') as HTMLElement);
-        const listId = listEl?.getAttribute("data-node-id");
-        if (listId) return listId;
-    }
-    return targetId;
-}
 
 function buildMocCommandOptions(
     resolvedParams: Record<string, any>,
@@ -62,22 +48,5 @@ export async function triggerInsertOutline(
         return dispatchSuccess("Inserted/updated outline", opts.docId ? { id: opts.docId } : undefined);
     } catch (err) {
         return dispatchFailure("[InsertOutline] 插入大纲失败", err);
-    }
-}
-
-export async function triggerCreateListDatabase(
-    resolvedParams: Record<string, any>,
-    context?: CommandContext
-): Promise<DispatchResult> {
-    const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const rawId = resolveTargetId(resolvedParams, ctx);
-    if (!rawId) return dispatchFailure("[CreateListDatabase] 缺失目标列表块 ID");
-
-    const listId = resolveOutermostListId(rawId, ctx);
-    try {
-        await createDatabaseWithBlocks([listId]);
-        return dispatchSuccess(`Created database from list (${listId})`, { id: listId });
-    } catch (err) {
-        return dispatchFailure("[CreateListDatabase] 列表创建数据库失败", err);
     }
 }

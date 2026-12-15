@@ -58,8 +58,7 @@ import { triggerDuplicateContent } from "./features/command/effect/duplicate-con
 import { triggerToggleFlashcard } from "./features/command/effect/toggle-flashcard";
 import {
     triggerInsertIndex,
-    triggerInsertOutline,
-    triggerCreateListDatabase
+    triggerInsertOutline
 } from "./features/command/effect/moc-and-list";
 import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
@@ -183,7 +182,6 @@ export default class IndexPlugin extends Plugin {
             ["index.createPage", triggerCreatePage],
             ["index.insertIndex", triggerInsertIndex],
             ["index.insertOutline", triggerInsertOutline],
-            ["index.createListDatabase", triggerCreateListDatabase],
             ["index.extractToSubdoc", triggerExtractToSubdoc]
         ];
         for (const [id, executor] of builtinExecutors) {
