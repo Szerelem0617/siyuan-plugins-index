@@ -12,13 +12,13 @@ export class ListProcessor {
         this.ibp = new IBlockProcessor(this.errors);
     }
 
-    async processRecursive(blockId: string, type: string, actionType: string, ctx: any = null) {
+    async processRecursive(blockId: string, type: string, ctx: any = null) {
         if (!ctx) {
             ctx = { previousId: null, parentId: null, level: 1 };
         }
 
         if (type === "NodeListItem" || type === "i") {
-            const resultId = await this.ibp.processSingleItem(blockId, actionType, ctx);
+            const resultId = await this.ibp.processSingleItem(blockId, ctx);
             if (resultId) ctx.previousId = resultId;
 
             const childCtx = {
@@ -33,16 +33,16 @@ export class ListProcessor {
             const children = childrenRes.data || [];
 
             for (const child of children) {
-                await this.processRecursive(child.id, "NodeList", actionType, childCtx);
+                await this.processRecursive(child.id, "NodeList", childCtx);
                 ctx.previousId = childCtx.previousId;
             }
             return resultId;
         } else if (type === "NodeList" || type === "l") {
-            await this.processListBatch(blockId, actionType, { ...ctx });
+            await this.processListBatch(blockId, { ...ctx });
         }
     }
 
-    async processListBatch(blockId: string, actionType: string, ctx: any) {
+    async processListBatch(blockId: string, ctx: any) {
         let children: any[] = [];
         try {
             const response = await fetch("/api/block/getChildBlocks", {
@@ -107,7 +107,7 @@ export class ListProcessor {
             const needsUpdate = !headingTarget || !headingTarget.content.includes(core.syncMd);
 
             if (needsUpdate) {
-                const resultId = await this.processRecursive(child.id, "NodeListItem", actionType, { ...ctx });
+                const resultId = await this.processRecursive(child.id, "NodeListItem", { ...ctx });
                 if (resultId) ctx.previousId = resultId;
             } else {
                 if (headingTarget) ctx.previousId = headingTarget.id;
@@ -120,7 +120,7 @@ export class ListProcessor {
                     stmt: `SELECT id, type, subtype FROM blocks WHERE parent_id = '${child.id}' AND type = 'l' ORDER BY sort ASC`
                 });
                 for (const subList of (subListsRes.data || [])) {
-                    await this.processRecursive(subList.id, "NodeList", actionType, childCtx);
+                    await this.processRecursive(subList.id, "NodeList", childCtx);
                     ctx.previousId = childCtx.previousId;
                 }
             }

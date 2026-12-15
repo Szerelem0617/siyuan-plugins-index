@@ -133,8 +133,7 @@
     "buildHeading": "👇 Build Heading Rows",
     "syncSuccess": "✅ Sync Complete",
     "syncPartial": "⚠️ Some items not updated due to complex format (x{n}), only icons updated",
-    "syncError": "Sync Failed: {error}",
-    "transformFail": "Transformation Failed"
+    "syncError": "Sync Failed: {error}"
   },
   "dbConfig": {
     "dialogTitle": "Database Settings",

@@ -26,11 +26,17 @@ export function buildDoc({ detail }: any) {
     const outermostList = getOutermostList(blockElement);
     if (outermostList !== blockElement) return;
 
+    // 目录块与大纲块完全独立，禁止在其上触发构建器（防止互转或叠加冲突属性）
+    if (
+        blockElement.hasAttribute("custom-index-create") ||
+        blockElement.hasAttribute("custom-outline-create")
+    ) {
+        return;
+    }
+
     const wysiwyg = blockElement.closest(".protyle-wysiwyg");
-    const hasIndex = blockElement.hasAttribute("custom-index-create")
-        || Boolean(wysiwyg?.querySelector("[custom-index-create]"));
-    const hasOutline = blockElement.hasAttribute("custom-outline-create")
-        || Boolean(wysiwyg?.querySelector("[custom-outline-create]"));
+    const hasIndex = Boolean(wysiwyg?.querySelector("[custom-index-create]"));
+    const hasOutline = Boolean(wysiwyg?.querySelector("[custom-outline-create]"));
 
     if (hasIndex && hasOutline) return;
 
@@ -41,7 +47,7 @@ export function buildDoc({ detail }: any) {
             id: "indexos-build-doc",
             icon: "iconLeft",
             label: i18n.builderMenu.buildDoc,
-            click: () => syncManager(blockId, blockType, "PUSH_TO_DOC")
+            click: () => runBuildDocs(blockId)
         });
     }
 
@@ -50,30 +56,38 @@ export function buildDoc({ detail }: any) {
             id: "indexos-build-heading",
             icon: "iconDown",
             label: i18n.builderMenu.buildHeading,
-            click: () => syncManager(blockId, blockType, "PUSH_TO_BOTTOM")
+            click: () => runBuildHeadings(blockId, blockType)
         });
     }
 }
 
-async function syncManager(sourceBlockId: string, sourceType: string, actionType: string) {
+async function runBuildDocs(sourceBlockId: string) {
     try {
-        if (actionType === "PUSH_TO_DOC") {
-            await buildDocsFromListFast(sourceBlockId);
-            // @ts-ignore
-            client.pushMsg({
-                msg: i18n.builderMenu.syncSuccess,
-                timeout: 3000
-            });
-            return;
-        }
+        await buildDocsFromListFast(sourceBlockId);
+        // @ts-ignore
+        client.pushMsg({
+            msg: i18n.builderMenu.syncSuccess,
+            timeout: 3000
+        });
+    } catch (e: any) {
+        console.error(e);
+        // @ts-ignore
+        client.pushErrMsg({
+            msg: i18n.builderMenu.syncError.replace("{error}", e.message),
+            timeout: 5000
+        });
+    }
+}
 
+async function runBuildHeadings(sourceBlockId: string, sourceType: string) {
+    try {
         const processor = new ListProcessor();
-        await processor.processRecursive(sourceBlockId, sourceType, actionType);
+        await processor.processRecursive(sourceBlockId, sourceType);
 
         // 统一纳入标准大纲自动更新体系（开启图标与双向更新）
         const attrsRes = await client.getBlockAttrs({ id: sourceBlockId });
         const attrs = attrsRes.data || {};
-        if (actionType === "PUSH_TO_BOTTOM" && !attrs["custom-outline-create"]) {
+        if (!attrs["custom-outline-create"]) {
             await settings.load();
             const merged = settings.getMergedConfigForOutline({ iconOutline: true });
             await client.setBlockAttrs({
@@ -82,7 +96,7 @@ async function syncManager(sourceBlockId: string, sourceType: string, actionType
             });
         }
 
-        if (processor.ibp.errors.length > 0) { // Access via ibp
+        if (processor.ibp.errors.length > 0) {
             // @ts-ignore
             client.pushMsg({
                 msg: i18n.builderMenu.syncPartial.replace("{n}", processor.ibp.errors.length.toString()),
@@ -95,7 +109,7 @@ async function syncManager(sourceBlockId: string, sourceType: string, actionType
                 timeout: 3000
             });
         }
-    } catch (e) {
+    } catch (e: any) {
         console.error(e);
         // @ts-ignore
         client.pushErrMsg({

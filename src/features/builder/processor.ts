@@ -12,7 +12,7 @@ export class IBlockProcessor {
         this.errors = errors;
     }
 
-    async processSingleItem(listItemId: string, _actionType: string, ctx: any) {
+    async processSingleItem(listItemId: string, ctx: any) {
         const core = await this.getCoreContentInfo(listItemId);
         if (!core) return ctx.previousId;
 
