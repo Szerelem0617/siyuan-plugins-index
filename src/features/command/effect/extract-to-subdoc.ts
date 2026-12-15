@@ -179,6 +179,17 @@ async function extractSingleHeading(
         )
         : null;
 
+    // 若标题位于超级块/引述块等非文档容器内且移出后容器将变空，先插占位块保活容器，防止内核自动删除空列导致多栏布局坍塌
+    let tempAnchorId = "";
+    if (linkMode !== "none" && anchor?.parentID && anchor.parentID !== sourceRootDocId) {
+        const tempRes = await client.insertBlock({
+            previousID: headingId,
+            dataType: "markdown",
+            data: "\u200B"
+        });
+        tempAnchorId = tempRes?.data?.[0]?.doOperations?.[0]?.id || "";
+    }
+
     await moveBlocksIntoDoc(newDocId, [headingId, ...childIds]);
 
     if (linkMode !== "none" && anchor) {
@@ -187,7 +198,11 @@ async function extractSingleHeading(
             await flushSqliteIndex();
         }
         const replacement = buildReplacementMarkdown(linkMode, newDocId, headingMd, plainTitle);
-        await client.insertBlock({ ...anchor, dataType: "markdown", data: replacement });
+        if (tempAnchorId) {
+            await client.updateBlock({ id: tempAnchorId, dataType: "markdown", data: replacement });
+        } else {
+            await client.insertBlock({ ...anchor, dataType: "markdown", data: replacement });
+        }
     }
 
     if (recursive && childIds.length > 0) {
@@ -209,6 +224,36 @@ function parseHeadingLevel(subType?: string): number {
     return m ? parseInt(m[1], 10) : 7;
 }
 
+const HEADING_CONTAINER_TYPES = new Set(["s", "b", "callout"]);
+
+interface ScannedHeading {
+    id: string;
+    subType: string;
+    parentId: string;
+}
+
+/**
+ * 深度遍历页面及其布局容器（超级块/引述块/Callout），按视觉顺序收集所有标题块及其真实父容器 ID
+ */
+async function collectHeadingsInDoc(
+    containerId: string,
+    skipHeadingId?: string,
+    out: ScannedHeading[] = []
+): Promise<ScannedHeading[]> {
+    const children = await post("/api/block/getChildBlocks", { id: containerId });
+    if (!Array.isArray(children) || children.length === 0) return out;
+
+    for (const c of children) {
+        if (!c?.id) continue;
+        if (c.type === "h" && c.id !== skipHeadingId) {
+            out.push({ id: c.id, subType: c.subType || "", parentId: containerId });
+        } else if (HEADING_CONTAINER_TYPES.has(c.type)) {
+            await collectHeadingsInDoc(c.id, skipHeadingId, out);
+        }
+    }
+    return out;
+}
+
 async function extractHeadingsInDoc(
     sourceDocId: string,
     destNotebookId: string,
@@ -217,10 +262,7 @@ async function extractHeadingsInDoc(
     recursive: boolean,
     skipHeadingId?: string
 ): Promise<Array<{ id: string; path: string }>> {
-    const children = await post("/api/block/getChildBlocks", { id: sourceDocId });
-    if (!Array.isArray(children) || children.length === 0) return [];
-
-    const headings = children.filter((c: any) => c.type === "h" && c.id !== skipHeadingId);
+    const headings = await collectHeadingsInDoc(sourceDocId, skipHeadingId);
     if (headings.length === 0) return [];
 
     let minLevel = 7;
@@ -228,7 +270,7 @@ async function extractHeadingsInDoc(
         const lvl = parseHeadingLevel(h.subType);
         if (lvl < minLevel) minLevel = lvl;
     }
-    const topHeadings = headings.filter((h: any) => parseHeadingLevel(h.subType) === minLevel);
+    const topHeadings = headings.filter(h => parseHeadingLevel(h.subType) === minLevel);
     if (topHeadings.length === 0) return [];
 
     const created: Array<{ id: string; path: string }> = [];
@@ -237,7 +279,7 @@ async function extractHeadingsInDoc(
         const isLast = i === topHeadings.length - 1;
         const res = await extractSingleHeading(
             h.id,
-            sourceDocId,
+            h.parentId,
             sourceDocId,
             destNotebookId,
             destParentDocId,
