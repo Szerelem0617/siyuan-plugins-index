@@ -64,3 +64,4 @@ export function getProcessedDocIcon(icon: string, hasChild: boolean) {
 
     return icon;
 }
+

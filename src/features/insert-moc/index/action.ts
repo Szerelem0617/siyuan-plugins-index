@@ -402,19 +402,19 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
             }
         } catch (_) {}
         let createdNewDocs = 0;
-        let pushedTitleToDoc = false;
+        let pushedToDoc = false;
         if (localConfig.icon && existingMd) {
             createdNewDocs = await createDocsForNewIndexLines(existingMd, notebookId, parentId);
             if (Object.keys(prevSyncMap).length > 0) {
                 const currentItems = parseIconBoundTitlesFromMarkdown(existingMd);
                 for (const [docId, listTitleMd] of currentItems.entries()) {
-                    const base = prevSyncMap[docId];
-                    if (!base || listTitleMd === base) continue;
+                    const baseTitle = prevSyncMap[docId];
+                    if (!baseTitle || listTitleMd === baseTitle) continue;
                     try {
                         const docInfo = await getDocTitleInfo(docId);
-                        if (docInfo && docInfo.markdown === base) {
+                        if (docInfo && docInfo.markdown === baseTitle) {
                             const ok = await setDocTitleRich(docId, listTitleMd);
-                            if (ok) pushedTitleToDoc = true;
+                            if (ok) pushedToDoc = true;
                         }
                     } catch (err) {
                         console.warn(`[IndexAutoUpdate] 反向同步标题失败 (${docId}):`, err);
@@ -434,7 +434,7 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
 
         if (data != '') {
             const contentUnchanged = createdNewDocs === 0
-                && !pushedTitleToDoc
+                && !pushedToDoc
                 && existingMd
                 && normalizeIndexMdForDiff(existingMd) === normalizeIndexMdForDiff(data);
 

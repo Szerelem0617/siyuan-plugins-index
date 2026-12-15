@@ -22,8 +22,8 @@ async function handleAltClick(event: MouseEvent) {
     // Ignore database cells (they have their own handling)
     if (target.closest(".av__cell")) return;
 
-    // Ignore the fixed separator character
-    if (textContent === "➖") return;
+    // Ignore the fixed outline bookmark icon
+    if (textContent === "🔖" || textContent === "➖") return;
 
 
     // Matches:
@@ -42,12 +42,17 @@ async function handleAltClick(event: MouseEvent) {
         if (!blockElement) return;
 
         const blockId = blockElement.getAttribute('data-node-id');
+        const linkEl = (target.closest('[data-href^="siyuan://blocks/"], [data-type="block-ref"][data-id]') as HTMLElement | null);
+        const href = linkEl?.getAttribute("data-href") || "";
+        const linkedDocId = href.startsWith("siyuan://blocks/")
+            ? href.slice("siyuan://blocks/".length)
+            : (linkEl?.getAttribute("data-id") || null);
 
-        showEmojiMenu(event.clientX, event.clientY, blockId, textContent);
+        showEmojiMenu(event.clientX, event.clientY, blockId, textContent, linkedDocId);
     }
 }
 
-function showEmojiMenu(x: number, y: number, blockId: string | null, oldEmoji: string) {
+function showEmojiMenu(x: number, y: number, blockId: string | null, oldEmoji: string, linkedDocId: string | null) {
     try {
         if (typeof openEmoji === 'function') {
             openEmoji({
@@ -57,14 +62,22 @@ function showEmojiMenu(x: number, y: number, blockId: string | null, oldEmoji: s
                 },
                 hideDynamicIcon: true,
                 hideCustomIcon: true,
-                selectedCB: (emoji: string) => {
+                selectedCB: async (emoji: string) => {
                     if (blockId && emoji !== undefined) {
-                        // If emoji is empty string, it means remove
+                        if (linkedDocId) {
+                            // 目录图标挂在文档链接上：直接同步修改目标文档图标属性
+                            await client.setBlockAttrs({ id: linkedDocId, attrs: { icon: emoji } }).catch(e => {
+                                console.warn(`[Emoji-Event] 更新文档图标失败 (${linkedDocId}):`, e);
+                            });
+                            const displayEmoji = emoji === "" ? "📄" : hexToEmoji(emoji);
+                            await replaceEmojiInBlock(blockId, oldEmoji, displayEmoji);
+                            return;
+                        }
                         if (emoji === "") {
-                            replaceEmojiInBlock(blockId, oldEmoji, "");
+                            await replaceEmojiInBlock(blockId, oldEmoji, "");
                         } else {
                             const decodedEmoji = hexToEmoji(emoji);
-                            replaceEmojiInBlock(blockId, oldEmoji, decodedEmoji);
+                            await replaceEmojiInBlock(blockId, oldEmoji, decodedEmoji);
                         }
                     }
                 }

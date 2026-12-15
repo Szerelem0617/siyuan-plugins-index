@@ -32,11 +32,11 @@ export class LinkStrategy implements MOCStrategy {
         const ialStr = item.ial ? `\n${indent}   {: ${item.ial}}` : "";
 
         if (context.iconEnabled && item.text) {
-            const anchor = item.anchor || "➖";
+            const anchor = item.anchor || "🔖";
             return `${indent}${marker}[${anchor}](siyuan://blocks/${item.id}) ${item.text}${ialStr}`;
         }
 
-        const anchor = item.anchor || (context.iconEnabled ? "➖" : item.text);
+        const anchor = item.anchor || (context.iconEnabled ? "🔖" : item.text);
         return `${indent}${marker}[${anchor}](siyuan://blocks/${item.id})${ialStr}`;
     }
 }
@@ -50,11 +50,11 @@ export class RefStrategy implements MOCStrategy {
         const ialStr = item.ial ? `\n${indent}   {: ${item.ial}}` : "";
 
         if (context.iconEnabled && item.text) {
-            const icon = (item.anchor || "➖").replace(/"/g, "&quot;");
+            const icon = (item.anchor || "🔖").replace(/"/g, "&quot;");
             return `${indent}${marker}((${item.id} "${icon}")) ${item.text}${ialStr}`;
         }
 
-        const display = (item.anchor || (context.iconEnabled ? "➖" : item.text)).replace(/"/g, "&quot;");
+        const display = (item.anchor || (context.iconEnabled ? "🔖" : item.text)).replace(/"/g, "&quot;");
         return `${indent}${marker}((${item.id} "${display}"))${ialStr}`;
     }
 }
@@ -69,7 +69,7 @@ export class DynamicRefStrategy implements MOCStrategy {
         const ialStr = item.ial ? `\n${indent}   {: ${item.ial}}` : "";
 
         if (context.iconEnabled) {
-            const icon = item.anchor || "➖";
+            const icon = item.anchor || "🔖";
             return `${indent}${marker}[${icon}](siyuan://blocks/${item.id}) ${item.text}${ialStr}`;
         }
         return `${indent}${marker}${span}${ialStr}`;

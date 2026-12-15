@@ -1,10 +1,24 @@
 import { client, BlockService } from "../../../shared/api-client";
+import { post } from "../../../shared/api-client/request";
 import { getBlocksData, collectOutlineIds, requestGetDocOutline } from "../../../shared/api-client/query";
 import { getDocid, i18n, confirmDialog, getAttrFromIAL } from "../../../shared/utils";
-import { parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
+import { normalizeInlineMd, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { extractAnchors, isValidSeparator } from "../../../shared/utils/anchor-utils";
 import { settings } from "../../../core/settings";
 import { generateOutlineMarkdown } from "./generator";
+
+function normalizeOutlineMdForDiff(md: string): string {
+    return String(md || "")
+        .split("\n")
+        .map(line => line
+            .replace(/\{:[^}]+\}/g, "")
+            .replace(/[\u200B\u2060]/g, "")
+            .replace(/^(\s*(?:>\s*)*)[*+-]\s+/, "$1- ")
+            .trimEnd()
+        )
+        .filter(line => line.trim() !== "")
+        .join("\n");
+}
 
 function buildOutlineSyncMap(
     outlineData: any[],
@@ -13,7 +27,7 @@ function buildOutlineSyncMap(
 ): Record<string, string> {
     for (const item of outlineData || []) {
         const rawMd = extraData?.[item.id]?.markdown || "";
-        const cleanMd = rawMd.replace(/^#+\s+/, "").replace(/\s*\{:[^}]+\}\s*$/, "").trim();
+        const cleanMd = normalizeInlineMd(rawMd.replace(/^#+\s+/, ""));
         if (cleanMd) {
             syncMapOut[item.id] = cleanMd;
         }
@@ -25,6 +39,95 @@ function buildOutlineSyncMap(
         }
     }
     return syncMapOut;
+}
+
+/**
+ * 扫描大纲列表 Kramdown，识别用户新敲入的未绑定链接行，按缩进层级在文档对应位置自动新建标题块
+ */
+async function createHeadingsForNewOutlineLines(
+    liveOutlineMd: string,
+    rootDocId: string,
+    extraData: Record<string, { ial: string; markdown: string; content: string }>
+): Promise<number> {
+    if (!liveOutlineMd) return 0;
+
+    // 推断文档当前顶层标题级（默认 1，即 #）
+    let baseLevel = 6;
+    for (const info of Object.values(extraData || {})) {
+        const m = (info?.markdown || "").match(/^(#+)\s+/);
+        if (m && m[1].length < baseLevel) baseLevel = m[1].length;
+    }
+    if (baseLevel > 6 || Object.keys(extraData || {}).length === 0) baseLevel = 1;
+
+    const stack: Array<{ indent: number; headingId: string; level: number }> = [];
+    let lastHeadingId: string | null = null;
+    let createdCount = 0;
+
+    for (const rawLine of liveOutlineMd.split("\n")) {
+        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
+        const strippedQuote = cleanLine.replace(/^\s*>\s?/, "");
+        const listMatch = strippedQuote.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
+        if (!listMatch) continue;
+
+        const indent = listMatch[1].replace(/\t/g, "    ").length;
+        const body = normalizeInlineMd(listMatch[2]);
+        if (!body) continue;
+
+        while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
+            stack.pop();
+        }
+
+        const existingLinkMatch = body.match(/^\[[^\]]+\]\(siyuan:\/\/blocks\/([a-zA-Z0-9-]+)\)/)
+            || body.match(/^\(\(([a-zA-Z0-9-]+)\s+"[^"]*"\)\)/);
+        if (existingLinkMatch) {
+            const hid = existingLinkMatch[1];
+            const m = (extraData?.[hid]?.markdown || "").match(/^(#+)\s+/);
+            const lvl = m ? m[1].length : Math.min(6, baseLevel + stack.length);
+            stack.push({ indent, headingId: hid, level: lvl });
+            lastHeadingId = hid;
+            continue;
+        }
+
+        // 未链接的新增行 ➔ 计算标题层级并插入对应位置
+        const targetLevel = stack.length > 0
+            ? Math.min(6, stack[stack.length - 1].level + 1)
+            : baseLevel;
+        const headingMd = `${"#".repeat(targetLevel)} ${body}`;
+
+        try {
+            let insertRes: any;
+            if (lastHeadingId) {
+                let afterId = lastHeadingId;
+                try {
+                    const childIds = await post("/api/block/getHeadingChildrenIDs", { id: lastHeadingId });
+                    if (Array.isArray(childIds) && childIds.length > 0) {
+                        afterId = childIds[childIds.length - 1];
+                    }
+                } catch (_) {}
+                insertRes = await client.insertBlock({
+                    previousID: afterId,
+                    dataType: "markdown",
+                    data: headingMd
+                });
+            } else {
+                insertRes = await client.appendBlock({
+                    parentID: rootDocId,
+                    dataType: "markdown",
+                    data: headingMd
+                });
+            }
+            const newId = insertRes?.data?.[0]?.doOperations?.[0]?.id;
+            if (newId) {
+                stack.push({ indent, headingId: newId, level: targetLevel });
+                lastHeadingId = newId;
+                createdCount++;
+            }
+        } catch (err) {
+            console.warn(`[OutlineAutoUpdate] 为新增大纲行创建标题块失败 (${body}):`, err);
+        }
+    }
+
+    return createdCount;
 }
 
 
@@ -141,7 +244,7 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any) {
         if (markdown) {
             existingAnchors = extractAnchors(markdown);
             for (const [id, anchor] of existingAnchors) {
-                if (!isValidSeparator(anchor)) {
+                if (!isValidSeparator(anchor) || anchor === "➖") {
                     existingAnchors.delete(id);
                 }
             }
@@ -178,20 +281,33 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any) {
                 liveOutlineMd = kramRes.data.kramdown;
             }
         } catch (_) {}
-        if (localConfig.iconOutline && liveOutlineMd && Object.keys(prevSyncMap).length > 0) {
-            const currentItems = parseIconBoundTitlesFromMarkdown(liveOutlineMd);
-            for (const [headingId, itemMd] of currentItems.entries()) {
-                const base = prevSyncMap[headingId];
-                const rawHeadingMd = extraData?.[headingId]?.markdown || "";
-                const headingPrefixMatch = rawHeadingMd.match(/^(#+)\s+/);
-                const actualHeadingMd = rawHeadingMd.replace(/^#+\s+/, "").replace(/\s*\{:[^}]+\}\s*$/, "").trim();
-                if (!base || itemMd === base || actualHeadingMd !== base || !headingPrefixMatch) continue;
-                try {
-                    const nextHeadingMd = `${headingPrefixMatch[1]} ${itemMd}`;
-                    await client.updateBlock({ id: headingId, dataType: "markdown", data: nextHeadingMd });
-                    extraData[headingId].markdown = nextHeadingMd;
-                } catch (err) {
-                    console.warn(`[OutlineAutoUpdate] 反向同步标题块失败 (${headingId}):`, err);
+
+        let createdNewHeadings = 0;
+        let pushedHeadingUpdate = false;
+        if (localConfig.iconOutline && liveOutlineMd) {
+            createdNewHeadings = await createHeadingsForNewOutlineLines(liveOutlineMd, parentId, extraData);
+            if (createdNewHeadings > 0) {
+                outlineData = await requestGetDocOutline(parentId);
+                ids = collectOutlineIds(outlineData, [], 0, localConfig.depthOutline);
+                extraData = await getBlocksData(ids);
+            }
+
+            if (Object.keys(prevSyncMap).length > 0) {
+                const currentItems = parseIconBoundTitlesFromMarkdown(liveOutlineMd);
+                for (const [headingId, itemMd] of currentItems.entries()) {
+                    const base = prevSyncMap[headingId];
+                    const rawHeadingMd = extraData?.[headingId]?.markdown || "";
+                    const headingPrefixMatch = rawHeadingMd.match(/^(#+)\s+/);
+                    const actualHeadingMd = normalizeInlineMd(rawHeadingMd.replace(/^#+\s+/, ""));
+                    if (!base || itemMd === base || actualHeadingMd !== base || !headingPrefixMatch) continue;
+                    try {
+                        const nextHeadingMd = `${headingPrefixMatch[1]} ${itemMd}`;
+                        await client.updateBlock({ id: headingId, dataType: "markdown", data: nextHeadingMd });
+                        extraData[headingId].markdown = nextHeadingMd;
+                        pushedHeadingUpdate = true;
+                    } catch (err) {
+                        console.warn(`[OutlineAutoUpdate] 反向同步标题块失败 (${headingId}):`, err);
+                    }
                 }
             }
         }
@@ -200,16 +316,23 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any) {
         const nextSyncMap = buildOutlineSyncMap(outlineData, extraData);
 
         if (data != '') {
-            // Write back the MIGRATED local settings to preserve per-block config
-            await BlockService.insertOrUpdate(
-                parentId,
-                data,
-                "custom-outline-create",
-                { ...localConfig, syncMap: nextSyncMap },
-                "outline",
-                undefined,
-                existingBlock // Pass existing block info
-            );
+            const contentUnchanged = createdNewHeadings === 0
+                && !pushedHeadingUpdate
+                && liveOutlineMd
+                && normalizeOutlineMdForDiff(liveOutlineMd) === normalizeOutlineMdForDiff(data);
+
+            if (!contentUnchanged) {
+                // Write back the MIGRATED local settings to preserve per-block config
+                await BlockService.insertOrUpdate(
+                    parentId,
+                    data,
+                    "custom-outline-create",
+                    { ...localConfig, syncMap: nextSyncMap },
+                    "outline",
+                    undefined,
+                    existingBlock // Pass existing block info
+                );
+            }
         }
     }
 }

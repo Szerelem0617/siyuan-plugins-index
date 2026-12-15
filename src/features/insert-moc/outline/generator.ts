@@ -1,5 +1,6 @@
 import { settings } from "../../../core/settings";
 import { StrategyRegistry, RenderContext, RenderItem } from "../../../shared/render/strategy";
+import { normalizeInlineMd } from "../../../shared/utils/doc-title-utils";
 
 function filterIAL(ialStr: string) {
     if (!ialStr) return "";
@@ -18,9 +19,8 @@ function filterIAL(ialStr: string) {
 
 function extractHeadingContent(markdown: string) {
     if (!markdown) return "";
-    let content = markdown.replace(/^#+\s+/, "").trim();
-    content = content.replace(/\s*\{:[^}]+\}\s*$/, "").trim();
-    return content;
+    const stripped = markdown.replace(/^#+\s+/, "");
+    return normalizeInlineMd(stripped);
 }
 
 export interface OutlineConfig {
