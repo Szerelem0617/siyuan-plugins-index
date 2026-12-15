@@ -168,28 +168,26 @@ async function extractSingleHeading(
         listDocTree
     );
 
-    if (linkMode === "embed") {
-        // 嵌入块渲染文档正文时不含文档标题，因此将原标题块一并无损移入新子文档，确保嵌入块保留完整标题
-        const anchor = await resolveInsertAnchor(
+    // 全模式统一无损搬运：将原标题块与下方子块一并移入新子文档，保留块 ID、反链、Supertag、AV 绑定与闪卡
+    const anchor = linkMode !== "none"
+        ? await resolveInsertAnchor(
             headingId,
             "h",
             sourceParentId,
             sourceRootDocId,
             new Set([headingId, ...childIds])
-        );
-        await moveBlocksIntoDoc(newDocId, [headingId, ...childIds]);
-        await flushSqliteIndex();
+        )
+        : null;
+
+    await moveBlocksIntoDoc(newDocId, [headingId, ...childIds]);
+
+    if (linkMode !== "none" && anchor) {
+        // 嵌入块依赖 SQLite 实时检索，插入前强制落盘索引，避免先闪现“未找到内容”再刷新
+        if (linkMode === "embed") {
+            await flushSqliteIndex();
+        }
         const replacement = buildReplacementMarkdown(linkMode, newDocId, headingMd, plainTitle);
         await client.insertBlock({ ...anchor, dataType: "markdown", data: replacement });
-    } else {
-        await moveBlocksIntoDoc(newDocId, childIds);
-        // 最后一步处理原标题位（确保中途异常不丢数据）
-        if (linkMode === "none") {
-            await post("/api/block/deleteBlock", { id: headingId });
-        } else {
-            const replacement = buildReplacementMarkdown(linkMode, newDocId, headingMd, plainTitle);
-            await client.updateBlock({ id: headingId, dataType: "markdown", data: replacement });
-        }
     }
 
     if (recursive && childIds.length > 0) {
@@ -199,7 +197,7 @@ async function extractSingleHeading(
             newDocId,
             linkMode,
             true,
-            linkMode === "embed" ? headingId : undefined
+            headingId
         );
     }
 
