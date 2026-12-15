@@ -19,8 +19,8 @@ import moveContent from "./move-content.json";
 import createPage from "./create-page.json";
 import insertIndex from "./insert-index.json";
 import insertOutline from "./insert-outline.json";
-import buildDocs from "./build-docs.json";
 import createListDatabase from "./create-list-database.json";
+import extractToSubdoc from "./extract-to-subdoc.json";
 
 export const BUILTIN_COMMANDS = [
     open,
@@ -37,9 +37,18 @@ export const BUILTIN_COMMANDS = [
     createPage,
     insertIndex,
     insertOutline,
-    buildDocs,
-    createListDatabase
+    createListDatabase,
+    extractToSubdoc
 ];
+
+/**
+ * 插件原生功能命令集合（导入与配置后会直接影响插件原生入口行为，在导入页与工作台面板统一高亮标识）
+ */
+export const PLUGIN_NATIVE_COMMAND_IDS = new Set([
+    "index.insertIndex",
+    "index.insertOutline",
+    "index.createListDatabase"
+]);
 
 /** 单一真理源：获取所有标记为 core 的默认核心命令 ID */
 export function getDefaultCoreCommandIds(): string[] {

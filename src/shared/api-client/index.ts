@@ -2,6 +2,26 @@ import { Client } from "@siyuan-community/siyuan-sdk";
 
 export const client = new Client();
 
+/**
+ * 文档级串行写锁：思源 3.9+ 使用 WriteFileIfUnchanged 原子比对写 .sy 文件，
+ * 同一文档并发发起两次写事务会触发 "source changed during operation" 运行时异常。
+ * 所有顶层文档写入入口（自动更新、手动插目录/大纲、批量构建、提取子文档）统一经此锁串行化。
+ */
+const docWriteQueues = new Map<string, Promise<unknown>>();
+
+export function withDocWriteLock<T>(docId: string, fn: () => Promise<T>): Promise<T> {
+    if (!docId) return fn();
+    const prev = docWriteQueues.get(docId) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => fn());
+    const cleanup = next.finally(() => {
+        if (docWriteQueues.get(docId) === cleanup) {
+            docWriteQueues.delete(docId);
+        }
+    });
+    docWriteQueues.set(docId, cleanup);
+    return next;
+}
+
 // 判定是否属于列表/导图类容器块（标准列表、思维导图、页签等）
 const isListContainerType = (type?: string) => {
     return type === 'l' || type === 'mindmap' || type === 'tabs';

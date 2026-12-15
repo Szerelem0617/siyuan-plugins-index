@@ -7,9 +7,8 @@
 
 import type { CommandContext, DispatchResult } from "../command-dispatcher";
 import { resolveTargetId, resolveTargetElement, dispatchSuccess, dispatchFailure } from "../utils/command-helpers";
-import { insertAction, buildDocsFromListFast, type MocCommandOptions } from "../../insert-moc/index/action";
+import { insertAction, type MocCommandOptions } from "../../insert-moc/index/action";
 import { insertOutlineAction } from "../../insert-moc/outline/action";
-import { ListProcessor } from "../../builder/builder";
 import { createDatabaseWithBlocks } from "../../av/list/create-db";
 import { getOutermostList } from "../../../shared/utils/dom-utils";
 
@@ -63,33 +62,6 @@ export async function triggerInsertOutline(
         return dispatchSuccess("Inserted/updated outline", opts.docId ? { id: opts.docId } : undefined);
     } catch (err) {
         return dispatchFailure("[InsertOutline] 插入大纲失败", err);
-    }
-}
-
-export async function triggerBuildDocs(
-    resolvedParams: Record<string, any>,
-    context?: CommandContext
-): Promise<DispatchResult> {
-    const ctx = context || { blockEl: null as any, protyleEl: null, vars: {} };
-    const rawId = resolveTargetId(resolvedParams, ctx);
-    if (!rawId) return dispatchFailure("[BuildDocs] 缺失目标列表块 ID");
-
-    const listId = resolveOutermostListId(rawId, ctx);
-    const mode = resolvedParams?.mode === "PUSH_TO_BOTTOM" ? "PUSH_TO_BOTTOM" : "PUSH_TO_DOC";
-
-    try {
-        if (mode === "PUSH_TO_DOC") {
-            await buildDocsFromListFast(listId);
-            return dispatchSuccess(`Built docs from list (${listId}, ${mode})`, { id: listId });
-        }
-        const processor = new ListProcessor();
-        await processor.processRecursive(listId, "NodeList", mode);
-        if (processor.ibp.errors.length > 0) {
-            return dispatchFailure(`[BuildDocs] 部分构建失败 (${processor.ibp.errors.length} 项)`);
-        }
-        return dispatchSuccess(`Built docs from list (${listId}, ${mode})`, { id: listId });
-    } catch (err) {
-        return dispatchFailure("[BuildDocs] 文档构建失败", err);
     }
 }
 

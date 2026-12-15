@@ -2,7 +2,7 @@ import { autoUpdateIndex } from "../features/insert-moc/index/action";
 import { autoUpdateOutline } from "../features/insert-moc/outline/action";
 import { autoUpdateListAVs } from "../features/av/list/auto-update";
 import { isMobile } from "../shared/utils";
-import { client } from "../shared/api-client";
+import { client, withDocWriteLock } from "../shared/api-client";
 // import { settings } from "./settings";
 
 const inFlightAutoUpdates = new Map<string, Promise<void>>();
@@ -21,7 +21,7 @@ export async function execAutoUpdate(parentId: string, notebookId: string, path:
         return;
     }
 
-    const task = (async () => {
+    const task = withDocWriteLock(parentId, async () => {
         try {
             // Single query for Index, Outline, and bound List AVs
             let rs = await client.sql({
@@ -62,7 +62,7 @@ export async function execAutoUpdate(parentId: string, notebookId: string, path:
             inFlightAutoUpdates.delete(parentId);
             recentCompletedAt.set(parentId, Date.now());
         }
-    })();
+    });
 
     inFlightAutoUpdates.set(parentId, task);
     return task;

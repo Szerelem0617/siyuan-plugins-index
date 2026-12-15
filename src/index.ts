@@ -59,9 +59,9 @@ import { triggerToggleFlashcard } from "./features/command/effect/toggle-flashca
 import {
     triggerInsertIndex,
     triggerInsertOutline,
-    triggerBuildDocs,
     triggerCreateListDatabase
 } from "./features/command/effect/moc-and-list";
+import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
 
 export default class IndexPlugin extends Plugin {
@@ -183,8 +183,8 @@ export default class IndexPlugin extends Plugin {
             ["index.createPage", triggerCreatePage],
             ["index.insertIndex", triggerInsertIndex],
             ["index.insertOutline", triggerInsertOutline],
-            ["index.buildDocs", triggerBuildDocs],
-            ["index.createListDatabase", triggerCreateListDatabase]
+            ["index.createListDatabase", triggerCreateListDatabase],
+            ["index.extractToSubdoc", triggerExtractToSubdoc]
         ];
         for (const [id, executor] of builtinExecutors) {
             commandStore.bindExecutor(id, executor);

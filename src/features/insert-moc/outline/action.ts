@@ -1,4 +1,4 @@
-import { client, BlockService } from "../../../shared/api-client";
+import { client, BlockService, withDocWriteLock } from "../../../shared/api-client";
 import { post } from "../../../shared/api-client/request";
 import { getBlocksData, collectOutlineIds, requestGetDocOutline } from "../../../shared/api-client/query";
 import { getDocid, i18n, confirmDialog } from "../../../shared/utils";
@@ -174,7 +174,7 @@ export async function insertOutlineAction(targetBlockId?: string, commandOptions
     const syncMap = buildOutlineSyncMap(outlineData, extraData);
 
     if (data != '') {
-        await BlockService.insertOrUpdate(
+        await withDocWriteLock(parentId, () => BlockService.insertOrUpdate(
             parentId,
             data,
             "custom-outline-create",
@@ -185,7 +185,7 @@ export async function insertOutlineAction(targetBlockId?: string, commandOptions
             effectiveOptions
                 ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
                 : undefined
-        );
+        ));
     } else {
         client.pushMsg({ msg: i18n.msg_no_outline, timeout: 3000 });
         // error

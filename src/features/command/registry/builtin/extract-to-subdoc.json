@@ -1,0 +1,54 @@
+{
+    "id": "index.extractToSubdoc",
+    "name": "提取/构建为子文档",
+    "description": "多态构建与提取：对列表按缩进批量建子文档树并转目录；对标题提取该节为子文档；对页面按标题批量拆页；对普通块移入新子文档",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "paramMode": "template",
+            "default": "{{self.id}}",
+            "description": "目标标题块、普通块或页面 ID"
+        },
+        {
+            "key": "linkMode",
+            "type": "enum",
+            "default": "none",
+            "options": [
+                { "value": "none", "label": "仅移动（移除原位）" },
+                { "value": "ref", "label": "原位保留双链引用" },
+                { "value": "link", "label": "原位保留文档链接" },
+                { "value": "embed", "label": "原位保留嵌入块" }
+            ],
+            "description": "提取后在原位置保留的关联方式"
+        },
+        {
+            "key": "recursive",
+            "type": "boolean",
+            "default": false,
+            "description": "仅对页面生效：是否按多级标题递归拆分为嵌套子文档树"
+        }
+    ],
+    "outputs": [
+        {
+            "key": "id",
+            "type": "blockid",
+            "default": "{{var.createdblock}}",
+            "description": "新建子文档 ID（批量拆分时为首篇子文档 ID）"
+        }
+    ],
+    "constraints": {
+        "environment": "universal",
+        "targetScope": "any",
+        "comment": "多态提取内容为子文档（使用 moveBlock 无损保留原块 ID 与反链）"
+    },
+    "meta": {
+        "contextNeed": "block",
+        "category": "content",
+        "source": "builtin",
+        "tier": "library"
+    }
+}

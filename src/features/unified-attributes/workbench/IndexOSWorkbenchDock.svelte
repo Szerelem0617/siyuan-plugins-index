@@ -5,6 +5,7 @@
     import { encodeBtnHref } from "../../command/global-registration/inline-button";
     import { getUnifiedSupertagList, type UnifiedSupertagDefinition } from "../core/supertag-entity";
     import { commandStore } from "../../command/store/command-store";
+    import { PLUGIN_NATIVE_COMMAND_IDS } from "../../command/registry/builtin";
     import { supertagStore } from "../store/supertag-store";
     import { type SupertagScope } from "../../command/indexos/seed-data";
     import { hasExternalAvBlock } from "../projection/av-vault";
@@ -715,7 +716,7 @@
                                                 <div
                                                     class="workbench-card"
                                                     data-cmd-id={item.cmd.id}
-                                                    class:is-newly-imported={!item.isDefault}
+                                                    class:is-newly-imported={PLUGIN_NATIVE_COMMAND_IDS.has(item.cmd.id)}
                                                     class:dragging-card={draggedCmdId === item.cmd.id}
                                                     class:drag-over-top={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "before"}
                                                     class:drag-over-bottom={dragOverCmdId === item.cmd.id && draggedCmdId !== item.cmd.id && cmdDragOverAxis === "vertical" && cmdDragOverPos === "after"}

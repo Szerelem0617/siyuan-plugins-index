@@ -1,5 +1,5 @@
 import { openEmoji, showMessage } from "siyuan";
-import { client } from "../shared/api-client";
+import { client, withDocWriteLock } from "../shared/api-client";
 import { hexToEmoji } from "../shared/utils/av-utils";
 import { settings } from "../core/settings";
 import { autoUpdateOutline } from "../features/insert-moc/outline/action";
@@ -80,7 +80,7 @@ function showEmojiMenu(
                         const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
                         const rootDocId = protyleRootId || activeProtyle?.block?.rootID;
                         if (rootDocId) {
-                            await autoUpdateOutline(rootDocId, undefined, true);
+                            await withDocWriteLock(rootDocId, () => autoUpdateOutline(rootDocId, undefined, true));
                         }
                         showMessage(`✅ 已将大纲图标设为 ${nextIcon}`, 2500);
                         return;

@@ -1,16 +1,11 @@
 <script lang="ts">
+    import { PLUGIN_NATIVE_COMMAND_IDS } from "../../registry/builtin";
+
     export let commands: any[] = [];
     export let onSelect: (cmd: any) => void;
     export let onClose: (() => void) | undefined = undefined;
 
     let searchQuery = "";
-
-    const PLUGIN_NATIVE_IDS = new Set([
-        "index.insertIndex",
-        "index.insertOutline",
-        "index.buildDocs",
-        "index.createListDatabase"
-    ]);
 
     $: filteredCommands = commands
         .filter(cmd => {
@@ -20,8 +15,8 @@
                 (cmd.description || "").toLowerCase().includes(q);
         })
         .sort((a, b) => {
-            const aNative = PLUGIN_NATIVE_IDS.has(a.id) ? 0 : 1;
-            const bNative = PLUGIN_NATIVE_IDS.has(b.id) ? 0 : 1;
+            const aNative = PLUGIN_NATIVE_COMMAND_IDS.has(a.id) ? 0 : 1;
+            const bNative = PLUGIN_NATIVE_COMMAND_IDS.has(b.id) ? 0 : 1;
             if (aNative !== bNative) return aNative - bNative;
             const aImp = a.alreadyImported ? 1 : 0;
             const bImp = b.alreadyImported ? 1 : 0;
@@ -65,7 +60,7 @@
         {#each filteredCommands as cmd}
             {@const isComposite = cmd.id?.startsWith("composite.") || cmd.id?.startsWith("pipeline.")}
             {@const isUser = cmd.id?.startsWith("user.")}
-            {@const isPluginNative = PLUGIN_NATIVE_IDS.has(cmd.id)}
+            {@const isPluginNative = PLUGIN_NATIVE_COMMAND_IDS.has(cmd.id)}
             {@const isLibrary = !isComposite && !isUser && cmd.tier === "library"}
             <button
                 type="button"

@@ -2,7 +2,7 @@ import { settings } from "../../../core/settings";
 import { getDocid, i18n, confirmDialog } from "../../../shared/utils";
 import { getDocTitleInfo, setDocTitleRich, inlineMdToPlainText, normalizeInlineMd, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { post } from "../../../shared/api-client/request";
-import { BlockService, client } from "../../../shared/api-client";
+import { BlockService, client, withDocWriteLock } from "../../../shared/api-client";
 import { IndexQueue } from "../../../shared/utils/index-queue";
 import { generateIndex, queuePopAll } from "./generator";
 import {
@@ -166,42 +166,44 @@ export async function buildDocsFromListFast(listBlockId: string): Promise<{ crea
         throw new Error(`无法获取列表块信息: ${listBlockId}`);
     }
     const { box: notebookId, rootID: rootDocId, path: docPath } = blockInfo.data;
-    const kramRes = await client.getBlockKramdown({ id: listBlockId });
-    const existingMd = kramRes?.data?.kramdown || "";
-    if (!existingMd) return { createdCount: 0 };
+    return await withDocWriteLock(rootDocId, async () => {
+        const kramRes = await client.getBlockKramdown({ id: listBlockId });
+        const existingMd = kramRes?.data?.kramdown || "";
+        if (!existingMd) return { createdCount: 0 };
 
-    const mergedConfig = settings.getMergedConfig({ icon: true });
-    const isNotebookDoc = rootDocId === notebookId || docPath === `/${notebookId}.sy`;
-    const targetPath = isNotebookDoc ? "/" : docPath;
+        const mergedConfig = settings.getMergedConfig({ icon: true });
+        const isNotebookDoc = rootDocId === notebookId || docPath === `/${notebookId}.sy`;
+        const targetPath = isNotebookDoc ? "/" : docPath;
 
-    const flushIndexView = async () => {
-        const indexQueue = new IndexQueue();
-        const syncMap: Record<string, string> = {};
-        await generateIndex(notebookId, targetPath, indexQueue, 0, mergedConfig, syncMap);
-        const data = queuePopAll(indexQueue, "", mergedConfig);
-        if (data !== "") {
-            await BlockService.insertOrUpdate(
-                rootDocId,
-                data,
-                "custom-index-create",
-                { ...mergedConfig, syncMap },
-                "index",
-                listBlockId
-            );
-        }
-    };
+        const flushIndexView = async () => {
+            const indexQueue = new IndexQueue();
+            const syncMap: Record<string, string> = {};
+            await generateIndex(notebookId, targetPath, indexQueue, 0, mergedConfig, syncMap);
+            const data = queuePopAll(indexQueue, "", mergedConfig);
+            if (data !== "") {
+                await BlockService.insertOrUpdate(
+                    rootDocId,
+                    data,
+                    "custom-index-create",
+                    { ...mergedConfig, syncMap },
+                    "index",
+                    listBlockId
+                );
+            }
+        };
 
-    const createdCount = await createDocsForNewIndexLines(existingMd, notebookId, rootDocId, {
-        chunkSize: 8,
-        onChunk: async (done, total) => {
-            client.pushMsg({ msg: `⏳ 正在构建子文档 (${done}/${total})...`, timeout: 2000 });
-            await flushIndexView();
-        }
+        const createdCount = await createDocsForNewIndexLines(existingMd, notebookId, rootDocId, {
+            chunkSize: 8,
+            onChunk: async (done, total) => {
+                client.pushMsg({ msg: `⏳ 正在构建子文档 (${done}/${total})...`, timeout: 2000 });
+                await flushIndexView();
+            }
+        });
+
+        await flushIndexView();
+
+        return { createdCount };
     });
-
-    await flushIndexView();
-
-    return { createdCount };
 }
 
 export async function insertAction(targetBlockId?: string, commandOptions?: MocCommandOptions) {
@@ -258,7 +260,7 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
     let data = queuePopAll(indexQueue, "", currentConfig);
 
     if (data != '') {
-        await BlockService.insertOrUpdate(
+        await withDocWriteLock(parentId, () => BlockService.insertOrUpdate(
             parentId,
             data,
             "custom-index-create",
@@ -269,7 +271,7 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
             effectiveOptions
                 ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
                 : undefined
-        );
+        ));
         // client.pushMsg({ msg: i18n.msg_success });
     } else {
         client.pushMsg({ msg: i18n.msg_no_index, timeout: 3000 });
