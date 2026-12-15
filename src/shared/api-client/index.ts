@@ -1,5 +1,4 @@
 import { Client } from "@siyuan-community/siyuan-sdk";
-import { sleep } from "../utils";
 
 export const client = new Client();
 
@@ -7,6 +6,54 @@ export const client = new Client();
 const isListContainerType = (type?: string) => {
     return type === 'l' || type === 'mindmap' || type === 'tabs';
 };
+
+function mapDomTypeToSqlType(domType: string | null): string {
+    switch (domType) {
+        case "NodeList": return "l";
+        case "NodeBlockquote": return "b";
+        case "NodeSuperBlock": return "sb";
+        default: return domType || "";
+    }
+}
+
+export function findExistingBlockInDom(rootId: string, attrName: string): { id: string; type: string; parent_id: string } | null {
+    if (typeof document === "undefined") return null;
+    const protyles = Array.from(document.querySelectorAll(".protyle")) as HTMLElement[];
+    for (const p of protyles) {
+        const titleEl = p.querySelector(".protyle-title") as HTMLElement | null;
+        if (titleEl?.getAttribute("data-node-id") !== rootId) continue;
+        const found = p.querySelector(`.protyle-wysiwyg [${attrName}]`) as HTMLElement | null;
+        if (found) {
+            const id = found.getAttribute("data-node-id");
+            if (!id) continue;
+            const parentEl = found.parentElement?.closest("[data-node-id]") as HTMLElement | null;
+            return {
+                id,
+                type: mapDomTypeToSqlType(found.getAttribute("data-type")),
+                parent_id: parentEl?.getAttribute("data-node-id") || rootId
+            };
+        }
+    }
+    return null;
+}
+
+async function findInnerListChildId(containerId: string, excludeId?: string): Promise<string | null> {
+    try {
+        const res = await fetch("/api/block/getChildBlocks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: containerId })
+        });
+        const json = await res.json();
+        if (json?.code === 0 && Array.isArray(json.data)) {
+            const match = json.data.find((c: any) => isListContainerType(c.type) && (!excludeId || c.id !== excludeId));
+            if (match?.id) return match.id;
+            const anyMatch = json.data.find((c: any) => isListContainerType(c.type));
+            if (anyMatch?.id) return anyMatch.id;
+        }
+    } catch (_) {}
+    return null;
+}
 
 export class BlockService {
     /**
@@ -41,13 +88,21 @@ export class BlockService {
                 currentType = existingBlockInfo.type;
                 parentId = existingBlockInfo.parent_id;
             } else {
-                let rs = await client.sql({
-                    stmt: `SELECT id, type, parent_id FROM blocks WHERE root_id = '${rootId}' AND ial like '%${attrName}%' order by updated desc limit 1`
-                });
-                if (rs.data[0]?.id != undefined) {
-                    currentId = rs.data[0].id;
-                    currentType = rs.data[0].type;
-                    parentId = rs.data[0].parent_id;
+                // 优先查当前实时 DOM（0 延迟，防止刚插入后 SQLite 尚未索引导致重复插入多个目录/大纲）
+                const domExisting = findExistingBlockInDom(rootId, attrName);
+                if (domExisting) {
+                    currentId = domExisting.id;
+                    currentType = domExisting.type;
+                    parentId = domExisting.parent_id;
+                } else {
+                    let rs = await client.sql({
+                        stmt: `SELECT id, type, parent_id FROM blocks WHERE root_id = '${rootId}' AND ial like '%${attrName}%' order by updated desc limit 1`
+                    });
+                    if (rs.data[0]?.id != undefined) {
+                        currentId = rs.data[0].id;
+                        currentType = rs.data[0].type;
+                        parentId = rs.data[0].parent_id;
+                    }
                 }
             }
 
@@ -116,30 +171,11 @@ export class BlockService {
                 }
 
                 // If the returned block is a wrapper (Blockquote for outline, Super Block for index with col>1),
-                // find the inner List block to bind the attribute to
+                // find the inner List block immediately via getChildBlocks (zero SQLite lag)
                 if (attrName !== "custom-tree-create") {
-                    let needsSearch = false;
-                    if (type == "outline") {
-                        needsSearch = true;
-                    } else {
-                        let typeRs = await client.sql({
-                            stmt: `SELECT type FROM blocks WHERE id = '${opId}' LIMIT 1`
-                        });
-                        if (typeRs.data?.[0]?.type === 'sb') {
-                            needsSearch = true;
-                        }
-                    }
-                    if (needsSearch) {
-                        for (let i = 0; i < 15; i++) {
-                            await sleep(500);
-                            let childRs = await client.sql({
-                                stmt: `SELECT id FROM blocks WHERE parent_id = '${opId}' AND type IN ('l', 'mindmap', 'tabs') LIMIT 1`
-                            });
-                            if (childRs.data && childRs.data[0]) {
-                                attrTargetId = childRs.data[0].id;
-                                break;
-                            }
-                        }
+                    const innerId = await findInnerListChildId(opId);
+                    if (innerId) {
+                        attrTargetId = innerId;
                     }
                 }
 
@@ -178,11 +214,17 @@ export class BlockService {
                 }
 
                 // 2. 如果当前块是嵌套在 Blockquote ('b') 或 Super Block ('sb') 内部的列表/导图块，则更新外层容器
-                if (isListContainerType(currentType)) {
-                    let parentRs = await client.sql({ stmt: `SELECT id, type FROM blocks WHERE id = '${parentId}'` });
-                    const parentType = parentRs.data?.[0]?.type;
+                if (isListContainerType(currentType) && parentId && parentId !== rootId) {
+                    const domParent = typeof document !== "undefined"
+                        ? (document.querySelector(`[data-node-id="${parentId}"]`) as HTMLElement | null)
+                        : null;
+                    let parentType = domParent ? mapDomTypeToSqlType(domParent.getAttribute("data-type")) : "";
+                    if (!parentType) {
+                        const parentRs = await client.sql({ stmt: `SELECT id, type FROM blocks WHERE id = '${parentId}'` });
+                        parentType = parentRs.data?.[0]?.type || "";
+                    }
                     if (parentType === 'b' || parentType === 'sb') {
-                        updateTargetId = parentRs.data[0].id;
+                        updateTargetId = parentId;
                     }
                 }
 
@@ -193,27 +235,12 @@ export class BlockService {
                     id: updateTargetId
                 });
 
-                // 4. 定位内部列表/导图块，将属性重新绑定
+                // 4. 定位内部列表/导图块，将属性重新绑定（实时 getChildBlocks，零 SQLite 轮询延迟）
                 let attrTargetId = updateTargetId;
                 if (updateTargetId !== currentId && attrName !== "custom-tree-create") {
-                    let foundNew = false;
-                    for (let i = 0; i < 15; i++) {
-                        await sleep(500);
-                        let stmt = `SELECT id FROM blocks WHERE parent_id = '${updateTargetId}' AND type IN ('l', 'mindmap', 'tabs') AND id != '${currentId}' LIMIT 1`;
-                        let childRs = await client.sql({ stmt });
-                        if (childRs.data && childRs.data[0]) {
-                            attrTargetId = childRs.data[0].id;
-                            foundNew = true;
-                            break;
-                        }
-                    }
-                    if (!foundNew) {
-                        let childRs = await client.sql({
-                            stmt: `SELECT id FROM blocks WHERE parent_id = '${updateTargetId}' AND type IN ('l', 'mindmap', 'tabs') LIMIT 1`
-                        });
-                        if (childRs.data && childRs.data[0]) {
-                            attrTargetId = childRs.data[0].id;
-                        }
+                    const innerId = await findInnerListChildId(updateTargetId, currentId);
+                    if (innerId) {
+                        attrTargetId = innerId;
                     }
                 }
 

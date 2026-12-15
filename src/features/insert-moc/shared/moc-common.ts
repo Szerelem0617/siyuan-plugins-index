@@ -1,0 +1,135 @@
+/**
+ * moc-common.ts
+ *
+ * 目录（Index）与大纲（Outline）共用的基础设施：
+ * - 命令默认参数解析（resolveManagedMocOptions）
+ * - 实时 DOM 优先 + SQLite 回退的已有块定位（findExistingMocBlock）
+ * - 内核实时 Kramdown 读取（readLiveBlockKramdown）
+ * - 归一化 Markdown Diff（normalizeMocMdForDiff）
+ * - 块属性 JSON 解析（parseMocLocalSettings）
+ */
+
+import { client, findExistingBlockInDom } from "../../../shared/api-client";
+import { getAttrFromIAL } from "../../../shared/utils";
+import { isDevInitSysEnabled } from "../../command/registration";
+import { commandStore } from "../../command/store/command-store";
+
+export interface MocCommandOptions {
+    docId?: string;
+    anchorBlockId?: string;
+    position?: "inherit" | "top" | "bottom" | "after" | "before";
+    title?: string;
+    configOverrides?: Record<string, any>;
+}
+
+function getActiveSelectionBlockId(): string | undefined {
+    const sel = window.getSelection();
+    if (!sel || !sel.anchorNode) return undefined;
+    const node = sel.anchorNode.nodeType === Node.ELEMENT_NODE
+        ? (sel.anchorNode as HTMLElement)
+        : sel.anchorNode.parentElement;
+    const block = node?.closest?.("[data-node-id]") as HTMLElement | null;
+    if (!block || block.classList.contains("protyle-title")) return undefined;
+    return block.getAttribute("data-node-id") || undefined;
+}
+
+/**
+ * 若对应内置命令已在命令管理系统中导入并启用，提取其配置的插入位置与前置标题，
+ * 使插件原生入口（顶栏/快捷键/斜杠菜单）自动应用命令配置。
+ */
+export function resolveManagedMocOptions(
+    commandId: "index.insertIndex" | "index.insertOutline",
+    targetBlockId?: string
+): MocCommandOptions | undefined {
+    if (!isDevInitSysEnabled()) return undefined;
+    const entity = commandStore.get(commandId);
+    if (!entity || !entity.enabled) return undefined;
+
+    const defaults = entity.defaultInput || {};
+    const position = defaults.position && defaults.position !== "inherit"
+        ? defaults.position
+        : undefined;
+    const title = typeof defaults.title === "string" ? defaults.title.trim() : "";
+    if (!position && !title) return undefined;
+
+    return {
+        anchorBlockId: targetBlockId || getActiveSelectionBlockId(),
+        position,
+        title
+    };
+}
+
+/**
+ * 归一化目录/大纲 Markdown（剥离 IAL、零宽字符、统一列表符号），用于无变化短路比对
+ */
+export function normalizeMocMdForDiff(md: string): string {
+    return String(md || "")
+        .split("\n")
+        .map(line => line
+            .replace(/\{:[^}]+\}/g, "")
+            .replace(/[\u200B\u2060]/g, "")
+            .replace(/^(\s*(?:>\s*)*)[*+-]\s+/, "$1- ")
+            .trimEnd()
+        )
+        .filter(line => line.trim() !== "")
+        .join("\n");
+}
+
+/**
+ * 从思源内核实时读取块 Kramdown（零 SQLite 索引延迟）
+ */
+export async function readLiveBlockKramdown(blockId: string, fallbackMd = ""): Promise<string> {
+    try {
+        const kramRes = await client.getBlockKramdown({ id: blockId });
+        if (kramRes?.data?.kramdown) {
+            return kramRes.data.kramdown;
+        }
+    } catch (_) {}
+    return fallbackMd;
+}
+
+/**
+ * 实时 DOM 优先 + SQLite 回退查找文档内已有的目录或大纲块
+ */
+export async function findExistingMocBlock(
+    rootId: string,
+    attrName: "custom-index-create" | "custom-outline-create"
+): Promise<{ id: string; type: string; parent_id: string; ial: string; markdown: string } | null> {
+    const domBlock = findExistingBlockInDom(rootId, attrName);
+    if (domBlock) {
+        const attrsRes = await client.getBlockAttrs({ id: domBlock.id }).catch(() => null);
+        const rawVal = attrsRes?.data?.[attrName] || "";
+        return {
+            ...domBlock,
+            ial: rawVal ? `${attrName}="${rawVal.replace(/"/g, "&quot;")}"` : "",
+            markdown: ""
+        };
+    }
+
+    const rs = await client.sql({
+        stmt: `SELECT * FROM blocks WHERE root_id = '${rootId}' AND ial like '%${attrName}%' order by updated desc limit 1`
+    });
+    const row = rs.data?.[0];
+    if (!row?.id) return null;
+    return {
+        id: row.id,
+        type: row.type,
+        parent_id: row.parent_id,
+        ial: row.ial || "",
+        markdown: row.markdown || ""
+    };
+}
+
+/**
+ * 解析目录/大纲块 IAL 中的 JSON 配置对象
+ */
+export function parseMocLocalSettings(ialStr: string, attrName: string): Record<string, any> {
+    const str = getAttrFromIAL(ialStr, attrName);
+    if (!str) return {};
+    try {
+        return JSON.parse(str);
+    } catch (e) {
+        console.error(`[MOC] Failed to parse ${attrName}:`, e);
+        return {};
+    }
+}

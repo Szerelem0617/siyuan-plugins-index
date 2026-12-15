@@ -20,6 +20,7 @@ export class SettingsProperty {
     iconNotebook: boolean;
     icon: boolean;
     iconOutline: boolean;
+    outlineIconChar: string;
     dbAddTemplateCols: boolean;
     devMode: boolean;
 
@@ -41,6 +42,7 @@ export class SettingsProperty {
         this.iconNotebook = true;
         this.icon = false;
         this.iconOutline = false;
+        this.outlineIconChar = "🔖";
         this.dbAddTemplateCols = true;
         this.devMode = false;
     }
@@ -63,6 +65,7 @@ export class SettingsProperty {
         this.iconNotebook = settings.get("iconNotebook") ?? true;
         this.icon = settings.get("icon") ?? false;
         this.iconOutline = settings.get("iconOutline") ?? false;
+        this.outlineIconChar = settings.get("outlineIconChar") || "🔖";
         this.dbAddTemplateCols = settings.get("dbAddTemplateCols") ?? true;
         this.devMode = settings.get("devMode") ?? false;
     }

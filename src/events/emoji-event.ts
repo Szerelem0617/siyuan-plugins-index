@@ -1,6 +1,8 @@
-import { openEmoji } from "siyuan";
+import { openEmoji, showMessage } from "siyuan";
 import { client } from "../shared/api-client";
 import { hexToEmoji } from "../shared/utils/av-utils";
+import { settings } from "../core/settings";
+import { autoUpdateOutline } from "../features/insert-moc/outline/action";
 
 /**
  * Initialize the emoji event listener for Alt+Click
@@ -22,10 +24,6 @@ async function handleAltClick(event: MouseEvent) {
     // Ignore database cells (they have their own handling)
     if (target.closest(".av__cell")) return;
 
-    // Ignore the fixed outline bookmark icon
-    if (textContent === "🔖" || textContent === "➖") return;
-
-
     // Matches:
     // 1. Flags: \p{RI}\p{RI}
     // 2. Standard/Complex Emojis:
@@ -42,17 +40,27 @@ async function handleAltClick(event: MouseEvent) {
         if (!blockElement) return;
 
         const blockId = blockElement.getAttribute('data-node-id');
+        const outlineRootEl = target.closest("[custom-outline-create]") as HTMLElement | null;
+        const protyleRootId = (target.closest(".protyle")?.querySelector(".protyle-title") as HTMLElement | null)?.getAttribute("data-node-id") || null;
         const linkEl = (target.closest('[data-href^="siyuan://blocks/"], [data-type="block-ref"][data-id]') as HTMLElement | null);
         const href = linkEl?.getAttribute("data-href") || "";
         const linkedDocId = href.startsWith("siyuan://blocks/")
             ? href.slice("siyuan://blocks/".length)
             : (linkEl?.getAttribute("data-id") || null);
 
-        showEmojiMenu(event.clientX, event.clientY, blockId, textContent, linkedDocId);
+        showEmojiMenu(event.clientX, event.clientY, blockId, textContent, linkedDocId, outlineRootEl, protyleRootId);
     }
 }
 
-function showEmojiMenu(x: number, y: number, blockId: string | null, oldEmoji: string, linkedDocId: string | null) {
+function showEmojiMenu(
+    x: number,
+    y: number,
+    blockId: string | null,
+    oldEmoji: string,
+    linkedDocId: string | null,
+    outlineRootEl: HTMLElement | null,
+    protyleRootId: string | null
+) {
     try {
         if (typeof openEmoji === 'function') {
             openEmoji({
@@ -63,7 +71,21 @@ function showEmojiMenu(x: number, y: number, blockId: string | null, oldEmoji: s
                 hideDynamicIcon: true,
                 hideCustomIcon: true,
                 selectedCB: async (emoji: string) => {
-                    if (blockId && emoji !== undefined) {
+                    if (emoji === undefined) return;
+                    if (outlineRootEl) {
+                        const nextIcon = emoji === "" ? "🔖" : hexToEmoji(emoji);
+                        settings.set("outlineIconChar", nextIcon);
+                        await settings.save();
+
+                        const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
+                        const rootDocId = protyleRootId || activeProtyle?.block?.rootID;
+                        if (rootDocId) {
+                            await autoUpdateOutline(rootDocId, undefined, true);
+                        }
+                        showMessage(`✅ 已将大纲图标设为 ${nextIcon}`, 2500);
+                        return;
+                    }
+                    if (blockId) {
                         if (linkedDocId) {
                             // 目录图标挂在文档链接上：直接同步修改目标文档图标属性
                             await client.setBlockAttrs({ id: linkedDocId, attrs: { icon: emoji } }).catch(e => {

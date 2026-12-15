@@ -1,8 +1,9 @@
 import { client } from "../../shared/api-client";
+import { settings } from "../../core/settings";
 import { normalizeInlineMd } from "../../shared/utils/doc-title-utils";
 
 export const ATTR_OUTLINE = "custom-index-heading-id";
-export const SEP_CHAR = "🔖";
+export const DEFAULT_OUTLINE_ICON = "🔖";
 
 export class IBlockProcessor {
     errors: string[];
@@ -77,7 +78,8 @@ export class IBlockProcessor {
     }
 
     constructListItemMarkdown(headingId: string, syncMd: string): string {
-        const anchor = headingId ? `[${SEP_CHAR}](siyuan://blocks/${headingId})` : SEP_CHAR;
+        const icon = settings.get("outlineIconChar") || DEFAULT_OUTLINE_ICON;
+        const anchor = headingId ? `[${icon}](siyuan://blocks/${headingId})` : icon;
         return `${anchor} ${syncMd.trim()}`;
     }
 
@@ -93,7 +95,8 @@ export class IBlockProcessor {
     parseItemContent(listItemId: string, children: any[]) {
         if (!children || children.length === 0) return null;
 
-        let targetBlock = children.find((b: any) => b.content?.includes(SEP_CHAR) || b.markdown?.includes(SEP_CHAR));
+        const icon = settings.get("outlineIconChar") || DEFAULT_OUTLINE_ICON;
+        let targetBlock = children.find((b: any) => b.content?.includes(icon) || b.markdown?.includes(icon));
         if (!targetBlock) targetBlock = children[0];
         if (!targetBlock) return null;
 
@@ -102,7 +105,7 @@ export class IBlockProcessor {
         const content = targetBlock.content || "";
         let tempMd = md.replace(/\{:[^}]+\}/g, "").trim();
 
-        const sepLinkRegex = /^(?:.*?)(?:\[🔖\]\(siyuan:\/\/blocks\/[a-zA-Z0-9-]+\)|🔖)\s*/u;
+        const sepLinkRegex = /^(?:.*?)\[[^\]]+\]\(siyuan:\/\/blocks\/[a-zA-Z0-9-]+\)\s*/u;
         if (sepLinkRegex.test(tempMd)) {
             tempMd = tempMd.replace(sepLinkRegex, "");
         }

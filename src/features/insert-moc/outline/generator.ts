@@ -87,12 +87,10 @@ export function generateOutlineMarkdown(
             indent += '    ';
         }
 
-        let anchorText = existingAnchors?.get(id);
-        
-        // When rich text sync (iconOutline) is off, we use the pure text content
-        if (!effectiveConfig.iconOutline && !anchorText) {
-            anchorText = pureTextContent;
-        }
+        const configuredOutlineIcon = settings.get("outlineIconChar") || "🔖";
+        let anchorText = effectiveConfig.iconOutline
+            ? configuredOutlineIcon
+            : (existingAnchors?.get(id) || pureTextContent);
 
         const renderItem: RenderItem = {
             id: id,
