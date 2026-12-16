@@ -6,12 +6,16 @@ import { applySpecialColEffects } from "./doc-effects";
 /**
  * 批量更新当前视图中所有可见行的某一列值
  */
-export async function batchUpdateCellValue(_protyleInstance: any, avID: string, colID: string, newValue: string, colType: string, avBlockID: string) {
+export async function batchUpdateCellValue(avID: string, colID: string, newValue: string, colType: string, avBlockID: string, viewID?: string) {
     try {
         showMessage("⏳ 正在批量执行...", 3000);
         
-        // 1. 获取当前视图的所有可见行（作为目标）
-        const sourceViewData = await post("/api/av/renderAttributeView", { id: avID, pageSize: 1000 });
+        // 1. 获取当前激活视图的所有可见行（作为目标）
+        const sourceViewData = await post("/api/av/renderAttributeView", {
+            id: avID,
+            ...(viewID ? { viewID } : {}),
+            pageSize: 1000
+        });
         const visibleRows = sourceViewData.view?.rows || sourceViewData.rows || [];
         
         if (visibleRows.length === 0) {

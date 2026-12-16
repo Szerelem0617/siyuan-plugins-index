@@ -7,17 +7,20 @@ import { applySpecialColEffects, extractSpecialCellText } from "../special/doc-e
 /**
  * 属性同步：根据模式（同级、兄弟、后代、筛选）同步指定单元格的值
  */
-export async function syncAttribute(avID: string, rowID: string, colID: string, mode: "level" | "siblings" | "descendants" | "filtered", avBlockID: string) {
+export async function syncAttribute(avID: string, rowID: string, colID: string, mode: "level" | "siblings" | "descendants" | "filtered", avBlockID: string, viewID?: string) {
     try {
-        console.log(`[Sync-V2] Starting sync. Mode: ${mode}, Source RowID: ${rowID}, ColID: ${colID}`);
         showMessage("⏳ 正在同步...", 3000);
 
         // 1. 获取全量基础数据以查找目标
         const colInfo = await getColIDMap(avID);
         const { nameToID, itemToBlock, blockToItem, colToCells } = colInfo;
 
-        // 2. 确定源行数据（从当前视图获取，包含最新状态）
-        const sourceViewData = await post("/api/av/renderAttributeView", { id: avID, pageSize: 1000 });
+        // 2. 确定源行数据（从当前激活视图获取，包含最新状态）
+        const sourceViewData = await post("/api/av/renderAttributeView", {
+            id: avID,
+            ...(viewID ? { viewID } : {}),
+            pageSize: 1000
+        });
         const sourceRows = sourceViewData.view?.rows || sourceViewData.rows || [];
         const sourceRow = (rowID === "first") ? sourceRows[0] : sourceRows.find((r: any) => r.id === rowID);
 
@@ -29,7 +32,6 @@ export async function syncAttribute(avID: string, rowID: string, colID: string, 
         if (colIndex === -1) throw new Error("当前视图未显示该列，无法同步");
 
         const syncValue = cleanValue(sourceRow.cells[colIndex].value);
-        console.log(`[Sync-V2] Source Value:`, JSON.stringify(syncValue));
 
         // 获取真实的 Siyuan Block ID 绑定
         const sourceRowID = sourceRow.id;
@@ -125,7 +127,6 @@ export async function syncAttribute(avID: string, rowID: string, colID: string, 
                 });
                 if (mappingRes && typeof mappingRes === "object") {
                     finalItemIDs = Object.values(mappingRes).filter(id => id && typeof id === "string") as string[];
-                    console.log(`[Sync-V2] Kernel mapping conversion successful: ${finalItemIDs.length} ItemIDs found.`);
                 }
             } catch (e) {
                 console.warn("[Sync-V2] Kernel mapping failed, falling back to local blockToItem", e);
@@ -148,11 +149,10 @@ export async function syncAttribute(avID: string, rowID: string, colID: string, 
         const chunkSize = 50;
         for (let i = 0; i < updateValues.length; i += chunkSize) {
             const chunk = updateValues.slice(i, i + chunkSize);
-            const res = await post("/api/av/batchSetAttributeViewBlockAttrs", {
+            await post("/api/av/batchSetAttributeViewBlockAttrs", {
                 avID: avID,
                 values: chunk
             });
-            console.log(`[Sync-V2] Chunk ${i/chunkSize + 1} Result:`, res);
         }
 
         if (avBlockID) {

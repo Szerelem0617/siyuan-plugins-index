@@ -4,6 +4,7 @@ import { ATTR_LINKED_AV } from "../../../shared/constants";
 import { getOutermostList, getBlockAttribute } from "../../../shared/utils/dom-utils";
 import { i18n } from "../../../shared/utils";
 import { addPluginMenuItem } from "../../../shared/utils/menu-utils";
+import { withDocWriteLock } from "../../../shared/api-client";
 
 /**
  * Data 功能的块菜单回调 (针对列表块)
@@ -26,11 +27,12 @@ export function addDataMenuItems({ detail }: any) {
 
     // 1. 创建数据库 (仅当点击的就是最外层列表块时显示)
     if (blockType === "NodeList" && blockId === outermostId) {
+        const rootDocId = protyle?.block?.rootID || "";
         addPluginMenuItem(menu, {
             id: "indexos-create-db",
             icon: "iconDatabase",
             label: i18n.dataMenu.createDatabase,
-            click: () => createDatabaseWithBlocks([blockId])
+            click: () => withDocWriteLock(rootDocId, () => createDatabaseWithBlocks([blockId]))
         });
     }
 

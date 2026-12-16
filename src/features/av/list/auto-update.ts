@@ -28,11 +28,9 @@ export async function autoUpdateListAVs(listBlock: any) {
             : null;
 
         if (lastSync && listBlock.updated <= lastSync) {
-            // console.log(`[Auto-Update] Builder sync skipped for ${listBlock.id} (No changes).`);
             return;
         }
 
-        console.log(`[Auto-Update] List content changed. Triggering Builder sync: ${listBlock.id}`);
         await createDatabaseWithBlocks([listBlock.id], true, true);
 
     } catch (e) {

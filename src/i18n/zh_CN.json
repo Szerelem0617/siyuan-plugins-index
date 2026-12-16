@@ -112,10 +112,6 @@
         "title": "大纲自动更新",
         "content": "文档加载时是否自动更新大纲"
       },
-      "builderAutoUpdate": {
-        "title": "构建器自动更新",
-        "content": "是否自动同步文档构建器内容"
-      },
       "dbAddTemplateCols": {
         "title": "添加模板列",
         "content": "是否自动添加 title-img、template 列"

@@ -179,7 +179,6 @@ export async function saveDbConfig(params: {
 }
 
 export async function setColumnWeakInheritance(avId: string, colId: string, avBlockId?: string) {
-    console.log(`[DbConfig] Setting column ${colId} to weak inheritance`);
     await runtimeStore.init();
     const config = runtimeStore.getAvConfig(avId);
     const rules = [...config.inheritanceRules];

@@ -116,7 +116,7 @@ async function resolveBoundBlockIdForRow(avID: string, rowID: string): Promise<s
 /**
  * 核心更新逻辑：O(1) 精准更新单个单元格，并统一写回文档属性（icon / title-img / template）
  */
-export async function updateCellValue(_protyleInstance: any, avID: string, rowID: string, colID: string, newValue: string) {
+export async function updateCellValue(avID: string, rowID: string, colID: string, newValue: string) {
     try {
         const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID });
         const keys = Array.isArray(keysRes) ? keysRes : (keysRes?.keys || []);
@@ -172,7 +172,7 @@ export async function updateCellValue(_protyleInstance: any, avID: string, rowID
     }
 }
 
-export function openEmojiDialog(protyleInstance: any, avID: string, rowID: string, colID: string, isBatch = false, avBlockID = "", event?: MouseEvent) {
+export function openEmojiDialog(avID: string, rowID: string, colID: string, isBatch = false, avBlockID = "", event?: MouseEvent, viewID?: string) {
     if (typeof openEmoji === 'function') {
         const x = event?.clientX || window.innerWidth / 2 - 150;
         const y = event?.clientY || window.innerHeight / 2 - 200;
@@ -185,9 +185,9 @@ export function openEmojiDialog(protyleInstance: any, avID: string, rowID: strin
                 if (emoji !== undefined) {
                     const decodedEmoji = hexToEmoji(emoji);
                     if (isBatch) {
-                        batchUpdateCellValue(protyleInstance, avID, colID, decodedEmoji, "text", avBlockID);
+                        batchUpdateCellValue(avID, colID, decodedEmoji, "text", avBlockID, viewID);
                     } else {
-                        updateCellValue(protyleInstance, avID, rowID, colID, decodedEmoji);
+                        updateCellValue(avID, rowID, colID, decodedEmoji);
                     }
                 }
             }
@@ -197,7 +197,7 @@ export function openEmojiDialog(protyleInstance: any, avID: string, rowID: strin
     }
 }
 
-export function openBuiltInImagesDialog(protyleInstance: any, avID: string, rowID: string, colID: string, isBatch = false, avBlockID = "") {
+export function openBuiltInImagesDialog(avID: string, rowID: string, colID: string, isBatch = false, avBlockID = "", viewID?: string) {
     let html = "";
     BGS.forEach((item, index) => {
         html += `<div data-index="${index}" style="height: 128px;${item}; cursor: pointer; border-radius: 4px; border: 1px solid var(--indexos-border-light);" class="b3-card b3-card--wrap av-card"></div>`;
@@ -216,16 +216,16 @@ export function openBuiltInImagesDialog(protyleInstance: any, avID: string, rowI
             const index = parseInt(target.getAttribute("data-index")!);
             const bgStyle = BGS[index];
             if (isBatch) {
-                batchUpdateCellValue(protyleInstance, avID, colID, bgStyle, "text", avBlockID);
+                batchUpdateCellValue(avID, colID, bgStyle, "text", avBlockID, viewID);
             } else {
-                updateCellValue(protyleInstance, avID, rowID, colID, bgStyle);
+                updateCellValue(avID, rowID, colID, bgStyle);
             }
             dialog.destroy();
         }
     });
 }
 
-export function openAssetDialog(protyleInstance: any, avID: string, rowID: string, colID: string, isBatch = false, avBlockID = "") {
+export function openAssetDialog(avID: string, rowID: string, colID: string, isBatch = false, avBlockID = "", viewID?: string) {
     const dialog = new Dialog({
         title: "选择资源",
         content: `
@@ -297,9 +297,9 @@ export function openAssetDialog(protyleInstance: any, avID: string, rowID: strin
                 item.addEventListener("click", () => {
                     const finalVal = `background-image:url("${path}")`;
                     if (isBatch) {
-                        batchUpdateCellValue(protyleInstance, avID, colID, finalVal, "text", avBlockID);
+                        batchUpdateCellValue(avID, colID, finalVal, "text", avBlockID, viewID);
                     } else {
-                        updateCellValue(protyleInstance, avID, rowID, colID, finalVal);
+                        updateCellValue(avID, rowID, colID, finalVal);
                     }
                     dialog.destroy();
                 });
@@ -336,7 +336,7 @@ export function openAssetDialog(protyleInstance: any, avID: string, rowID: strin
     setTimeout(() => inputEl.focus(), 100);
 }
 
-export function openTemplateDialog(protyleInstance: any, avID: string, rowID: string, colID: string, avBlockID: string, isBatch = false) {
+export function openTemplateDialog(avID: string, rowID: string, colID: string, avBlockID: string, isBatch = false, viewID?: string) {
     // @ts-ignore
     const renderID = protyleInstance ? protyleInstance.protyle.block.rootID : (avBlockID || "");
     const dialog = new Dialog({
@@ -408,9 +408,9 @@ export function openTemplateDialog(protyleInstance: any, avID: string, rowID: st
 
                 item.addEventListener("click", () => {
                     if (isBatch) {
-                        batchUpdateCellValue(protyleInstance, avID, colID, content, "text", avBlockID);
+                        batchUpdateCellValue(avID, colID, content, "text", avBlockID, viewID);
                     } else {
-                        updateCellValue(protyleInstance, avID, rowID, colID, content);
+                        updateCellValue(avID, rowID, colID, content);
                     }
                     dialog.destroy();
                 });

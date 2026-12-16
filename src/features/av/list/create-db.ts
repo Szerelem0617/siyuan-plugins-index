@@ -25,8 +25,7 @@ function extractBoundBlockIdFromDOM(pChild: Element | null): string | null {
     if (!pChild) return null;
 
     const parentListItem = pChild.parentElement;
-    const explicitTarget = parentListItem?.getAttribute("custom-index-subdoc-id")
-        || parentListItem?.getAttribute("custom-index-heading-id");
+    const explicitTarget = parentListItem?.getAttribute("custom-index-heading-id");
     if (explicitTarget) return explicitTarget;
 
     const links = pChild.querySelectorAll('span[data-type="a"], span[data-type="block-ref"]');
@@ -222,14 +221,15 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
                             firstItemName = extractItemTitleText(child);
                         }
                         const rankStr = currentItemRank.toString().padStart(3, "0");
-                        const currentPath = identityPath ? `${identityPath}/${rankStr}-${originalId}` : `/${rankStr}-${originalId}`;
-                        const nextIdentityPath = identityPath ? `${identityPath}/${originalId}` : `/${originalId}`;
                         const pChild = child.querySelector('div[data-type="NodeParagraph"]');
                         const subDocId = extractBoundBlockIdFromDOM(pChild);
                         const targetBlockId = (hasBuilderConnection && subDocId) ? subDocId : originalId;
+                        // 统一以稳定主键 targetBlockId（文档/标题 ID）构造 Father 与 Path，避免目录重绘时列表项 ID 变更导致筛选/继承失效
+                        const currentPath = identityPath ? `${identityPath}/${rankStr}-${targetBlockId}` : `/${rankStr}-${targetBlockId}`;
+                        const nextIdentityPath = identityPath ? `${identityPath}/${targetBlockId}` : `/${targetBlockId}`;
 
                         allItems.push({ originalId, targetBlockId, level, parentId, path: currentPath, subDocId });
-                        traverseWithContext(child, level, originalId, nextIdentityPath, 1);
+                        traverseWithContext(child, level, targetBlockId, nextIdentityPath, 1);
                         currentItemRank++;
                     }
                 } else if (type === "NodeList") {
@@ -267,10 +267,10 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
                         targetBlockId,
                         level: 1,
                         parentId: null,
-                        path: `/${rankStr}-${originalId}`,
+                        path: `/${rankStr}-${targetBlockId}`,
                         subDocId
                     });
-                    traverseWithContext(rootEl, 1, originalId, `/${originalId}`, 1);
+                    traverseWithContext(rootEl, 1, targetBlockId, `/${targetBlockId}`, 1);
                     rootLevelRank++;
                 }
             } else {

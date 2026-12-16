@@ -7,6 +7,7 @@ import { i18n } from "../../shared/utils";
 import { addPluginMenuItem } from "../../shared/utils/menu-utils";
 import { ATTR_LINKED_AV } from "../../shared/constants";
 import { createDatabaseWithBlocks } from "../av/list/create-db";
+import { findExistingMocBlock } from "../insert-moc/shared/moc-common";
 
 /**
  * 块标菜单回调
@@ -40,31 +41,43 @@ export function buildDoc({ detail }: any) {
     const hasIndex = Boolean(wysiwyg?.querySelector("[custom-index-create]"));
     const hasOutline = Boolean(wysiwyg?.querySelector("[custom-outline-create]"));
 
-    if (hasIndex && hasOutline) return;
+    // 页面内已存在目录或大纲时，不再允许使用列表构建器（直接在现有目录/大纲内编辑即可）
+    if (hasIndex || hasOutline) return;
 
     menu.addSeparator();
 
-    if (!hasIndex) {
-        addPluginMenuItem(menu, {
-            id: "indexos-build-doc",
-            icon: "iconLeft",
-            label: i18n.builderMenu.buildDoc,
-            click: () => runBuildDocs(blockId)
-        });
-    }
+    addPluginMenuItem(menu, {
+        id: "indexos-build-doc",
+        icon: "iconLeft",
+        label: i18n.builderMenu.buildDoc,
+        click: () => runBuildDocs(blockId)
+    });
 
-    if (!hasOutline) {
-        addPluginMenuItem(menu, {
-            id: "indexos-build-heading",
-            icon: "iconDown",
-            label: i18n.builderMenu.buildHeading,
-            click: () => runBuildHeadings(blockId, blockType)
-        });
-    }
+    addPluginMenuItem(menu, {
+        id: "indexos-build-heading",
+        icon: "iconDown",
+        label: i18n.builderMenu.buildHeading,
+        click: () => runBuildHeadings(blockId, blockType)
+    });
+}
+
+async function hasExistingMocInDoc(sourceBlockId: string): Promise<boolean> {
+    const info = await client.getBlockInfo({ id: sourceBlockId });
+    const rootDocId = info?.data?.rootID;
+    if (!rootDocId) return false;
+    const [existingIndex, existingOutline] = await Promise.all([
+        findExistingMocBlock(rootDocId, "custom-index-create"),
+        findExistingMocBlock(rootDocId, "custom-outline-create")
+    ]);
+    return Boolean(existingIndex || existingOutline);
 }
 
 async function runBuildDocs(sourceBlockId: string) {
     try {
+        if (await hasExistingMocInDoc(sourceBlockId)) {
+            client.pushMsg({ msg: "当前页面已存在目录或大纲，请直接在现有目录/大纲中编辑", timeout: 3000 });
+            return;
+        }
         await buildDocsFromListFast(sourceBlockId);
         // @ts-ignore
         client.pushMsg({
@@ -83,6 +96,10 @@ async function runBuildDocs(sourceBlockId: string) {
 
 async function runBuildHeadings(sourceBlockId: string, sourceType: string) {
     try {
+        if (await hasExistingMocInDoc(sourceBlockId)) {
+            client.pushMsg({ msg: "当前页面已存在目录或大纲，请直接在现有目录/大纲中编辑", timeout: 3000 });
+            return;
+        }
         const processor = new ListProcessor();
         await processor.processRecursive(sourceBlockId, sourceType);
 

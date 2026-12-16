@@ -270,13 +270,7 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
 
     const existing = await findExistingMocBlock(parentId, "custom-index-create");
     if (!commandOptions && existing) {
-        const localSettings: any = parseMocLocalSettings(existing.ial, "custom-index-create");
-
-        if (localSettings.linkType === "ref") localSettings.linkType = "link";
-        if (localSettings.linkType === "embed") localSettings.linkType = "reference";
-        if (localSettings.useDynamicAnchor === true && localSettings.linkType !== "dynamic-ref") localSettings.linkType = "dynamic-ref";
-        delete localSettings.useDynamicAnchor;
-
+        const localSettings: any = settings.getMergedConfig(parseMocLocalSettings(existing.ial, "custom-index-create"));
         const keysToCheck = ["depth", "listType", "linkType", "fold", "col", "icon"];
         const mismatch = keysToCheck.some(key => localSettings[key] !== settings.get(key));
 
@@ -392,7 +386,6 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
         }
 
         if (createdNewDocs > 0 && ialStr.includes("custom-index-linked-av")) {
-            const { createDatabaseWithBlocks } = await import("../../av/list/create-db");
             await createDatabaseWithBlocks([id], true, true);
         }
     }

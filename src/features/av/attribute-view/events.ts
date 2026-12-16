@@ -146,47 +146,15 @@ class AVEventHandler {
         return this.lastClickedAVCell;
     }
 
-    public getProtyleByElement(element: Element): any {
-        try {
-            // @ts-ignore
-            const root = window.siyuan.layout.layout;
-            const find = (node: any): any => {
-                if (!node) return null;
-                if (node.model && node.model.editor && node.model.editor.protyle && node.model.editor.protyle.element) {
-                    if (node.model.editor.protyle.element.contains(element)) {
-                        return node.model.editor;
-                    }
-                }
-                if (node.children) {
-                    for (const child of node.children) {
-                        const res = find(child);
-                        if (res) return res;
-                    }
-                }
-                return null;
-            }
-            return find(root);
-        } catch (e) {
-            console.error("Protyle lookup error", e);
-            return null;
-        }
-    }
-
     public async showSyncMenu(menu: Menu, cell: HTMLElement, event?: MouseEvent) {
         const isHeader = !!cell.closest(".av__row--header");
         const row = cell.closest(".av__row") || cell.closest(".av__gallery-item") || cell.closest(".av__kanban-item");
         const avContainer = cell.closest(".av") as HTMLElement;
         if (!avContainer || (!row && !isHeader)) return;
 
-        let protyleInstance: any = null;
-        try {
-            protyleInstance = this.getProtyleByElement(avContainer);
-        } catch (e) {
-            console.warn("[SyncPlugin] Protyle lookup failed:", e);
-        }
-
         const avID = avContainer.getAttribute("data-av-id")!;
         const avBlockID = avContainer.getAttribute("data-node-id")!;
+        const viewID = avContainer.querySelector(".av__views .item--focus")?.getAttribute("data-id") || undefined;
         const rowID = isHeader ? null : row?.getAttribute("data-id")!;
         let colID = cell.getAttribute("data-col-id") || cell.getAttribute("data-field-id")!;
 
@@ -205,9 +173,9 @@ class AVEventHandler {
 
         const updateValueHandler = (val: string) => {
             if (isHeader) {
-                batchUpdateCellValue(protyleInstance, avID, colID, val, colType, avBlockID);
+                batchUpdateCellValue(avID, colID, val, colType, avBlockID, viewID);
             } else {
-                updateCellValue(protyleInstance, avID, rowID!, colID, val);
+                updateCellValue(avID, rowID!, colID, val);
             }
         };
 
@@ -218,7 +186,7 @@ class AVEventHandler {
                 menu.addItem({
                     icon: "iconEmoji",
                     label: isHeader ? i18n.dataMenu.batchSetIcon : i18n.dataMenu.selectIcon,
-                    click: () => openEmojiDialog(protyleInstance, avID, rowID || "", colID, isHeader, avBlockID, event)
+                    click: () => openEmojiDialog(avID, rowID || "", colID, isHeader, avBlockID, event, viewID)
                 });
             }
 
@@ -230,13 +198,13 @@ class AVEventHandler {
                 titleImgMenu.push({
                     icon: "iconLayout",
                     label: i18n.dataMenu.builtinImages,
-                    click: () => openBuiltInImagesDialog(protyleInstance, avID, rowID || "", colID, isHeader, avBlockID)
+                    click: () => openBuiltInImagesDialog(avID, rowID || "", colID, isHeader, avBlockID, viewID)
                 });
 
                 titleImgMenu.push({
                     icon: "iconImage",
                     label: i18n.dataMenu.assetImage,
-                    click: () => openAssetDialog(protyleInstance, avID, rowID || "", colID, isHeader, avBlockID)
+                    click: () => openAssetDialog(avID, rowID || "", colID, isHeader, avBlockID, viewID)
                 });
 
                 titleImgMenu.push({
@@ -261,7 +229,7 @@ class AVEventHandler {
                 menu.addItem({
                     icon: "iconMath",
                     label: isHeader ? i18n.dataMenu.batchSetTemplate : i18n.dataMenu.selectTemplate,
-                    click: () => openTemplateDialog(protyleInstance, avID, rowID || "", colID, avBlockID, isHeader)
+                    click: () => openTemplateDialog(avID, rowID || "", colID, avBlockID, isHeader, viewID)
                 });
             }
 
@@ -312,22 +280,22 @@ class AVEventHandler {
                     {
                         icon: "iconSort",
                         label: i18n.dataMenu.level,
-                        click: () => syncAttribute(avID, rowID || "first", colID, "level", avBlockID)
+                        click: () => syncAttribute(avID, rowID || "first", colID, "level", avBlockID, viewID)
                     },
                     {
                         icon: "iconLink",
                         label: i18n.dataMenu.siblings,
-                        click: () => syncAttribute(avID, rowID || "first", colID, "siblings", avBlockID)
+                        click: () => syncAttribute(avID, rowID || "first", colID, "siblings", avBlockID, viewID)
                     },
                     {
                         icon: "iconDown",
                         label: i18n.dataMenu.descendants,
-                        click: () => syncAttribute(avID, rowID || "first", colID, "descendants", avBlockID)
+                        click: () => syncAttribute(avID, rowID || "first", colID, "descendants", avBlockID, viewID)
                     },
                     {
                         icon: "iconFilter",
                         label: i18n.dataMenu.filtered,
-                        click: () => syncAttribute(avID, rowID || "first", colID, "filtered", avBlockID)
+                        click: () => syncAttribute(avID, rowID || "first", colID, "filtered", avBlockID, viewID)
                     }
                 ];
 
@@ -342,7 +310,7 @@ class AVEventHandler {
                 menu.addItem({
                     icon: "iconFilter",
                     label: i18n.dataMenu.syncToFiltered,
-                    click: () => syncAttribute(avID, rowID || "first", colID, "filtered", avBlockID)
+                    click: () => syncAttribute(avID, rowID || "first", colID, "filtered", avBlockID, viewID)
                 });
             }
         }

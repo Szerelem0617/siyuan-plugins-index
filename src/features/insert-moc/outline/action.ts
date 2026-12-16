@@ -141,13 +141,7 @@ export async function insertOutlineAction(targetBlockId?: string, commandOptions
 
     const existing = await findExistingMocBlock(parentId, "custom-outline-create");
     if (!commandOptions && existing) {
-        const localSettings: any = parseMocLocalSettings(existing.ial, "custom-outline-create");
-
-        if (localSettings.outlineType === "ref") localSettings.outlineType = "link";
-        if (localSettings.outlineType === "embed") localSettings.outlineType = "reference";
-        if (localSettings.useDynamicAnchorOutline === true && localSettings.outlineType !== "dynamic-ref") localSettings.outlineType = "dynamic-ref";
-        delete localSettings.useDynamicAnchorOutline;
-
+        const localSettings: any = settings.getMergedConfigForOutline(parseMocLocalSettings(existing.ial, "custom-outline-create"));
         const keysToCheck = ["depthOutline", "outlineType", "listTypeOutline", "iconOutline"];
         const mismatch = keysToCheck.some(key => localSettings[key] !== settings.get(key));
 
