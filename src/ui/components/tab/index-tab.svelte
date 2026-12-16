@@ -26,12 +26,6 @@
         settingValue={settingsStrings.linkType}
     />
     <SettingItem
-        type="switch"
-        content={i18n.settingsTab.items.icon}
-        settingKey="icon"
-        settingValue={settingsStrings.icon}
-    />
-    <SettingItem
         type="range"
         content={i18n.settingsTab.items.depth}
         settingKey="depth"
@@ -55,5 +49,11 @@
         content={i18n.settingsTab.items.autoUpdate}
         settingKey="autoUpdate"
         settingValue={settingsStrings.autoUpdate}
+    />
+    <SettingItem
+        type="switch"
+        content={i18n.settingsTab.items.icon}
+        settingKey="icon"
+        settingValue={settingsStrings.icon}
     />
 </div>

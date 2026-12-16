@@ -7,6 +7,7 @@ import { formatDate, i18n } from "../../../shared/utils";
 import { fetchAllAVBlocks } from "../av-data-fetcher";
 import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { supertagStore } from "../../unified-attributes/store/supertag-store";
+import { applySpecialColEffects, detectSpecialColKind, extractSpecialCellText } from "../attribute-view/special/doc-effects";
 
 export type { DbConfig, TypeConfig, InheritanceRule, TagDefaultRule, AvConfig } from "./types";
 import type { DbConfig, TypeConfig, InheritanceRule, TagDefaultRule } from "./types";
@@ -105,6 +106,29 @@ export async function syncInheritanceToDb(avId: string, config: { inheritanceRul
                     }]
                 });
             }
+
+            // 继承回填命中 icon / title-img / template 列时，同步写回对应文档
+            const colMetaMap = new Map<string, { name: string; type: string }>();
+            for (const kv of colInfo.keyValues || []) {
+                if (kv?.key?.id) {
+                    colMetaMap.set(kv.key.id, { name: kv.key.name || "", type: kv.key.type || "" });
+                }
+            }
+            const effectsByCol = new Map<string, Array<{ docId: string; value: string }>>();
+            for (const op of updateOps) {
+                const meta = colMetaMap.get(op.keyID);
+                if (!meta || !detectSpecialColKind(meta.name, meta.type)) continue;
+                if (!effectsByCol.has(op.keyID)) effectsByCol.set(op.keyID, []);
+                effectsByCol.get(op.keyID)!.push({
+                    docId: op.itemID, // updateOps 中 itemID 尚未映射，正是绑定块/文档 ID
+                    value: extractSpecialCellText(op.value)
+                });
+            }
+            for (const [colId, targets] of effectsByCol.entries()) {
+                const meta = colMetaMap.get(colId)!;
+                await applySpecialColEffects(meta.name, meta.type, targets);
+            }
+
             return finalUpdateValues.length;
         }
         return 0;

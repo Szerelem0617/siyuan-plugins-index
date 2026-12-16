@@ -1,33 +1,40 @@
 import { client } from "../../../shared/api-client";
 import { showMessage } from "siyuan";
-import { ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK, ATTR_ITEM_ID, ATTR_LAST_SYNC } from "../../../shared/constants";
+import { ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK, ATTR_LAST_SYNC } from "../../../shared/constants";
 import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { settings } from "../../../core/settings";
 import { post } from "../../../shared/api-client/request";
 import { formatDate } from "../../../shared/utils";
-import { getBlockAttribute } from "../../../shared/utils/dom-utils";
+import { getColIDMap, hexToEmoji } from "../../../shared/utils/av-utils";
+
 export interface DBItemProp {
     icon: string;
     titleImg: string;
 }
 
+interface ParsedListItem {
+    originalId: string;
+    targetBlockId: string;
+    level: number;
+    parentId: string | null;
+    path: string;
+    subDocId: string | null;
+}
+
 function extractBoundBlockIdFromDOM(pChild: Element | null): string | null {
     if (!pChild) return null;
 
-    // The attributes are stored on the parent NodeListItem, NOT the NodeParagraph itself.
     const parentListItem = pChild.parentElement;
-    const explicitSubdoc = parentListItem?.getAttribute("custom-index-subdoc-id");
-    if (explicitSubdoc) return explicitSubdoc;
+    const explicitTarget = parentListItem?.getAttribute("custom-index-subdoc-id")
+        || parentListItem?.getAttribute("custom-index-heading-id");
+    if (explicitTarget) return explicitTarget;
 
-    // Second try: Find any siyuan://blocks/ link in the paragraph
     const links = pChild.querySelectorAll('span[data-type="a"], span[data-type="block-ref"]');
     for (let i = 0; i < links.length; i++) {
         const href = links[i].getAttribute("data-href");
         if (href && href.startsWith("siyuan://blocks/")) {
-            const id = href.replace("siyuan://blocks/", "");
-            return id;
+            return href.replace("siyuan://blocks/", "");
         }
-        // For block-ref, the ID is in data-id
         const dataId = links[i].getAttribute("data-id");
         if (dataId) return dataId;
     }
@@ -35,62 +42,113 @@ function extractBoundBlockIdFromDOM(pChild: Element | null): string | null {
     return null;
 }
 
-/**
- * Bulk fetches the icon and title-img for all targeted block IDs.
- * Filters out fallback text emojis (like 📄) if the document has a real icon.
- */
-async function fetchDocumentIconsForDBItems(targetIds: string[]): Promise<Record<string, DBItemProp>> {
-    const itemPropsMap: Record<string, DBItemProp> = {};
-    if (!targetIds || targetIds.length === 0) return itemPropsMap;
-
-    const formattedIds = targetIds.filter(id => id).map(id => `'${id}'`);
-    if (formattedIds.length === 0) return itemPropsMap;
-
-
-    const chunkSize = 50;
-    try {
-        for (let i = 0; i < formattedIds.length; i += chunkSize) {
-            const chunk = formattedIds.slice(i, i + chunkSize);
-            const sqlStr = `SELECT id, ial, type FROM blocks WHERE id IN (${chunk.join(",")})`;
-            const sqlRes = await client.sql({ stmt: sqlStr });
-
-            if (sqlRes && sqlRes.data) {
-                sqlRes.data.forEach((row: any) => {
-                    let icon = "";
-                    let titleImg = "";
-
-                    if (row.ial) {
-                        const iconMatch = row.ial.match(/icon="([^"]+)"/);
-                        if (iconMatch) {
-                            icon = iconMatch[1];
-                            // Translate backend hex to emoji if needed
-                            if (/^[0-9a-fA-F-]+$/.test(icon)) {
-                                icon = icon.split('-').map(code => String.fromCodePoint(parseInt(code, 16))).join('');
-                            }
-                        }
-
-                        const imgMatch = row.ial.match(/title-img="([^"]+)"/);
-                        if (imgMatch) titleImg = imgMatch[1];
-                    }
-
-                    itemPropsMap[row.id] = { icon, titleImg };
-                });
-            }
+function extractItemTitleText(itemElement: Element): string {
+    const textParts: string[] = [];
+    for (let i = 0; i < itemElement.children.length; i++) {
+        const child = itemElement.children[i];
+        const type = child.getAttribute("data-type");
+        const className = child.className || "";
+        if (type !== "NodeList" && !className.includes("protyle-action")) {
+            textParts.push((child as HTMLElement).textContent || "");
         }
-    } catch (e) {
-        console.error("[db-icon-sync] Error fetching document icons for DB bulk insert", e);
+    }
+    return textParts.join("").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+}
+
+/**
+ * 将 AV 中已绑定在旧块（如列表项）上的行原子换绑到新目标块（如新建子文档或标题块），
+ * 完整保留原行所有列数据（模板、状态、标签、自定义字段等）。
+ * 支持传入已提前查好的 preBoundItemMap（避免旧列表块被覆盖后反查不到原 itemID）。
+ */
+export async function rebindAttributeViewRows(
+    avID: string,
+    pairs: Array<{ oldBlockId: string; newBlockId: string }>,
+    preBoundItemMap?: Record<string, string>
+): Promise<number> {
+    if (!avID || pairs.length === 0) return 0;
+    const validPairs = pairs.filter(p => p.oldBlockId && p.newBlockId && p.oldBlockId !== p.newBlockId);
+    if (validPairs.length === 0) return 0;
+
+    let itemMap: Record<string, string> = preBoundItemMap ? { ...preBoundItemMap } : {};
+    const queryIds = Array.from(new Set([
+        ...(preBoundItemMap ? [] : validPairs.map(p => p.oldBlockId)),
+        ...validPairs.map(p => p.newBlockId)
+    ]));
+    if (queryIds.length > 0) {
+        const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
+            avID,
+            blockIDs: queryIds
+        });
+        if (mappingRes && typeof mappingRes === "object") {
+            itemMap = { ...itemMap, ...(mappingRes as Record<string, string>) };
+        }
+    }
+
+    const oldNew: Array<Record<string, string>> = [];
+    for (const { oldBlockId, newBlockId } of validPairs) {
+        if (itemMap[newBlockId]) continue;
+        const existingItemID = itemMap[oldBlockId];
+        if (existingItemID) {
+            oldNew.push({ [existingItemID]: newBlockId });
+        }
+    }
+    if (oldNew.length === 0) return 0;
+
+    await post("/api/av/batchReplaceAttributeViewBlocks", {
+        avID,
+        isDetached: false,
+        oldNew
+    });
+    return oldNew.length;
+}
+
+/**
+ * 批量读取目标文档的真实 icon 与 title-img（以文档块本身作为 Source of Truth）
+ */
+async function fetchDocumentPropsForDBItems(targetIds: string[]): Promise<Record<string, DBItemProp>> {
+    const itemPropsMap: Record<string, DBItemProp> = {};
+    const uniqueIds = Array.from(new Set(targetIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return itemPropsMap;
+
+    const chunkSize = 80;
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+        const chunk = uniqueIds.slice(i, i + chunkSize).map(id => `'${id}'`).join(",");
+        const sqlRes = await client.sql({
+            stmt: `SELECT id, ial FROM blocks WHERE id IN (${chunk}) AND type = 'd'`
+        });
+
+        for (const row of sqlRes?.data || []) {
+            let icon = "";
+            let titleImg = "";
+
+            if (row.ial) {
+                const iconMatch = row.ial.match(/\bicon="([^"]+)"/);
+                if (iconMatch) {
+                    const rawIcon = iconMatch[1];
+                    if (!rawIcon.startsWith("api/icon/") && !rawIcon.includes(".")) {
+                        icon = /^[0-9a-fA-F-]+$/.test(rawIcon) ? hexToEmoji(rawIcon) : rawIcon;
+                        if (icon === "📄" || icon === "📑" || icon === "➖") icon = "";
+                    }
+                }
+
+                const imgMatch = row.ial.match(/\btitle-img="([^"]+)"/);
+                if (imgMatch) {
+                    titleImg = imgMatch[1].replace(/&quot;/g, '"');
+                }
+            }
+
+            itemPropsMap[row.id] = { icon, titleImg };
+        }
     }
 
     return itemPropsMap;
 }
 
 /**
- * 创建数据库逻辑
+ * 创建或同步列表关联数据库（单次 DOM 遍历、零 custom-av-item-id 写风暴、文档 → AV 双向一致）
  */
 export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent: boolean = false, skipTemplateCols: boolean = false) {
     if (!sourceBlockIds || sourceBlockIds.length === 0) return;
-
-    console.log(`[createDatabaseWithBlocks] Called with silent=${silent}, skipTemplateCols=${skipTemplateCols}, IDs=`, sourceBlockIds);
 
     const lastBlockId = sourceBlockIds[sourceBlockIds.length - 1];
     try {
@@ -104,45 +162,34 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
     }
 
     try {
-        // 检测是否已绑定目录/大纲
+        // 1. 一次读取所有源列表块属性，同时判定目录/大纲绑定与已有数据库关联
         let hasBuilderConnection = false;
+        let existingAvID: string | null = null;
+        let existingAvBlockID: string | null = null;
+
         for (const listId of sourceBlockIds) {
-            const attrsRes = await client.getBlockAttrs({ id: listId });
-            const attrs = attrsRes.data || {};
+            const attrs = (await client.getBlockAttrs({ id: listId }))?.data || {};
             if (attrs["custom-index-create"] || attrs["custom-outline-create"]) {
                 hasBuilderConnection = true;
-                break;
             }
-        }
-
-        // --- 0.5 检测是否有现成的绑定关系 ---
-        let existingAvID = null;
-        let existingAvBlockID = null;
-        for (const listId of sourceBlockIds) {
-            const attrsRes = await client.getBlockAttrs({ id: listId });
-            const attrs = attrsRes.data || {};
-
-            if (attrs[ATTR_LINKED_AV]) {
+            if (!existingAvID && attrs[ATTR_LINKED_AV]) {
                 const linkedAvId = attrs[ATTR_LINKED_AV];
                 const linkedAvBlockId = attrs[ATTR_LINKED_AV_BLOCK];
-
                 let isDeadLink = false;
                 if (linkedAvBlockId) {
                     try {
                         const blockInfo = await post("/api/block/getBlockInfo", { id: linkedAvBlockId });
                         if (!blockInfo) isDeadLink = true;
-                    } catch (e) {
+                    } catch {
                         isDeadLink = true;
                     }
                 }
-
                 if (!isDeadLink) {
                     try {
                         const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: linkedAvId });
                         if (keysRes) {
                             existingAvID = linkedAvId;
                             existingAvBlockID = linkedAvBlockId;
-                            break;
                         }
                     } catch (e) {
                         console.warn(`[Data] AV Check failed for [${linkedAvId}]`, e);
@@ -151,240 +198,18 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
             }
         }
 
-        // --- 1. 递归解析列表项 ---
-        let allItems: any[] = [];
-        const traverse = (element: Element, level: number, parentId: string | null) => {
-            for (let i = 0; i < element.children.length; i++) {
-                const child = element.children[i];
-                const type = child.getAttribute("data-type");
-
-                if (type === "NodeListItem") {
-                    const originalId = child.getAttribute("data-node-id");
-                    let savedItemID = getBlockAttribute(child as HTMLElement, ATTR_ITEM_ID);
-
-                    if (originalId) {
-                        // @ts-ignore
-                        const newItemID = window.Lute.NewNodeID();
-                        allItems.push({ originalId, newItemID, level, parentId, savedItemID });
-                        traverse(child, level, originalId);
-                    }
-                } else if (type === "NodeList") {
-                    traverse(child, level + 1, parentId);
-                } else {
-                    traverse(child, level, parentId);
-                }
-            }
-        };
-
-        for (const listId of sourceBlockIds) {
-            const domRes = await client.getBlockDOM({ id: listId });
-            if (domRes.data && domRes.data.dom) {
-                const tempDiv = document.createElement("div");
-                tempDiv.innerHTML = domRes.data.dom;
-                if (tempDiv.firstElementChild) traverse(tempDiv.firstElementChild, 1, null);
-            }
-        }
-
-        if (allItems.length === 0) {
-            if (!silent) showMessage("未找到任何列表项", 3000, "info");
-            return;
-        }
-
-        let realAvID = existingAvID;
-        let blockID = existingAvBlockID || existingAvID;
-        let viewID = null;
-
-        if (!existingAvID) {
-            // --- [NEW DB] ---
-            const createRes = await client.insertBlock({
-                dataType: "markdown",
-                data: `<div data-type="NodeAttributeView" data-av-type="table"></div>`,
-                previousID: lastBlockId
-            });
-
-            if (!createRes.data || !createRes.data[0]) throw new Error("初始化数据库块失败");
-            blockID = createRes.data[0].doOperations[0].id;
-            const createdHTML = createRes.data[0].doOperations[0].data;
-            realAvID = blockID;
-            const avIdMatch = createdHTML.match(/data-av-id="([^"]+)"/);
-            if (avIdMatch && avIdMatch[1]) realAvID = avIdMatch[1];
-
-            const initData = await post("/api/av/renderAttributeView", {
-                id: realAvID,
-                page: 1,
-                pageSize: 20
-            });
-            viewID = initData.views && initData.views[0] ? initData.views[0].id : null;
-            if (!viewID) throw new Error("无法获取初始视图 ID");
-
-            // 清理默认列
-            const initialKeysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: realAvID });
-            const currentKeys = Array.isArray(initialKeysRes) ? initialKeysRes : (initialKeysRes.keys || []);
-            const defaultSelectKey = currentKeys.find((k: any) => k.type === "select");
-            if (defaultSelectKey) {
-                await post("/api/av/removeAttributeViewKey", {
-                    avID: realAvID,
-                    keyID: defaultSelectKey.id
-                });
-                await new Promise(resolve => setTimeout(resolve, 300));
-            }
-        } else {
-            if (!silent) showMessage(`正在更新现有数据库...`, 3000, "info");
-            const initData = await post("/api/av/renderAttributeView", { id: realAvID });
-            viewID = initData.views && initData.views[0] ? initData.views[0].id : null;
-        }
-
-        // --- [COMMON] 4. 确保字段存在 ---
-        let keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: realAvID });
-        let currentKeys = Array.isArray(keysRes) ? keysRes : (keysRes.keys || []);
-        let lastKeyID = currentKeys.length > 0 ? currentKeys[currentKeys.length - 1].id : "";
-
-        let levelKeyId = null;
-        let fatherKeyId = null;
-        let pathKeyId = null;
-        let iconKeyId = null;
-        let titleImgKeyId = null;
-        let templateKeyId = null;
-        let subdocIdKeyId = null;
-
-        const ensureKey = async (name: string, type: string, icon: string) => {
-            let key = currentKeys.find((k: any) => k.name === name);
-            if (key) {
-                lastKeyID = key.id;
-                return key.id;
-            } else {
-                if (existingAvID) {
-                    console.log(`[createDatabaseWithBlocks] DB already exists, skipping creation of column: ${name}`);
-                    return null;
-                }
-
-                // @ts-ignore
-                const newID = window.Lute.NewNodeID();
-                await post("/api/av/addAttributeViewKey", {
-                    avID: realAvID,
-                    keyID: newID,
-                    keyName: name,
-                    keyType: type,
-                    keyIcon: icon,
-                    previousKeyID: lastKeyID
-                });
-                lastKeyID = newID;
-                return newID;
-            }
-        };
-
-        try {
-            levelKeyId = await ensureKey("Level", "number", "iconSort");
-            fatherKeyId = await ensureKey("Father", "text", "iconLink");
-            pathKeyId = await ensureKey("Path", "text", "iconMap");
-
-            if (hasBuilderConnection) {
-                subdocIdKeyId = await ensureKey("subdoc-id", "text", "iconLink");
-            }
-
-            // Always add icon column
-            iconKeyId = await ensureKey("icon", "text", "iconEmoji");
-
-            // Optional template columns
-            console.log(`[createDatabaseWithBlocks] Check template cols: settings=${settings.get("dbAddTemplateCols")}, skipTemplateCols=${skipTemplateCols}`);
-            if (settings.get("dbAddTemplateCols") && !skipTemplateCols) {
-                titleImgKeyId = await ensureKey("title-img", "text", "iconImage");
-                templateKeyId = await ensureKey("template", "text", "iconLayout");
-            } else {
-            }
-
-            await new Promise(resolve => setTimeout(resolve, 300));
-
-            // Ensure Level, Father, Path, and subdoc-id are hidden only on creation
-            if (viewID && !existingAvID) {
-                const hideOps: any[] = [];
-                if (levelKeyId) hideOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: levelKeyId, data: true });
-                if (fatherKeyId) hideOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: fatherKeyId, data: true });
-                if (pathKeyId) hideOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: pathKeyId, data: true });
-                if (subdocIdKeyId) hideOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: subdocIdKeyId, data: true });
-
-                // Explicitly ensure icon is NOT hidden
-                if (iconKeyId) hideOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: iconKeyId, data: false });
-
-                // Hide entry icons for the primary key (Show Entry Icons = off)
-                hideOps.push({ action: "setAttrViewShowIcon", avID: realAvID, viewID: viewID, blockID: blockID, data: false });
-
-                if (hideOps.length > 0) {
-                    await post("/api/transactions", {
-                        app: "plugin-index",
-                        reqId: Date.now(),
-                        transactions: [{ doOperations: hideOps }]
-                    });
-                }
-            }
-
-            if (!existingAvID && levelKeyId && viewID) {
-                let avName = "新数据库";
-                if (allItems.length > 0) {
-                    try {
-                        const firstItemDom = await client.getBlockDOM({ id: allItems[0].originalId });
-                        const tempDiv = document.createElement("div");
-                        tempDiv.innerHTML = firstItemDom.data.dom;
-                        const itemElement = tempDiv.firstElementChild;
-                        if (itemElement) {
-                            let textParts = [];
-                            for (let i = 0; i < itemElement.children.length; i++) {
-                                const child = itemElement.children[i];
-                                const type = child.getAttribute("data-type");
-                                const className = child.className || "";
-                                // 忽略子列表和操作按钮
-                                if (type !== "NodeList" && !className.includes("protyle-action")) {
-                                    textParts.push((child as HTMLElement).textContent || "");
-                                }
-                            }
-                            const extractedName = textParts.join("").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
-                            if (extractedName) {
-                                avName = extractedName.substring(0, 30);
-                            }
-                        }
-                        console.log("[Data] Extracted avName from first item:", avName);
-                    } catch (e) {
-                        console.error("[Data] Failed to get name from first item:", e);
-                    }
-                }
-
-                console.log("[Data] Naming Database:", { avID: realAvID, viewID, avName });
-
-                const ops: any[] = [
-                    {
-                        action: "setAttrViewName",
-                        // 陷阱：此处必须使用 id 而不是 avID，与大多数 AV Action 不一致
-                        id: realAvID,
-                        data: avName
-                    },
-                    {
-                        action: "doUpdateUpdated",
-                        id: blockID, // 数据库块的 ID
-                        data: formatDate(new Date())
-                    }
-                ];
-
-                await post("/api/transactions", {
-                    app: "plugin-index",
-                    reqId: Date.now() + 100, // Ensure strictly later timestamp
-                    transactions: [{ doOperations: ops }]
-                });
-            }
-
-        } catch (e) {
-            throw new Error("创建/检查字段或筛选失败");
-        }
-
-        // --- 5. 插入与更新数据 ---
-        // 重新遍历一次来计算 Path，或者直接修改 traverse
-        // Since we need path, let's re-run traverse logic or adapt it.
-        // Wait, allItems is already populated by traverse() above.
-        // We need to clear it and run traverse again with path logic, OR modify the first traverse.
-        // Let's modify the first traverse.
-        allItems = [];
+        // 2. 单次 DOM 拉取与遍历：同时提取层级 Path、目标绑定 ID 与首项名称
+        const allItems: ParsedListItem[] = [];
+        let firstItemName = "";
         let rootLevelRank = 1;
 
-        const traverseWithContext = (element: Element, level: number, parentId: string | null, identityPath: string, startingRank: number = 1) => {
+        const traverseWithContext = (
+            element: Element,
+            level: number,
+            parentId: string | null,
+            identityPath: string,
+            startingRank = 1
+        ): number => {
             let currentItemRank = startingRank;
             for (let i = 0; i < element.children.length; i++) {
                 const child = element.children[i];
@@ -393,19 +218,17 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
                 if (type === "NodeListItem") {
                     const originalId = child.getAttribute("data-node-id");
                     if (originalId) {
-                        // @ts-ignore
-                        const newItemID = window.Lute.NewNodeID();
-                        const rankStr = currentItemRank.toString().padStart(3, '0');
-                        
-                        // Lean Path: /ID/ID/Rank-ID
+                        if (!firstItemName) {
+                            firstItemName = extractItemTitleText(child);
+                        }
+                        const rankStr = currentItemRank.toString().padStart(3, "0");
                         const currentPath = identityPath ? `${identityPath}/${rankStr}-${originalId}` : `/${rankStr}-${originalId}`;
                         const nextIdentityPath = identityPath ? `${identityPath}/${originalId}` : `/${originalId}`;
-
-                        let savedItemID = getBlockAttribute(child as HTMLElement, ATTR_ITEM_ID);
                         const pChild = child.querySelector('div[data-type="NodeParagraph"]');
-                        let subDocId = extractBoundBlockIdFromDOM(pChild);
+                        const subDocId = extractBoundBlockIdFromDOM(pChild);
+                        const targetBlockId = (hasBuilderConnection && subDocId) ? subDocId : originalId;
 
-                        allItems.push({ originalId, newItemID, level: level, parentId, savedItemID, path: currentPath, subDocId });
+                        allItems.push({ originalId, targetBlockId, level, parentId, path: currentPath, subDocId });
                         traverseWithContext(child, level, originalId, nextIdentityPath, 1);
                         currentItemRank++;
                     }
@@ -424,274 +247,280 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
 
         for (const listId of sourceBlockIds) {
             const domRes = await client.getBlockDOM({ id: listId });
-            if (domRes.data && domRes.data.dom) {
-                const tempDiv = document.createElement("div");
-                tempDiv.innerHTML = domRes.data.dom;
-                const rootEl = tempDiv.firstElementChild;
-                if (rootEl) {
-                    const type = rootEl.getAttribute("data-type");
-                    if (type === "NodeListItem") {
-                        const originalId = rootEl.getAttribute("data-node-id");
-                        if (originalId) {
-                            // @ts-ignore
-                            const newItemID = window.Lute.NewNodeID();
-                            const rankStr = rootLevelRank.toString().padStart(3, '0');
-                            const currentPath = `/${rankStr}-${originalId}`;
-                            const nextIdentityPath = `/${originalId}`;
-                            
-                            let savedItemID = getBlockAttribute(rootEl as HTMLElement, ATTR_ITEM_ID);
-                            const pChild = rootEl.querySelector('div[data-type="NodeParagraph"]');
-                            let subDocId = extractBoundBlockIdFromDOM(pChild);
+            if (!domRes?.data?.dom) continue;
+            const tempDiv = document.createElement("div");
+            tempDiv.innerHTML = domRes.data.dom;
+            const rootEl = tempDiv.firstElementChild;
+            if (!rootEl) continue;
 
-                            allItems.push({ originalId, newItemID, level: 1, parentId: null, savedItemID, path: currentPath, subDocId });
-                            traverseWithContext(rootEl, 1, originalId, nextIdentityPath, 1);
-                            rootLevelRank++;
-                        }
-                    } else {
-                        rootLevelRank = traverseWithContext(rootEl, 1, null, "", rootLevelRank);
-                    }
+            if (rootEl.getAttribute("data-type") === "NodeListItem") {
+                const originalId = rootEl.getAttribute("data-node-id");
+                if (originalId) {
+                    if (!firstItemName) firstItemName = extractItemTitleText(rootEl);
+                    const rankStr = rootLevelRank.toString().padStart(3, "0");
+                    const pChild = rootEl.querySelector('div[data-type="NodeParagraph"]');
+                    const subDocId = extractBoundBlockIdFromDOM(pChild);
+                    const targetBlockId = (hasBuilderConnection && subDocId) ? subDocId : originalId;
+
+                    allItems.push({
+                        originalId,
+                        targetBlockId,
+                        level: 1,
+                        parentId: null,
+                        path: `/${rankStr}-${originalId}`,
+                        subDocId
+                    });
+                    traverseWithContext(rootEl, 1, originalId, `/${originalId}`, 1);
+                    rootLevelRank++;
                 }
+            } else {
+                rootLevelRank = traverseWithContext(rootEl, 1, null, "", rootLevelRank);
             }
         }
 
-        let itemIDMap: Record<string, string> = {};
+        if (allItems.length === 0) {
+            if (!silent) showMessage("未找到任何列表项", 3000, "info");
+            return;
+        }
 
-        // Fix: If we are creating a NEW database (because the old one was dead or didn't exist),
-        // we MUST ignore the savedItemID from the DOM because they belong to the old/dead AV.
+        // 3. 初始化新数据库或获取现有数据库视图
+        let realAvID = existingAvID;
+        let blockID = existingAvBlockID || existingAvID;
+        let viewID: string | null = null;
+
         if (!existingAvID) {
-            allItems.forEach(item => item.savedItemID = null);
-        }
-
-        const activeRowIds = new Set<string>();
-        const currentDataStore: Record<string, any> = {}; // itemID -> { path, level, ... }
-
-        // --- NEW: Kernel-level ID Mapping (The Source of Truth) ---
-        // Using getAttributeViewItemIDsByBoundIDs ensures we find all items even if they are not on the current page.
-        const allOriginalIds = allItems.map(item => item.originalId);
-        try {
-            const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
-                avID: realAvID,
-                blockIDs: allOriginalIds
+            const createRes = await client.insertBlock({
+                dataType: "markdown",
+                data: `<div data-type="NodeAttributeView" data-av-type="table"></div>`,
+                previousID: lastBlockId
             });
-            // Result is a map: { [blockID]: itemID }
-            if (mappingRes && typeof mappingRes === "object") {
-                Object.entries(mappingRes).forEach(([blockId, itemId]) => {
-                    if (itemId) {
-                        itemIDMap[blockId] = itemId as string;
-                        activeRowIds.add(itemId as string);
-                    }
-                });
+
+            if (!createRes?.data?.[0]) throw new Error("初始化数据库块失败");
+            blockID = createRes.data[0].doOperations[0].id;
+            const createdHTML = createRes.data[0].doOperations[0].data;
+            const avIdMatch = createdHTML.match(/data-av-id="([^"]+)"/);
+            realAvID = avIdMatch?.[1] || blockID;
+
+            const initData = await post("/api/av/renderAttributeView", { id: realAvID, page: 1, pageSize: 1 });
+            viewID = initData.views?.[0]?.id || null;
+            if (!viewID) throw new Error("无法获取初始视图 ID");
+
+            // 清理默认单选列
+            const initialKeysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: realAvID });
+            const initialKeys = Array.isArray(initialKeysRes) ? initialKeysRes : (initialKeysRes?.keys || []);
+            const defaultSelectKey = initialKeys.find((k: any) => k.type === "select");
+            if (defaultSelectKey) {
+                await post("/api/av/removeAttributeViewKey", { avID: realAvID, keyID: defaultSelectKey.id });
             }
-        } catch (e) {
-            console.error("[Data] Failed to fetch kernel-level ID mapping", e);
+        } else {
+            if (!silent) showMessage("正在更新现有数据库...", 3000, "info");
         }
 
-        if (existingAvID) {
-            try {
-                // Secondary check: Fetch cells for path/level updates only for the items we KNOW exist
-                // We'll still use paginated render but it's now just for value comparison, not for existence check.
-                let currentPage = 1;
-                while (true) {
-                    const renderRes = await post("/api/av/renderAttributeView", {
-                        id: realAvID,
-                        page: currentPage,
-                        pageSize: 100
-                    });
+        if (!realAvID) throw new Error("无法解析数据库 ID");
 
-                    const view = renderRes.view || renderRes;
-                    const rows = view.rows || [];
-                    const columns = view.columns || [];
-                    if (rows.length === 0) break;
+        // 4. 确保系统列存在（不再创建废弃的 subdoc-id 列）
+        const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: realAvID });
+        const currentKeys = Array.isArray(keysRes) ? keysRes : (keysRes?.keys || []);
+        let lastKeyID = currentKeys.length > 0 ? currentKeys[currentKeys.length - 1].id : "";
 
-                    const pathIdx = columns.findIndex((c: any) => c.keyID === pathKeyId);
-                    const levelIdx = columns.findIndex((c: any) => c.keyID === levelKeyId);
-                    const fatherIdx = columns.findIndex((c: any) => c.keyID === fatherKeyId);
-                    const subdocIdIdx = subdocIdKeyId ? columns.findIndex((c: any) => c.keyID === subdocIdKeyId) : -1;
-
-                    rows.forEach((row: any) => {
-                        activeRowIds.add(row.id);
-                        currentDataStore[row.id] = {
-                            path: pathIdx !== -1 ? row.cells[pathIdx]?.value?.text?.content : undefined,
-                            level: levelIdx !== -1 ? row.cells[levelIdx]?.value?.number?.content : undefined,
-                            father: fatherIdx !== -1 ? row.cells[fatherIdx]?.value?.text?.content : undefined,
-                            "subdoc-id": subdocIdIdx !== -1 ? row.cells[subdocIdIdx]?.value?.text?.content : undefined
-                        };
-                    });
-
-                    if (rows.length < 100) break;
-                    currentPage++;
-                    if (currentPage > 50) break; 
-                }
-            } catch (e) {
-                console.error("[Data] Failed to render AV for cell data sync", e);
+        const ensureKey = async (name: string, type: string, icon: string): Promise<string | null> => {
+            const existing = currentKeys.find((k: any) => k.name.toLowerCase() === name.toLowerCase());
+            if (existing) {
+                lastKeyID = existing.id;
+                return existing.id;
             }
+            if (existingAvID) return null;
+
+            const newID = (window as any).Lute.NewNodeID();
+            await post("/api/av/addAttributeViewKey", {
+                avID: realAvID,
+                keyID: newID,
+                keyName: name,
+                keyType: type,
+                keyIcon: icon,
+                previousKeyID: lastKeyID
+            });
+            lastKeyID = newID;
+            return newID;
+        };
+
+        const levelKeyId = await ensureKey("Level", "number", "iconSort");
+        const fatherKeyId = await ensureKey("Father", "text", "iconLink");
+        const pathKeyId = await ensureKey("Path", "text", "iconMap");
+        const iconKeyId = await ensureKey("icon", "text", "iconEmoji");
+        const titleImgKeyId = (settings.get("dbAddTemplateCols") && !skipTemplateCols)
+            ? await ensureKey("title-img", "text", "iconImage")
+            : (currentKeys.find((k: any) => /^title-img$/i.test(k.name))?.id || null);
+        const templateKeyId = (settings.get("dbAddTemplateCols") && !skipTemplateCols)
+            ? await ensureKey("template", "text", "iconLayout")
+            : null;
+
+        // 仅在新建库时配置列显隐与默认库名（合并为单次事务，零 sleep）
+        if (!existingAvID && viewID && blockID) {
+            const initOps: any[] = [];
+            if (levelKeyId) initOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: levelKeyId, data: true });
+            if (fatherKeyId) initOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: fatherKeyId, data: true });
+            if (pathKeyId) initOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: pathKeyId, data: true });
+            if (iconKeyId) initOps.push({ action: "setAttrViewColHidden", avID: realAvID, blockID: viewID, id: iconKeyId, data: false });
+            initOps.push({ action: "setAttrViewShowIcon", avID: realAvID, viewID, blockID, data: false });
+            initOps.push({ action: "setAttrViewName", id: realAvID, data: (firstItemName || "新数据库").substring(0, 30) });
+            initOps.push({ action: "doUpdateUpdated", id: blockID, data: formatDate(new Date()) });
+
+            await post("/api/transactions", {
+                app: "plugin-index",
+                reqId: Date.now(),
+                transactions: [{ doOperations: initOps }]
+            });
         }
 
-        allItems.forEach(item => {
-            const actualItemID = itemIDMap[item.originalId];
-            if (item.savedItemID && item.savedItemID !== actualItemID) {
-                if (actualItemID) {
-                    if (!silent) console.log(`[Data] Re-binding block ${item.originalId} from stale ID ${item.savedItemID} to database ID ${actualItemID}`);
-                } else if (existingAvID && !activeRowIds.has(item.savedItemID)) {
-                    if (!silent) console.warn(`[Data] Dead saved ID detected for block ${item.originalId}: ${item.savedItemID}. Will regenerate.`);
-                    item.savedItemID = null;
-                } else if (existingAvID && activeRowIds.has(item.savedItemID)) {
-                    if (!silent) console.log(`[Data] ID ${item.savedItemID} exists but primary link is broken. Re-mapping.`);
-                    itemIDMap[item.originalId] = item.savedItemID;
-                }
-            }
+        // 5. 内核级主键映射（唯一真相源）+ 自动原子换绑（列表项 ➔ 文档/标题）
+        const itemIDMap: Record<string, string> = {};
+        const queryBlockIds = Array.from(new Set(
+            allItems.flatMap(item => item.targetBlockId !== item.originalId ? [item.targetBlockId, item.originalId] : [item.originalId])
+        ));
+        const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
+            avID: realAvID,
+            blockIDs: queryBlockIds
         });
+        if (mappingRes && typeof mappingRes === "object") {
+            Object.entries(mappingRes).forEach(([bid, iid]) => {
+                if (iid) itemIDMap[bid] = iid as string;
+            });
+        }
 
+        const pendingRebinds: Array<Record<string, string>> = [];
+        for (const item of allItems) {
+            if (item.targetBlockId !== item.originalId && !itemIDMap[item.targetBlockId] && itemIDMap[item.originalId]) {
+                const existingRowId = itemIDMap[item.originalId];
+                pendingRebinds.push({ [existingRowId]: item.targetBlockId });
+                itemIDMap[item.targetBlockId] = existingRowId;
+            }
+        }
+        if (pendingRebinds.length > 0) {
+            await post("/api/av/batchReplaceAttributeViewBlocks", {
+                avID: realAvID,
+                isDetached: false,
+                oldNew: pendingRebinds
+            });
+        }
+
+        // 6. 并行拉取：已有 AV 单元格快照（单次 getAttributeView，零翻页）+ 文档真实 icon/title-img（Source of Truth）
+        const docIdsToSync = (iconKeyId || titleImgKeyId)
+            ? allItems.map(item => item.targetBlockId).filter(Boolean)
+            : [];
+        const [existingColInfo, docPropsMap] = await Promise.all([
+            existingAvID ? getColIDMap(realAvID) : Promise.resolve(null),
+            docIdsToSync.length > 0 ? fetchDocumentPropsForDBItems(docIdsToSync) : Promise.resolve({} as Record<string, DBItemProp>)
+        ]);
+
+        const colToCells = existingColInfo?.colToCells || {};
         const newSrcs: any[] = [];
         const updateValues: any[] = [];
-        const itemIDToBlockID: Record<string, string> = {};
-
-        // Bulk fetch properties for newly transformed Index DB insertion
-        // Optimization: Only fetch icons for items that are actually being added or updated
-        const targetIds = allItems.filter(item => {
-            const itemID = itemIDMap[item.originalId];
-            return !itemID || !existingAvID; // Fetch if new item, dead item (itemID=null now), or if it's a full reconstruction
-        }).map(item => item.subDocId).filter(id => id);
-        
-        let itemPropsMap: Record<string, { icon: string, titleImg: string }> = {};
-
-        if (targetIds.length > 0 && (!existingAvID || iconKeyId || titleImgKeyId)) {
-            console.log(`[Data] Syncing icons/props for ${targetIds.length} items needing update.`);
-            itemPropsMap = await fetchDocumentIconsForDBItems(targetIds);
-        }
+        const addedTargetIds = new Set<string>();
 
         for (const item of allItems) {
-            let itemID = itemIDMap[item.originalId];
+            let itemID = itemIDMap[item.targetBlockId];
+            const isNewRow = !itemID;
             if (!itemID) {
-                itemID = item.newItemID;
-                newSrcs.push({ itemID: itemID, id: item.originalId, isDetached: false });
+                if (addedTargetIds.has(item.targetBlockId)) continue;
+                addedTargetIds.add(item.targetBlockId);
+                itemID = (window as any).Lute.NewNodeID();
+                itemIDMap[item.targetBlockId] = itemID;
+                newSrcs.push({ itemID, id: item.targetBlockId, isDetached: false });
             }
-            itemIDToBlockID[item.originalId] = itemID;
-
-            // COMMON: Always update hierarchy fields, but ONLY if changed to prevent loops
-            const currentItemData = itemID ? currentDataStore[itemID] : null;
 
             if (levelKeyId) {
-                const newLevel = Number(item.level);
-                if (!currentItemData || currentItemData.level != newLevel) {
+                const curLevel = colToCells[levelKeyId]?.get(item.targetBlockId)?.number?.content;
+                if (isNewRow || curLevel != item.level) {
                     updateValues.push({
                         keyID: levelKeyId,
-                        itemID: itemID,
-                        value: { type: "number", number: { content: newLevel, isNotEmpty: true } }
+                        itemID,
+                        value: { type: "number", number: { content: Number(item.level), isNotEmpty: true } }
                     });
                 }
             }
             if (fatherKeyId) {
                 const newFather = item.parentId || "";
-                if (!currentItemData || currentItemData.father !== newFather) {
+                const curFather = colToCells[fatherKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                if (isNewRow || curFather !== newFather) {
                     updateValues.push({
                         keyID: fatherKeyId,
-                        itemID: itemID,
+                        itemID,
                         value: { type: "text", text: { content: newFather } }
                     });
                 }
             }
             if (pathKeyId) {
-                const newPath = item.path || "";
-                if (!currentItemData || currentItemData.path !== newPath) {
+                const curPath = colToCells[pathKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                if (isNewRow || curPath !== item.path) {
                     updateValues.push({
                         keyID: pathKeyId,
-                        itemID: itemID,
-                        value: { type: "text", text: { content: newPath } }
-                    });
-                }
-            }
-            if (subdocIdKeyId) {
-                const newSubDocId = item.subDocId || "";
-                if (!currentItemData || currentItemData["subdoc-id"] !== newSubDocId) {
-                    updateValues.push({
-                        keyID: subdocIdKeyId,
-                        itemID: itemID,
-                        value: { type: "text", text: { content: newSubDocId } }
+                        itemID,
+                        value: { type: "text", text: { content: item.path } }
                     });
                 }
             }
 
-            // Target Doc Data injection
-            const itemProps = item.subDocId ? itemPropsMap[item.subDocId] : null;
-
-            // ONLY FOR NEW DB or if data needs to be populated
-            if (!existingAvID) {
-                let finalIcon = itemProps?.icon || "";
-                if (finalIcon === "📄" || finalIcon === "📑" || finalIcon === "➖") finalIcon = "";
-                if (finalIcon.startsWith("api/icon/") || finalIcon.includes(".")) finalIcon = "";
-
-                if (iconKeyId) updateValues.push({ keyID: iconKeyId, itemID: itemID, value: { type: "text", text: { content: finalIcon } } });
-                if (titleImgKeyId) updateValues.push({ keyID: titleImgKeyId, itemID: itemID, value: { type: "text", text: { content: itemProps?.titleImg || "" } } });
-                if (templateKeyId) updateValues.push({ keyID: templateKeyId, itemID: itemID, value: { type: "text", text: { content: "" } } });
-            }
-        }
-
-        // --- Execute in Chunks ---
-        if (newSrcs.length > 0) {
-            console.log(`[Data] Adding ${newSrcs.length} blocks to AV in chunks...`);
-            const chunkSizeSrc = 50;
-            for (let i = 0; i < newSrcs.length; i += chunkSizeSrc) {
-                const chunk = newSrcs.slice(i, i + chunkSizeSrc);
-                await post("/api/av/addAttributeViewBlocks", { avID: realAvID, srcs: chunk });
-            }
-        }
-
-        if (updateValues.length > 0) {
-            console.log(`[Data] Sending batch update for ${updateValues.length} fields in chunks.`);
-            const chunkSizeUpdate = 50;
-            for (let i = 0; i < updateValues.length; i += chunkSizeUpdate) {
-                const chunk = updateValues.slice(i, i + chunkSizeUpdate);
-                await post("/api/av/batchSetAttributeViewBlockAttrs", { avID: realAvID, values: chunk });
-            }
-        }
-
-        // --- 6. 保存映射关系 (仅在未绑定或发生变化时) ---
-        const savePromisesList = [];
-        for (const [blockId, itemId] of Object.entries(itemIDToBlockID)) {
-            if (!itemIDMap[blockId]) {
-                savePromisesList.push({ id: blockId, attrs: { [ATTR_ITEM_ID]: itemId } });
-            }
-        }
-
-        // CHUNK the setBlockAttrs calls to prevent overwhelming SiYuan for large lists
-        if (savePromisesList.length > 0) {
-            console.log(`[Data] Saving mapping relations for ${savePromisesList.length} items in chunks...`);
-            const chunkSizeAttr = 20;
-            for (let i = 0; i < savePromisesList.length; i += chunkSizeAttr) {
-                const chunk = savePromisesList.slice(i, i + chunkSizeAttr);
-                await Promise.all(chunk.map(op => client.setBlockAttrs(op)));
-            }
-        }
-
-        // --- Chunked Linked AV binding ---
-        if (sourceBlockIds.length > 0) {
-            for (const listId of sourceBlockIds) {
-                await client.setBlockAttrs({
-                    id: listId,
-                    attrs: {
-                        [ATTR_LINKED_AV]: realAvID,
-                        [ATTR_LINKED_AV_BLOCK]: blockID || ""
+            // 文档 ➔ AV 反向同步（以文档块本身为 Source of Truth）
+            const docProps = docPropsMap[item.targetBlockId];
+            if (docProps) {
+                if (iconKeyId) {
+                    const curIcon = colToCells[iconKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                    if (isNewRow || curIcon !== docProps.icon) {
+                        updateValues.push({
+                            keyID: iconKeyId,
+                            itemID,
+                            value: { type: "text", text: { content: docProps.icon } }
+                        });
                     }
+                }
+                if (titleImgKeyId) {
+                    const curTitleImg = colToCells[titleImgKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                    if (isNewRow || curTitleImg !== docProps.titleImg) {
+                        updateValues.push({
+                            keyID: titleImgKeyId,
+                            itemID,
+                            value: { type: "text", text: { content: docProps.titleImg } }
+                        });
+                    }
+                }
+            } else if (!existingAvID && templateKeyId) {
+                updateValues.push({
+                    keyID: templateKeyId,
+                    itemID,
+                    value: { type: "text", text: { content: "" } }
                 });
             }
         }
 
-        if (sourceBlockIds.length > 0) {
-            await runtimeStore.init();
-            runtimeStore.saveAvConfig(realAvID, { linkedListIds: sourceBlockIds });
+        // 7. 分批落盘新行与变更字段
+        const chunkSize = 50;
+        for (let i = 0; i < newSrcs.length; i += chunkSize) {
+            await post("/api/av/addAttributeViewBlocks", { avID: realAvID, srcs: newSrcs.slice(i, i + chunkSize) });
+        }
+        for (let i = 0; i < updateValues.length; i += chunkSize) {
+            await post("/api/av/batchSetAttributeViewBlockAttrs", { avID: realAvID, values: updateValues.slice(i, i + chunkSize) });
         }
 
-        await post("/api/av/renderAttributeView", { id: realAvID, viewID: viewID, page: 1, pageSize: 50 });
-        
-        // --- 9. Update Sync Timestamp ---
-        const now = formatDate(new Date()).replace(/-/g, "").replace(/:/g, "").replace(/ /g, "");
-        for (const listId of sourceBlockIds) {
-            await client.setBlockAttrs({ id: listId, attrs: { [ATTR_LAST_SYNC]: now } });
+        // 8. 仅更新列表容器上的 AV 绑定属性与同步时间戳（不再往每一行列表项写 custom-av-item-id）
+        const now = formatDate(new Date()).replace(/[-: ]/g, "");
+        await Promise.all(sourceBlockIds.map(listId =>
+            client.setBlockAttrs({
+                id: listId,
+                attrs: {
+                    [ATTR_LINKED_AV]: realAvID!,
+                    [ATTR_LINKED_AV_BLOCK]: blockID || "",
+                    [ATTR_LAST_SYNC]: now
+                }
+            })
+        ));
+
+        await runtimeStore.init();
+        runtimeStore.saveAvConfig(realAvID, { linkedListIds: sourceBlockIds });
+
+        if (!silent) {
+            showMessage(`✅ 数据库已同步: ${newSrcs.length} 新增, ${updateValues.length} 字段更新`);
         }
-
-        if (!silent) showMessage(`✅ 数据库已同步: ${newSrcs.length} 新增, ${updateValues.length / 5} 更新`);
-
     } catch (e: any) {
         console.error("[Data] Create DB Error:", e);
         if (!silent) showMessage(`❌ 操作失败: ${e.message}`, 3000, "error");

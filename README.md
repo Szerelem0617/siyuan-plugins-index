@@ -19,6 +19,7 @@
     <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
     <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">Index Plugin &amp; IndexOS</div>
     <div style="font-size: 13px; color: #5A7A95;">One-click index &amp; outline insertion, paired with Supertags, composite commands, tag-projected Attribute Views, and SiYuan Native Agent integration.</div>
+    <div style="font-size: 12px; color: #28517F; margin-top: 6px;">v1.11.8+ supports two-way sync for both Index and Outline. Once enabled in settings, editing list items or adding new lines syncs directly back to the document tree.</div>
   </div>
   <!-- Core Features -->
   <div style="margin-bottom: 18px;">
@@ -26,12 +27,12 @@
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">📑 One-Click Index</div>
-        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">Left-click the top-bar icon to insert an index list; right-click for more actions.</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">Left-click the top-bar <strong>☰</strong> icon to insert an index list in the current document.</div>
         <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + I</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🌲 Document Outline</div>
-        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">Quickly extract and insert the heading outline of the current document.</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">Left-click the top-bar <strong>☰</strong> icon to insert an outline list in the current document.</div>
         <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + O</div>
       </div>
     </div>

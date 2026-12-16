@@ -2,6 +2,7 @@ import { post } from "../../../../shared/api-client/request";
 import { formatDate } from "../../../../shared/utils";
 import { showMessage } from "siyuan";
 import { getColIDMap, cleanValue } from "../../../../shared/utils/av-utils";
+import { applySpecialColEffects, extractSpecialCellText } from "../special/doc-effects";
 
 /**
  * 属性同步：根据模式（同级、兄弟、后代、筛选）同步指定单元格的值
@@ -161,7 +162,27 @@ export async function syncAttribute(avID: string, rowID: string, colID: string, 
                 transactions: [{ doOperations: [{ action: "doUpdateUpdated", id: avBlockID, data: formatDate(new Date()) }] }]
             });
         }
-        showMessage(`✅ 同步成功: 更新 ${targetItemIDs.length} 个项`, 3000);
+
+        // 若同步的是 icon / title-img / template 特殊列，一并写回目标文档（Source of Truth）
+        const targetCol = columns[colIndex];
+        const colName = targetCol?.name || "";
+        const colType = targetCol?.type || "";
+        const textVal = extractSpecialCellText(syncValue);
+        const targetDocIds = mode === "filtered"
+            ? finalItemIDs.map(iid => itemToBlock.get(iid) || iid)
+            : targetItemIDs;
+        const effectRes = await applySpecialColEffects(
+            colName,
+            colType,
+            targetDocIds.map(docId => ({ docId, value: textVal }))
+        );
+
+        showMessage(
+            effectRes && effectRes.appliedCount > 0
+                ? `✅ 同步成功: 更新 ${targetItemIDs.length} 个项，已写回 ${effectRes.appliedCount} 篇文档`
+                : `✅ 同步成功: 更新 ${targetItemIDs.length} 个项`,
+            3000
+        );
     } catch (e: any) {
         console.error("Sync Error", e);
         showMessage(`❌ 同步失败: ${e.message}`, 3000, "error");

@@ -19,6 +19,7 @@
     <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
     <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">目录插件 &amp; IndexOS</div>
     <div style="font-size: 13px; color: #5A7A95;">一键生成文档目录与大纲；内置 Supertag、命令编排、标签数据库与原生 Agent 联动。</div>
+    <div style="font-size: 12px; color: #28517F; margin-top: 6px;">v1.11.8 及以上支持目录和大纲双向同步，在设置中启用后，更新目录列表内容或插入新内容，将会同步更新到文档树。</div>
   </div>
   <!-- 核心功能 -->
   <div style="margin-bottom: 18px;">
@@ -26,12 +27,12 @@
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">📑 顶栏一键目录</div>
-        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">左键点击顶栏图标在当前文档插入目录列表，右键查看更多操作。</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">左键点击顶栏 <strong>☰</strong> 图标在当前文档插入目录列表</div>
         <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + I</div>
       </div>
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🌲 文档大纲插入</div>
-        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">快速提取并插入当前文档大纲结构，稳定轻量。</div>
+        <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">左键点击顶栏 <strong>☰</strong> 图标在当前文档插入大纲列表</div>
         <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + O</div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { showMessage } from "siyuan";
 import { post } from "../../../../shared/api-client/request";
 import { formatDate } from "../../../../shared/utils";
-import { applyTemplateToEmptyDocs } from "./special-handlers";
+import { applySpecialColEffects } from "./doc-effects";
 
 /**
  * 批量更新当前视图中所有可见行的某一列值
@@ -49,19 +49,19 @@ export async function batchUpdateCellValue(_protyleInstance: any, avID: string, 
 
         const columns = sourceViewData.view?.columns || sourceViewData.columns || [];
         const targetCol = columns.find((c: any) => c.id === colID);
-        const isTemplateCol = colType === "template" || /^template$/i.test(targetCol?.name || "");
-        let appliedCount = 0;
-        if (isTemplateCol && newValue.trim()) {
-            const docIds = visibleRows.map((row: any) => {
-                const primaryCell = row.cells?.find((c: any) => c?.valueType === "block" || c?.value?.type === "block");
-                return primaryCell?.value?.block?.id || row.id;
-            }).filter(Boolean);
-            appliedCount = await applyTemplateToEmptyDocs(docIds, newValue);
-        }
+        const colName = targetCol?.name || "";
+        const targets = visibleRows.map((row: any) => {
+            const primaryCell = row.cells?.find((c: any) => c?.valueType === "block" || c?.value?.type === "block");
+            const docId = primaryCell?.value?.block?.id || row.id;
+            return { docId, value: newValue };
+        }).filter((t: any) => Boolean(t.docId));
+
+        const effectRes = await applySpecialColEffects(colName, colType, targets);
+        const appliedCount = effectRes?.appliedCount || 0;
 
         showMessage(
-            appliedCount > 0
-                ? `✅ 批量更新成功: ${updateValues.length} 个项，已自动应用模板到 ${appliedCount} 个空白页`
+            effectRes && appliedCount > 0
+                ? `✅ 批量更新成功: ${updateValues.length} 个项，已同步更新 ${appliedCount} 篇文档`
                 : `✅ 批量更新成功: ${updateValues.length} 个项`,
             3000
         );

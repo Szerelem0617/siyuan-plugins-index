@@ -51,8 +51,8 @@
         ]
       },
       "icon": {
-        "title": "Show Icon & Two-way Sync",
-        "content": "Bind links to icons so index titles stay cleanly editable with rich-text two-way auto-sync (page-first)"
+        "title": "Two-way Sync",
+        "content": "Bind links to icons so titles stay cleanly editable and sync bidirectionally on auto-update"
       },
       "depth": {
         "title": "Depth",
@@ -98,8 +98,8 @@
         ]
       },
       "iconOutline": {
-        "title": "Show Icon & Two-way Sync",
-        "content": "Bind links to icons, sync inline rich text for headings, and enable two-way auto-sync (page-first)"
+        "title": "Two-way Sync",
+        "content": "Bind links to icons so titles stay cleanly editable and sync bidirectionally on auto-update"
       },
       "depthOutline": {
         "title": "Outline Depth",

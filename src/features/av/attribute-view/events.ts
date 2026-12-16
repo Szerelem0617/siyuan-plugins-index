@@ -17,18 +17,88 @@ class AVEventHandler {
     private onMouseDownBound = this.onMouseDown.bind(this);
     private onClickBound = this.onClick.bind(this);
     private lastClickedAVCell: HTMLElement | null = null;
+    private bodyObserver: MutationObserver | null = null;
+    private panelObserver: MutationObserver | null = null;
 
     public init() {
         window.addEventListener("contextmenu", this.onContextMenuBound, true);
         window.addEventListener("mousedown", this.onMouseDownBound, true);
         window.addEventListener("click", this.onClickBound, true);
+        this.initAvSettingsPanelObserver();
     }
 
     public destroy() {
         window.removeEventListener("contextmenu", this.onContextMenuBound, true);
         window.removeEventListener("mousedown", this.onMouseDownBound, true);
         window.removeEventListener("click", this.onClickBound, true);
+        this.bodyObserver?.disconnect();
+        this.bodyObserver = null;
+        this.panelObserver?.disconnect();
+        this.panelObserver = null;
         this.lastClickedAVCell = null;
+    }
+
+    /**
+     * 监听思源原生 AV 设置弹窗 (.av__panel)，在「设置」主菜单中注入「数据库设置」入口
+     */
+    private initAvSettingsPanelObserver() {
+        if (typeof document === "undefined" || this.bodyObserver) return;
+        this.bodyObserver = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+                for (const node of Array.from(m.addedNodes)) {
+                    if (node instanceof HTMLElement && node.classList.contains("av__panel")) {
+                        this.attachToAvSettingsPanel(node);
+                    }
+                }
+            }
+        });
+        this.bodyObserver.observe(document.body, { childList: true });
+    }
+
+    private attachToAvSettingsPanel(panel: HTMLElement) {
+        this.injectDbConfigButton(panel);
+        this.panelObserver?.disconnect();
+        const menuEl = panel.querySelector(".b3-menu");
+        if (!menuEl) return;
+        this.panelObserver = new MutationObserver(() => {
+            this.injectDbConfigButton(panel);
+        });
+        this.panelObserver.observe(menuEl, { childList: true });
+    }
+
+    private injectDbConfigButton(panel: HTMLElement) {
+        const menuItems = panel.querySelector(".b3-menu__items");
+        if (!menuItems) return;
+        // 仅在 AV「设置」主面板（含布局/创建副本项）注入，避免污染字段/筛选/排序子面板
+        if (!menuItems.querySelector('button[data-type="go-layout"]')) return;
+        if (menuItems.querySelector('[data-indexos-db-config="true"]')) return;
+
+        const hostId = panel.getAttribute("data-av-block-id") || "";
+        const avEl = (
+            document.querySelector(`.av[data-node-id="${hostId}"]`) ||
+            document.querySelector(`.av[data-av-host="${hostId}"]`)
+        ) as HTMLElement | null;
+        const avId = avEl?.getAttribute("data-av-id") || "";
+        const avBlockId = avEl?.getAttribute("data-node-id") || hostId;
+        if (!avId) return;
+
+        const sep = document.createElement("button");
+        sep.className = "b3-menu__separator";
+
+        const btn = document.createElement("button");
+        btn.className = "b3-menu__item indexos-menu-item";
+        btn.setAttribute("data-id", "indexos-db-config");
+        btn.setAttribute("data-indexos-db-config", "true");
+        btn.innerHTML = `<svg class="b3-menu__icon indexos-menu-icon"><use xlink:href="#iconSettings"></use></svg><span class="b3-menu__label">${i18n.dbConfig.dialogTitle}</span>`;
+        btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            panel.remove();
+            openDbConfigDialog(avId, avBlockId);
+        });
+
+        menuItems.appendChild(sep);
+        menuItems.appendChild(btn);
     }
 
     private getAVCell(event: MouseEvent) {

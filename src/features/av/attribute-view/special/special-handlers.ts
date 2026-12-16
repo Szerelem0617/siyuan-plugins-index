@@ -1,7 +1,9 @@
 import { Dialog, showMessage, openEmoji } from "siyuan";
 import { post } from "../../../../shared/api-client/request";
-import { hexToEmoji } from "../../../../shared/utils/av-utils";
+import { hexToEmoji, getColIDMap } from "../../../../shared/utils/av-utils";
 import { batchUpdateCellValue } from "./batch-update";
+import { applySpecialColEffects, detectSpecialColKind } from "./doc-effects";
+export { applyTemplateToEmptyDocs } from "./doc-effects";
 
 export const BGS = [
     "background:radial-gradient(black 3px, transparent 4px),radial-gradient(black 3px, transparent 4px),linear-gradient(#fff 4px, transparent 0),linear-gradient(45deg, transparent 74px, transparent 75px, #a4a4a4 75px, #a4a4a4 76px, transparent 77px, transparent 109px),linear-gradient(-45deg, transparent 75px, transparent 76px, #a4a4a4 76px, #a4a4a4 77px, transparent 78px, transparent 109px),#fff;background-size: 109px 109px, 109px 109px,100% 6px, 109px 109px, 109px 109px;background-position: 54px 55px, 0px 0px, 0px 0px, 0px 0px, 0px 0px;",
@@ -98,126 +100,70 @@ function renderPreviewAsset(path: string, previewEl: HTMLElement) {
 }
 
 /**
- * 将模板应用到指定空白文档列表（非空白文档自动跳过，绝不覆盖正文）
+ * 解析 AV 行 (itemID) 绑定的真实思源块/文档 ID（优先 0ms 读 DOM，回退内核映射）
  */
-export async function applyTemplateToEmptyDocs(docIds: string[], templatePath: string): Promise<number> {
-    const cleanPath = (templatePath || "").trim();
-    if (!cleanPath || docIds.length === 0) return 0;
-
-    const dataDir = (window as any).siyuan?.config?.system?.dataDir;
-    let absPath = cleanPath;
-    if (dataDir && !cleanPath.startsWith(dataDir)) {
-        let relPath = cleanPath.startsWith("/") ? cleanPath : "/" + cleanPath;
-        if (!relPath.startsWith("/templates/")) relPath = "/templates" + relPath;
-        const fullPath = relPath.endsWith(".md") ? relPath : relPath + ".md";
-        absPath = (dataDir + fullPath).replace(/\/+/g, "/");
+async function resolveBoundBlockIdForRow(avID: string, rowID: string): Promise<string> {
+    if (typeof document !== "undefined") {
+        const avEl = document.querySelector(`.av[data-av-id="${avID}"]`);
+        const rowEl = avEl?.querySelector(`.av__row[data-id="${rowID}"], .av__gallery-item[data-id="${rowID}"], .av__kanban-item[data-id="${rowID}"]`);
+        const blockId = rowEl?.querySelector('[data-block-id]')?.getAttribute("data-block-id");
+        if (blockId) return blockId;
     }
-
-    let applied = 0;
-    for (const docId of docIds) {
-        if (!docId) continue;
-        try {
-            const docRes = await post("/api/query/sql", {
-                stmt: `SELECT id FROM blocks WHERE id = '${docId}' AND type = 'd' LIMIT 1`
-            });
-            const docRows = Array.isArray(docRes) ? docRes : (docRes?.data || []);
-            if (docRows.length === 0) continue;
-
-            const childRes = await post("/api/query/sql", {
-                stmt: `SELECT id, type, content FROM blocks WHERE root_id = '${docId}' AND parent_id = '${docId}' ORDER BY sort ASC LIMIT 2`
-            });
-            const children = Array.isArray(childRes) ? childRes : (childRes?.data || []);
-            let emptyBlockId: string | undefined;
-            if (children.length === 1) {
-                const b = children[0];
-                if (b.type === "p" && (!b.content || !String(b.content).replace(/\u200B/g, "").trim())) {
-                    emptyBlockId = b.id;
-                } else {
-                    continue; // 非空文档，跳过
-                }
-            } else if (children.length > 1) {
-                continue; // 非空文档，跳过
-            }
-
-            const renderRes = await post("/api/template/render", { id: docId, path: absPath, preview: false });
-            const dom = renderRes?.content || renderRes?.dom || "";
-            if (!dom) continue;
-
-            await post("/api/block/prependBlock", {
-                dataType: "dom",
-                data: dom,
-                parentID: docId
-            });
-            if (emptyBlockId) {
-                await post("/api/block/deleteBlock", { id: emptyBlockId });
-            }
-            applied++;
-        } catch (err) {
-            console.warn(`[TemplateAutoApply] 应用模板到空白页失败 (${docId}):`, err);
-        }
-    }
-    return applied;
+    const { itemToBlock } = await getColIDMap(avID);
+    return itemToBlock.get(rowID) || rowID;
 }
 
 /**
- * 核心更新逻辑：更新单个单元格
+ * 核心更新逻辑：O(1) 精准更新单个单元格，并统一写回文档属性（icon / title-img / template）
  */
-export async function updateCellValue(protyleInstance: any, avID: string, rowID: string, colID: string, newValue: string) {
+export async function updateCellValue(_protyleInstance: any, avID: string, rowID: string, colID: string, newValue: string) {
     try {
-        const avData = await post("/api/av/renderAttributeView", { id: avID, pageSize: 1000 });
-        const view = avData.view || avData;
-        const rows = view.rows || [];
-        const row = rows.find((r: any) => r.id === rowID);
-        const columns = view.columns || [];
-        const cellIndex = columns.findIndex((c: any) => c.id === colID);
+        const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID });
+        const keys = Array.isArray(keysRes) ? keysRes : (keysRes?.keys || []);
+        const targetCol = keys.find((k: any) => k.id === colID);
+        if (!targetCol) throw new Error("Column not found in AV");
 
-        if (!row || cellIndex === -1) throw new Error("Row or Column not found in current view");
-
-        const targetCol = columns[cellIndex];
-        const cellData = row.cells[cellIndex];
-        const cellValue = cellData.value || {};
-        const cellType = cellValue.type || cellData.valueType || "text";
-        const updateData: any = { id: cellData.id, type: cellType };
+        const cellType = targetCol.type || "text";
+        const updateData: any = { type: cellType };
 
         if (["text", "template", "url", "email", "phone"].includes(cellType)) {
             updateData[cellType] = { content: newValue };
         } else if (cellType === "mAsset") {
-            updateData.mAsset = [{ content: newValue, name: newValue.split('/').pop() }];
+            updateData.mAsset = newValue
+                ? [{ content: newValue, name: newValue.split("/").pop() || newValue }]
+                : [];
         } else {
             updateData.type = "text";
             updateData.text = { content: newValue };
         }
 
-        const operation = {
-            action: "updateAttrViewCell",
-            id: cellData.id, avID: avID, keyID: colID, rowID: rowID, data: updateData
-        };
+        await post("/api/av/batchSetAttributeViewBlockAttrs", {
+            avID,
+            values: [{ keyID: colID, itemID: rowID, value: updateData }]
+        });
 
-        if (protyleInstance) {
-            protyleInstance.transaction([operation]);
-        } else {
-            await post("/api/transactions", {
-                app: "plugin-index",
-                reqId: Date.now(),
-                transactions: [{ doOperations: [operation] }]
-            });
-        }
-        
         // 广播 AV 单元格更新事件，即时通知 BackgroundScheduler 清除/重载后台任务
         window.dispatchEvent(new CustomEvent("indexos-av-updated"));
 
-        const isTemplateCol = cellType === "template" || /^template$/i.test(targetCol?.name || "");
-        let appliedTemplate = 0;
-        if (isTemplateCol && newValue.trim()) {
-            const primaryCell = row.cells.find((c: any) => c?.valueType === "block" || c?.value?.type === "block");
-            const targetDocId = primaryCell?.value?.block?.id || rowID;
-            appliedTemplate = await applyTemplateToEmptyDocs([targetDocId], newValue);
+        let effectApplied = 0;
+        const specialKind = detectSpecialColKind(targetCol.name || "", cellType);
+        if (specialKind) {
+            const targetDocId = await resolveBoundBlockIdForRow(avID, rowID);
+            const effectRes = await applySpecialColEffects(targetCol.name || "", cellType, [
+                { docId: targetDocId, value: newValue }
+            ]);
+            effectApplied = effectRes?.appliedCount || 0;
         }
 
+        const labelMap: Record<string, string> = {
+            icon: "文档图标",
+            "title-img": "文档题头图",
+            template: "空白页模板"
+        };
         showMessage(
-            appliedTemplate > 0
-                ? `✅ 已保存并自动应用模板到空白页`
-                : `✅ 已保存: ${newValue.substring(0, 20)}${newValue.length > 20 ? '...' : ''}`,
+            specialKind && effectApplied > 0
+                ? `✅ 已保存并同步更新${labelMap[specialKind]}`
+                : `✅ 已保存: ${newValue.substring(0, 20)}${newValue.length > 20 ? "..." : ""}`,
             3000
         );
     } catch (e: any) {

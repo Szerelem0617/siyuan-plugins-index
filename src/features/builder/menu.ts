@@ -5,6 +5,8 @@ import { buildDocsFromListFast } from "../insert-moc/index/action";
 import { getOutermostList } from "../../shared/utils/dom-utils";
 import { i18n } from "../../shared/utils";
 import { addPluginMenuItem } from "../../shared/utils/menu-utils";
+import { ATTR_LINKED_AV } from "../../shared/constants";
+import { createDatabaseWithBlocks } from "../av/list/create-db";
 
 /**
  * 块标菜单回调
@@ -94,6 +96,11 @@ async function runBuildHeadings(sourceBlockId: string, sourceType: string) {
                 id: sourceBlockId,
                 attrs: { "custom-outline-create": JSON.stringify(merged) }
             });
+        }
+
+        // 若该列表此前已绑定数据库，自动将原列表项行原子换绑到新建的标题块
+        if (attrs[ATTR_LINKED_AV]) {
+            await createDatabaseWithBlocks([sourceBlockId], true);
         }
 
         if (processor.ibp.errors.length > 0) {

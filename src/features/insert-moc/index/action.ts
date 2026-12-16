@@ -1,5 +1,7 @@
 import { settings } from "../../../core/settings";
 import { getDocid, i18n, confirmDialog } from "../../../shared/utils";
+import { ATTR_LINKED_AV } from "../../../shared/constants";
+import { createDatabaseWithBlocks, rebindAttributeViewRows } from "../../av/list/create-db";
 import { getDocTitleInfo, setDocTitleRich, inlineMdToPlainText, normalizeInlineMd, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { post } from "../../../shared/api-client/request";
 import { BlockService, client, withDocWriteLock } from "../../../shared/api-client";
@@ -27,6 +29,7 @@ async function createDocsForNewIndexLines(
     options?: {
         chunkSize?: number;
         onChunk?: (createdSoFar: number, totalNew: number) => Promise<void> | void;
+        onDocCreated?: (sourceListItemId: string, createdDocId: string) => void;
     }
 ): Promise<number> {
     if (!existingMd) return 0;
@@ -60,7 +63,9 @@ async function createDocsForNewIndexLines(
     };
 
     for (const rawLine of rawLines) {
-        // Kramdown 列表项的 IAL 可能出现在 `- {: id="..."}` 开头或独立行上，先全部剥离
+        // Kramdown 列表项的 IAL 可能出现在 `- {: id="..."}` 开头或独立行上，先提取列表项 ID 再剥离
+        const itemIdMatch = rawLine.match(/^\s*(?:[*+-]|\d+\.)\s+\{:[^}]*\bid="([a-zA-Z0-9-]+)"/);
+        const sourceListItemId = itemIdMatch ? itemIdMatch[1] : "";
         const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
         const listMatch = cleanLine.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
         if (!listMatch) continue;
@@ -112,6 +117,9 @@ async function createDocsForNewIndexLines(
                 pushChildOrder(parentDocId, createdId);
                 parentsWithNewDocs.add(parentDocId || "__root__");
                 createdCount = nextCount;
+                if (sourceListItemId) {
+                    options?.onDocCreated?.(sourceListItemId, createdId);
+                }
 
                 if (isChunkBoundary && options?.onChunk && createdCount < totalNew) {
                     await options.onChunk(createdCount, totalNew);
@@ -175,13 +183,13 @@ export async function buildDocsFromListFast(listBlockId: string): Promise<{ crea
         const isNotebookDoc = rootDocId === notebookId || docPath === `/${notebookId}.sy`;
         const targetPath = isNotebookDoc ? "/" : docPath;
 
-        const flushIndexView = async () => {
+        const flushIndexView = async (): Promise<string> => {
             const indexQueue = new IndexQueue();
             const syncMap: Record<string, string> = {};
             await generateIndex(notebookId, targetPath, indexQueue, 0, mergedConfig, syncMap);
             const data = queuePopAll(indexQueue, "", mergedConfig);
             if (data !== "") {
-                await BlockService.insertOrUpdate(
+                const res = await BlockService.insertOrUpdate(
                     rootDocId,
                     data,
                     "custom-index-create",
@@ -189,18 +197,59 @@ export async function buildDocsFromListFast(listBlockId: string): Promise<{ crea
                     "index",
                     listBlockId
                 );
+                return res?.id || listBlockId;
             }
+            return listBlockId;
+        };
+
+        const listAttrs = (await client.getBlockAttrs({ id: listBlockId }))?.data || {};
+        const linkedAvId = listAttrs[ATTR_LINKED_AV] || "";
+        const rebindPairs: Array<{ oldBlockId: string; newBlockId: string }> = [];
+
+        // 在列表块被覆盖重绘之前，先从内核读取旧列表项对应的 AV itemID，避免旧块被删后行游离丢失映射
+        let preBoundItemMap: Record<string, string> | undefined;
+        if (linkedAvId) {
+            const oldListItemIds: string[] = [];
+            for (const rawLine of existingMd.split("\n")) {
+                const m = rawLine.match(/^\s*(?:[*+-]|\d+\.)\s+\{:[^}]*\bid="([a-zA-Z0-9-]+)"/);
+                if (m?.[1]) oldListItemIds.push(m[1]);
+            }
+            if (oldListItemIds.length > 0) {
+                const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
+                    avID: linkedAvId,
+                    blockIDs: oldListItemIds
+                });
+                if (mappingRes && typeof mappingRes === "object") {
+                    preBoundItemMap = mappingRes as Record<string, string>;
+                }
+            }
+        }
+
+        const flushPendingRebinds = async () => {
+            if (!linkedAvId || rebindPairs.length === 0) return;
+            const batch = rebindPairs.splice(0, rebindPairs.length);
+            await rebindAttributeViewRows(linkedAvId, batch, preBoundItemMap);
         };
 
         const createdCount = await createDocsForNewIndexLines(existingMd, notebookId, rootDocId, {
             chunkSize: 8,
+            onDocCreated: (sourceListItemId, createdDocId) => {
+                rebindPairs.push({ oldBlockId: sourceListItemId, newBlockId: createdDocId });
+            },
             onChunk: async (done, total) => {
+                await flushPendingRebinds();
                 client.pushMsg({ msg: `⏳ 正在构建子文档 (${done}/${total})...`, timeout: 2000 });
                 await flushIndexView();
             }
         });
 
-        await flushIndexView();
+        // 在重绘覆盖旧列表前完成所有 AV 行换绑，确保原行所有列数据无损迁移至新建子文档
+        await flushPendingRebinds();
+        const finalListId = await flushIndexView();
+
+        if (linkedAvId) {
+            await createDatabaseWithBlocks([finalListId], true);
+        }
 
         return { createdCount };
     });

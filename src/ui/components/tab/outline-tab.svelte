@@ -26,12 +26,6 @@
         settingValue={settingsStrings.outlineType}
     />
     <SettingItem
-        type="switch"
-        content={i18n.settingsTab.items.iconOutline}
-        settingKey="iconOutline"
-        settingValue={settingsStrings.iconOutline}
-    />
-    <SettingItem
         type="range"
         content={i18n.settingsTab.items.depthOutline}
         settingKey="depthOutline"
@@ -42,5 +36,11 @@
         content={i18n.settingsTab.items.outlineAutoUpdate}
         settingKey="outlineAutoUpdate"
         settingValue={settingsStrings.outlineAutoUpdate}
+    />
+    <SettingItem
+        type="switch"
+        content={i18n.settingsTab.items.iconOutline}
+        settingKey="iconOutline"
+        settingValue={settingsStrings.iconOutline}
     />
 </div>

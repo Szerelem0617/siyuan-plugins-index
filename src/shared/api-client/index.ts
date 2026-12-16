@@ -75,6 +75,24 @@ async function findInnerListChildId(containerId: string, excludeId?: string): Pr
     return null;
 }
 
+async function snapshotBlockAttrs(blockId: string): Promise<Record<string, string>> {
+    const preserved: Record<string, string> = {};
+    try {
+        const attrRes = await client.getBlockAttrs({ id: blockId });
+        if (attrRes?.data) {
+            for (const [k, v] of Object.entries(attrRes.data as Record<string, string>)) {
+                if (k === "id" || k === "updated" || k === "created" || k === "hash") continue;
+                if (v !== undefined && v !== null && v !== "") {
+                    preserved[k] = v;
+                }
+            }
+        }
+    } catch (e) {
+        console.warn("[BlockService] Failed to fetch existing block attrs:", e);
+    }
+    return preserved;
+}
+
 export class BlockService {
     /**
      * 通用插入/更新数据逻辑，支持属性绑定和自动修复大纲结构
@@ -143,6 +161,9 @@ export class BlockService {
                     }
                 }
 
+                // 若替换已有块（如普通列表原地转为目录/大纲），先快照保留其原有自定义属性（如 custom-index-linked-av）
+                const preservedTargetAttrs = targetBlockId ? await snapshotBlockAttrs(targetBlockId) : {};
+
                 let result;
                 const pos = insertOptions?.position;
                 const anchorId = insertOptions?.anchorBlockId;
@@ -192,15 +213,13 @@ export class BlockService {
 
                 // If the returned block is a wrapper (Blockquote for outline, Super Block for index with col>1),
                 // find the inner List block immediately via getChildBlocks (zero SQLite lag)
-                if (attrName !== "custom-tree-create") {
-                    const innerId = await findInnerListChildId(opId);
-                    if (innerId) {
-                        attrTargetId = innerId;
-                    }
+                const innerId = await findInnerListChildId(opId);
+                if (innerId) {
+                    attrTargetId = innerId;
                 }
 
                 await client.setBlockAttrs({
-                    attrs: attrs,
+                    attrs: { ...preservedTargetAttrs, ...attrs },
                     id: attrTargetId
                 });
 
@@ -214,24 +233,8 @@ export class BlockService {
                 // === Case: Update Existing ===
                 let updateTargetId = currentId;
 
-                // 1. 抓取现有块的所有属性快照，妥善保留思维导图/标签页等视图选择与用户自定义属性
-                const preservedAttrs: Record<string, string> = {};
-                try {
-                    const attrRes = await client.getBlockAttrs({ id: currentId });
-                    if (attrRes?.data) {
-                        for (const [k, v] of Object.entries(attrRes.data as Record<string, string>)) {
-                            // 排除思源底层自动维护的只读/索引字段
-                            if (k === "id" || k === "updated" || k === "created" || k === "hash") {
-                                continue;
-                            }
-                            if (v !== undefined && v !== null && v !== "") {
-                                preservedAttrs[k] = v;
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn("[BlockService] Failed to fetch existing block attrs:", e);
-                }
+                // 1. 抓取现有块的所有属性快照，妥善保留思维导图/标签页/数据库绑定等自定义属性
+                const preservedAttrs = await snapshotBlockAttrs(currentId);
 
                 // 2. 如果当前块是嵌套在 Blockquote ('b') 或 Super Block ('sb') 内部的列表/导图块，则更新外层容器
                 if (isListContainerType(currentType) && parentId && parentId !== rootId) {
@@ -257,7 +260,7 @@ export class BlockService {
 
                 // 4. 定位内部列表/导图块，将属性重新绑定（实时 getChildBlocks，零 SQLite 轮询延迟）
                 let attrTargetId = updateTargetId;
-                if (updateTargetId !== currentId && attrName !== "custom-tree-create") {
+                if (updateTargetId !== currentId) {
                     const innerId = await findInnerListChildId(updateTargetId, currentId);
                     if (innerId) {
                         attrTargetId = innerId;
