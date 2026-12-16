@@ -791,6 +791,52 @@ body[data-theme-mode="dark"] .b3-menu__item:has(.indexos-menu-icon):not([data-id
     box-shadow: 0 0 8px rgba(0, 122, 204, 0.5) !important;
 }
 
+/* ─── 数据库表头强/弱继承徽标（纯 CSS 伪元素渲染，零 DOM 插入，不触发 MutationObserver 回环）─── */
+.av__row--header .av__cell[data-indexos-inherit] .av__celltext::after {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin-left: 5px !important;
+    padding: 0 4px !important;
+    height: 15px !important;
+    line-height: 15px !important;
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    border-radius: 3px !important;
+    vertical-align: middle !important;
+    pointer-events: none !important;
+}
+
+.av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after {
+    content: "弱" !important;
+    background: rgba(59, 130, 246, 0.14) !important;
+    color: #2563eb !important;
+    border: 1px solid rgba(59, 130, 246, 0.35) !important;
+}
+
+.av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after {
+    content: "强" !important;
+    background: rgba(245, 158, 11, 0.16) !important;
+    color: #b45309 !important;
+    border: 1px solid rgba(245, 158, 11, 0.42) !important;
+}
+
+html[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after,
+body[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after,
+.theme-dark .av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after {
+    background: rgba(96, 165, 250, 0.18) !important;
+    color: #93c5fd !important;
+    border-color: rgba(96, 165, 250, 0.4) !important;
+}
+
+html[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after,
+body[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after,
+.theme-dark .av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after {
+    background: rgba(251, 191, 36, 0.18) !important;
+    color: #fcd34d !important;
+    border-color: rgba(251, 191, 36, 0.42) !important;
+}
+
 /* ─── IndexOS 品牌精美边框按钮 (.indexos-btn-bordered) 通用规范 ─── */
 .indexos-btn-bordered {
     display: inline-flex !important;
