@@ -7,7 +7,7 @@
   "indexSettings": "Index",
   "outlineSettings": "Outline",
   "builderSettings": "Builder (Beta)",
-  "dataSettings": "Database (Beta)",
+  "dataSettings": "Test Features",
   "cancel": "Cancel",
   "confirm": "Confirm",
   "update": "Update",
@@ -111,10 +111,6 @@
       "outlineAutoUpdate": {
         "title": "Outline Auto Update",
         "content": "Auto update outline on doc load"
-      },
-      "dbAddTemplateCols": {
-        "title": "Add Template Columns",
-        "content": "Automatically add title-img and template columns"
       },
       "devMode": {
         "title": "Developer Mode",

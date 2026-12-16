@@ -7,7 +7,7 @@
   "indexSettings": "目录",
   "outlineSettings": "大纲",
   "builderSettings": "构建器 (测试)",
-  "dataSettings": "数据库（测试）",
+  "dataSettings": "测试功能",
   "cancel": "取消",
   "confirm": "确定",
   "update": "更新",
@@ -111,10 +111,6 @@
       "outlineAutoUpdate": {
         "title": "大纲自动更新",
         "content": "文档加载时是否自动更新大纲"
-      },
-      "dbAddTemplateCols": {
-        "title": "添加模板列",
-        "content": "是否自动添加 title-img、template 列"
       },
       "devMode": {
         "title": "开发者模式",

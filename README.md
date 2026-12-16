@@ -41,7 +41,7 @@
   <div style="margin-bottom: 18px;">
     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
       <span style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #B47B1E; letter-spacing: 0.1em; text-transform: uppercase;">INDEXOS · Experimental Workflow Platform</span>
-      <span style="font-size: 11px; color: #5A7A95; background: rgba(217, 167, 74, 0.10); border: 1px solid rgba(217, 167, 74, 0.45); padding: 2px 8px; border-radius: 4px;">SiYuan v3.7.3+ · Settings → Database → Developer Mode</span>
+      <span style="font-size: 11px; color: #5A7A95; background: rgba(217, 167, 74, 0.10); border: 1px solid rgba(217, 167, 74, 0.45); padding: 2px 8px; border-radius: 4px;">SiYuan v3.7.3+ · Settings → Test Features → Developer Mode</span>
     </div>
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
       <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">

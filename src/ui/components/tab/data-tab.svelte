@@ -5,11 +5,6 @@
     export let tabbarfocus: string;
     export let settingsStrings: any;
 
-    const addTemplateContent = {
-        title: i18n.settingsTab.items.dbAddTemplateCols.title,
-        content: i18n.settingsTab.items.dbAddTemplateCols.content,
-    };
-
     const devModeContent = {
         title: i18n.settingsTab.items.devMode.title,
         content: i18n.settingsTab.items.devMode.content,
@@ -22,13 +17,6 @@
     >
         {i18n.dataMenu.warning}
     </div>
-
-    <SettingItem
-        content={addTemplateContent}
-        type="switch"
-        settingKey="dbAddTemplateCols"
-        bind:settingValue={settingsStrings.dbAddTemplateCols}
-    />
 
     <SettingItem
         content={devModeContent}

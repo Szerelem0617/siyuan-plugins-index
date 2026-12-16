@@ -2,7 +2,6 @@ import { client } from "../../../shared/api-client";
 import { showMessage } from "siyuan";
 import { ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK, ATTR_LAST_SYNC } from "../../../shared/constants";
 import { runtimeStore } from "../../unified-attributes/store/runtime-store";
-import { settings } from "../../../core/settings";
 import { post } from "../../../shared/api-client/request";
 import { formatDate } from "../../../shared/utils";
 import { getColIDMap, hexToEmoji } from "../../../shared/utils/av-utils";
@@ -162,13 +161,17 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
 
     try {
         // 1. 一次读取所有源列表块属性，同时判定目录/大纲绑定与已有数据库关联
+        let hasIndexConnection = false;
         let hasBuilderConnection = false;
         let existingAvID: string | null = null;
         let existingAvBlockID: string | null = null;
 
         for (const listId of sourceBlockIds) {
             const attrs = (await client.getBlockAttrs({ id: listId }))?.data || {};
-            if (attrs["custom-index-create"] || attrs["custom-outline-create"]) {
+            if (attrs["custom-index-create"]) {
+                hasIndexConnection = true;
+                hasBuilderConnection = true;
+            } else if (attrs["custom-outline-create"]) {
                 hasBuilderConnection = true;
             }
             if (!existingAvID && attrs[ATTR_LINKED_AV]) {
@@ -318,18 +321,18 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
 
         if (!realAvID) throw new Error("无法解析数据库 ID");
 
-        // 4. 确保系统列存在（不再创建废弃的 subdoc-id 列）
+        // 4. 确保系统列存在：仅目录列表（含普通列表构建子文档升级为目录）自动配备 icon / title-img / template 三列
         const keysRes = await post("/api/av/getAttributeViewKeysByAvID", { avID: realAvID });
         const currentKeys = Array.isArray(keysRes) ? keysRes : (keysRes?.keys || []);
         let lastKeyID = currentKeys.length > 0 ? currentKeys[currentKeys.length - 1].id : "";
 
-        const ensureKey = async (name: string, type: string, icon: string): Promise<string | null> => {
+        const ensureKey = async (name: string, type: string, icon: string, allowAddToExisting = false): Promise<string | null> => {
             const existing = currentKeys.find((k: any) => k.name.toLowerCase() === name.toLowerCase());
             if (existing) {
                 lastKeyID = existing.id;
                 return existing.id;
             }
-            if (existingAvID) return null;
+            if (existingAvID && !allowAddToExisting) return null;
 
             const newID = (window as any).Lute.NewNodeID();
             await post("/api/av/addAttributeViewKey", {
@@ -347,12 +350,16 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
         const levelKeyId = await ensureKey("Level", "number", "iconSort");
         const fatherKeyId = await ensureKey("Father", "text", "iconLink");
         const pathKeyId = await ensureKey("Path", "text", "iconMap");
-        const iconKeyId = await ensureKey("icon", "text", "iconEmoji");
-        const titleImgKeyId = (settings.get("dbAddTemplateCols") && !skipTemplateCols)
-            ? await ensureKey("title-img", "text", "iconImage")
+
+        const shouldEnsureDocCols = hasIndexConnection && !skipTemplateCols;
+        const iconKeyId = shouldEnsureDocCols
+            ? await ensureKey("icon", "text", "iconEmoji", true)
+            : (currentKeys.find((k: any) => /^icon$/i.test(k.name))?.id || null);
+        const titleImgKeyId = shouldEnsureDocCols
+            ? await ensureKey("title-img", "text", "iconImage", true)
             : (currentKeys.find((k: any) => /^title-img$/i.test(k.name))?.id || null);
-        const templateKeyId = (settings.get("dbAddTemplateCols") && !skipTemplateCols)
-            ? await ensureKey("template", "text", "iconLayout")
+        const templateKeyId = shouldEnsureDocCols
+            ? await ensureKey("template", "text", "iconLayout", true)
             : null;
 
         // 仅在新建库时配置列显隐与默认库名（合并为单次事务，零 sleep）
