@@ -12,7 +12,8 @@ import {
     normalizeMocMdForDiff,
     readLiveBlockKramdown,
     findExistingMocBlock,
-    parseMocLocalSettings
+    parseMocLocalSettings,
+    needsMocConfigUpgrade
 } from "../shared/moc-common";
 
 function buildOutlineSyncMap(
@@ -265,6 +266,12 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any, f
                 undefined,
                 resolved
             );
+        } else if (needsMocConfigUpgrade(localSettings, nextSyncMap, Boolean(localConfig.iconOutline))) {
+            // Markdown 未变但 IAL 仍为旧版配置或缺少双向同步基线时，仅轻量升级块属性（零闪烁）
+            await client.setBlockAttrs({
+                id,
+                attrs: { "custom-outline-create": JSON.stringify({ ...localConfig, syncMap: nextSyncMap }) }
+            });
         }
     }
 }

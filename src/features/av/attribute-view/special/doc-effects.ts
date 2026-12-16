@@ -1,5 +1,7 @@
-import { client } from "../../../../shared/api-client";
+import { client, withDocWriteLock } from "../../../../shared/api-client";
 import { post } from "../../../../shared/api-client/request";
+import { findExistingMocBlock } from "../../../insert-moc/shared/moc-common";
+import { autoUpdateIndex } from "../../../insert-moc/index/action";
 
 export type SpecialColKind = "icon" | "title-img" | "template";
 
@@ -214,5 +216,30 @@ export async function applySpecialColEffects(
         }
     });
 
+    if (kind === "icon" && appliedCount > 0) {
+        await refreshActiveDirectoryAndFiletree();
+    }
+
     return { kind, appliedCount };
+}
+
+/**
+ * 写回文档图标后，顺带刷新当前页的目录块与左侧文档树，保证视觉即时同步
+ */
+async function refreshActiveDirectoryAndFiletree(): Promise<void> {
+    try {
+        await post("/api/ui/reloadFiletree", {}).catch(() => {});
+        const activeProtyle = (window as any).activeProtyleInstance || (window as any).siyuan?.ws?.protyle;
+        const rootId = activeProtyle?.block?.rootID;
+        const notebookId = activeProtyle?.notebookId;
+        const docPath = activeProtyle?.path;
+        if (!rootId || !notebookId || !docPath) return;
+
+        const existingIndex = await findExistingMocBlock(rootId, "custom-index-create");
+        if (existingIndex) {
+            await withDocWriteLock(rootId, () => autoUpdateIndex(notebookId, docPath, rootId, existingIndex));
+        }
+    } catch (err) {
+        console.warn("[DocEffects] 刷新目录/文档树失败:", err);
+    }
 }

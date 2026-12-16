@@ -13,7 +13,8 @@ import {
     normalizeMocMdForDiff,
     readLiveBlockKramdown,
     findExistingMocBlock,
-    parseMocLocalSettings
+    parseMocLocalSettings,
+    needsMocConfigUpgrade
 } from "../shared/moc-common";
 
 export { type MocCommandOptions, resolveManagedMocOptions };
@@ -383,6 +384,12 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
                 undefined,
                 resolved
             );
+        } else if (needsMocConfigUpgrade(localSettings, nextSyncMap, Boolean(localConfig.icon))) {
+            // Markdown 未变但 IAL 仍为旧版配置或缺少双向同步基线时，仅轻量升级块属性（零闪烁）
+            await client.setBlockAttrs({
+                id,
+                attrs: { "custom-index-create": JSON.stringify({ ...localConfig, syncMap: nextSyncMap }) }
+            });
         }
 
         if (createdNewDocs > 0 && ialStr.includes("custom-index-linked-av")) {

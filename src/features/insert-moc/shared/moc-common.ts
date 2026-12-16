@@ -121,15 +121,33 @@ export async function findExistingMocBlock(
 }
 
 /**
- * 解析目录/大纲块 IAL 中的 JSON 配置对象
+ * 解析目录/大纲块 IAL 中的 JSON 配置对象（兼容早期版本写入非对象值如 "true"）
  */
 export function parseMocLocalSettings(ialStr: string, attrName: string): Record<string, any> {
     const str = getAttrFromIAL(ialStr, attrName);
     if (!str) return {};
     try {
-        return JSON.parse(str);
+        const parsed = JSON.parse(str);
+        return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
     } catch (e) {
         console.error(`[MOC] Failed to parse ${attrName}:`, e);
         return {};
     }
+}
+
+const LEGACY_LINK_TYPES = new Set(["ref", "embed", "tree"]);
+
+/**
+ * 判断旧版目录/大纲块的本地 IAL 配置是否需要静默升级为新版 Schema（含补齐双向同步基线 syncMap）
+ */
+export function needsMocConfigUpgrade(
+    localSettings: Record<string, any>,
+    nextSyncMap: Record<string, string>,
+    isBidirectional: boolean
+): boolean {
+    if (!localSettings || Object.keys(localSettings).length === 0) return true;
+    if (localSettings.useDynamicAnchor !== undefined || localSettings.useDynamicAnchorOutline !== undefined) return true;
+    if (LEGACY_LINK_TYPES.has(localSettings.linkType) || LEGACY_LINK_TYPES.has(localSettings.outlineType)) return true;
+    if (isBidirectional && Object.keys(nextSyncMap).length > 0 && !localSettings.syncMap) return true;
+    return false;
 }

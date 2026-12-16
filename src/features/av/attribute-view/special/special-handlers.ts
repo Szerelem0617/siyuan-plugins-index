@@ -337,8 +337,7 @@ export function openAssetDialog(avID: string, rowID: string, colID: string, isBa
 }
 
 export function openTemplateDialog(avID: string, rowID: string, colID: string, avBlockID: string, isBatch = false, viewID?: string) {
-    // @ts-ignore
-    const renderID = protyleInstance ? protyleInstance.protyle.block.rootID : (avBlockID || "");
+    const renderID = avBlockID || "";
     const dialog = new Dialog({
         title: "选择模板",
         content: `
