@@ -322,7 +322,7 @@
                 <button
                     type="button"
                     class="b3-button {activeFilterCount > 0 ? 'b3-button--text' : 'b3-button--outline'}"
-                    style="height: 26px; padding: 0 7px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--indexos-accent-primary); color: #fff;' : ''}"
+                    style="height: 26px; padding: 0 7px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text);' : ''}"
                     title="筛选命令来源、领域与范围"
                     on:click={() => showFilterPopover = !showFilterPopover}
                 >
@@ -461,7 +461,7 @@
                                         role="button"
                                         tabindex="0"
                                         class="b3-chip"
-                                        style="font-size: 10px; font-weight: 600; padding: 1px 6px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; {stepGold ? (isCurrentStep ? 'background: var(--indexos-detached-gold, #D9A74A) !important; color: #fff !important; font-weight: 700; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important;' : 'background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14)) !important; color: var(--indexos-detached-gold, #D9A74A) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; font-weight: 600;') : (isCurrentStep ? 'background: var(--indexos-accent-primary); color: #fff;' : 'background: rgba(40, 81, 127, 0.12); color: var(--indexos-text-main);')}"
+                                        style="font-size: 10px; font-weight: 600; padding: 1px 6px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; {stepGold ? (isCurrentStep ? 'background: var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-btn-primary-text) !important; font-weight: 700; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important;' : 'background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14)) !important; color: var(--indexos-detached-gold, #D9A74A) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; font-weight: 600;') : (isCurrentStep ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text);' : 'background: var(--indexos-accent-badge-bg); color: var(--indexos-text-main);')}"
                                         title={stepGold ? `第 ${item.num} 步 (已配置客制化入参或已激活智能推导)。点击配置本步；点击右侧 ✖ 单独移除` : `第 ${item.num} 步。点击配置本步；点击右侧 ✖ 单独移除`}
                                         on:click={() => openStepSettings(item.step.uid)}
                                         on:keydown={e => e.key === 'Enter' && openStepSettings(item.step.uid)}
@@ -486,7 +486,7 @@
                         <button
                             type="button"
                             class="indexos-btn-bordered"
-                            style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; {hasGoldStep ? (isCurrentEditing ? 'background: var(--indexos-detached-gold, #D9A74A) !important; color: #fff !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; font-weight: 700;' : 'border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-detached-gold, #D9A74A) !important; background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important; font-weight: 600;') : (isCurrentEditing ? 'background: var(--indexos-accent-primary); color: #fff; border-color: var(--indexos-accent-primary);' : '')}"
+                            style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; {hasGoldStep ? (isCurrentEditing ? 'background: var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-btn-primary-text) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; font-weight: 700;' : 'border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-detached-gold, #D9A74A) !important; background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important; font-weight: 600;') : (isCurrentEditing ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text); border-color: var(--indexos-accent-primary);' : '')}"
                             title={hasGoldStep ? "包含已激活智能推荐或客制化入参的步骤" : "配置本命令的入参"}
                             on:click={() => openStepSettings(matchedIndices[0].step.uid)}
                         >

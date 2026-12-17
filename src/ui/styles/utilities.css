@@ -286,7 +286,7 @@
 
 .indexos-tab-item.active .indexos-tab-badge {
     background: var(--indexos-accent-primary) !important;
-    color: #FFFFFF !important;
+    color: var(--indexos-btn-primary-text) !important;
     font-weight: 600 !important;
 }
 

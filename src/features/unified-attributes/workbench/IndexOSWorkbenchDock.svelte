@@ -1352,7 +1352,7 @@
     }
 
     .mini-icon-btn.danger:hover {
-        color: #EF4444;
+        color: var(--indexos-status-error);
         background: rgba(239, 68, 68, 0.12);
     }
 
@@ -1385,7 +1385,7 @@
 
     .dup-warn-line {
         font-size: 10px;
-        color: #EF4444;
+        color: var(--indexos-status-error);
         font-weight: 600;
     }
 

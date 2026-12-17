@@ -164,7 +164,7 @@
                         on:keydown={e => (e.key === 'Enter' || e.key === ' ') && toggle(cmd.id)}
                     >
                         <span
-                            style="width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; background: {sel ? 'var(--indexos-accent-primary)' : 'var(--indexos-border-light)'}; color: #fff;"
+                            style="width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; background: {sel ? 'var(--indexos-accent-primary)' : 'var(--indexos-border-light)'}; color: var(--indexos-btn-primary-text);"
                         >{sel ? "✓" : ""}</span>
                         <span style="font-size: 12px; font-weight: 600; color: var(--indexos-text-main); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{cmd.name}</span>
                         {#if !suitable}
@@ -267,7 +267,7 @@
 
     .pos-btn.active .pos-count {
         background: rgba(255, 255, 255, 0.22);
-        color: #fff;
+        color: var(--indexos-btn-primary-text);
     }
 
     .type-chip {

@@ -123,7 +123,7 @@
         <button
             type="button"
             class="b3-button {activeFilterCount > 0 ? 'b3-button--text' : 'b3-button--outline'}"
-            style="height: 32px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--indexos-accent-primary); color: #fff;' : ''}"
+            style="height: 32px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text);' : ''}"
             title="筛选命令来源、领域与范围"
             on:click={() => showFilterPopover = !showFilterPopover}
         >
@@ -233,7 +233,7 @@
                     <!-- 单选圆圈指示器 (明确告知用户这是单选) -->
                     <div style="width: 18px; height: 18px; border-radius: 50%; border: {isSelected ? '1.5px solid var(--indexos-accent-primary)' : '1.5px solid var(--b3-border-color)'}; background: {isSelected ? 'var(--indexos-accent-primary)' : 'transparent'}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.15s ease;">
                         {#if isSelected}
-                            <span style="width: 6px; height: 6px; border-radius: 50%; background: #ffffff;"></span>
+                            <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--indexos-btn-primary-text);"></span>
                         {/if}
                     </div>
 

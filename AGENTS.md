@@ -31,7 +31,7 @@
   `/Users/feng/Desktop/Git-cloned/siyuan`
   - Dialog 组件实现：`app/src/dialog/index.ts`
   - Dialog 样式：`app/src/assets/scss/component/_dialog.scss`
-- 插件 CSS 设计令牌（`--indexos-*`）定义在 `src/ui/styles/tokens.css`，弹窗类样式在 `src/ui/styles/utilities.css`。
+- 插件视觉规范见 [info/visual-guide.md](info/visual-guide.md)，CSS 设计令牌（`--indexos-*`）定义在 `src/ui/styles/tokens.css`，弹窗类样式在 `src/ui/styles/utilities.css`。
 
 ## 工程命令
 

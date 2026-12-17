@@ -57,50 +57,48 @@
     }
 </script>
 
-<div class="b3-dialog__content" style="display: flex; flex-direction: column; gap: 10px; padding: 16px; min-width: 420px;">
-    <div style="font-size: 13px; font-weight: bold; color: var(--b3-theme-on-background); display: flex; align-items: center; justify-content: space-between;">
-        <span>🤖 新建自定义 user. 命令 (Layer 1 Registry 规范)</span>
+<div class="b3-dialog__content" style="display: flex; flex-direction: column; gap: 12px; padding: 16px; min-width: 440px; background: var(--indexos-bg-base); color: var(--indexos-text-main); box-sizing: border-box;">
+    <div style="font-size: 14px; font-weight: 600; color: var(--indexos-text-main); display: flex; align-items: center; justify-content: space-between;">
+        <span>🤖 新建自定义 user. 命令 <span style="font-family: monospace; font-size: 11px; color: var(--indexos-text-muted); font-weight: 500;">(Layer 1)</span></span>
         <button
             class="b3-button b3-button--outline"
-            style="font-size: 11px; padding: 3px 8px;"
+            style="font-size: 11px; padding: 3px 10px;"
             on:click={copyAiPromptTemplate}
-        >📋 复制 AI Prompt 提示词模板</button>
+        >📋 复制 AI Prompt 模板</button>
     </div>
 
-    <div style="font-size: 11px; color: var(--b3-theme-on-surface-light); opacity: 0.9; line-height: 1.4; background: var(--b3-theme-surface); padding: 6px 8px; border-radius: 4px; border: 1px solid var(--b3-border-color);">
+    <div style="font-size: 11px; color: var(--indexos-text-muted); line-height: 1.45; background: var(--indexos-bg-surface); padding: 8px 10px; border-radius: 4px; border: 1px solid var(--indexos-border-light); border-left: 3px solid var(--indexos-index-blue);">
         💡 提示：点击右上角复制 Prompt 模板问 AI，将拿到的零报错 JS 代码粘贴到下方代码框中即可。
     </div>
 
-    <div style="display: flex; gap: 10px;">
+    <div style="display: flex; gap: 10px; background: var(--indexos-bg-container); padding: 12px; border-radius: 4px; border: 1px solid var(--indexos-border-light);">
         <div style="flex: 1; display: flex; flex-direction: column; gap: 4px;">
-            <span style="font-size: 11px; font-weight: bold; color: var(--b3-theme-on-surface-light);">命令 ID (必须以 user. 开头)</span>
-            <input type="text" class="b3-text-field" style="font-family: monospace; font-size: 12px;" bind:value={rawId} placeholder="如 my_custom_action" />
+            <span style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);">命令 ID (必须以 user. 开头)</span>
+            <input type="text" class="b3-text-field" style="font-family: monospace; font-size: 12px; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);" bind:value={rawId} placeholder="如 my_custom_action" />
             <div style="font-size: 10px; color: var(--indexos-accent-primary); font-family: monospace;">预览: {fullId}</div>
         </div>
 
         <div style="flex: 1; display: flex; flex-direction: column; gap: 4px;">
-            <span style="font-size: 11px; font-weight: bold; color: var(--b3-theme-on-surface-light);">命令名称</span>
-            <input type="text" class="b3-text-field" style="font-size: 12px;" bind:value={name} placeholder="例如: 🤖 AI 智能摘要提炼" />
+            <span style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);">命令名称</span>
+            <input type="text" class="b3-text-field" style="font-size: 12px; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);" bind:value={name} placeholder="例如: 🤖 AI 智能摘要提炼" />
         </div>
     </div>
 
-    <div style="display: flex; flex-direction: column; gap: 4px;">
-        <span style="font-size: 11px; font-weight: bold; color: var(--b3-theme-on-surface-light);">逻辑代码 (JavaScript / TS 执行脚本)</span>
+    <div style="display: flex; flex-direction: column; gap: 6px; background: var(--indexos-bg-container); padding: 12px; border-radius: 4px; border: 1px solid var(--indexos-border-light);">
+        <span style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted);">逻辑代码 (JavaScript / TS 执行脚本)</span>
         <textarea
             class="b3-text-field"
-            style="height: 100px; font-family: var(--b3-font-family-code, monospace); font-size: 11px; padding: 8px; white-space: pre;"
+            style="height: 110px; font-family: var(--b3-font-family-code, monospace); font-size: 11px; padding: 8px; white-space: pre; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);"
             bind:value={codeContent}
             placeholder="// 在此粘贴从 AI 获取的零报错执行代码"
         ></textarea>
+
+        <span style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); margin-top: 4px;">描述/备注 (可选)</span>
+        <input type="text" class="b3-text-field" style="font-size: 11px; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);" bind:value={description} placeholder="描述该命令的作用" />
     </div>
 
-    <div style="display: flex; flex-direction: column; gap: 4px;">
-        <span style="font-size: 11px; font-weight: bold; color: var(--b3-theme-on-surface-light);">描述/备注 (可选)</span>
-        <input type="text" class="b3-text-field" style="font-size: 11px;" bind:value={description} placeholder="描述该命令的作用" />
-    </div>
-
-    <div style="margin-top: 6px; display: flex; justify-content: flex-end; gap: 8px;">
-        <button class="b3-button b3-button--cancel" on:click={() => dialog.destroy()}>取消</button>
+    <div style="padding-top: 8px; border-top: 1px solid var(--indexos-border-divider); display: flex; justify-content: flex-end; gap: 8px;">
+        <button class="b3-button b3-button--outline" on:click={() => dialog.destroy()}>取消</button>
         <button class="b3-button b3-button--primary" on:click={handleCreate}>注册并添加入 Command-DB</button>
     </div>
 </div>

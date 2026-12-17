@@ -13,6 +13,15 @@
 * **`--indexos-ice-highlight`**: `#F2F8FF` (冰高光 - 卡片提亮/ Hover 衬底)
 * **`--indexos-ice-shadow`**: `#A1C4E6` (茵蒂克丝蓝边框阴影线)
 
+### 1.5 Index Gold (茵蒂克丝刺绣金 `#D9A74A` —— 脱钩态专属)
+用于“已脱离默认配置、拥有独立参数”的**脱钩命令按钮**与**客制化配置卡片**：
+* **`--indexos-detached-gold`**: `#D9A74A`
+* **`--indexos-detached-gold-bg`**: `rgba(217, 167, 74, 0.09)`
+* **`--indexos-detached-gold-border`**: `rgba(217, 167, 74, 0.60)`
+* **`--indexos-detached-gold-glow`**: `rgba(217, 167, 74, 0.25)`
+
+> 全量令牌定义以 `src/ui/styles/tokens.css` 为准，弹窗通用类在 `src/ui/styles/utilities.css`。
+
 ### 2. 1:1 镜面对称 Token 体系 (Mirrored Dual-Theme Architecture)
 
 #### ☀️ LIGHT MODE (Industrial Geek Tech 浅色控制台)
@@ -28,6 +37,8 @@
 * **Primary 按钮文字 (`--indexos-btn-primary-text`)**: `#FFFFFF`（纯白字）
 * **Count 胶囊/标签衬底 (`--indexos-accent-badge-bg`)**: `var(--indexos-ice-base)` (`#DCEEFA`)
 * **Count 胶囊/标签文字 (`--indexos-accent-badge-text`)**: `#28517F`
+* **状态指示灯 (`--indexos-status-success/warning/error`)**: `#059669` / `#D97706` / `#DC2626`
+* **弱样式 (`--indexos-weak-accent/border`)**: `var(--indexos-ice-base)` / `rgba(161, 196, 230, 0.40)`
 
 #### 🌙 DARK MODE (Dark Titanium Slate 深色钛蓝赛博)
 * **弹窗/页面大底色 (`--indexos-bg-base`)**: `#0B1120`（深邃钛黑蓝）
@@ -42,6 +53,8 @@
 * **Primary 按钮文字 (`--indexos-btn-primary-text`)**: `#0B1120`（钛深黑字，高对比度）
 * **Count 胶囊/标签衬底 (`--indexos-accent-badge-bg`)**: `rgba(220, 238, 250, 0.15)`
 * **Count 胶囊/标签文字 (`--indexos-accent-badge-text`)**: `#38BDF8`
+* **状态指示灯 (`--indexos-status-success/warning/error`)**: `#10B981` / `#F59E0B` / `#EF4444`
+* **弱样式 (`--indexos-weak-accent/border`)**: `rgba(56, 189, 248, 0.15)` / `rgba(56, 189, 248, 0.30)`
 
 ---
 
