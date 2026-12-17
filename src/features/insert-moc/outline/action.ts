@@ -9,6 +9,7 @@ import { generateOutlineMarkdown } from "./generator";
 import {
     type MocCommandOptions,
     resolveManagedMocOptions,
+    extractLinkedBlockId,
     normalizeMocMdForDiff,
     readLiveBlockKramdown,
     findExistingMocBlock,
@@ -73,14 +74,12 @@ async function createHeadingsForNewOutlineLines(
             stack.pop();
         }
 
-        const existingLinkMatch = body.match(/^\[[^\]]+\]\(siyuan:\/\/blocks\/([a-zA-Z0-9-]+)\)/)
-            || body.match(/^\(\(([a-zA-Z0-9-]+)\s+"[^"]*"\)\)/);
-        if (existingLinkMatch) {
-            const hid = existingLinkMatch[1];
-            const m = (extraData?.[hid]?.markdown || "").match(/^(#+)\s+/);
+        const existingHeadingId = extractLinkedBlockId(body);
+        if (existingHeadingId) {
+            const m = (extraData?.[existingHeadingId]?.markdown || "").match(/^(#+)\s+/);
             const lvl = m ? m[1].length : Math.min(6, baseLevel + stack.length);
-            stack.push({ indent, headingId: hid, level: lvl });
-            lastHeadingId = hid;
+            stack.push({ indent, headingId: existingHeadingId, level: lvl });
+            lastHeadingId = existingHeadingId;
             continue;
         }
 
@@ -215,10 +214,13 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any, f
     let ids = collectOutlineIds(outlineData, [], 0, localConfig.depthOutline);
     let extraData = await getBlocksData(ids);
 
-    const prevSyncMap: Record<string, string> = localSettings.syncMap || {};
+    const hasSyncBaseline = Boolean(localSettings.syncMap && typeof localSettings.syncMap === "object");
+    const prevSyncMap: Record<string, string> = hasSyncBaseline ? localSettings.syncMap : {};
     let createdNewHeadings = 0;
     let pushedHeadingUpdate = false;
-    if (localConfig.iconOutline && liveOutlineMd) {
+    // 仅当大纲块已完成双向同步基线初始化（含 syncMap）时，才在自动更新期间执行反向建标题与改标题；
+    // 旧版（<= v1.11.7）大纲首次打开时先按文档标题重建并写入基线，绝不误建标题块。
+    if (localConfig.iconOutline && hasSyncBaseline && liveOutlineMd) {
         createdNewHeadings = await createHeadingsForNewOutlineLines(liveOutlineMd, parentId, extraData);
         if (createdNewHeadings > 0) {
             outlineData = await requestGetDocOutline(parentId);

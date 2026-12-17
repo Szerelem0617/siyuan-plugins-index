@@ -10,6 +10,7 @@ import { generateIndex, queuePopAll } from "./generator";
 import {
     type MocCommandOptions,
     resolveManagedMocOptions,
+    extractLinkedBlockId,
     normalizeMocMdForDiff,
     readLiveBlockKramdown,
     findExistingMocBlock,
@@ -46,12 +47,12 @@ async function createDocsForNewIndexLines(
     const rawLines = existingMd.split("\n");
     let totalNew = 0;
     for (const rawLine of rawLines) {
-        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
+        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "").replace(/^\s*>\s?/, "");
         const listMatch = cleanLine.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
         if (!listMatch) continue;
         const body = normalizeInlineMd(listMatch[2]);
         if (!body) continue;
-        if (!/^\[[^\]]+\]\(siyuan:\/\/blocks\/[a-zA-Z0-9-]+\)/.test(body) && !/^\(\([a-zA-Z0-9-]+\s+"[^"]*"\)\)/.test(body)) {
+        if (!extractLinkedBlockId(body)) {
             totalNew++;
         }
     }
@@ -65,9 +66,9 @@ async function createDocsForNewIndexLines(
 
     for (const rawLine of rawLines) {
         // Kramdown 列表项的 IAL 可能出现在 `- {: id="..."}` 开头或独立行上，先提取列表项 ID 再剥离
-        const itemIdMatch = rawLine.match(/^\s*(?:[*+-]|\d+\.)\s+\{:[^}]*\bid="([a-zA-Z0-9-]+)"/);
+        const itemIdMatch = rawLine.match(/^\s*(?:>\s*)?(?:[*+-]|\d+\.)\s+\{:[^}]*\bid="([a-zA-Z0-9-]+)"/);
         const sourceListItemId = itemIdMatch ? itemIdMatch[1] : "";
-        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
+        const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "").replace(/^\s*>\s?/, "");
         const listMatch = cleanLine.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
         if (!listMatch) continue;
 
@@ -81,12 +82,10 @@ async function createDocsForNewIndexLines(
 
         const parentDocId = stack.length > 0 ? stack[stack.length - 1].docId : baseParentId;
 
-        const existingLinkMatch = body.match(/^\[[^\]]+\]\(siyuan:\/\/blocks\/([a-zA-Z0-9-]+)\)/)
-            || body.match(/^\(\(([a-zA-Z0-9-]+)\s+"[^"]*"\)\)/);
-        if (existingLinkMatch) {
-            const docId = existingLinkMatch[1];
-            stack.push({ indent, docId });
-            pushChildOrder(parentDocId, docId);
+        const existingDocId = extractLinkedBlockId(body);
+        if (existingDocId) {
+            stack.push({ indent, docId: existingDocId });
+            pushChildOrder(parentDocId, existingDocId);
             continue;
         }
 
@@ -337,11 +336,14 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
     const localConfig = settings.getMergedConfig(localSettings);
     if (!localConfig.autoUpdate) return;
 
-    const prevSyncMap: Record<string, string> = localSettings.syncMap || {};
+    const hasSyncBaseline = Boolean(localSettings.syncMap && typeof localSettings.syncMap === "object");
+    const prevSyncMap: Record<string, string> = hasSyncBaseline ? localSettings.syncMap : {};
     const existingMd = await readLiveBlockKramdown(id, resolved.markdown || "");
     let createdNewDocs = 0;
     let pushedToDoc = false;
-    if (localConfig.icon && existingMd) {
+    // 仅当目录块已完成双向同步基线初始化（含 syncMap）时，才在自动更新期间执行反向建文档与改标题；
+    // 旧版（<= v1.11.7）目录首次打开时先按文档树重建并写入基线，绝不误建子文档。
+    if (localConfig.icon && hasSyncBaseline && existingMd) {
         createdNewDocs = await createDocsForNewIndexLines(existingMd, notebookId, parentId);
         if (Object.keys(prevSyncMap).length > 0) {
             const currentItems = parseIconBoundTitlesFromMarkdown(existingMd);

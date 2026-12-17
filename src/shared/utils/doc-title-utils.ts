@@ -187,7 +187,7 @@ export function parseIconBoundTitlesFromMarkdown(md: string): Map<string, string
             continue;
         }
 
-        const iconRefMatch = line.match(/^(?:>\s*)*(?:[*+-]|\d+\.)\s+\(\(([a-zA-Z0-9-]+)\s+"[^"]*"\)\)\s+(.+)$/);
+        const iconRefMatch = line.match(/^(?:>\s*)*(?:[*+-]|\d+\.)\s+\(\((\d{14}-[0-9a-z]{7})\s+["'][^"']*["']\)\)\s+(.+)$/);
         if (iconRefMatch) {
             const title = iconRefMatch[2].trim();
             if (title) result.set(iconRefMatch[1], title);

@@ -60,6 +60,28 @@ export function resolveManagedMocOptions(
 }
 
 /**
+ * 从目录/大纲列表项正文中提取已绑定的思源块 ID。
+ * 兼容所有合法的思源链接与块引用形态：
+ * - 新版图标链接: `[📄](siyuan://blocks/ID) 标题` / `((ID "📄")) 标题` / `((ID '📄')) 标题`
+ * - 旧版图标前置: `🛒 [购物](siyuan://blocks/ID)` / `🛒 ((ID '购物'))` / `![icon](...) [购物](siyuan://blocks/ID)`
+ * - 动态块引用: `<span data-type="block-ref" data-id="ID" ...>...</span>`
+ */
+export function extractLinkedBlockId(body: string): string | null {
+    if (!body) return null;
+    const linkMatch = body.match(/siyuan:\/\/blocks\/(\d{14}-[0-9a-z]{7})/);
+    if (linkMatch) return linkMatch[1];
+
+    const refMatch = body.match(/\(\((\d{14}-[0-9a-z]{7})\s+["'][^"']*["']\)\)/);
+    if (refMatch) return refMatch[1];
+
+    const spanMatch = body.match(/data-type="block-ref"[^>]*data-id="(\d{14}-[0-9a-z]{7})"/)
+        || body.match(/data-id="(\d{14}-[0-9a-z]{7})"[^>]*data-type="block-ref"/);
+    if (spanMatch) return spanMatch[1];
+
+    return null;
+}
+
+/**
  * 归一化目录/大纲 Markdown（剥离 IAL、零宽字符、统一列表符号），用于无变化短路比对
  */
 export function normalizeMocMdForDiff(md: string): string {
