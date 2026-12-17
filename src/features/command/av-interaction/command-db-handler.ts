@@ -23,10 +23,10 @@ export function openGlobalAutomationDialog() {
 
 export function openCustomUserCommandDialog(onCreatedCallback?: (newCmdId: string) => void) {
     const dialog = new Dialog({
-        title: "✨ 创建自定义原子命令 (user.*)",
+        title: "✨ 创建自定义命令 (user.*)",
         content: `<div id="custom-user-cmd-container" style="height: 100%; display: flex; flex-direction: column;"></div>`,
-        width: "560px",
-        height: "520px"
+        width: "620px",
+        height: "580px"
     });
     dialog.element.classList.add("indexos-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();

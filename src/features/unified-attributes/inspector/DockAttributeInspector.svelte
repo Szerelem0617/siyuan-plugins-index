@@ -405,11 +405,12 @@
 
     /* 子组件中的原生思源控件统一覆盖为插件配色 */
     .indexos-dock-inspector :global(.b3-text-field) {
-        background: var(--indexos-bg-card, var(--b3-theme-background));
-        color: var(--indexos-text-main, var(--b3-theme-on-background));
-        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
+        background-color: var(--indexos-bg-container, var(--b3-theme-background)) !important;
+        color: var(--indexos-text-main, var(--b3-theme-on-background)) !important;
+        border: 1px solid var(--indexos-border-light, var(--b3-border-color)) !important;
         border-radius: 5px;
         box-shadow: none;
+        box-sizing: border-box;
     }
 
     .indexos-dock-inspector :global(.b3-text-field:focus) {

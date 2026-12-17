@@ -267,16 +267,19 @@ class CommandRegistry {
     }
 
     /** 注册用户自定义 user. 命令（写入 indexos-commands.json，支持思源跨端同步） */
-    registerUserCommand(userCmd: { id: string; name: string; description?: string; prompt?: string; icon?: string }): CommandDef {
+    registerUserCommand(userCmd: {
+        id: string;
+        name: string;
+        description?: string;
+        prompt?: string;
+        icon?: string;
+        targetScope?: "any" | "block" | "doc" | "none";
+    }): CommandDef {
         let cleanId = userCmd.id.trim();
         if (!cleanId.startsWith("user.")) {
             cleanId = `user.${cleanId}`;
         }
-
-        const executor: DispatchConfig["executor"] = async () => {
-            const { showMessage } = await import("siyuan");
-            showMessage(`🤖 执行自定义 User 命令: ${userCmd.name}`);
-        };
+        const scope = userCmd.targetScope || "any";
 
         return commandStore.upsertCustomCommand({
             id: cleanId,
@@ -288,13 +291,19 @@ class CommandRegistry {
             enabled: true,
             params: [],
             outputs: [],
-            constraints: { environment: "universal", targetScope: "none" },
+            constraints: { environment: "universal", targetScope: scope },
             dispatch: { method: "custom" },
-            meta: { contextNeed: "none", category: "content", source: "user", plugin: "user", icon: userCmd.icon || "iconSparkles" },
+            meta: {
+                contextNeed: scope === "none" ? "none" : "block",
+                category: "content",
+                source: "user",
+                plugin: "user",
+                icon: userCmd.icon || "iconSparkles"
+            },
             prompt: userCmd.prompt || "",
             defaultInput: {},
             defaultOutput: {}
-        }, executor);
+        });
     }
 
     unregisterPlugin(pluginName: string): void {

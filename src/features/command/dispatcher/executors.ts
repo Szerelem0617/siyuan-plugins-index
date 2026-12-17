@@ -85,5 +85,10 @@ export async function dispatchCustom(
         const result = await def.dispatch.executor(resolvedParams, context);
         return result as DispatchResult;
     }
+    if (def.source === "user" && def.prompt?.trim()) {
+        const { runRuleScript } = await import("../composite/engine");
+        const ok = await runRuleScript(def.prompt, context, { eventName: "manual", sourceTag: def.id });
+        return { success: ok, method: "custom", detail: ok ? `Executed ${def.id}` : `Script failed for ${def.id}` };
+    }
     return { success: false, method: "custom", detail: `No executor registered for ${def.id}` };
 }
