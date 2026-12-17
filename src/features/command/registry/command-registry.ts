@@ -266,7 +266,7 @@ class CommandRegistry {
         });
     }
 
-    /** 注册用户自定义 user. 命令（写入 indexos-commands.json，支持思源跨端同步） */
+    /** 注册或更新用户自定义 user. 命令（写入 indexos-commands.json，支持标准 params / outputs Schema） */
     registerUserCommand(userCmd: {
         id: string;
         name: string;
@@ -274,35 +274,63 @@ class CommandRegistry {
         prompt?: string;
         icon?: string;
         targetScope?: "any" | "block" | "doc" | "none";
+        params?: ParamSchema[];
+        outputs?: ParamSchema[];
     }): CommandDef {
         let cleanId = userCmd.id.trim();
         if (!cleanId.startsWith("user.")) {
             cleanId = `user.${cleanId}`;
         }
-        const scope = userCmd.targetScope || "any";
+        const existing = commandStore.get(cleanId);
+        const scope = userCmd.targetScope || existing?.constraints?.targetScope || "any";
+
+        const normalizedParams: ParamSchema[] = (userCmd.params || [])
+            .filter(p => p.key && p.key.trim())
+            .map(p => ({
+                key: p.key.trim(),
+                label: (p.label || p.key).trim(),
+                type: p.type || "string",
+                required: Boolean(p.required),
+                paramMode: p.paramMode || "template",
+                ...(p.default !== undefined && p.default !== "" ? { default: p.default } : {}),
+                ...(p.description ? { description: p.description } : {})
+            }));
+
+        const normalizedOutputs: ParamSchema[] = (userCmd.outputs || [])
+            .filter(o => o.key && o.key.trim())
+            .map(o => {
+                const key = o.key.trim();
+                return {
+                    key,
+                    label: (o.label || key).trim(),
+                    type: o.type || "string",
+                    paramMode: "static",
+                    default: `var.${key}`
+                };
+            });
 
         return commandStore.upsertCustomCommand({
             id: cleanId,
             source: "user",
             name: userCmd.name,
             description: userCmd.description || "",
-            category: "content",
-            sortOrder: 1000,
-            enabled: true,
-            params: [],
-            outputs: [],
+            category: existing?.category || "content",
+            sortOrder: existing?.sortOrder ?? 1000,
+            enabled: existing ? existing.enabled : true,
+            params: normalizedParams,
+            outputs: normalizedOutputs,
             constraints: { environment: "universal", targetScope: scope },
             dispatch: { method: "custom" },
             meta: {
                 contextNeed: scope === "none" ? "none" : "block",
-                category: "content",
+                category: existing?.category || "content",
                 source: "user",
                 plugin: "user",
-                icon: userCmd.icon || "iconSparkles"
+                icon: userCmd.icon || existing?.meta?.icon || "iconSparkles"
             },
             prompt: userCmd.prompt || "",
-            defaultInput: {},
-            defaultOutput: {}
+            defaultInput: existing?.defaultInput || {},
+            defaultOutput: existing?.defaultOutput || {}
         });
     }
 

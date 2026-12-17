@@ -21,12 +21,22 @@ export function openGlobalAutomationDialog() {
     });
 }
 
-export function openCustomUserCommandDialog(onCreatedCallback?: (newCmdId: string) => void) {
+export function openCustomUserCommandDialog(
+    onCreatedCallback?: (newCmdId: string) => void,
+    initialCommand?: {
+        id: string;
+        name: string;
+        description?: string;
+        prompt?: string;
+        params?: any[];
+        outputs?: any[];
+    }
+) {
     const dialog = new Dialog({
-        title: "✨ 创建自定义命令 (user.*)",
+        title: initialCommand ? "✏️ 编辑自定义命令 (user.*)" : "✨ 创建自定义命令 (user.*)",
         content: `<div id="custom-user-cmd-container" style="height: 100%; display: flex; flex-direction: column;"></div>`,
-        width: "620px",
-        height: "580px"
+        width: "650px",
+        height: "590px"
     });
     dialog.element.classList.add("indexos-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
@@ -36,6 +46,7 @@ export function openCustomUserCommandDialog(onCreatedCallback?: (newCmdId: strin
             target: dialog.element.querySelector("#custom-user-cmd-container")!,
             props: {
                 dialog,
+                initialCommand,
                 onCreated: async (newCmdId: string) => {
                     const { refreshEntryRegistrations } = await import("../global-registration/entry-registration");
                     await refreshEntryRegistrations();

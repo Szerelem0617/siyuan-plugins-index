@@ -87,8 +87,17 @@ export async function dispatchCustom(
     }
     if (def.source === "user" && def.prompt?.trim()) {
         const { runRuleScript } = await import("../composite/engine");
-        const ok = await runRuleScript(def.prompt, context, { eventName: "manual", sourceTag: def.id });
-        return { success: ok, method: "custom", detail: ok ? `Executed ${def.id}` : `Script failed for ${def.id}` };
+        const res = await runRuleScript(def.prompt, context, "manual", resolvedParams);
+        const retObj = res.returnValue && typeof res.returnValue === "object" && !Array.isArray(res.returnValue)
+            ? (res.returnValue as Record<string, unknown>)
+            : null;
+        return {
+            success: res.success,
+            method: "custom",
+            id: typeof retObj?.id === "string" ? retObj.id : undefined,
+            value: res.returnValue !== undefined ? res.returnValue : res.vars,
+            detail: res.detail || (res.success ? `Executed ${def.id}` : `Script failed for ${def.id}`)
+        };
     }
     return { success: false, method: "custom", detail: `No executor registered for ${def.id}` };
 }

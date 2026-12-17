@@ -256,6 +256,15 @@
             } else {
                 openCompositeEditor("steps", () => void reloadCommands());
             }
+        } else if (item.cmd.id.startsWith("user.") || item.cmd.source === "user") {
+            openCustomUserCommandDialog(() => void reloadCommands(), {
+                id: item.cmd.id,
+                name: item.cmd.name,
+                description: item.cmd.description,
+                prompt: item.cmd.prompt,
+                params: item.cmd.params,
+                outputs: item.cmd.outputs
+            });
         } else {
             openConfigForCommand(item.cmd, item.displayName);
         }
@@ -712,7 +721,8 @@
                                         <div class="scope-card-grid">
                                             {#each group.items as item (item.cmd.id)}
                                                 {@const isComposite = item.cmd.id.startsWith("composite.") || item.cmd.id.startsWith("pipeline.") || Boolean(item.script)}
-                                                {@const hasConfig = (item.cmd.params && item.cmd.params.length > 0) || isComposite}
+                                                {@const isUserCmd = item.cmd.id.startsWith("user.") || item.cmd.source === "user"}
+                                                {@const hasConfig = (item.cmd.params && item.cmd.params.length > 0) || isComposite || isUserCmd}
                                                 <div
                                                     class="workbench-card"
                                                     data-cmd-id={item.cmd.id}

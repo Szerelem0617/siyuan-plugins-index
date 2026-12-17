@@ -11,6 +11,7 @@
  */
 
 import { dispatchCommand, type CommandContext, type DispatchResult } from "../command-dispatcher";
+import { post } from "../../../shared/api-client/request";
 import { TransactionBatcher } from "../dispatcher/tx-batcher";
 import { getBlockId } from "../utils/context-extractor";
 import { commandStore } from "../store/command-store";
@@ -56,6 +57,7 @@ function exportToPool(vars: Record<string, any>, commandId: string, res: Dispatc
 export interface RuleRunResult {
     success: boolean;
     vars: Record<string, any>;
+    returnValue?: unknown;
     detail?: string;
 }
 
@@ -64,11 +66,13 @@ export interface RuleRunResult {
  * @param script    脚本正文（编辑器生成的 DSL 或手写 TS）
  * @param context   命令上下文（blockEl / protyleEl / vars）
  * @param eventName 触发事件名（Conditional 使用，如 tag_created）
+ * @param params    已解析的命令入参（供 user.* 脚本通过 params.xxx 读取）
  */
 export async function runRuleScript(
     script: string,
     context: CommandContext,
-    eventName = ""
+    eventName = "",
+    params: Record<string, unknown> = {}
 ): Promise<RuleRunResult> {
     const ownedBatcher = context.txBatcher ? null : new TransactionBatcher({ suppressEcho: true });
     const txBatcher = context.txBatcher || ownedBatcher!;
@@ -125,26 +129,35 @@ export async function runRuleScript(
         ) {
             body = `return (${strippedBody})(arguments[0]);`;
         } else {
-            body = `return (async ({ dispatch, state, delay, context, eventName }) => {\n${body}\n})(arguments[0]);`;
+            body = `return (async ({ dispatch, post, params, state, delay, context, eventName }) => {\n${body}\n})(arguments[0]);`;
         }
 
         const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
         const fn = new AsyncFunction("env", body);
         const env = {
             dispatch,
+            post,
+            params,
             state: { vars },
             delay,
             context,
             eventName
         };
         console.log("[RuleEngine] 🚀 开始执行规则脚本, 携带 context:", { blockId: context.blockId, geometry: context.geometry });
-        await fn(env);
+        const returnValue = await fn(env);
         if (ownedBatcher) {
             await ownedBatcher.flush();
         }
 
+        if (returnValue && typeof returnValue === "object" && !Array.isArray(returnValue)) {
+            for (const [k, v] of Object.entries(returnValue as Record<string, unknown>)) {
+                vars[k] = v;
+                vars[`var.${k}`] = v;
+            }
+        }
+
         context.vars = { ...context.vars, ...vars };
-        return { success: true, vars };
+        return { success: true, vars, returnValue };
     } catch (err) {
         console.error("[RuleEngine] script error:", err);
         return { success: false, vars: context.vars || {}, detail: String(err) };
