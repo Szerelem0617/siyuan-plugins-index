@@ -144,12 +144,17 @@ stateDiagram-v2
 
 ## 5. 核心模块与目录布局
 
+- **目录与大纲 (MOC)**：`src/features/insert-moc/` (`index/`, `outline/`, `shared/moc-common.ts`)
+  - 文档树 / 标题双向同步（以文档为唯一真理源，图标挂载链接、`syncMap` 基线与旧版配置静默升级）。
+- **构建器 (Builder)**：`src/features/builder/`（`menu.ts`，仅在纯列表且当前文档尚未插入目录/大纲时提供批量构建子文档与换绑 AV 行）。
+- **原生 AV 数据库与目录联动**：`src/features/av/` (`list/create-db.ts`, `list/focus-db.ts`, `attribute-view/special/doc-effects.ts`, `av-setting/`, `hint/av-hint-manager.ts`)
+  - 直接以目标文档 ID / 标题块 ID 作为 AV 主键，支持 `icon` / `title-img` / `template` 写透目标文档与强/弱继承角标提示。
 - **注册表与内置定义**：`src/features/command/registry/` (`command-registry.ts`, `builtin/*.json`)
-- **调度中枢与执行协议**：`src/features/command/dispatcher/` (`dispatcher-core.ts`, `param-resolver.ts`, `executors.ts`, `context-builder.ts`)
-- **原子执行器**：`src/features/command/effect/` (`visual-effect.ts`, `safe-update-block.ts`, `insert-block-below.ts`, `set-block-attribute.ts`, `add-supertag.ts`, `open-target.ts`, `show-message.ts`)
-- **复合命令编排引擎**：`src/features/command/pipeline/` (`engine.ts`, `manager.ts`, `script-dsl.ts`, `pipeline-step-schema.ts`, `PipelineEditorDialog.svelte`)
-- **统一属性管理与超级标签 (Unified Attributes & Supertags)**：`src/features/unified-attributes/` (`core/`, `projection/`, `inspector/`, `manager/`, `renderer/`, `suggestion/`)
+- **调度中枢与执行协议**：`src/features/command/dispatcher/` (`dispatcher-core.ts`, `param-resolver.ts`, `executors.ts`, `context-builder.ts`, `tx-batcher.ts`)
+- **原子执行器**：`src/features/command/effect/` (`visual-effect.ts`, `safe-update-block.ts`, `insert-block-below.ts`, `set-block-attribute.ts`, `toggle-supertag.ts`, `extract-to-subdoc.ts`, `create-page.ts`, `move-content.ts`, `duplicate-content.ts`, `delete-content.ts`, `toggle-flashcard.ts`, `moc-and-list.ts`, `open-target.ts`, `show-message.ts`)
+- **复合命令编排引擎**：`src/features/command/composite/` (`engine.ts`, `manager.ts`, `script-dsl.ts`, `composite-auto-context.ts`, `composite-step-schema.ts`, `CompositeEditorDialog.svelte`, `CommandSequenceEditor.svelte`)
+- **统一属性管理与超级标签 (Unified Attributes & Supertags)**：`src/features/unified-attributes/` (`core/`, `projection/`, `inspector/`, `manager/`, `renderer/`, `suggestion/`, `store/`)
 - **属性视图与配置弹窗**：`src/features/command/av-interaction/` (`command-db-handler.ts`, `type-db-handler.ts`, `dialogs/`)
-- **入口注册与菜单挂载**：`src/features/command/global-registration/` 与 `src/features/command/menu-hooks.ts`
+- **入口注册与 Agent 联动**：`src/features/command/global-registration/`、`src/features/command/menu-hooks.ts`、`src/features/agentic/`
 - **后台调度与通用工具**：`src/features/command/background/` 与 `src/features/command/utils/`
-- **初始化与存储管理**：`src/features/command/indexos/` (`command-sqlite.ts`, `seed-data.ts`), `registration.ts`
+- **初始化与存储管理**：`src/features/command/indexos/` (`command-sqlite.ts`, `seed-data.ts`) 与 `src/features/command/registration.ts`

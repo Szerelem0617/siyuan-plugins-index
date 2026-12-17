@@ -23,7 +23,7 @@
 - 完整架构说明见 [docs/architecture.md](docs/architecture.md)（分层、命名约定、SQL-First 存储）。
 - 核心状态机：采用 SQL-First 统一元数据底座（`src/features/command/indexos/command-sqlite.ts`），
   `command-db` 与 `supertag-db` 直接在内存 SQLite 初始化并持久化到插件私有存储，首次启动或种子更新时从 `seed-data.ts` 同步内置定义。
-- 复合命令（Composite Command）设计见 `docs/composite-design.md`；实现位于 `src/features/command/composite/`（engine / manager / script-dsl / auto-context）。
+- 复合命令（Composite Command）实现位于 `src/features/command/composite/`（engine / manager / script-dsl / auto-context）。
 
 ## 本地环境
 
