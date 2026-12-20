@@ -14,7 +14,7 @@
 ## 重要 Context（必须遵守）
 
 - 当前是**测试版本**。
-- **命令管理（IndexOS Command 系统）与 SQL 管理 AV 相关功能不做 backwards compatibility**：
+- **命令管理（IndexOS Command 系统）与 SQL 管理 AV 相关功能不做 backwards compatibility**：目录和大纲功能需要做严谨的向后兼容。
   不写兼容旧数据 / 旧表结构的迁移代码，可以直接破坏性变更。
 - 普通目录 / 大纲功能保持稳定。
 
