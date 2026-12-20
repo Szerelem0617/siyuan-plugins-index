@@ -22,7 +22,11 @@
   "errorMsg_miss": "Operation failed",
   "confirmDialog": {
     "title": "Update Configuration",
-    "content": "Update current block configuration with settings in plugin-wide?"
+    "content": "Update current block configuration with settings in plugin-wide?",
+    "batchIndexTitle": "Batch Update Existing Indexes",
+    "batchIndexContent": "Found {count} existing index blocks in this workspace. Apply the current global settings and refresh all of them?",
+    "batchOutlineTitle": "Batch Update Existing Outlines",
+    "batchOutlineContent": "Found {count} existing outline blocks in this workspace. Apply the current global settings and refresh all of them?"
   },
   "settingsTab": {
     "name": "Plugin Settings",

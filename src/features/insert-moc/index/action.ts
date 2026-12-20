@@ -399,3 +399,63 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
         }
     }
 }
+
+/**
+ * 开启「自动更新」时询问用户是否按当前全局设置覆盖并批量刷新工作空间内所有已有目录
+ */
+export async function promptBatchRefreshIndexes(): Promise<void> {
+    const rs = await client.sql({
+        stmt: `SELECT id, root_id, parent_id, type, box, path, ial, markdown FROM blocks WHERE ial LIKE '%custom-index-create%' ORDER BY updated DESC LIMIT 1000`
+    });
+    const rows: any[] = rs?.data || [];
+    const byDoc = new Map<string, any>();
+    for (const row of rows) {
+        if (row?.id && row?.root_id && !byDoc.has(row.root_id)) {
+            byDoc.set(row.root_id, row);
+        }
+    }
+    const targets = Array.from(byDoc.values());
+    if (targets.length === 0) return;
+
+    const title = i18n.confirmDialog?.batchIndexTitle || "批量更新已有目录";
+    const content = (i18n.confirmDialog?.batchIndexContent || "检测到工作空间中共有 {count} 个已有目录，是否按当前全局设置覆盖它们的本地配置并批量刷新？")
+        .replace("{count}", String(targets.length));
+
+    confirmDialog(title, content, async () => {
+        await settings.load();
+        const globalConfig = settings.getMergedConfig({});
+        let updated = 0;
+
+        for (let i = 0; i < targets.length; i++) {
+            const row = targets[i];
+            if (i === 0 || (i + 1) % 5 === 0 || i + 1 === targets.length) {
+                client.pushMsg({ msg: `⏳ 正在批量刷新目录 (${i + 1}/${targets.length})...`, timeout: 2000 });
+            }
+            try {
+                await withDocWriteLock(row.root_id, async () => {
+                    const indexQueue = new IndexQueue();
+                    const targetPath = row.path === `/${row.box}.sy` ? "/" : row.path;
+                    const nextSyncMap: Record<string, string> = {};
+                    await generateIndex(row.box, targetPath, indexQueue, 0, globalConfig, nextSyncMap);
+                    const data = queuePopAll(indexQueue, "", globalConfig);
+                    if (data !== "") {
+                        await BlockService.insertOrUpdate(
+                            row.root_id,
+                            data,
+                            "custom-index-create",
+                            { ...globalConfig, syncMap: nextSyncMap },
+                            "index",
+                            undefined,
+                            row
+                        );
+                        updated++;
+                    }
+                });
+            } catch (err) {
+                console.warn(`[IndexBatchRefresh] 刷新目录失败 (${row.root_id}):`, err);
+            }
+        }
+
+        client.pushMsg({ msg: `✅ 已按当前设置刷新 ${updated} 个目录`, timeout: 3000 });
+    }, undefined, i18n.update, i18n.keep);
+}

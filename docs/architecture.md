@@ -144,9 +144,8 @@ stateDiagram-v2
 
 ## 5. 核心模块与目录布局
 
-- **目录与大纲 (MOC)**：`src/features/insert-moc/` (`index/`, `outline/`, `shared/moc-common.ts`)
-  - 文档树 / 标题双向同步（以文档为唯一真理源，图标挂载链接、`syncMap` 基线与旧版配置静默升级）。
-- **构建器 (Builder)**：`src/features/builder/`（`menu.ts`，仅在纯列表且当前文档尚未插入目录/大纲时提供批量构建子文档与换绑 AV 行）。
+- **目录、大纲与列表构建器 (MOC)**：`src/features/insert-moc/` (`index/`, `outline/`, `shared/moc-common.ts`, `builder-menu.ts`)
+  - 文档树 / 标题双向同步（以文档为唯一真理源，图标挂载链接、`syncMap` 基线与旧版配置静默升级）；纯列表且当前文档尚未插入目录/大纲时提供批量构建子文档/标题与换绑 AV 行。
 - **原生 AV 数据库与目录联动**：`src/features/av/` (`list/create-db.ts`, `list/focus-db.ts`, `attribute-view/special/doc-effects.ts`, `av-setting/`, `hint/av-hint-manager.ts`)
   - 直接以目标文档 ID / 标题块 ID 作为 AV 主键，支持 `icon` / `title-img` / `template` 写透目标文档与强/弱继承角标提示。
 - **注册表与内置定义**：`src/features/command/registry/` (`command-registry.ts`, `builtin/*.json`)

@@ -22,7 +22,11 @@
   "errorMsg_miss": "操作失败",
   "confirmDialog": {
     "title": "更新配置",
-    "content": "是否用设置中的配置更新当前目录/大纲配置？"
+    "content": "是否用设置中的配置更新当前目录/大纲配置？",
+    "batchIndexTitle": "批量更新已有目录",
+    "batchIndexContent": "检测到工作空间中共有 {count} 个已有目录，是否按当前全局设置覆盖它们的本地配置并批量刷新？",
+    "batchOutlineTitle": "批量更新已有大纲",
+    "batchOutlineContent": "检测到工作空间中共有 {count} 个已有大纲，是否按当前全局设置覆盖它们的本地配置并批量刷新？"
   },
   "settingsTab": {
     "name": "插件设置",

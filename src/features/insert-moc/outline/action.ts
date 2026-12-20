@@ -2,6 +2,8 @@ import { client, BlockService, withDocWriteLock } from "../../../shared/api-clie
 import { post } from "../../../shared/api-client/request";
 import { getBlocksData, collectOutlineIds, requestGetDocOutline } from "../../../shared/api-client/query";
 import { getDocid, i18n, confirmDialog } from "../../../shared/utils";
+import { ATTR_LINKED_AV } from "../../../shared/constants";
+import { createDatabaseWithBlocks, rebindAttributeViewRows } from "../../av/list/create-db";
 import { normalizeInlineMd, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { extractAnchors, isValidSeparator } from "../../../shared/utils/anchor-utils";
 import { settings } from "../../../core/settings";
@@ -38,13 +40,29 @@ function buildOutlineSyncMap(
     return syncMapOut;
 }
 
+function extractStyleAttrsFromLine(rawLine: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    const ialBlocks = rawLine.match(/\{:[^}]+\}/g);
+    if (!ialBlocks) return out;
+    for (const block of ialBlocks) {
+        const styleMatch = block.match(/\bstyle="([^"]+)"/);
+        if (styleMatch?.[1]) out.style = styleMatch[1];
+        const classMatch = block.match(/\bclass="([^"]+)"/);
+        if (classMatch?.[1]) out.class = classMatch[1];
+    }
+    return out;
+}
+
 /**
  * 扫描大纲列表 Kramdown，识别用户新敲入的未绑定链接行，按缩进层级在文档对应位置自动新建标题块
  */
 async function createHeadingsForNewOutlineLines(
     liveOutlineMd: string,
     rootDocId: string,
-    extraData: Record<string, { ial: string; markdown: string; content: string }>
+    extraData: Record<string, { ial: string; markdown: string; content: string }>,
+    options?: {
+        onHeadingCreated?: (sourceListItemId: string, createdHeadingId: string) => void;
+    }
 ): Promise<number> {
     if (!liveOutlineMd) return 0;
 
@@ -61,6 +79,9 @@ async function createHeadingsForNewOutlineLines(
     let createdCount = 0;
 
     for (const rawLine of liveOutlineMd.split("\n")) {
+        const itemIdMatch = rawLine.match(/^\s*(?:>\s*)?(?:[*+-]|\d+\.)\s+\{:[^}]*\bid="([a-zA-Z0-9-]+)"/);
+        const sourceListItemId = itemIdMatch ? itemIdMatch[1] : "";
+        const styleAttrs = extractStyleAttrsFromLine(rawLine);
         const cleanLine = rawLine.replace(/\{:[^}]+\}/g, "");
         const strippedQuote = cleanLine.replace(/^\s*>\s?/, "");
         const listMatch = strippedQuote.match(/^(\s*)(?:[*+-]|\d+\.)\s+(.+)$/);
@@ -113,6 +134,12 @@ async function createHeadingsForNewOutlineLines(
             }
             const newId = insertRes?.data?.[0]?.doOperations?.[0]?.id;
             if (newId) {
+                if (Object.keys(styleAttrs).length > 0) {
+                    await client.setBlockAttrs({ id: newId, attrs: styleAttrs });
+                }
+                if (sourceListItemId) {
+                    options?.onHeadingCreated?.(sourceListItemId, newId);
+                }
                 stack.push({ indent, headingId: newId, level: targetLevel });
                 lastHeadingId = newId;
                 createdCount++;
@@ -123,6 +150,85 @@ async function createHeadingsForNewOutlineLines(
     }
 
     return createdCount;
+}
+
+/**
+ * 批量将纯列表构建为文末标题树并转为标准双向大纲（保留列表项 style/class 与已绑定 AV 行换绑）
+ */
+export async function buildHeadingsFromListFast(listBlockId: string): Promise<{ createdCount: number }> {
+    await settings.load();
+    const blockInfo = await client.getBlockInfo({ id: listBlockId });
+    if (!blockInfo?.data) {
+        throw new Error(`无法获取列表块信息: ${listBlockId}`);
+    }
+    const { rootID: rootDocId } = blockInfo.data;
+    return await withDocWriteLock(rootDocId, async () => {
+        const kramRes = await client.getBlockKramdown({ id: listBlockId });
+        const existingMd = kramRes?.data?.kramdown || "";
+        if (!existingMd) return { createdCount: 0 };
+
+        const listAttrs = (await client.getBlockAttrs({ id: listBlockId }))?.data || {};
+        const linkedAvId = listAttrs[ATTR_LINKED_AV] || "";
+        const rebindPairs: Array<{ oldBlockId: string; newBlockId: string }> = [];
+
+        let preBoundItemMap: Record<string, string> | undefined;
+        if (linkedAvId) {
+            const oldListItemIds: string[] = [];
+            for (const rawLine of existingMd.split("\n")) {
+                const m = rawLine.match(/^\s*(?:>\s*)?(?:[*+-]|\d+\.)\s+\{:[^}]*\bid="([a-zA-Z0-9-]+)"/);
+                if (m?.[1]) oldListItemIds.push(m[1]);
+            }
+            if (oldListItemIds.length > 0) {
+                const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
+                    avID: linkedAvId,
+                    blockIDs: oldListItemIds
+                });
+                if (mappingRes && typeof mappingRes === "object") {
+                    preBoundItemMap = mappingRes as Record<string, string>;
+                }
+            }
+        }
+
+        const mergedConfig = settings.getMergedConfigForOutline({ iconOutline: true });
+        let outlineData = await requestGetDocOutline(rootDocId);
+        let ids = collectOutlineIds(outlineData, [], 0, mergedConfig.depthOutline);
+        let extraData = await getBlocksData(ids);
+
+        const createdCount = await createHeadingsForNewOutlineLines(existingMd, rootDocId, extraData, {
+            onHeadingCreated: (sourceListItemId, createdHeadingId) => {
+                rebindPairs.push({ oldBlockId: sourceListItemId, newBlockId: createdHeadingId });
+            }
+        });
+
+        if (linkedAvId && rebindPairs.length > 0) {
+            await rebindAttributeViewRows(linkedAvId, rebindPairs, preBoundItemMap);
+        }
+
+        outlineData = await requestGetDocOutline(rootDocId);
+        ids = collectOutlineIds(outlineData, [], 0, mergedConfig.depthOutline);
+        extraData = await getBlocksData(ids);
+        const data = generateOutlineMarkdown(outlineData, 0, 0, extraData, new Map<string, string>(), mergedConfig);
+        const syncMap = buildOutlineSyncMap(outlineData, extraData);
+
+        let finalListId = listBlockId;
+        if (data !== "") {
+            const res = await BlockService.insertOrUpdate(
+                rootDocId,
+                data,
+                "custom-outline-create",
+                { ...mergedConfig, syncMap },
+                "outline",
+                listBlockId
+            );
+            finalListId = res?.id || listBlockId;
+        }
+
+        if (linkedAvId) {
+            await createDatabaseWithBlocks([finalListId], true);
+        }
+
+        return { createdCount };
+    });
 }
 
 
@@ -276,4 +382,64 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any, f
             });
         }
     }
+}
+
+/**
+ * 开启「大纲自动更新」时询问用户是否按当前全局设置覆盖并批量刷新工作空间内所有已有大纲
+ */
+export async function promptBatchRefreshOutlines(): Promise<void> {
+    const rs = await client.sql({
+        stmt: `SELECT id, root_id, parent_id, type, ial, markdown FROM blocks WHERE ial LIKE '%custom-outline-create%' ORDER BY updated DESC LIMIT 1000`
+    });
+    const rows: any[] = rs?.data || [];
+    const byDoc = new Map<string, any>();
+    for (const row of rows) {
+        if (row?.id && row?.root_id && !byDoc.has(row.root_id)) {
+            byDoc.set(row.root_id, row);
+        }
+    }
+    const targets = Array.from(byDoc.values());
+    if (targets.length === 0) return;
+
+    const title = i18n.confirmDialog?.batchOutlineTitle || "批量更新已有大纲";
+    const content = (i18n.confirmDialog?.batchOutlineContent || "检测到工作空间中共有 {count} 个已有大纲，是否按当前全局设置覆盖它们的本地配置并批量刷新？")
+        .replace("{count}", String(targets.length));
+
+    confirmDialog(title, content, async () => {
+        await settings.load();
+        const globalConfig = settings.getMergedConfigForOutline({});
+        let updated = 0;
+
+        for (let i = 0; i < targets.length; i++) {
+            const row = targets[i];
+            if (i === 0 || (i + 1) % 5 === 0 || i + 1 === targets.length) {
+                client.pushMsg({ msg: `⏳ 正在批量刷新大纲 (${i + 1}/${targets.length})...`, timeout: 2000 });
+            }
+            try {
+                await withDocWriteLock(row.root_id, async () => {
+                    const outlineData = await requestGetDocOutline(row.root_id);
+                    const ids = collectOutlineIds(outlineData, [], 0, globalConfig.depthOutline);
+                    const extraData = await getBlocksData(ids);
+                    const data = generateOutlineMarkdown(outlineData, 0, 0, extraData, new Map<string, string>(), globalConfig);
+                    const nextSyncMap = buildOutlineSyncMap(outlineData, extraData);
+                    if (data !== "") {
+                        await BlockService.insertOrUpdate(
+                            row.root_id,
+                            data,
+                            "custom-outline-create",
+                            { ...globalConfig, syncMap: nextSyncMap },
+                            "outline",
+                            undefined,
+                            row
+                        );
+                        updated++;
+                    }
+                });
+            } catch (err) {
+                console.warn(`[OutlineBatchRefresh] 刷新大纲失败 (${row.root_id}):`, err);
+            }
+        }
+
+        client.pushMsg({ msg: `✅ 已按当前设置刷新 ${updated} 个大纲`, timeout: 3000 });
+    }, undefined, i18n.update, i18n.keep);
 }

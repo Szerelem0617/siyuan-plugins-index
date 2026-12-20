@@ -9,12 +9,20 @@
     export let onMyClick = function(){}; //点击事件
     export let disabled = null;
 
-    function updateSetting() {
+    async function updateSetting() {
         settings.set(settingKey, settingValue);
-        settings.save();
+        await settings.save();
         window.dispatchEvent(new CustomEvent("index-plugin-setting-changed", {
             detail: { key: settingKey, value: settingValue }
         }));
+
+        if (settingKey === "autoUpdate" && settingValue === true) {
+            const { promptBatchRefreshIndexes } = await import("../../features/insert-moc/index/action");
+            await promptBatchRefreshIndexes();
+        } else if (settingKey === "outlineAutoUpdate" && settingValue === true) {
+            const { promptBatchRefreshOutlines } = await import("../../features/insert-moc/outline/action");
+            await promptBatchRefreshOutlines();
+        }
     }
 
     $: dropdownOptions = Array.isArray(content.options)

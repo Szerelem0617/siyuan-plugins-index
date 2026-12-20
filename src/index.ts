@@ -4,7 +4,7 @@ import { setI18n, setPlugin } from "./shared/utils";
 import "./ui/styles/index.css";
 import { createDialog, initTopbar } from "./ui/topbar";
 import { settings, CONFIG } from "./core/settings";
-import { buildDoc as buildDocNew } from "./features/builder/menu";
+import { buildDoc as buildDocNew } from "./features/insert-moc/builder-menu";
 import { addDataMenuItems } from "./features/av/list/menu";
 import { addAVMenuItems, avEventHandler } from "./features/av/attribute-view/events";
 import { updateIndex, execAutoUpdate } from "./events/protyle-event";
