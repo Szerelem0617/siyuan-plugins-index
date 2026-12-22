@@ -3,7 +3,7 @@
  */
 
 import { dispatchCommand } from "../command-dispatcher";
-import { executeSupertagCommand } from "../utils/supertag-rules";
+import { executeSupertagCommand, doesRuleMatchTags } from "../utils/supertag-rules";
 import { SUPERTAG_REGISTRY, globalSupertagsCache, getLayer2CommandDisplayName } from "../registration";
 import { commandRegistry } from "../registry/command-registry";
 import { commandStore, normalizeCommandCategory } from "../store/command-store";
@@ -164,10 +164,12 @@ function resolveContextualSupertagCommands(triggerTextNode: Text | null): { bloc
         const list: PaletteCommand[] = [];
         const seen = new Set<string>();
         for (const tag of tags) {
+            const rootTag = tag.split(/[\.\/]/)[0];
             for (const stCmd of SUPERTAG_REGISTRY) {
                 const stTag = stCmd.typeTag.replace(/^#+/, "").trim().toLowerCase();
-                if (stTag !== tag || !stCmd.commandRef) continue;
+                if ((stTag !== tag && stTag !== rootTag) || !stCmd.commandRef) continue;
                 if (stCmd.uiLocation !== "Slash" && stCmd.uiLocation !== "IconMenu") continue;
+                if (!doesRuleMatchTags(stCmd, [tag])) continue;
                 const dedupKey = `${section}:${stTag}:${stCmd.commandRef}:${stCmd.buttonLabel || ""}`;
                 if (seen.has(dedupKey)) continue;
                 seen.add(dedupKey);

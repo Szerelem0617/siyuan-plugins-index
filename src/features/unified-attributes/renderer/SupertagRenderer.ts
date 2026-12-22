@@ -21,7 +21,7 @@ import { parseSupertags } from "../core/supertag-diff";
 import { parsePhysicalAttrKey } from "../core/supertag-schema";
 import { evaluateCondition } from "../core/condition-evaluator";
 import { dispatchCommand } from "../../command/command-dispatcher";
-import { executeSupertagCommand } from "../../command/utils/supertag-rules";
+import { executeSupertagCommand, doesRuleMatchTags } from "../../command/utils/supertag-rules";
 import { commandRegistry } from "../../command/registry/command-registry";
 import {
     openBlockPropertyPopover,
@@ -341,7 +341,10 @@ export class SupertagRenderer {
         const rootTag = cleanTag.split(/[\.\/]/)[0];
         const entry = SUPERTAG_REGISTRY.find(l => {
             const t = l.typeTag.toLowerCase();
-            return (t === cleanTag || t === rootTag) && l.uiLocation === "TagAction" && l.commandRef;
+            return (t === cleanTag || t === rootTag)
+                && l.uiLocation === "TagAction"
+                && l.commandRef
+                && doesRuleMatchTags(l, [cleanTag]);
         });
         if (!entry) return undefined;
 

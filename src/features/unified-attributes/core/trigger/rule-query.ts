@@ -5,7 +5,7 @@
  */
 
 import { supertagStore, normalizeTagName } from "../../store/supertag-store";
-import type { SupertagRule } from "../../../command/utils/supertag-rules";
+import { doesRuleMatchTags, type SupertagRule } from "../../../command/utils/supertag-rules";
 
 export async function querySupertagRules(cleanTag: string): Promise<SupertagRule[]> {
     const clean = normalizeTagName(cleanTag);
@@ -17,7 +17,9 @@ export async function querySupertagRules(cleanTag: string): Promise<SupertagRule
 
     for (const cand of candidates) {
         const entity = supertagStore.get(cand);
-        if (entity) return entity.rules;
+        if (entity) {
+            return entity.rules.filter(r => doesRuleMatchTags(r, [clean]));
+        }
     }
     return [];
 }

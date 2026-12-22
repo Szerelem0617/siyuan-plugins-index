@@ -201,21 +201,20 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
         "custom-supertags", "custom-avs", "av-names", "custom-av-name",
         "custom-av-names", "custom-index-buttons"
     ]);
-    // 预先拉取当前所有打标 Supertag 的超集合并 Schema (Subtag 统一按 rootTag 解析)
+    // 预先拉取当前所有打标 Supertag 的 Schema (Subtag 会自动尝试按主 AV 的同名视图过滤可见列)
     const tagSchemaMap = new Map<string, Map<string, any>>();
     for (const t of supertags) {
         try {
             const cleanT = t.replace(/^#/, "").trim().toLowerCase();
-            const rootT = cleanT.split(/[\.\/]/)[0];
-            if (tagSchemaMap.has(rootT)) continue;
+            if (tagSchemaMap.has(cleanT)) continue;
             const { getSupertagSchema } = await import("../core/supertag-schema");
-            const fields = await getSupertagSchema(rootT);
+            const fields = await getSupertagSchema(cleanT);
             const m = new Map<string, any>();
             for (const f of fields) {
                 m.set(f.slug.toLowerCase(), f);
                 m.set(f.label.toLowerCase(), f);
             }
-            tagSchemaMap.set(rootT, m);
+            tagSchemaMap.set(cleanT, m);
         } catch (_) {}
     }
 
@@ -252,7 +251,7 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
                 // 独占命名空间属性 (直接读取 Schema-First 真实/命令侧合并 Schema，Subtag 统一读 rootTag)
                 const cleanMatched = matchedTag.replace(/^#/, "").trim().toLowerCase();
                 const rootMatched = cleanMatched.split(/[\.\/]/)[0];
-                const tagFieldsMap = tagSchemaMap.get(rootMatched) || tagSchemaMap.get(cleanMatched);
+                const tagFieldsMap = tagSchemaMap.get(cleanMatched) || tagSchemaMap.get(rootMatched);
                 const schemaDef = tagFieldsMap?.get(subAttrKey.toLowerCase());
                 const decodedLabel = parsed?.originalName || subAttrKey;
                 const label = schemaDef?.label || decodedLabel;
@@ -350,7 +349,7 @@ export async function loadBlockAttributeData(blockId: string): Promise<BlockAttr
         }
 
         // 🌟 深度结合命令侧 Core Schema：即使无物理数据库或物理列未同步 options，也补全占位与选项
-        const cmdFields = tagSchemaMap.get(rootTag) || tagSchemaMap.get(cleanTag);
+        const cmdFields = tagSchemaMap.get(cleanTag) || tagSchemaMap.get(rootTag);
         if (cmdFields) {
             const tagFields = supertagGroupsMap.get(tag) || [];
             for (const f of cmdFields.values()) {

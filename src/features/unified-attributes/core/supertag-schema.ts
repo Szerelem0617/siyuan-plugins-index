@@ -490,14 +490,58 @@ export async function getSupertagSchema(tagName: string): Promise<SupertagFieldS
     const result = Array.from(mergedMap.values());
     if (result.length > 0) {
         memorySchemaCache.set(cleanTag, result);
-        return result;
+        return await filterSchemaBySubtagView(rawClean, cleanTag, result);
     }
 
     if (memorySchemaCache.has(cleanTag)) {
-        return memorySchemaCache.get(cleanTag)!;
+        return await filterSchemaBySubtagView(rawClean, cleanTag, memorySchemaCache.get(cleanTag)!);
     }
 
     return [];
+}
+
+/**
+ * 若传入的是 Subtag（如 `source.paper`）且其主 Tag 绑定的 AV 中存在同名视图（`paper` 或 `source.paper`），
+ * 则仅返回该视图中未隐藏的列（AV 视图隐藏什么列，行内面板就隐藏什么字段）。
+ */
+async function filterSchemaBySubtagView(
+    rawClean: string,
+    rootTag: string,
+    schema: SupertagFieldSchema[]
+): Promise<SupertagFieldSchema[]> {
+    if (!rawClean || rawClean === rootTag || schema.length === 0) return schema;
+    const subSuffix = rawClean.split(/[\.\/]/).slice(1).join(".").toLowerCase();
+    if (!subSuffix) return schema;
+
+    try {
+        const avId = supertagBinder.getPref(rootTag);
+        if (!avId || avId === "disabled" || avId === "enabled") return schema;
+        const res = await post("/api/av/getAttributeView", { id: avId });
+        const avData = res?.data || res;
+        const views: any[] = Array.isArray(avData?.views) ? avData.views : [];
+        const matchedView = views.find((v: any) => {
+            const vName = String(v?.name || "").trim().toLowerCase();
+            return vName === rawClean || vName === subSuffix;
+        });
+        if (!matchedView || !Array.isArray(matchedView.columns)) return schema;
+
+        const keyMap = new Map<string, string>();
+        for (const kv of (avData?.keyValues || [])) {
+            const k = kv?.key;
+            if (!k?.id || !k?.name) continue;
+            keyMap.set(k.id, slugify(k.name));
+        }
+
+        const visibleSlugs = new Set<string>();
+        for (const col of matchedView.columns) {
+            if (col?.hidden === true) continue;
+            const slug = keyMap.get(col?.keyID);
+            if (slug) visibleSlugs.add(slug.toLowerCase());
+        }
+        return schema.filter(f => visibleSlugs.has(f.slug.toLowerCase()));
+    } catch {
+        return schema;
+    }
 }
 
 /**

@@ -6,6 +6,7 @@
 
 import { post } from "../../../shared/api-client/request";
 import { scheduleRefreshVisibleProjectPills } from "./project-progress";
+import { doesRuleMatchTags } from "../../command/utils/supertag-rules";
 import { SUPERTAG_REGISTRY, globalSupertagsCache } from "../../command/registration";
 import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
@@ -402,7 +403,10 @@ export class SupertagMonitor {
         const rootTag = cleanTag.split(/[\.\/]/)[0];
         const buttonEntries = SUPERTAG_REGISTRY.filter(l => {
             const t = l.typeTag.toLowerCase();
-            return (t === cleanTag || t === rootTag) && l.uiLocation === "Button" && l.commandRef;
+            return (t === cleanTag || t === rootTag)
+                && l.uiLocation === "Button"
+                && l.commandRef
+                && doesRuleMatchTags(l, [cleanTag]);
         });
         if (buttonEntries.length === 0) return;
 

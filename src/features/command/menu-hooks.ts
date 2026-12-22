@@ -5,7 +5,7 @@
 
 import { commandRegistry } from "./registry/command-registry";
 import { dispatchCommand } from "./command-dispatcher";
-import { executeSupertagCommand } from "./utils/supertag-rules";
+import { executeSupertagCommand, doesRuleMatchTags } from "./utils/supertag-rules";
 import { SUPERTAG_REGISTRY, getLayer2CommandDisplayName } from "./registration";
 import { commandStore } from "./store/command-store";
 import { getEntryConfigSync, positionCommands, blockMenuEntries, blockTypeOf, type BlockMenuEntry } from "./entry-config";
@@ -111,12 +111,15 @@ function addSupertagIconMenuItems(menu: any, blockEl: HTMLElement | null, protyl
     const addedCmdIds = new Set<string>();
 
     for (const tag of tags) {
-        // 在 SUPERTAG_REGISTRY 中匹配该 Supertag 显式绑定到 Icon Menu 的命令
-        const matchedEntries = SUPERTAG_REGISTRY.filter(item =>
-            item.typeTag.toLowerCase() === tag &&
-            item.uiLocation === "IconMenu" &&
-            item.commandRef
-        );
+        const rootTag = tag.split(/[\.\/]/)[0];
+        // 在 SUPERTAG_REGISTRY 中匹配该 Supertag（含子标签继承）显式绑定到 Icon Menu 的命令
+        const matchedEntries = SUPERTAG_REGISTRY.filter(item => {
+            const t = item.typeTag.toLowerCase();
+            return (t === tag || t === rootTag)
+                && item.uiLocation === "IconMenu"
+                && item.commandRef
+                && doesRuleMatchTags(item, [tag]);
+        });
 
         for (const entry of matchedEntries) {
             if (addedCmdIds.has(entry.commandRef)) continue;

@@ -43,8 +43,22 @@ export interface SupertagRule {
     filter?: string;
     /** 条件表达式（控制手动按钮显隐或自动事件触发前置门禁） */
     condition?: string;
+    /** 适用子标签白名单（留空表示主 Tag 与全部 Subtag 均生效；非空如 ["source.paper"] 则仅对匹配标签生效） */
+    targetTags?: string[];
     /** 执行脚本（由 dispatch(...) 语句组成，交由 runRuleScript 执行） */
     script: string;
+}
+
+/** 统一判断某条规则是否适用于给定标签列表（留空 targetTags = 全部继承） */
+export function doesRuleMatchTags(rule: { targetTags?: string[] }, tags: string[]): boolean {
+    const targets = (rule.targetTags || [])
+        .map(t => String(t || "").replace(/^#+/, "").trim().toLowerCase())
+        .filter(Boolean);
+    if (targets.length === 0) return true;
+    const normalizedBlockTags = tags
+        .map(t => String(t || "").replace(/^#+/, "").trim().toLowerCase())
+        .filter(Boolean);
+    return normalizedBlockTags.some(t => targets.includes(t));
 }
 
 export const AUTO_TRIGGER_OPTIONS: { id: AutoTriggerType; label: string; icon: string }[] = [
@@ -129,6 +143,15 @@ export function parseSupertagRules(raw: string): SupertagRule[] {
                     scope: item.scope ? String(item.scope) as any : (hasBlockCreated ? "children" : "self"),
                     filter: item.filter ? String(item.filter) : "all",
                     condition: item.condition ? String(item.condition).trim() : "",
+                    ...(Array.isArray(item.targetTags) && item.targetTags.length > 0
+                        ? {
+                            targetTags: Array.from(new Set(
+                                item.targetTags
+                                    .map((t: any) => String(t || "").replace(/^#+/, "").trim().toLowerCase())
+                                    .filter(Boolean)
+                            ))
+                        }
+                        : {}),
                     script: String(item.script || "")
                 };
             });
@@ -172,6 +195,13 @@ export function summarizeRuleTrigger(rule: SupertagRule): { icon: string; title:
     const title = rule.name?.trim()
         || (autoTriggers.length > 0 ? parts.join(" + ") : "未命名动作");
     const metaParts: string[] = [];
+    if (rule.targetTags && rule.targetTags.length > 0) {
+        const shortNames = rule.targetTags.map(t => {
+            const parts = t.split(/[\.\/]/);
+            return parts.length > 1 ? parts.slice(1).join(".") : t;
+        });
+        metaParts.push(`仅 ${shortNames.join(", ")}`);
+    }
     if (rule.name?.trim() && parts.length > 0) metaParts.push(parts.join(" + "));
     if (rule.condition) metaParts.push(`仅当 ${rule.condition}`);
 

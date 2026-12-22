@@ -18,6 +18,7 @@
     import { createCompositeRow, registerCompositeCommand, compositeCommandId } from "../../composite/manager";
     import { commandRegistry, type CommandDef } from "../../registry/command-registry";
     import { getActiveLayer2CommandDefs } from "../../registration";
+    import { supertagStore } from "../../../unified-attributes/store/supertag-store";
     import { PRESET_CONDITIONS } from "../../../unified-attributes/core/condition-evaluator";
     import { refreshSupertagRegistry } from "../../utils/sync-service";
 
@@ -57,6 +58,46 @@
     $: otherPinnedRule = editingRule
         ? rules.find((r, i) => i !== editingIndex && r.triggers.includes("manual") && r.pinToTag)
         : undefined;
+
+    $: cleanRootTag = (supertag || "").replace(/^#+/, "").trim().toLowerCase().split(/[\.\/]/)[0];
+
+    $: knownSubtags = (() => {
+        if (!cleanRootTag) return [];
+        const set = new Set<string>();
+        const rootEntity = supertagStore.get(cleanRootTag);
+        for (const rule of (rootEntity?.defaults || [])) {
+            const rawPat = String(rule?.tagPattern || "").replace(/^#+/, "").trim().toLowerCase();
+            if (!rawPat) continue;
+            if (rawPat.startsWith(`${cleanRootTag}.`) || rawPat.startsWith(`${cleanRootTag}/`)) {
+                set.add(rawPat);
+            } else {
+                set.add(`${cleanRootTag}.${rawPat}`);
+            }
+        }
+        return Array.from(set).sort();
+    })();
+
+    function toggleTargetTag(tag: string) {
+        if (!editingRule) return;
+        const norm = tag.toLowerCase();
+        const cur = new Set((editingRule.targetTags || []).map(t => t.toLowerCase()));
+        if (cur.has(norm)) cur.delete(norm);
+        else cur.add(norm);
+        editingRule = {
+            ...editingRule,
+            targetTags: cur.size > 0 ? Array.from(cur) : undefined
+        };
+    }
+
+    function clearTargetTags() {
+        if (!editingRule) return;
+        editingRule = { ...editingRule, targetTags: undefined };
+    }
+
+    function shortSubtagLabel(full: string): string {
+        const parts = full.split(/[\.\/]/);
+        return parts.length > 1 ? parts.slice(1).join(".") : full;
+    }
 
     function buildStepsScript(steps: { commandRef: string; params: Record<string, string> }[]): string {
         return steps.map(s => {
@@ -178,7 +219,7 @@
         if (Array.isArray(cmd.params)) {
             for (const p of cmd.params) {
                 if (p.default !== undefined && p.default !== null && String(p.default) !== "") {
-                    defaultParams[p.name] = String(p.default);
+                    defaultParams[p.key] = String(p.default);
                 }
             }
         }
@@ -383,6 +424,42 @@
                     />
                 </div>
 
+                {#if knownSubtags.length > 0}
+                    <div class="field-row">
+                        <span class="field-label">适用标签</span>
+                        <div class="token-chips" style="margin-top: 0;">
+                            <button
+                                type="button"
+                                class="mini-chip"
+                                class:is-active={!editingRule.targetTags || editingRule.targetTags.length === 0}
+                                on:click={clearTargetTags}
+                            >
+                                全部
+                            </button>
+                            <button
+                                type="button"
+                                class="mini-chip"
+                                class:is-active={(editingRule.targetTags || []).includes(cleanRootTag)}
+                                title={`仅主标签 #${cleanRootTag}`}
+                                on:click={() => toggleTargetTag(cleanRootTag)}
+                            >
+                                #{cleanRootTag} (主标签)
+                            </button>
+                            {#each knownSubtags as st}
+                                <button
+                                    type="button"
+                                    class="mini-chip"
+                                    class:is-active={(editingRule.targetTags || []).includes(st)}
+                                    title={`#${st}`}
+                                    on:click={() => toggleTargetTag(st)}
+                                >
+                                    {shortSubtagLabel(st)}
+                                </button>
+                            {/each}
+                        </div>
+                    </div>
+                {/if}
+
                 <div class="section-label">做什么（按顺序执行）</div>
 
                 {#if editingSteps.length === 0}
@@ -419,50 +496,50 @@
                                             {#each cmdDef.params as p}
                                                 <div class="param-item">
                                                     <div class="param-head">
-                                                        <span class="param-label">{p.label || p.name}</span>
+                                                        <span class="param-label">{p.label || p.key}</span>
                                                         {#if p.description}
                                                             <span class="param-desc">{p.description}</span>
                                                         {/if}
                                                     </div>
-                                                    {#if p.type === "select" && Array.isArray(p.options)}
+                                                    {#if (p.type === "enum" || p.type === "select") && Array.isArray(p.values || p.options)}
                                                         <select
                                                             class="select-input"
-                                                            value={step.params[p.name] ?? p.default ?? ""}
-                                                            on:change={(e) => updateStepParam(step.uid, p.name, e.currentTarget.value)}
+                                                            value={step.params[p.key] ?? p.default ?? ""}
+                                                            on:change={(e) => updateStepParam(step.uid, p.key, e.currentTarget.value)}
                                                         >
                                                             <option value="">-- 默认 --</option>
-                                                            {#each p.options as opt}
-                                                                <option value={opt.value}>{opt.label}</option>
+                                                            {#each (p.values || p.options) as opt}
+                                                                <option value={typeof opt === "object" ? opt.value : opt}>{typeof opt === "object" ? opt.label : opt}</option>
                                                             {/each}
                                                         </select>
-                                                    {:else if p.name === "data" || p.name === "content"}
+                                                    {:else if p.key === "data" || p.key === "content" || p.type === "text"}
                                                         <textarea
                                                             class="textarea-input"
                                                             rows="2"
-                                                            placeholder={p.placeholder || `输入 ${p.label || p.name}`}
-                                                            value={step.params[p.name] ?? ""}
-                                                            on:input={(e) => updateStepParam(step.uid, p.name, e.currentTarget.value)}
+                                                            placeholder={p.default !== undefined ? String(p.default) : `输入 ${p.label || p.key}`}
+                                                            value={step.params[p.key] ?? ""}
+                                                            on:input={(e) => updateStepParam(step.uid, p.key, e.currentTarget.value)}
                                                         ></textarea>
                                                     {:else}
                                                         <input
                                                             type="text"
                                                             class="text-input"
-                                                            placeholder={p.placeholder || `输入 ${p.label || p.name}`}
-                                                            value={step.params[p.name] ?? ""}
-                                                            on:input={(e) => updateStepParam(step.uid, p.name, e.currentTarget.value)}
+                                                            placeholder={p.default !== undefined ? String(p.default) : `输入 ${p.label || p.key}`}
+                                                            value={step.params[p.key] ?? ""}
+                                                            on:input={(e) => updateStepParam(step.uid, p.key, e.currentTarget.value)}
                                                         />
                                                     {/if}
 
-                                                    {#if p.type !== "select" && upstreamTokens.length > 0 && (p.name === "id" || p.name === "parent" || p.name === "title" || p.name === "data" || p.name === "attrs")}
+                                                    {#if p.type !== "enum" && p.type !== "select" && upstreamTokens.length > 0 && (p.key === "id" || p.key === "parent" || p.key === "title" || p.key === "data" || p.key === "attrs")}
                                                         <div class="token-chips">
                                                             {#each upstreamTokens as tok}
                                                                 <button
                                                                     type="button"
                                                                     class="mini-chip"
                                                                     on:click={() => {
-                                                                        const cur = step.params[p.name] || "";
-                                                                        const nextVal = (p.name === "id" || p.name === "parent") ? tok.token : (cur ? `${cur}${tok.token}` : tok.token);
-                                                                        updateStepParam(step.uid, p.name, nextVal);
+                                                                        const cur = step.params[p.key] || "";
+                                                                        const nextVal = (p.key === "id" || p.key === "parent") ? tok.token : (cur ? `${cur}${tok.token}` : tok.token);
+                                                                        updateStepParam(step.uid, p.key, nextVal);
                                                                     }}
                                                                 >
                                                                     {tok.label}
@@ -1153,6 +1230,13 @@
         border-color: var(--indexos-accent-primary);
         background: var(--indexos-bg-highlight);
         color: var(--indexos-accent-primary);
+    }
+
+    .mini-chip.is-active {
+        background: var(--indexos-accent-primary);
+        border-color: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text);
+        font-weight: 600;
     }
 
     .steps-empty {
