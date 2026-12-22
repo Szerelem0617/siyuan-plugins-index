@@ -385,37 +385,63 @@ export async function autoUpdateOutline(parentId: string, existingBlock?: any, f
 }
 
 /**
- * 开启「大纲自动更新」时询问用户是否按当前全局设置覆盖并批量刷新工作空间内所有已有大纲
+ * 开启「大纲自动更新」时，仅筛选与当前全局设置不符的大纲块：
+ * - 无差异则不弹窗；
+ * - 确认后，当前打开文档立即重绘，其余文档仅批量更新 IAL 属性（保留 syncMap 基线），切过去时自动按新配置刷新（秒级完成）。
  */
 export async function promptBatchRefreshOutlines(): Promise<void> {
+    await settings.load();
+    const globalConfig = settings.getMergedConfigForOutline({});
+    const keysToCompare = ["depthOutline", "outlineType", "listTypeOutline", "iconOutline", "outlineAutoUpdate"] as const;
+
     const rs = await client.sql({
         stmt: `SELECT id, root_id, parent_id, type, ial, markdown FROM blocks WHERE ial LIKE '%custom-outline-create%' ORDER BY updated DESC LIMIT 1000`
     });
     const rows: any[] = rs?.data || [];
-    const byDoc = new Map<string, any>();
+    const byDoc = new Map<string, { row: any; localSettings: Record<string, any> }>();
     for (const row of rows) {
-        if (row?.id && row?.root_id && !byDoc.has(row.root_id)) {
-            byDoc.set(row.root_id, row);
+        if (!row?.id || !row?.root_id || byDoc.has(row.root_id)) continue;
+        const localSettings = parseMocLocalSettings(row.ial || "", "custom-outline-create");
+        const localConfig = settings.getMergedConfigForOutline(localSettings);
+        const mismatch = keysToCompare.some(k => localConfig[k] !== globalConfig[k]);
+        if (mismatch) {
+            byDoc.set(row.root_id, { row, localSettings });
         }
     }
     const targets = Array.from(byDoc.values());
     if (targets.length === 0) return;
 
-    const title = i18n.confirmDialog?.batchOutlineTitle || "批量更新已有大纲";
-    const content = (i18n.confirmDialog?.batchOutlineContent || "检测到工作空间中共有 {count} 个已有大纲，是否按当前全局设置覆盖它们的本地配置并批量刷新？")
+    const title = i18n.confirmDialog?.batchOutlineTitle || "同步已有大纲配置";
+    const content = (i18n.confirmDialog?.batchOutlineContent || "检测到有 {count} 个已有大纲与当前全局设置不同，是否立即按当前设置更新？")
         .replace("{count}", String(targets.length));
 
     confirmDialog(title, content, async () => {
-        await settings.load();
-        const globalConfig = settings.getMergedConfigForOutline({});
-        let updated = 0;
+        const activeDocId = getDocid();
+        const otherBlockAttrs: Array<{ id: string; attrs: Record<string, string> }> = [];
+        let activeTarget: any = null;
 
-        for (let i = 0; i < targets.length; i++) {
-            const row = targets[i];
-            if (i === 0 || (i + 1) % 5 === 0 || i + 1 === targets.length) {
-                client.pushMsg({ msg: `⏳ 正在批量刷新大纲 (${i + 1}/${targets.length})...`, timeout: 2000 });
+        for (const { row, localSettings } of targets) {
+            if (row.root_id === activeDocId) {
+                activeTarget = { row, localSettings };
+            } else {
+                const nextCfg: Record<string, any> = { ...globalConfig };
+                if (localSettings.syncMap && typeof localSettings.syncMap === "object") {
+                    nextCfg.syncMap = localSettings.syncMap;
+                }
+                otherBlockAttrs.push({
+                    id: row.id,
+                    attrs: { "custom-outline-create": JSON.stringify(nextCfg) }
+                });
             }
+        }
+
+        if (otherBlockAttrs.length > 0) {
+            await post("/api/attr/batchSetBlockAttrs", { blockAttrs: otherBlockAttrs });
+        }
+
+        if (activeTarget) {
             try {
+                const { row } = activeTarget;
                 await withDocWriteLock(row.root_id, async () => {
                     const outlineData = await requestGetDocOutline(row.root_id);
                     const ids = collectOutlineIds(outlineData, [], 0, globalConfig.depthOutline);
@@ -432,14 +458,18 @@ export async function promptBatchRefreshOutlines(): Promise<void> {
                             undefined,
                             row
                         );
-                        updated++;
                     }
                 });
             } catch (err) {
-                console.warn(`[OutlineBatchRefresh] 刷新大纲失败 (${row.root_id}):`, err);
+                console.warn(`[OutlineBatchRefresh] 实时刷新当前大纲失败:`, err);
             }
         }
 
-        client.pushMsg({ msg: `✅ 已按当前设置刷新 ${updated} 个大纲`, timeout: 3000 });
+        client.pushMsg({
+            msg: activeTarget
+                ? `✅ 已实时刷新当前大纲，并更新其余 ${otherBlockAttrs.length} 个大纲配置`
+                : `✅ 已更新 ${otherBlockAttrs.length} 个大纲配置，切换文档时自动生效`,
+            timeout: 3000
+        });
     }, undefined, i18n.update, i18n.keep);
 }

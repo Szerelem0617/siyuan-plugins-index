@@ -23,10 +23,10 @@
   "confirmDialog": {
     "title": "Update Configuration",
     "content": "Update current block configuration with settings in plugin-wide?",
-    "batchIndexTitle": "Batch Update Existing Indexes",
-    "batchIndexContent": "Found {count} existing index blocks in this workspace. Apply the current global settings and refresh all of them?",
-    "batchOutlineTitle": "Batch Update Existing Outlines",
-    "batchOutlineContent": "Found {count} existing outline blocks in this workspace. Apply the current global settings and refresh all of them?"
+    "batchIndexTitle": "Sync Existing Index Configs",
+    "batchIndexContent": "Found {count} existing index blocks differing from current global settings. Update them now? (The active doc redraws immediately; others update attributes and refresh when opened.)",
+    "batchOutlineTitle": "Sync Existing Outline Configs",
+    "batchOutlineContent": "Found {count} existing outline blocks differing from current global settings. Update them now? (The active doc redraws immediately; others update attributes and refresh when opened.)"
   },
   "settingsTab": {
     "name": "Plugin Settings",

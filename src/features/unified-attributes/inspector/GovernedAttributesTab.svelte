@@ -718,7 +718,7 @@
     .dup-warning-badge {
         font-size: 9px;
         background: rgba(245, 158, 11, 0.15);
-        color: #D97706;
+        color: var(--indexos-status-warning);
         padding: 1px 4px;
         border-radius: 3px;
         font-weight: 600;
@@ -785,8 +785,8 @@
 
     .readonly-pill {
         font-size: 9px;
-        background: rgba(107, 114, 128, 0.12);
-        color: #6B7280;
+        background: var(--indexos-accent-badge-bg);
+        color: var(--indexos-text-muted);
         padding: 1px 4px;
         border-radius: 3px;
     }

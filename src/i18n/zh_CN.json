@@ -23,10 +23,10 @@
   "confirmDialog": {
     "title": "更新配置",
     "content": "是否用设置中的配置更新当前目录/大纲配置？",
-    "batchIndexTitle": "批量更新已有目录",
-    "batchIndexContent": "检测到工作空间中共有 {count} 个已有目录，是否按当前全局设置覆盖它们的本地配置并批量刷新？",
-    "batchOutlineTitle": "批量更新已有大纲",
-    "batchOutlineContent": "检测到工作空间中共有 {count} 个已有大纲，是否按当前全局设置覆盖它们的本地配置并批量刷新？"
+    "batchIndexTitle": "同步已有目录配置",
+    "batchIndexContent": "检测到有 {count} 个已有目录与当前全局设置不同，是否立即按当前设置更新？（当前文档将实时重绘，其余文档仅更新配置并在切换时自动刷新）",
+    "batchOutlineTitle": "同步已有大纲配置",
+    "batchOutlineContent": "检测到有 {count} 个已有大纲与当前全局设置不同，是否立即按当前设置更新？（当前文档将实时重绘，其余文档仅更新配置并在切换时自动刷新）"
   },
   "settingsTab": {
     "name": "插件设置",

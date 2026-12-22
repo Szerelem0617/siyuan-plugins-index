@@ -401,37 +401,64 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
 }
 
 /**
- * 开启「自动更新」时询问用户是否按当前全局设置覆盖并批量刷新工作空间内所有已有目录
+ * 开启「自动更新」时，仅筛选与当前全局设置不符的目录块：
+ * - 无差异则不弹窗；
+ * - 确认后，当前打开文档立即重绘，其余文档仅批量更新 IAL 属性（保留 syncMap 基线），切过去时自动按新配置刷新（秒级完成）。
  */
 export async function promptBatchRefreshIndexes(): Promise<void> {
+    await settings.load();
+    const globalConfig = settings.getMergedConfig({});
+    const keysToCompare = ["depth", "listType", "linkType", "fold", "col", "icon", "autoUpdate"] as const;
+
     const rs = await client.sql({
         stmt: `SELECT id, root_id, parent_id, type, box, path, ial, markdown FROM blocks WHERE ial LIKE '%custom-index-create%' ORDER BY updated DESC LIMIT 1000`
     });
     const rows: any[] = rs?.data || [];
-    const byDoc = new Map<string, any>();
+    const byDoc = new Map<string, { row: any; localSettings: Record<string, any> }>();
     for (const row of rows) {
-        if (row?.id && row?.root_id && !byDoc.has(row.root_id)) {
-            byDoc.set(row.root_id, row);
+        if (!row?.id || !row?.root_id || byDoc.has(row.root_id)) continue;
+        const localSettings = parseMocLocalSettings(row.ial || "", "custom-index-create");
+        const localConfig = settings.getMergedConfig(localSettings);
+        const mismatch = keysToCompare.some(k => localConfig[k] !== globalConfig[k]);
+        if (mismatch) {
+            byDoc.set(row.root_id, { row, localSettings });
         }
     }
     const targets = Array.from(byDoc.values());
     if (targets.length === 0) return;
 
-    const title = i18n.confirmDialog?.batchIndexTitle || "批量更新已有目录";
-    const content = (i18n.confirmDialog?.batchIndexContent || "检测到工作空间中共有 {count} 个已有目录，是否按当前全局设置覆盖它们的本地配置并批量刷新？")
+    const title = i18n.confirmDialog?.batchIndexTitle || "同步已有目录配置";
+    const content = (i18n.confirmDialog?.batchIndexContent || "检测到有 {count} 个已有目录与当前全局设置不同，是否立即按当前设置更新？")
         .replace("{count}", String(targets.length));
 
     confirmDialog(title, content, async () => {
-        await settings.load();
-        const globalConfig = settings.getMergedConfig({});
-        let updated = 0;
+        const activeDocId = getDocid();
+        const otherBlockAttrs: Array<{ id: string; attrs: Record<string, string> }> = [];
+        let activeTarget: any = null;
 
-        for (let i = 0; i < targets.length; i++) {
-            const row = targets[i];
-            if (i === 0 || (i + 1) % 5 === 0 || i + 1 === targets.length) {
-                client.pushMsg({ msg: `⏳ 正在批量刷新目录 (${i + 1}/${targets.length})...`, timeout: 2000 });
+        for (const { row, localSettings } of targets) {
+            if (row.root_id === activeDocId) {
+                activeTarget = { row, localSettings };
+            } else {
+                // 保留原有 syncMap 基线（若有），避免丢失基线导致切回时误建子文档
+                const nextCfg: Record<string, any> = { ...globalConfig };
+                if (localSettings.syncMap && typeof localSettings.syncMap === "object") {
+                    nextCfg.syncMap = localSettings.syncMap;
+                }
+                otherBlockAttrs.push({
+                    id: row.id,
+                    attrs: { "custom-index-create": JSON.stringify(nextCfg) }
+                });
             }
+        }
+
+        if (otherBlockAttrs.length > 0) {
+            await post("/api/attr/batchSetBlockAttrs", { blockAttrs: otherBlockAttrs });
+        }
+
+        if (activeTarget) {
             try {
+                const { row } = activeTarget;
                 await withDocWriteLock(row.root_id, async () => {
                     const indexQueue = new IndexQueue();
                     const targetPath = row.path === `/${row.box}.sy` ? "/" : row.path;
@@ -448,14 +475,18 @@ export async function promptBatchRefreshIndexes(): Promise<void> {
                             undefined,
                             row
                         );
-                        updated++;
                     }
                 });
             } catch (err) {
-                console.warn(`[IndexBatchRefresh] 刷新目录失败 (${row.root_id}):`, err);
+                console.warn(`[IndexBatchRefresh] 实时刷新当前目录失败:`, err);
             }
         }
 
-        client.pushMsg({ msg: `✅ 已按当前设置刷新 ${updated} 个目录`, timeout: 3000 });
+        client.pushMsg({
+            msg: activeTarget
+                ? `✅ 已实时刷新当前目录，并更新其余 ${otherBlockAttrs.length} 个目录配置`
+                : `✅ 已更新 ${otherBlockAttrs.length} 个目录配置，切换文档时自动生效`,
+            timeout: 3000
+        });
     }, undefined, i18n.update, i18n.keep);
 }
