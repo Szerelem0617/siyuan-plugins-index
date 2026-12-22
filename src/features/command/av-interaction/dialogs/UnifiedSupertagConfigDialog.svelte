@@ -85,13 +85,19 @@
         else cur.add(norm);
         editingRule = {
             ...editingRule,
-            targetTags: cur.size > 0 ? Array.from(cur) : undefined
+            targetTags: cur.size > 0 ? Array.from(cur) : undefined,
+            targetMode: cur.size > 0 ? (editingRule.targetMode || "include") : undefined
         };
+    }
+
+    function setTargetMode(mode: "include" | "exclude") {
+        if (!editingRule) return;
+        editingRule = { ...editingRule, targetMode: mode };
     }
 
     function clearTargetTags() {
         if (!editingRule) return;
-        editingRule = { ...editingRule, targetTags: undefined };
+        editingRule = { ...editingRule, targetTags: undefined, targetMode: undefined };
     }
 
     function shortSubtagLabel(full: string): string {
@@ -184,6 +190,9 @@
         }
 
         const isPinned = finalTriggers.includes("manual") && Boolean(editingRule.pinToTag);
+        const cleanTargetTags = Array.isArray(editingRule.targetTags) && editingRule.targetTags.length > 0
+            ? editingRule.targetTags
+            : undefined;
         const updated: SupertagRule = {
             ...editingRule,
             name: (editingRule.name || "").trim() || undefined,
@@ -193,6 +202,8 @@
             pinToTag: isPinned,
             tagButtonLabel: isPinned ? (editingRule.tagButtonLabel || "").trim() : "",
             condition: (editingRule.condition || "").trim(),
+            targetTags: cleanTargetTags,
+            targetMode: cleanTargetTags && editingRule.targetMode === "exclude" ? "exclude" : undefined,
             script
         };
 
@@ -439,8 +450,28 @@
                             <button
                                 type="button"
                                 class="mini-chip"
-                                class:is-active={(editingRule.targetTags || []).includes(cleanRootTag)}
-                                title={`仅主标签 #${cleanRootTag}`}
+                                class:is-active={Boolean(editingRule.targetTags?.length) && editingRule.targetMode !== "exclude"}
+                                title="仅对勾选的标签生效"
+                                on:click={() => setTargetMode("include")}
+                            >
+                                仅包含
+                            </button>
+                            <button
+                                type="button"
+                                class="mini-chip"
+                                class:is-exclude={editingRule.targetMode === "exclude"}
+                                title="排除勾选的标签，其余（含未来新增子标签）自动继承"
+                                on:click={() => setTargetMode("exclude")}
+                            >
+                                排除
+                            </button>
+                            <span style="width: 1px; height: 14px; background: var(--indexos-border-light); align-self: center; margin: 0 2px;"></span>
+                            <button
+                                type="button"
+                                class="mini-chip"
+                                class:is-active={(editingRule.targetTags || []).includes(cleanRootTag) && editingRule.targetMode !== "exclude"}
+                                class:is-exclude={(editingRule.targetTags || []).includes(cleanRootTag) && editingRule.targetMode === "exclude"}
+                                title={`主标签 #${cleanRootTag}`}
                                 on:click={() => toggleTargetTag(cleanRootTag)}
                             >
                                 #{cleanRootTag} (主标签)
@@ -449,7 +480,8 @@
                                 <button
                                     type="button"
                                     class="mini-chip"
-                                    class:is-active={(editingRule.targetTags || []).includes(st)}
+                                    class:is-active={(editingRule.targetTags || []).includes(st) && editingRule.targetMode !== "exclude"}
+                                    class:is-exclude={(editingRule.targetTags || []).includes(st) && editingRule.targetMode === "exclude"}
                                     title={`#${st}`}
                                     on:click={() => toggleTargetTag(st)}
                                 >
@@ -1235,6 +1267,13 @@
     .mini-chip.is-active {
         background: var(--indexos-accent-primary);
         border-color: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text);
+        font-weight: 600;
+    }
+
+    .mini-chip.is-exclude {
+        background: var(--indexos-status-warning);
+        border-color: var(--indexos-status-warning);
         color: var(--indexos-btn-primary-text);
         font-weight: 600;
     }

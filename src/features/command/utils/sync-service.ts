@@ -83,7 +83,9 @@ function pushRulesToRegistry(cleanTag: string, rules: SupertagRule[], out: Super
                 outputMapping: "",
                 uiLocation,
                 condition: rule.condition || "",
-                ...(rule.targetTags && rule.targetTags.length > 0 ? { targetTags: rule.targetTags } : {}),
+                ...(rule.targetTags && rule.targetTags.length > 0
+                    ? { targetTags: rule.targetTags, ...(rule.targetMode === "exclude" ? { targetMode: "exclude" as const } : {}) }
+                    : {}),
                 buttonLabel: uiLocation === "TagAction"
                     ? (rule.tagButtonLabel?.trim() || deriveShortTagButtonLabel(baseName))
                     : baseName,

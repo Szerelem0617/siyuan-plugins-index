@@ -14,7 +14,8 @@ export interface SupertagCommand {
     outputMapping: string;
     uiLocation: string;   // 绑定的界面位置: "IconMenu" | "Slash" | "Button" | "VirtualButton" | "BoundOnly"
     condition?: string;   // 显示条件 (Condition)
-    targetTags?: string[]; // 适用子标签白名单（空 = 全部继承）
+    targetTags?: string[]; // 适用标签列表（空 = 全部继承）
+    targetMode?: "include" | "exclude"; // include=仅列表内生效，exclude=排除列表内
     blockFilter?: string;
     buttonLabel?: string; // 定制按钮名
     script?: string;      // 统一规则内联执行脚本（手动动作）

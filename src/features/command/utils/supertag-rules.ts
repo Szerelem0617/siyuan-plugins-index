@@ -43,14 +43,19 @@ export interface SupertagRule {
     filter?: string;
     /** 条件表达式（控制手动按钮显隐或自动事件触发前置门禁） */
     condition?: string;
-    /** 适用子标签白名单（留空表示主 Tag 与全部 Subtag 均生效；非空如 ["source.paper"] 则仅对匹配标签生效） */
+    /** 适用标签列表（留空表示主 Tag 与全部 Subtag 均生效；配合 targetMode 使用） */
     targetTags?: string[];
+    /** 适用标签匹配模式：include = 仅列表内生效（默认）；exclude = 排除列表内，其余含未来新增 Subtag 均自动继承 */
+    targetMode?: "include" | "exclude";
     /** 执行脚本（由 dispatch(...) 语句组成，交由 runRuleScript 执行） */
     script: string;
 }
 
 /** 统一判断某条规则是否适用于给定标签列表（留空 targetTags = 全部继承） */
-export function doesRuleMatchTags(rule: { targetTags?: string[] }, tags: string[]): boolean {
+export function doesRuleMatchTags(
+    rule: { targetTags?: string[]; targetMode?: "include" | "exclude" },
+    tags: string[]
+): boolean {
     const targets = (rule.targetTags || [])
         .map(t => String(t || "").replace(/^#+/, "").trim().toLowerCase())
         .filter(Boolean);
@@ -58,7 +63,8 @@ export function doesRuleMatchTags(rule: { targetTags?: string[] }, tags: string[
     const normalizedBlockTags = tags
         .map(t => String(t || "").replace(/^#+/, "").trim().toLowerCase())
         .filter(Boolean);
-    return normalizedBlockTags.some(t => targets.includes(t));
+    const hasHit = normalizedBlockTags.some(t => targets.includes(t));
+    return rule.targetMode === "exclude" ? !hasHit : hasHit;
 }
 
 export const AUTO_TRIGGER_OPTIONS: { id: AutoTriggerType; label: string; icon: string }[] = [
@@ -149,7 +155,8 @@ export function parseSupertagRules(raw: string): SupertagRule[] {
                                 item.targetTags
                                     .map((t: any) => String(t || "").replace(/^#+/, "").trim().toLowerCase())
                                     .filter(Boolean)
-                            ))
+                            )),
+                            ...(item.targetMode === "exclude" ? { targetMode: "exclude" as const } : {})
                         }
                         : {}),
                     script: String(item.script || "")
@@ -198,9 +205,9 @@ export function summarizeRuleTrigger(rule: SupertagRule): { icon: string; title:
     if (rule.targetTags && rule.targetTags.length > 0) {
         const shortNames = rule.targetTags.map(t => {
             const parts = t.split(/[\.\/]/);
-            return parts.length > 1 ? parts.slice(1).join(".") : t;
+            return parts.length > 1 ? parts.slice(1).join(".") : `#${t}`;
         });
-        metaParts.push(`仅 ${shortNames.join(", ")}`);
+        metaParts.push(`${rule.targetMode === "exclude" ? "排除" : "仅"} ${shortNames.join(", ")}`);
     }
     if (rule.name?.trim() && parts.length > 0) metaParts.push(parts.join(" + "));
     if (rule.condition) metaParts.push(`仅当 ${rule.condition}`);
