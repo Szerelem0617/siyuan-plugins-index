@@ -20,7 +20,9 @@ function buildMocCommandOptions(
         ? resolvedParams.position
         : undefined;
     const title = typeof resolvedParams?.title === "string" ? resolvedParams.title.trim() : "";
-    return { docId, anchorBlockId, position, title };
+    const rawWithDb = resolvedParams?.withDatabase;
+    const withDatabase = rawWithDb === true || rawWithDb === "true" || rawWithDb === 1;
+    return { docId, anchorBlockId, position, title, ...(withDatabase ? { withDatabase: true } : {}) };
 }
 
 export async function triggerInsertIndex(

@@ -31,6 +31,13 @@
             "type": "string",
             "default": "",
             "description": "可选：在目录前插入自定义标题块（如 ## 目录），留空不插入"
+        },
+        {
+            "key": "withDatabase",
+            "type": "boolean",
+            "default": false,
+            "hidden": true,
+            "description": "高级：插入或更新目录后自动创建/同步关联数据库（含默认三列）"
         }
     ],
     "outputs": [],

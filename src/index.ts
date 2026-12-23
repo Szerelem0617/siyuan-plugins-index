@@ -62,9 +62,13 @@ import {
 } from "./features/command/effect/moc-and-list";
 import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
+import { enqueueNewDocDirectIngest, destroyDirectIngest } from "./features/av/list/direct-ingest";
+
+const DOC_CREATE_WS_CMDS = new Set(["create", "heading2doc", "li2doc", "createdailynote"]);
 
 export default class IndexPlugin extends Plugin {
     private switchHandler: any;
+    private docCreateWsHandler: ((event: any) => void) | null = null;
     private lastActiveDoc: { rootId: string, notebookId: string, path: string } | null = null;
     private openUrlPluginHandler?: (event: any) => void;
     private settingChangeHandler?: ((e: CustomEvent) => void) | null = null;
@@ -88,6 +92,14 @@ export default class IndexPlugin extends Plugin {
 
         this.switchHandler = this.onTabSwitch.bind(this);
         this.eventBus.on("switch-protyle", this.switchHandler);
+
+        this.docCreateWsHandler = (event: any) => {
+            const detail = event?.detail || event;
+            if (DOC_CREATE_WS_CMDS.has(detail?.cmd) && detail?.data) {
+                enqueueNewDocDirectIngest(detail.data);
+            }
+        };
+        this.eventBus.on("ws-main", this.docCreateWsHandler);
 
         initEmojiEvent();
         void initAvVaultTreeHider(); // 始终对已存在的 IndexOS_AV_Vault 保持隔离与隐藏（只读，不主动创建）
@@ -361,6 +373,11 @@ export default class IndexPlugin extends Plugin {
         this.eventBus.off("click-blockicon", buildDocNew);
         this.eventBus.off("loaded-protyle-static", this.onStaticProtyleLoaded);
         this.eventBus.off("switch-protyle", this.switchHandler);
+        if (this.docCreateWsHandler) {
+            this.eventBus.off("ws-main", this.docCreateWsHandler);
+            this.docCreateWsHandler = null;
+        }
+        destroyDirectIngest();
         removeEmojiEvent();
         this.eventBus.off("paste", handleBtnPaste);
         window.removeEventListener("paste", handleTitleTagPaste, true);

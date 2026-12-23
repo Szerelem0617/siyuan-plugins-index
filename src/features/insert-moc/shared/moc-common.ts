@@ -19,6 +19,7 @@ export interface MocCommandOptions {
     anchorBlockId?: string;
     position?: "inherit" | "top" | "bottom" | "after" | "before";
     title?: string;
+    withDatabase?: boolean;
     configOverrides?: Record<string, any>;
 }
 
@@ -50,12 +51,14 @@ export function resolveManagedMocOptions(
         ? defaults.position
         : undefined;
     const title = typeof defaults.title === "string" ? defaults.title.trim() : "";
-    if (!position && !title) return undefined;
+    const withDatabase = Boolean(defaults.withDatabase);
+    if (!position && !title && !withDatabase) return undefined;
 
     return {
         anchorBlockId: targetBlockId || getActiveSelectionBlockId(),
         position,
-        title
+        title,
+        ...(withDatabase ? { withDatabase: true } : {})
     };
 }
 

@@ -303,18 +303,23 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
     let data = queuePopAll(indexQueue, "", currentConfig);
 
     if (data != '') {
-        await withDocWriteLock(parentId, () => BlockService.insertOrUpdate(
-            parentId,
-            data,
-            "custom-index-create",
-            { ...currentConfig, syncMap },
-            "index",
-            targetBlockId,
-            undefined,
-            effectiveOptions
-                ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
-                : undefined
-        ));
+        await withDocWriteLock(parentId, async () => {
+            const res = await BlockService.insertOrUpdate(
+                parentId,
+                data,
+                "custom-index-create",
+                { ...currentConfig, syncMap },
+                "index",
+                targetBlockId,
+                undefined,
+                effectiveOptions
+                    ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
+                    : undefined
+            );
+            if (effectiveOptions?.withDatabase && res?.id) {
+                await createDatabaseWithBlocks([res.id], true);
+            }
+        });
         // client.pushMsg({ msg: i18n.msg_success });
     } else {
         client.pushMsg({ msg: i18n.msg_no_index, timeout: 3000 });
