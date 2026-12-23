@@ -92,6 +92,20 @@ async function filterValidDocumentIds(ids: string[]): Promise<Set<string>> {
             if (row?.id) valid.add(row.id);
         }
     }
+
+    // 刚新建的文档尚未完成 SQLite 异步建索引时，改走内核实时内存 API getBlockInfo 确认（零延迟）
+    const missing = unique.filter(id => !valid.has(id));
+    if (missing.length > 0 && missing.length <= 20) {
+        await runWithConcurrency(missing, 6, async (id) => {
+            try {
+                const info = await client.getBlockInfo({ id });
+                if (info?.data?.rootID === id) {
+                    valid.add(id);
+                }
+            } catch (_) {}
+        });
+    }
+
     return valid;
 }
 
