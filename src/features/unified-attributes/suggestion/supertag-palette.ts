@@ -9,7 +9,7 @@ import { supertagMonitor } from "../core/supertag-listener";
 import { findConflictingDescendantDocAncestor } from "../core/trigger/descendant-doc-guard";
 import { globalSupertagsCache } from "../../command/registration";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
-import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
+import { parseSupertags, serializeSupertags, upsertSupertagInFamily } from "../core/supertag-diff";
 import { findActiveBlock } from "../../command/utils/context-extractor";
 import { commandRegistry } from "../../command/registry/command-registry";
 import { getBlockType } from "../../command/command-dispatcher";
@@ -178,7 +178,7 @@ async function applySupertag(
             return;
         }
     }
-    const updatedCustom = Array.from(new Set([...currentCustom, tag]));
+    const { nextTags: updatedCustom, replacedTags } = upsertSupertagInFamily(currentCustom, tag);
     const updatedCustomJSON = serializeSupertags(updatedCustom);
 
     blockEl.setAttribute("custom-supertags", updatedCustomJSON);
@@ -204,7 +204,7 @@ async function applySupertag(
         console.error("[SupertagPalette] transaction failed:", e);
     }
 
-    await supertagMonitor.processNewTag(blockId, tag);
+    await supertagMonitor.processNewTag(blockId, tag, { replacedTags });
     if (protyle) {
         SupertagRenderer.render(protyle);
     } else if (blockEl.classList.contains("protyle-title")) {

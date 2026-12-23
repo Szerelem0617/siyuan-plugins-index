@@ -11,6 +11,7 @@ import type { TransactionBatcher } from "../../../command/dispatcher/tx-batcher"
 import { resolveTargetElement } from "../../../command/utils/command-helpers";
 import { expandAttrsToVars } from "../attr-key-resolver";
 import { evaluateCondition } from "../condition-evaluator";
+import { doesRuleMatchTags } from "../../../command/utils/supertag-rules";
 import { querySupertagRules } from "./rule-query";
 import { TriggerEventName } from "./types";
 
@@ -25,13 +26,21 @@ export async function triggerConditionalCommands(
         ruleId?: string;
         relativeDepth?: number;
         docDepth?: number;
+        /** 同族切换时被替换掉的旧标签：tag_created 仅触发增量命中的规则（跳过旧标签已命中过的规则） */
+        replacedTags?: string[];
     }
 ): Promise<void> {
     try {
         const allRules = await querySupertagRules(cleanTag);
-        const matchedRules = allRules.filter(
-            r => r.triggers.includes(eventName) && (!extraContext?.ruleId || r.id === extraContext.ruleId)
-        );
+        const replacedTags = extraContext?.replacedTags || [];
+        const matchedRules = allRules.filter(r => {
+            if (!r.triggers.includes(eventName)) return false;
+            if (extraContext?.ruleId && r.id !== extraContext.ruleId) return false;
+            if (eventName === "tag_created" && replacedTags.length > 0 && doesRuleMatchTags(r, replacedTags)) {
+                return false;
+            }
+            return true;
+        });
         if (matchedRules.length === 0) return;
 
         const hostId = extraContext?.hostBlockId || blockId;

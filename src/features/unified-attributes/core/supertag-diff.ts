@@ -44,6 +44,47 @@ export function serializeSupertags(tags: string[]): string {
     return cleanTags.length > 0 ? JSON.stringify(cleanTags) : "";
 }
 
+/**
+ * 同族互斥切换（同一个 rootTag 在同一块上单选）：
+ * - 已有 `#source`，再打 `#source.paper` ➔ 原位替换为 `#source.paper`
+ * - 已有 `#source.book`，再打 `#source.paper` ➔ 原位替换为 `#source.paper`
+ * - 不同主族（如 `#task`）保持共存不受影响
+ */
+export function upsertSupertagInFamily(
+    currentTags: string[],
+    newTag: string
+): { nextTags: string[]; replacedTags: string[] } {
+    const cleanNew = cleanTagString(newTag);
+    if (!cleanNew) return { nextTags: [...currentTags], replacedTags: [] };
+    const newRoot = cleanNew.split(/[\.\/]/)[0];
+
+    const nextTags: string[] = [];
+    const replacedTags: string[] = [];
+    let inserted = false;
+
+    for (const t of currentTags) {
+        const cleanExisting = cleanTagString(t);
+        if (!cleanExisting) continue;
+        const existingRoot = cleanExisting.split(/[\.\/]/)[0];
+        if (existingRoot === newRoot) {
+            if (cleanExisting !== cleanNew) {
+                replacedTags.push(t);
+            }
+            if (!inserted) {
+                nextTags.push(newTag.trim());
+                inserted = true;
+            }
+        } else {
+            nextTags.push(t);
+        }
+    }
+
+    if (!inserted) {
+        nextTags.push(newTag.trim());
+    }
+    return { nextTags, replacedTags };
+}
+
 export function diffSupertags(oldTagsSet: Set<string>, newTagsSet: Set<string>): { added: string[]; removed: string[] } {
     const added: string[] = [];
     const removed: string[] = [];

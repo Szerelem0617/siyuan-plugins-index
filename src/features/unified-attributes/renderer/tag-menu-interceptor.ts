@@ -4,7 +4,7 @@ import { showMessage } from "siyuan";
 import { supertagMonitor } from "../core/supertag-listener";
 import { globalSupertagsCache, isDevInitSysEnabled } from "../../command/registration";
 import { SupertagRenderer } from "./SupertagRenderer";
-import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
+import { parseSupertags, serializeSupertags, upsertSupertagInFamily } from "../core/supertag-diff";
 import { getUnifiedSupertagList } from "../core/supertag-entity";
 import { findConflictingDescendantDocAncestor } from "../core/trigger/descendant-doc-guard";
 
@@ -51,6 +51,7 @@ async function toggleDocumentSupertag(docId: string, tag: string, context?: DocC
         const exists = currentCustom.some(t => t.toLowerCase() === tag.toLowerCase());
 
         let updatedCustom: string[];
+        let replacedTags: string[] = [];
         if (exists) {
             updatedCustom = currentCustom.filter(t => t.toLowerCase() !== tag.toLowerCase());
         } else {
@@ -59,7 +60,9 @@ async function toggleDocumentSupertag(docId: string, tag: string, context?: DocC
                 showMessage(`⚠️ 禁止添加 #${tag}：祖先文档已存在子孙文档监听根标签 #${conflict.ancestorTag}`, 4000, "error");
                 return false;
             }
-            updatedCustom = Array.from(new Set([...currentCustom, tag]));
+            const res = upsertSupertagInFamily(currentCustom, tag);
+            updatedCustom = res.nextTags;
+            replacedTags = res.replacedTags;
         }
 
         const updatedCustomJSON = serializeSupertags(updatedCustom);
@@ -85,8 +88,13 @@ async function toggleDocumentSupertag(docId: string, tag: string, context?: DocC
         await SupertagRenderer.renderDocumentTags(docId, editorContainer);
 
         if (!exists) {
-            await supertagMonitor.processNewTag(docId, tag);
-            showMessage(`✓ 已为页面添加超级标签: #${tag}`, 2000);
+            await supertagMonitor.processNewTag(docId, tag, { replacedTags });
+            showMessage(
+                replacedTags.length > 0
+                    ? `✓ 已将页面标签切换为: #${tag}`
+                    : `✓ 已为页面添加超级标签: #${tag}`,
+                2000
+            );
         } else {
             supertagMonitor.emit("tag_removed", { blockId: docId, removedTag: tag });
             showMessage(`已移除超级标签: #${tag}`, 2000, "info");

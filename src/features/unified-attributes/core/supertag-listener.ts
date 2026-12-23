@@ -10,7 +10,7 @@ import { doesRuleMatchTags } from "../../command/utils/supertag-rules";
 import { SUPERTAG_REGISTRY, globalSupertagsCache } from "../../command/registration";
 import { getGlobalTypeConfigs } from "../../av/av-setting/db-config";
 import { type TypeConfig } from "../../av/av-setting/types";
-import { parseSupertags, diffSupertags, cleanTagString } from "./supertag-diff";
+import { parseSupertags, diffSupertags, cleanTagString, upsertSupertagInFamily } from "./supertag-diff";
 import { supertagBinder } from "./supertag-binder";
 import { triggerConditionalCommands, dispatchScopeEvents, type TargetBlockInfo } from "./trigger";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
@@ -336,16 +336,15 @@ export class SupertagMonitor {
         return null;
     }
 
-    public async processNewTag(blockId: string, tag: string) {
+    public async processNewTag(blockId: string, tag: string, options?: { replacedTags?: string[] }) {
         try {
             const cleanTag = cleanTagString(tag);
             if (!cleanTag) return;
             const rootTag = cleanTag.split(/[\.\/]/)[0];
 
-            // 更新单一真相源缓存
-            const curTags = new Set<string>(globalSupertagsCache.get(blockId) || []);
-            curTags.add(cleanTag);
-            globalSupertagsCache.set(blockId, Array.from(curTags));
+            // 更新单一真相源缓存（保持同族互斥）
+            const { nextTags } = upsertSupertagInFamily(globalSupertagsCache.get(blockId) || [], cleanTag);
+            globalSupertagsCache.set(blockId, nextTags);
 
             this.dataRegistry = await getGlobalTypeConfigs();
 
@@ -384,7 +383,9 @@ export class SupertagMonitor {
                 console.warn("[Supertag] applyDbTagDefaults failed:", defErr);
             }
 
-            await triggerConditionalCommands(blockId, cleanTag, "tag_created");
+            await triggerConditionalCommands(blockId, cleanTag, "tag_created", {
+                replacedTags: options?.replacedTags
+            });
             await this.ensureCommandButtons(blockId, cleanTag);
             if (cleanTag === "task" || cleanTag === "project") {
                 scheduleRefreshVisibleProjectPills();

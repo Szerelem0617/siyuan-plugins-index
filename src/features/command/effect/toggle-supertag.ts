@@ -9,7 +9,7 @@ import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import { triggerConditionalCommands, dispatchScopeEvents } from "../../unified-attributes/core/trigger";
 import { findConflictingDescendantDocAncestor } from "../../unified-attributes/core/trigger/descendant-doc-guard";
-import { parseSupertags, serializeSupertags } from "../../unified-attributes/core/supertag-diff";
+import { parseSupertags, serializeSupertags, upsertSupertagInFamily } from "../../unified-attributes/core/supertag-diff";
 import { globalSupertagsCache } from "../registration";
 import { SupertagRenderer } from "../../unified-attributes/renderer/SupertagRenderer";
 import {
@@ -104,7 +104,7 @@ export async function triggerToggleSupertag(
                 return dispatchFailure(`[ToggleSupertag] ${msg}`);
             }
 
-            const nextSupertags = [...currentSupertags, cleanTag];
+            const { nextTags: nextSupertags, replacedTags } = upsertSupertagInFamily(currentSupertags, cleanTag);
             const newRawCustomTags = serializeSupertags(nextSupertags);
 
             await syncTargetDomAndRender(targetBlockId, newRawCustomTags, ctx);
@@ -126,7 +126,8 @@ export async function triggerToggleSupertag(
             await triggerConditionalCommands(targetBlockId, cleanTag, "tag_created", {
                 targetBlockId,
                 hostBlockId: targetBlockId,
-                txBatcher: ctx.txBatcher
+                txBatcher: ctx.txBatcher,
+                replacedTags
             });
 
             // 兜底再同步一次实时 DOM（防止标签触发器期间 DOM 节点被编辑器重绘替换）

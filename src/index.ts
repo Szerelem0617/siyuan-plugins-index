@@ -157,7 +157,43 @@ export default class IndexPlugin extends Plugin {
             },
             supertag: {
                 projectToAV: (tagName: string, avId: string) => supertagAVProjector.projectSupertagToAV(tagName, avId),
-                bindToAV: (tagName: string, avId: string) => supertagAVProjector.bindTagToAV(tagName, avId)
+                bindToAV: (tagName: string, avId: string) => supertagAVProjector.bindTagToAV(tagName, avId),
+                /**
+                 * 外部插件幂等注册 Supertag：
+                 * 仅当该标签尚不存在于 supertagStore 时创建并刷新注册表；已存在则直接跳过，绝不覆盖用户配置。
+                 * 返回 true 表示本次新建，false 表示已存在或名称无效。
+                 */
+                registerSupertag: async (def: {
+                    name: string;
+                    description?: string;
+                    scope?: "entity" | "block" | "both";
+                    schema?: any[];
+                    defaults?: any[];
+                    widget?: any;
+                    rules?: any[];
+                }): Promise<boolean> => {
+                    await supertagStore.init();
+                    const clean = String(def?.name || "").replace(/^#+/, "").trim().toLowerCase();
+                    if (!clean || supertagStore.get(clean)) return false;
+                    const { parseSupertagRules } = await import("./features/command/utils/supertag-rules");
+                    const normalizedRules = Array.isArray(def.rules)
+                        ? parseSupertagRules(JSON.stringify(def.rules))
+                        : [];
+                    supertagStore.ensure(clean, {
+                        enabled: true,
+                        isBuiltin: false,
+                        scope: def.scope || "entity",
+                        description: def.description || "",
+                        schema: Array.isArray(def.schema) ? def.schema : [],
+                        defaults: Array.isArray(def.defaults) ? def.defaults : [],
+                        widget: def.widget ?? null,
+                        rules: normalizedRules
+                    });
+                    const { refreshSupertagRegistry } = await import("./features/command/utils/sync-service");
+                    await refreshSupertagRegistry();
+                    return true;
+                },
+                getSupertag: (tagName: string) => supertagStore.get(tagName)
             }
         };
 
