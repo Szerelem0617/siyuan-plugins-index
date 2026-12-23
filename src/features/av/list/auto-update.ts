@@ -1,6 +1,6 @@
 import { createDatabaseWithBlocks } from "./create-db";
 import { ATTR_LAST_SYNC, ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK } from "../../../shared/constants";
-import { loadDbConfig, syncInheritanceToDb } from "../av-setting/db-config";
+import { loadDbConfig, syncInheritanceToDb, withAvLock } from "../av-setting/db-config";
 
 export async function autoUpdateListAVs(listBlock: any) {
     if (!listBlock.id) return;
@@ -16,10 +16,12 @@ export async function autoUpdateListAVs(listBlock: any) {
         // --- 1. 继承回填 (独立逻辑) ---
         // 只要存在绑定关系，每次激活页签都尝试进行轻量级的继承同步（内部有 dirty check）
         if (avId) {
-            const config = await loadDbConfig(avId);
-            if (config.inheritanceRules && config.inheritanceRules.length > 0) {
-                await syncInheritanceToDb(avId, config, avBlockId || undefined);
-            }
+            await withAvLock(avId, async () => {
+                const config = await loadDbConfig(avId);
+                if (config.inheritanceRules && config.inheritanceRules.length > 0) {
+                    await syncInheritanceToDb(avId, config, avBlockId || undefined);
+                }
+            });
         }
 
         // --- 2. 物理同步 (Builder 逻辑，仅在列表有改动时执行) ---

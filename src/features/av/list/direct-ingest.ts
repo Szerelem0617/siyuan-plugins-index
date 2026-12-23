@@ -14,7 +14,7 @@ import { formatDate, getAttrFromIAL } from "../../../shared/utils";
 import { getColIDMap } from "../../../shared/utils/av-utils";
 import { settings } from "../../../core/settings";
 import { parseMocLocalSettings } from "../../insert-moc/shared/moc-common";
-import { loadDbConfig, syncInheritanceToDb } from "../av-setting/db-config";
+import { loadDbConfig, syncInheritanceToDb, withAvLock } from "../av-setting/db-config";
 
 interface AncestorRelation {
     ancestorDocId: string;
@@ -40,9 +40,29 @@ interface MatchedAvTask {
 }
 
 const DEBOUNCE_MS = 200;
+const SUPPRESS_TTL_MS = 10000;
 const pendingDocs = new Map<string, PendingDoc>();
+const suppressedDocIds = new Map<string, number>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let flushingPromise: Promise<void> = Promise.resolve();
+
+/**
+ * 标记由目录双向同步 / 列表构建主动创建的文档，避免 direct-ingest 与 createDatabaseWithBlocks 双入口抢跑。
+ */
+export function suppressDirectIngest(docId: string): void {
+    if (!docId) return;
+    suppressedDocIds.set(docId, Date.now() + SUPPRESS_TTL_MS);
+}
+
+function isSuppressedDoc(docId: string): boolean {
+    const exp = suppressedDocIds.get(docId);
+    if (!exp) return false;
+    if (Date.now() > exp) {
+        suppressedDocIds.delete(docId);
+        return false;
+    }
+    return true;
+}
 
 function parseDocAncestors(path: string, box?: string): PendingDoc | null {
     const segments = path.split("/").filter(Boolean);
@@ -82,7 +102,7 @@ function parseDocAncestors(path: string, box?: string): PendingDoc | null {
 export function enqueueNewDocDirectIngest(data: any): void {
     if (!data || typeof data.path !== "string") return;
     const parsed = parseDocAncestors(data.path, typeof data.box === "string" ? data.box : undefined);
-    if (!parsed) return;
+    if (!parsed || isSuppressedDoc(parsed.docId)) return;
 
     pendingDocs.set(parsed.docId, parsed);
 
@@ -91,6 +111,7 @@ export function enqueueNewDocDirectIngest(data: any): void {
         flushTimer = null;
         const batch = Array.from(pendingDocs.values());
         pendingDocs.clear();
+    suppressedDocIds.clear();
         if (batch.length === 0) return;
         flushingPromise = flushingPromise
             .then(() => processBatchDirectIngest(batch))
@@ -104,6 +125,7 @@ export function destroyDirectIngest(): void {
         flushTimer = null;
     }
     pendingDocs.clear();
+    suppressedDocIds.clear();
 }
 
 async function processBatchDirectIngest(batch: PendingDoc[]): Promise<void> {
@@ -186,83 +208,87 @@ async function ingestItemsIntoAv(task: MatchedAvTask): Promise<void> {
     const { avId, avBlockId, items } = task;
     if (items.length === 0) return;
 
-    // 1. 幂等过滤：已绑定在 AV 中的文档直接跳过
-    const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
-        avID: avId,
-        blockIDs: items.map(i => i.docId)
-    });
-    const existingMap: Record<string, string> = (mappingRes && typeof mappingRes === "object") ? mappingRes : {};
-    const freshItems = items.filter(i => !existingMap[i.docId]);
-    if (freshItems.length === 0) return;
-
-    // 2. 一次性读取 AV 列元数据与现有 Path 映射
-    const colInfo = await getColIDMap(avId);
-    const findKeyId = (name: string) =>
-        colInfo.keyValues.find((kv: any) => kv?.key?.name?.toLowerCase() === name)?.key?.id as string | undefined;
-
-    const levelKeyId = findKeyId("level");
-    const fatherKeyId = findKeyId("father");
-    const pathKeyId = findKeyId("path");
-    const pathCellMap = pathKeyId ? colInfo.colToCells[pathKeyId] : undefined;
-
-    const newSrcs: Array<{ itemID: string; id: string; isDetached: boolean }> = [];
-    const updateValues: any[] = [];
-
-    for (const item of freshItems) {
-        const itemID = (window as any).Lute.NewNodeID();
-        newSrcs.push({ itemID, id: item.docId, isDetached: false });
-
-        if (levelKeyId) {
-            updateValues.push({
-                keyID: levelKeyId,
-                itemID,
-                value: { type: "number", number: { content: item.level, isNotEmpty: true } }
-            });
-        }
-        if (fatherKeyId) {
-            updateValues.push({
-                keyID: fatherKeyId,
-                itemID,
-                value: { type: "text", text: { content: item.fatherId } }
-            });
-        }
-        if (pathKeyId) {
-            const parentPath = item.fatherId ? pathCellMap?.get(item.fatherId)?.text?.content : "";
-            const provisionalPath = parentPath
-                ? `${parentPath}/999-${item.docId}`
-                : `/${item.relativeSegments.map(seg => `999-${seg}`).join("/")}`;
-            updateValues.push({
-                keyID: pathKeyId,
-                itemID,
-                value: { type: "text", text: { content: provisionalPath } }
-            });
-        }
-    }
-
-    // 3. 批量入库并写入层级字段
-    const chunkSize = 50;
-    for (let i = 0; i < newSrcs.length; i += chunkSize) {
-        await post("/api/av/addAttributeViewBlocks", { avID: avId, srcs: newSrcs.slice(i, i + chunkSize) });
-    }
-    for (let i = 0; i < updateValues.length; i += chunkSize) {
-        await post("/api/av/batchSetAttributeViewBlockAttrs", { avID: avId, values: updateValues.slice(i, i + chunkSize) });
-    }
-
-    // 4. 立即执行数据库继承规则（自动回填 template / icon / title-img 并渲染空白文档模板）
-    const config = await loadDbConfig(avId);
-    if (config.inheritanceRules && config.inheritanceRules.length > 0) {
-        await syncInheritanceToDb(avId, config, avBlockId || undefined);
-    } else if (avBlockId) {
-        await post("/api/transactions", {
-            app: "plugin-index",
-            reqId: Date.now(),
-            transactions: [{
-                doOperations: [{
-                    action: "doUpdateUpdated",
-                    id: avBlockId,
-                    data: formatDate(new Date())
-                }]
-            }]
+    await withAvLock(avId, async () => {
+        // 1. 幂等过滤：已绑定在 AV 中的文档直接跳过
+        const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
+            avID: avId,
+            blockIDs: items.map(i => i.docId)
         });
-    }
+        const existingMap: Record<string, string> = (mappingRes && typeof mappingRes === "object") ? mappingRes : {};
+        const freshItems = items.filter(i => !existingMap[i.docId]);
+        if (freshItems.length === 0) return;
+
+        // 2. 一次性读取 AV 列元数据与现有 Path 映射
+        const colInfo = await getColIDMap(avId);
+        const findKeyId = (name: string) =>
+            colInfo.keyValues.find((kv: any) => kv?.key?.name?.toLowerCase() === name)?.key?.id as string | undefined;
+
+        const levelKeyId = findKeyId("level");
+        const fatherKeyId = findKeyId("father");
+        const pathKeyId = findKeyId("path");
+        const pathCellMap = pathKeyId ? colInfo.colToCells[pathKeyId] : undefined;
+
+        const newSrcs: Array<{ itemID: string; id: string; isDetached: boolean }> = [];
+        const updateValues: any[] = [];
+
+        for (const item of freshItems) {
+            const itemID = (window as any).Lute.NewNodeID();
+            newSrcs.push({ itemID, id: item.docId, isDetached: false });
+
+            if (levelKeyId) {
+                updateValues.push({
+                    keyID: levelKeyId,
+                    itemID,
+                    value: { type: "number", number: { content: item.level, isNotEmpty: true } }
+                });
+            }
+            if (fatherKeyId) {
+                updateValues.push({
+                    keyID: fatherKeyId,
+                    itemID,
+                    value: { type: "text", text: { content: item.fatherId } }
+                });
+            }
+            if (pathKeyId) {
+                const parentPath = item.fatherId ? pathCellMap?.get(item.fatherId)?.text?.content : "";
+                const provisionalPath = parentPath
+                    ? `${parentPath}/999-${item.docId}`
+                    : `/${item.relativeSegments.map(seg => `999-${seg}`).join("/")}`;
+                updateValues.push({
+                    keyID: pathKeyId,
+                    itemID,
+                    value: { type: "text", text: { content: provisionalPath } }
+                });
+            }
+        }
+
+        // 3. 批量入库并写入层级字段
+        const chunkSize = 50;
+        for (let i = 0; i < newSrcs.length; i += chunkSize) {
+            await post("/api/av/addAttributeViewBlocks", { avID: avId, srcs: newSrcs.slice(i, i + chunkSize) });
+        }
+        for (let i = 0; i < updateValues.length; i += chunkSize) {
+            await post("/api/av/batchSetAttributeViewBlockAttrs", { avID: avId, values: updateValues.slice(i, i + chunkSize) });
+        }
+
+        // 4. 立即执行数据库继承规则（自动回填 template / icon / title-img 并原子写回空白文档）
+        const config = await loadDbConfig(avId);
+        if (config.inheritanceRules && config.inheritanceRules.length > 0) {
+            await syncInheritanceToDb(avId, config, avBlockId || undefined, {
+                newlyAddedDocIds: freshItems.map(i => i.docId)
+            });
+        } else if (avBlockId) {
+            await post("/api/transactions", {
+                app: "plugin-index",
+                reqId: Date.now(),
+                transactions: [{
+                    doOperations: [{
+                        action: "doUpdateUpdated",
+                        id: avBlockId,
+                        data: formatDate(new Date())
+                    }]
+                }]
+            });
+        }
+    });
 }

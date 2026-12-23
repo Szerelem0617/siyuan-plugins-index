@@ -2,6 +2,7 @@ import { settings } from "../../../core/settings";
 import { getDocid, i18n, confirmDialog } from "../../../shared/utils";
 import { ATTR_LINKED_AV } from "../../../shared/constants";
 import { createDatabaseWithBlocks, rebindAttributeViewRows } from "../../av/list/create-db";
+import { suppressDirectIngest } from "../../av/list/direct-ingest";
 import { getDocTitleInfo, setDocTitleRich, inlineMdToPlainText, normalizeInlineMd, parseIconBoundTitlesFromMarkdown } from "../../../shared/utils/doc-title-utils";
 import { post } from "../../../shared/api-client/request";
 import { BlockService, client, withDocWriteLock } from "../../../shared/api-client";
@@ -91,6 +92,7 @@ async function createDocsForNewIndexLines(
 
         const newDocId = (window as any).Lute?.NewNodeID?.();
         if (!newDocId) continue;
+        suppressDirectIngest(newDocId);
 
         const plainTitle = inlineMdToPlainText(body) || "Untitled";
         const safePlainTitle = plainTitle.replace(/[\\/]/g, "／").trim() || "Untitled";
@@ -401,8 +403,10 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
 
         if (createdNewDocs > 0 && ialStr.includes("custom-index-linked-av")) {
             await createDatabaseWithBlocks([id], true, true);
+            return true;
         }
     }
+    return false;
 }
 
 /**

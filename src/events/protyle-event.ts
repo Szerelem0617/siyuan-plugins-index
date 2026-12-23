@@ -46,17 +46,22 @@ export async function execAutoUpdate(parentId: string, notebookId: string, path:
                 }
             }
 
-            if (listBlocks.length > 0) {
-                for (const listBlock of listBlocks) {
-                    await autoUpdateListAVs(listBlock);
-                }
-            }
-
+            // 先执行目录/大纲双向更新（确保新敲入的行先建成真实子文档/标题块），再同步关联 AV，
+            // 避免临时列表项被提前写入 AV 并把继承属性误写到即将被替换的列表项上
+            const syncedAvListIds = new Set<string>();
             if (indexBlock) {
-                await autoUpdateIndex(notebookId, path, parentId, indexBlock);
+                const syncedAv = await autoUpdateIndex(notebookId, path, parentId, indexBlock);
+                if (syncedAv && indexBlock.id) syncedAvListIds.add(indexBlock.id);
             }
             if (outlineBlock) {
                 await autoUpdateOutline(parentId, outlineBlock);
+            }
+
+            if (listBlocks.length > 0) {
+                for (const listBlock of listBlocks) {
+                    if (syncedAvListIds.has(listBlock.id)) continue;
+                    await autoUpdateListAVs(listBlock);
+                }
             }
         } finally {
             inFlightAutoUpdates.delete(parentId);

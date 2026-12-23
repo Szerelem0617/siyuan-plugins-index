@@ -10,6 +10,12 @@ export interface DocEffectTarget {
     value: string;
 }
 
+export interface DocEffectBundle {
+    icon?: string;
+    titleImg?: string;
+    template?: string;
+}
+
 export interface DocEffectResult {
     kind: SpecialColKind;
     appliedCount: number;
@@ -48,18 +54,16 @@ export function extractSpecialCellText(val: any): string {
 export function emojiToDocIconAttr(raw: string): string {
     const trimmed = (raw || "").trim();
     if (!trimmed) return "";
-    // 已经是 Hex 序列（如 1f525 或 1f468-200d-1f4bb）
     if (/^[0-9a-fA-F]{4,}(?:-[0-9a-fA-F]+)*$/.test(trimmed)) {
         return trimmed.toLowerCase();
     }
-    // 自定义图片路径或动态图标（如 kmind/kmind.svg）
     if (trimmed.includes(".") || trimmed.includes("/")) {
         return trimmed;
     }
-    const hexParts = Array.from(trimmed)
+    return Array.from(trimmed)
         .map(ch => ch.codePointAt(0)?.toString(16) || "")
-        .filter(h => h && h !== "fe0f");
-    return hexParts.join("-");
+        .filter(h => h && h !== "fe0f")
+        .join("-");
 }
 
 /**
@@ -74,8 +78,33 @@ export function formatTitleImgAttr(raw: string): string {
     return `background-image:url("${trimmed}")`;
 }
 
+function resolveTemplateAbsPath(templatePath: string): string {
+    const cleanPath = templatePath.trim();
+    const dataDir = (window as any).siyuan?.config?.system?.dataDir;
+    if (!dataDir || cleanPath.startsWith(dataDir)) return cleanPath;
+    let relPath = cleanPath.startsWith("/") ? cleanPath : "/" + cleanPath;
+    if (!relPath.startsWith("/templates/")) relPath = "/templates" + relPath;
+    const fullPath = relPath.endsWith(".md") ? relPath : relPath + ".md";
+    return (dataDir + fullPath).replace(/\/+/g, "/");
+}
+
+async function runWithConcurrency<T>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T) => Promise<void>
+): Promise<void> {
+    let cursor = 0;
+    const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+        while (cursor < items.length) {
+            const idx = cursor++;
+            await worker(items[idx]);
+        }
+    });
+    await Promise.all(runners);
+}
+
 /**
- * 批量过滤出真实存在的文档块 ID（type = 'd'），避免误往普通列表项/标题块写文档专属属性
+ * 仅在调用方未提供 knownDocIds 时，过滤出真实存在的文档块 ID（type = 'd'）
  */
 async function filterValidDocumentIds(ids: string[]): Promise<Set<string>> {
     const unique = Array.from(new Set(ids.filter(Boolean)));
@@ -93,101 +122,125 @@ async function filterValidDocumentIds(ids: string[]): Promise<Set<string>> {
         }
     }
 
-    // 刚新建的文档尚未完成 SQLite 异步建索引时，改走内核实时内存 API getBlockInfo 确认（零延迟）
-    const missing = unique.filter(id => !valid.has(id));
-    if (missing.length > 0 && missing.length <= 20) {
-        await runWithConcurrency(missing, 6, async (id) => {
-            try {
-                const info = await client.getBlockInfo({ id });
-                if (info?.data?.rootID === id) {
-                    valid.add(id);
-                }
-            } catch (_) {}
-        });
-    }
-
     return valid;
 }
 
-/**
- * 受控并发执行器，避免数百个文档同时写盘压垮内核
- */
-async function runWithConcurrency<T>(
-    items: T[],
-    concurrency: number,
-    worker: (item: T) => Promise<void>
-): Promise<void> {
-    let cursor = 0;
-    const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-        while (cursor < items.length) {
-            const idx = cursor++;
-            await worker(items[idx]);
+async function applyTemplateToEmptyDoc(docId: string, absPath: string): Promise<boolean> {
+    const children = await post("/api/block/getChildBlocks", { id: docId });
+    const list = Array.isArray(children) ? children : [];
+    let emptyBlockId: string | undefined;
+    if (list.length === 1) {
+        const b = list[0];
+        if (b.type === "p" && (!b.content || !String(b.content).replace(/\u200B/g, "").trim())) {
+            emptyBlockId = b.id;
+        } else {
+            return false;
         }
+    } else if (list.length > 1) {
+        return false;
+    }
+
+    const renderRes = await post("/api/template/render", { id: docId, path: absPath, preview: false });
+    const dom = renderRes?.content || renderRes?.dom || "";
+    if (!dom) return false;
+
+    await post("/api/block/prependBlock", {
+        dataType: "dom",
+        data: dom,
+        parentID: docId
     });
-    await Promise.all(runners);
+    if (emptyBlockId) {
+        await post("/api/block/deleteBlock", { id: emptyBlockId });
+    }
+    return true;
 }
 
 /**
- * 将模板应用到指定空白文档列表（实时 getChildBlocks 判空，0 SQLite 延迟，绝不覆盖非空正文）
+ * 按文档聚合的原子写回引擎（AV → Document Write-Through）：
+ * - 每篇文档在单个 withDocWriteLock(docId) 内完成
+ * - icon 与 title-img 合并为单次 /api/attr/setBlockAttrs 写盘（非静默，失败即重试）
+ * - template 在同一把写锁内完成判空与 prependBlock，避免 WriteFileIfUnchanged 竞态
+ * - 若调用方已透传 knownDocIds，跳过 SQLite 过滤（零索引延迟）
+ */
+export async function applyDocEffectsBatch(
+    effectsByDoc: Map<string, DocEffectBundle>,
+    knownDocIds?: Set<string>
+): Promise<{ attrApplied: number; templateApplied: number; iconApplied: number }> {
+    if (effectsByDoc.size === 0) {
+        return { attrApplied: 0, templateApplied: 0, iconApplied: 0 };
+    }
+
+    const docIds = Array.from(effectsByDoc.keys());
+    const validDocs = knownDocIds
+        ? new Set(docIds.filter(id => knownDocIds.has(id)))
+        : await filterValidDocumentIds(docIds);
+
+    const entries = docIds
+        .filter(id => validDocs.has(id))
+        .map(id => [id, effectsByDoc.get(id)!] as const);
+
+    let attrApplied = 0;
+    let templateApplied = 0;
+    let iconApplied = 0;
+
+    await runWithConcurrency(entries, 6, async ([docId, bundle]) => {
+        await withDocWriteLock(docId, async () => {
+            const attrs: Record<string, string> = {};
+            if (bundle.icon !== undefined) {
+                attrs.icon = emojiToDocIconAttr(bundle.icon);
+            }
+            if (bundle.titleImg !== undefined) {
+                attrs["title-img"] = formatTitleImgAttr(bundle.titleImg);
+            }
+
+            if (Object.keys(attrs).length > 0) {
+                try {
+                    await post("/api/attr/setBlockAttrs", { id: docId, attrs });
+                    attrApplied++;
+                    if (bundle.icon !== undefined) iconApplied++;
+                } catch (err) {
+                    console.warn(`[DocEffects] setBlockAttrs(${docId}) 失败:`, err);
+                }
+            }
+
+            if (bundle.template) {
+                const absPath = resolveTemplateAbsPath(bundle.template);
+                try {
+                    const applied = await applyTemplateToEmptyDoc(docId, absPath);
+                    if (applied) templateApplied++;
+                } catch (err) {
+                    console.warn(`[DocEffects] applyTemplate(${docId}) 失败:`, err);
+                }
+            }
+        });
+    });
+
+    if (iconApplied > 0) {
+        setTimeout(() => {
+            void refreshActiveDirectoryAndFiletree();
+        }, 0);
+    }
+
+    return { attrApplied, templateApplied, iconApplied };
+}
+
+/**
+ * 将模板应用到指定空白文档列表
  */
 export async function applyTemplateToEmptyDocs(docIds: string[], templatePath: string): Promise<number> {
     const cleanPath = (templatePath || "").trim();
     if (!cleanPath || docIds.length === 0) return 0;
 
-    const dataDir = (window as any).siyuan?.config?.system?.dataDir;
-    let absPath = cleanPath;
-    if (dataDir && !cleanPath.startsWith(dataDir)) {
-        let relPath = cleanPath.startsWith("/") ? cleanPath : "/" + cleanPath;
-        if (!relPath.startsWith("/templates/")) relPath = "/templates" + relPath;
-        const fullPath = relPath.endsWith(".md") ? relPath : relPath + ".md";
-        absPath = (dataDir + fullPath).replace(/\/+/g, "/");
+    const map = new Map<string, DocEffectBundle>();
+    for (const id of docIds) {
+        if (id) map.set(id, { template: cleanPath });
     }
-
-    const validDocs = await filterValidDocumentIds(docIds);
-    const candidates = Array.from(validDocs);
-    if (candidates.length === 0) return 0;
-
-    let applied = 0;
-    await runWithConcurrency(candidates, 6, async (docId) => {
-        try {
-            const children = await post("/api/block/getChildBlocks", { id: docId });
-            const list = Array.isArray(children) ? children : [];
-            let emptyBlockId: string | undefined;
-            if (list.length === 1) {
-                const b = list[0];
-                if (b.type === "p" && (!b.content || !String(b.content).replace(/\u200B/g, "").trim())) {
-                    emptyBlockId = b.id;
-                } else {
-                    return; // 非空文档，跳过
-                }
-            } else if (list.length > 1) {
-                return; // 非空文档，跳过
-            }
-
-            const renderRes = await post("/api/template/render", { id: docId, path: absPath, preview: false });
-            const dom = renderRes?.content || renderRes?.dom || "";
-            if (!dom) return;
-
-            await post("/api/block/prependBlock", {
-                dataType: "dom",
-                data: dom,
-                parentID: docId
-            });
-            if (emptyBlockId) {
-                await post("/api/block/deleteBlock", { id: emptyBlockId });
-            }
-            applied++;
-        } catch (err) {
-            console.warn(`[TemplateAutoApply] 应用模板到空白页失败 (${docId}):`, err);
-        }
-    });
-    return applied;
+    const res = await applyDocEffectsBatch(map);
+    return res.templateApplied;
 }
 
 /**
- * 统一文档属性写回引擎（AV → Document Write-Through）：
- * 无论通过单格编辑、表头批量、层级同步还是继承回填修改 icon / title-img / template，
- * 均经此入口将变更实时同步至目标文档（Source of Truth）。
+ * 单列写回快捷入口（供单格编辑、表头批量操作、单列同步调用）
  */
 export async function applySpecialColEffects(
     colName: string,
@@ -197,48 +250,25 @@ export async function applySpecialColEffects(
     const kind = detectSpecialColKind(colName, colType);
     if (!kind || targets.length === 0) return null;
 
-    if (kind === "template") {
-        // 按模板路径分组批量应用
-        const byPath = new Map<string, string[]>();
-        for (const t of targets) {
-            const p = (t.value || "").trim();
-            if (!p || !t.docId) continue;
-            if (!byPath.has(p)) byPath.set(p, []);
-            byPath.get(p)!.push(t.docId);
-        }
-        let total = 0;
-        for (const [tplPath, docIds] of byPath.entries()) {
-            total += await applyTemplateToEmptyDocs(docIds, tplPath);
-        }
-        return { kind, appliedCount: total };
+    const map = new Map<string, DocEffectBundle>();
+    for (const t of targets) {
+        if (!t.docId) continue;
+        const bundle = map.get(t.docId) || {};
+        if (kind === "icon") bundle.icon = t.value;
+        else if (kind === "title-img") bundle.titleImg = t.value;
+        else if (kind === "template" && t.value.trim()) bundle.template = t.value.trim();
+        map.set(t.docId, bundle);
     }
 
-    const validDocs = await filterValidDocumentIds(targets.map(t => t.docId));
-    const filtered = targets.filter(t => validDocs.has(t.docId));
-    if (filtered.length === 0) return { kind, appliedCount: 0 };
-
-    let appliedCount = 0;
-    await runWithConcurrency(filtered, 10, async ({ docId, value }) => {
-        try {
-            const attrPayload: Record<string, string> = kind === "icon"
-                ? { icon: emojiToDocIconAttr(value) }
-                : { "title-img": formatTitleImgAttr(value) };
-            await client.setBlockAttrs({ id: docId, attrs: attrPayload });
-            appliedCount++;
-        } catch (err) {
-            console.warn(`[DocEffects] 写回文档 ${kind} 失败 (${docId}):`, err);
-        }
-    });
-
-    if (kind === "icon" && appliedCount > 0) {
-        await refreshActiveDirectoryAndFiletree();
-    }
-
-    return { kind, appliedCount };
+    const res = await applyDocEffectsBatch(map);
+    return {
+        kind,
+        appliedCount: kind === "template" ? res.templateApplied : res.attrApplied
+    };
 }
 
 /**
- * 写回文档图标后，顺带刷新当前页的目录块与左侧文档树，保证视觉即时同步
+ * 写回文档图标后，异步刷新左侧文档树与当前打开的目录块
  */
 async function refreshActiveDirectoryAndFiletree(): Promise<void> {
     try {

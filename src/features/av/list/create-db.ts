@@ -5,6 +5,7 @@ import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { post } from "../../../shared/api-client/request";
 import { formatDate, i18n } from "../../../shared/utils";
 import { getColIDMap, hexToEmoji } from "../../../shared/utils/av-utils";
+import { loadDbConfig, syncInheritanceToDb, withAvLock } from "../av-setting/db-config";
 
 export interface DBItemProp {
     icon: string;
@@ -380,153 +381,176 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
             });
         }
 
-        // 5. 内核级主键映射（唯一真相源）+ 自动原子换绑（列表项 ➔ 文档/标题）
-        const itemIDMap: Record<string, string> = {};
-        const queryBlockIds = Array.from(new Set(
-            allItems.flatMap(item => item.targetBlockId !== item.originalId ? [item.targetBlockId, item.originalId] : [item.originalId])
-        ));
-        const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
-            avID: realAvID,
-            blockIDs: queryBlockIds
-        });
-        if (mappingRes && typeof mappingRes === "object") {
-            Object.entries(mappingRes).forEach(([bid, iid]) => {
-                if (iid) itemIDMap[bid] = iid as string;
-            });
-        }
+        let syncedNewCount = 0;
+        let syncedUpdateCount = 0;
 
-        const pendingRebinds: Array<Record<string, string>> = [];
-        for (const item of allItems) {
-            if (item.targetBlockId !== item.originalId && !itemIDMap[item.targetBlockId] && itemIDMap[item.originalId]) {
-                const existingRowId = itemIDMap[item.originalId];
-                pendingRebinds.push({ [existingRowId]: item.targetBlockId });
-                itemIDMap[item.targetBlockId] = existingRowId;
-            }
-        }
-        if (pendingRebinds.length > 0) {
-            await post("/api/av/batchReplaceAttributeViewBlocks", {
+        await withAvLock(realAvID, async () => {
+            // 5. 内核级主键映射（唯一真相源）+ 自动原子换绑（列表项 ➔ 文档/标题）
+            const itemIDMap: Record<string, string> = {};
+            const queryBlockIds = Array.from(new Set(
+                allItems.flatMap(item => item.targetBlockId !== item.originalId ? [item.targetBlockId, item.originalId] : [item.originalId])
+            ));
+            const mappingRes = await post("/api/av/getAttributeViewItemIDsByBoundIDs", {
                 avID: realAvID,
-                isDetached: false,
-                oldNew: pendingRebinds
+                blockIDs: queryBlockIds
             });
-        }
-
-        // 6. 并行拉取：已有 AV 单元格快照（单次 getAttributeView，零翻页）+ 文档真实 icon/title-img（Source of Truth）
-        const docIdsToSync = (iconKeyId || titleImgKeyId)
-            ? allItems.map(item => item.targetBlockId).filter(Boolean)
-            : [];
-        const [existingColInfo, docPropsMap] = await Promise.all([
-            existingAvID ? getColIDMap(realAvID) : Promise.resolve(null),
-            docIdsToSync.length > 0 ? fetchDocumentPropsForDBItems(docIdsToSync) : Promise.resolve({} as Record<string, DBItemProp>)
-        ]);
-
-        const colToCells = existingColInfo?.colToCells || {};
-        const newSrcs: any[] = [];
-        const updateValues: any[] = [];
-        const addedTargetIds = new Set<string>();
-
-        for (const item of allItems) {
-            let itemID = itemIDMap[item.targetBlockId];
-            const isNewRow = !itemID;
-            if (!itemID) {
-                if (addedTargetIds.has(item.targetBlockId)) continue;
-                addedTargetIds.add(item.targetBlockId);
-                itemID = (window as any).Lute.NewNodeID();
-                itemIDMap[item.targetBlockId] = itemID;
-                newSrcs.push({ itemID, id: item.targetBlockId, isDetached: false });
-            }
-
-            if (levelKeyId) {
-                const curLevel = colToCells[levelKeyId]?.get(item.targetBlockId)?.number?.content;
-                if (isNewRow || curLevel != item.level) {
-                    updateValues.push({
-                        keyID: levelKeyId,
-                        itemID,
-                        value: { type: "number", number: { content: Number(item.level), isNotEmpty: true } }
-                    });
-                }
-            }
-            if (fatherKeyId) {
-                const newFather = item.parentId || "";
-                const curFather = colToCells[fatherKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
-                if (isNewRow || curFather !== newFather) {
-                    updateValues.push({
-                        keyID: fatherKeyId,
-                        itemID,
-                        value: { type: "text", text: { content: newFather } }
-                    });
-                }
-            }
-            if (pathKeyId) {
-                const curPath = colToCells[pathKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
-                if (isNewRow || curPath !== item.path) {
-                    updateValues.push({
-                        keyID: pathKeyId,
-                        itemID,
-                        value: { type: "text", text: { content: item.path } }
-                    });
-                }
-            }
-
-            // 文档 ➔ AV 反向同步（以文档块本身为 Source of Truth）
-            const docProps = docPropsMap[item.targetBlockId];
-            if (docProps) {
-                if (iconKeyId) {
-                    const curIcon = colToCells[iconKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
-                    if (isNewRow || curIcon !== docProps.icon) {
-                        updateValues.push({
-                            keyID: iconKeyId,
-                            itemID,
-                            value: { type: "text", text: { content: docProps.icon } }
-                        });
-                    }
-                }
-                if (titleImgKeyId) {
-                    const curTitleImg = colToCells[titleImgKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
-                    if (isNewRow || curTitleImg !== docProps.titleImg) {
-                        updateValues.push({
-                            keyID: titleImgKeyId,
-                            itemID,
-                            value: { type: "text", text: { content: docProps.titleImg } }
-                        });
-                    }
-                }
-            } else if (!existingAvID && templateKeyId) {
-                updateValues.push({
-                    keyID: templateKeyId,
-                    itemID,
-                    value: { type: "text", text: { content: "" } }
+            if (mappingRes && typeof mappingRes === "object") {
+                Object.entries(mappingRes).forEach(([bid, iid]) => {
+                    if (iid) itemIDMap[bid] = iid as string;
                 });
             }
-        }
 
-        // 7. 分批落盘新行与变更字段
-        const chunkSize = 50;
-        for (let i = 0; i < newSrcs.length; i += chunkSize) {
-            await post("/api/av/addAttributeViewBlocks", { avID: realAvID, srcs: newSrcs.slice(i, i + chunkSize) });
-        }
-        for (let i = 0; i < updateValues.length; i += chunkSize) {
-            await post("/api/av/batchSetAttributeViewBlockAttrs", { avID: realAvID, values: updateValues.slice(i, i + chunkSize) });
-        }
-
-        // 8. 仅更新列表容器上的 AV 绑定属性与同步时间戳（不再往每一行列表项写 custom-av-item-id）
-        const now = formatDate(new Date()).replace(/[-: ]/g, "");
-        await Promise.all(sourceBlockIds.map(listId =>
-            client.setBlockAttrs({
-                id: listId,
-                attrs: {
-                    [ATTR_LINKED_AV]: realAvID!,
-                    [ATTR_LINKED_AV_BLOCK]: blockID || "",
-                    [ATTR_LAST_SYNC]: now
+            const pendingRebinds: Array<Record<string, string>> = [];
+            for (const item of allItems) {
+                if (item.targetBlockId !== item.originalId && !itemIDMap[item.targetBlockId] && itemIDMap[item.originalId]) {
+                    const existingRowId = itemIDMap[item.originalId];
+                    pendingRebinds.push({ [existingRowId]: item.targetBlockId });
+                    itemIDMap[item.targetBlockId] = existingRowId;
                 }
-            })
-        ));
+            }
+            if (pendingRebinds.length > 0) {
+                await post("/api/av/batchReplaceAttributeViewBlocks", {
+                    avID: realAvID,
+                    isDetached: false,
+                    oldNew: pendingRebinds
+                });
+            }
 
-        await runtimeStore.init();
-        runtimeStore.saveAvConfig(realAvID, { linkedListIds: sourceBlockIds });
+            // 6. 并行拉取：已有 AV 单元格快照 + 文档真实 icon/title-img + 数据库继承规则
+            const docIdsToSync = (iconKeyId || titleImgKeyId)
+                ? allItems.map(item => item.targetBlockId).filter(Boolean)
+                : [];
+            const [existingColInfo, docPropsMap, avConfig] = await Promise.all([
+                existingAvID ? getColIDMap(realAvID) : Promise.resolve(null),
+                docIdsToSync.length > 0 ? fetchDocumentPropsForDBItems(docIdsToSync) : Promise.resolve({} as Record<string, DBItemProp>),
+                loadDbConfig(realAvID)
+            ]);
+
+            const colToCells = existingColInfo?.colToCells || {};
+            const newSrcs: any[] = [];
+            const updateValues: any[] = [];
+            const addedTargetIds = new Set<string>();
+
+            for (const item of allItems) {
+                let itemID = itemIDMap[item.targetBlockId];
+                const isNewRow = !itemID;
+                if (!itemID) {
+                    if (addedTargetIds.has(item.targetBlockId)) continue;
+                    addedTargetIds.add(item.targetBlockId);
+                    itemID = (window as any).Lute.NewNodeID();
+                    itemIDMap[item.targetBlockId] = itemID;
+                    newSrcs.push({ itemID, id: item.targetBlockId, isDetached: false });
+                }
+
+                if (levelKeyId) {
+                    const curLevel = colToCells[levelKeyId]?.get(item.targetBlockId)?.number?.content;
+                    if (isNewRow || curLevel != item.level) {
+                        updateValues.push({
+                            keyID: levelKeyId,
+                            itemID,
+                            value: { type: "number", number: { content: Number(item.level), isNotEmpty: true } }
+                        });
+                    }
+                }
+                if (fatherKeyId) {
+                    const newFather = item.parentId || "";
+                    const curFather = colToCells[fatherKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                    if (isNewRow || curFather !== newFather) {
+                        updateValues.push({
+                            keyID: fatherKeyId,
+                            itemID,
+                            value: { type: "text", text: { content: newFather } }
+                        });
+                    }
+                }
+                if (pathKeyId) {
+                    const curPath = colToCells[pathKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                    if (isNewRow || curPath !== item.path) {
+                        updateValues.push({
+                            keyID: pathKeyId,
+                            itemID,
+                            value: { type: "text", text: { content: item.path } }
+                        });
+                    }
+                }
+
+                // 文档 ➔ AV 反向同步（以文档块本身为 Source of Truth）
+                const docProps = docPropsMap[item.targetBlockId];
+                if (docProps) {
+                    if (iconKeyId) {
+                        const curIcon = colToCells[iconKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                        if (isNewRow || curIcon !== docProps.icon) {
+                            updateValues.push({
+                                keyID: iconKeyId,
+                                itemID,
+                                value: { type: "text", text: { content: docProps.icon } }
+                            });
+                        }
+                    }
+                    if (titleImgKeyId) {
+                        const curTitleImg = colToCells[titleImgKeyId]?.get(item.targetBlockId)?.text?.content ?? "";
+                        if (isNewRow || curTitleImg !== docProps.titleImg) {
+                            updateValues.push({
+                                keyID: titleImgKeyId,
+                                itemID,
+                                value: { type: "text", text: { content: docProps.titleImg } }
+                            });
+                        }
+                    }
+                } else if (!existingAvID && templateKeyId) {
+                    updateValues.push({
+                        keyID: templateKeyId,
+                        itemID,
+                        value: { type: "text", text: { content: "" } }
+                    });
+                }
+            }
+
+            // 7. 分批落盘新行与变更字段
+            const chunkSize = 50;
+            for (let i = 0; i < newSrcs.length; i += chunkSize) {
+                await post("/api/av/addAttributeViewBlocks", { avID: realAvID, srcs: newSrcs.slice(i, i + chunkSize) });
+            }
+            for (let i = 0; i < updateValues.length; i += chunkSize) {
+                await post("/api/av/batchSetAttributeViewBlockAttrs", { avID: realAvID, values: updateValues.slice(i, i + chunkSize) });
+            }
+
+            // 8. 仅更新列表容器上的 AV 绑定属性与同步时间戳
+            const now = formatDate(new Date()).replace(/[-: ]/g, "");
+            await Promise.all(sourceBlockIds.map(listId =>
+                client.setBlockAttrs({
+                    id: listId,
+                    attrs: {
+                        [ATTR_LINKED_AV]: realAvID!,
+                        [ATTR_LINKED_AV_BLOCK]: blockID || "",
+                        [ATTR_LAST_SYNC]: now
+                    }
+                })
+            ));
+
+            await runtimeStore.init();
+            runtimeStore.saveAvConfig(realAvID, { linkedListIds: sourceBlockIds });
+
+            // 新增行或由临时列表项换绑为真实子文档后，立即执行数据库继承并原子写回文档
+            const reboundIds = pendingRebinds.map(pair => Object.values(pair)[0]).filter(Boolean);
+            const targetDocIds = hasIndexConnection
+                ? Array.from(new Set([
+                    ...allItems.filter(i => i.subDocId && newSrcs.some(s => s.id === i.targetBlockId)).map(i => i.targetBlockId),
+                    ...reboundIds
+                ]))
+                : [];
+            if ((newSrcs.length > 0 || reboundIds.length > 0) && avConfig.inheritanceRules && avConfig.inheritanceRules.length > 0) {
+                await syncInheritanceToDb(realAvID, avConfig, blockID || undefined, {
+                    newlyAddedDocIds: targetDocIds
+                });
+            }
+
+            syncedNewCount = newSrcs.length;
+            syncedUpdateCount = updateValues.length;
+        });
 
         if (!silent) {
-            showMessage(`✅ 数据库已同步: ${newSrcs.length} 新增, ${updateValues.length} 字段更新`);
+            showMessage(`✅ 数据库已同步: ${syncedNewCount} 新增, ${syncedUpdateCount} 字段更新`);
         }
     } catch (e: any) {
         console.error("[Data] Create DB Error:", e);

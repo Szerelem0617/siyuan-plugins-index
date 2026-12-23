@@ -7,12 +7,36 @@ import { formatDate, i18n } from "../../../shared/utils";
 import { fetchAllAVBlocks } from "../av-data-fetcher";
 import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { supertagStore } from "../../unified-attributes/store/supertag-store";
-import { applySpecialColEffects, detectSpecialColKind, extractSpecialCellText } from "../attribute-view/special/doc-effects";
+import { applyDocEffectsBatch, detectSpecialColKind, extractSpecialCellText, type DocEffectBundle } from "../attribute-view/special/doc-effects";
 
 export type { DbConfig, TypeConfig, InheritanceRule, TagDefaultRule, AvConfig } from "./types";
 import type { DbConfig, TypeConfig, InheritanceRule, TagDefaultRule } from "./types";
 
-export async function syncInheritanceToDb(avId: string, config: { inheritanceRules?: InheritanceRule[] }, avBlockId?: string) {
+const avWriteQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * AV 级串行互斥锁：确保 direct-ingest、createDatabaseWithBlocks 与 autoUpdateListAVs
+ * 对同一个 avId 的读写与继承严格串行，消除双入口竞态。
+ */
+export function withAvLock<T>(avId: string, fn: () => Promise<T>): Promise<T> {
+    if (!avId) return fn();
+    const prev = avWriteQueues.get(avId) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => fn());
+    const cleanup = next.finally(() => {
+        if (avWriteQueues.get(avId) === cleanup) {
+            avWriteQueues.delete(avId);
+        }
+    });
+    avWriteQueues.set(avId, cleanup);
+    return next;
+}
+
+export async function syncInheritanceToDb(
+    avId: string,
+    config: { inheritanceRules?: InheritanceRule[] },
+    avBlockId?: string,
+    options?: { newlyAddedDocIds?: string[] }
+) {
     if (!config.inheritanceRules || config.inheritanceRules.length === 0) {
         return 0;
     }
@@ -106,32 +130,54 @@ export async function syncInheritanceToDb(avId: string, config: { inheritanceRul
                     }]
                 });
             }
+        }
 
-            // 继承回填命中 icon / title-img / template 列时，同步写回对应文档
-            const colMetaMap = new Map<string, { name: string; type: string }>();
-            for (const kv of colInfo.keyValues || []) {
-                if (kv?.key?.id) {
-                    colMetaMap.set(kv.key.id, { name: kv.key.name || "", type: kv.key.type || "" });
+        // 按文档聚合 icon / title-img / template 写回（含本次新入库文档的幂等补齐），零 SQLite 过滤延迟
+        const colMetaMap = new Map<string, { name: string; type: string }>();
+        const knownDocIds = new Set<string>(options?.newlyAddedDocIds || []);
+        for (const kv of colInfo.keyValues || []) {
+            if (kv?.key?.id) {
+                colMetaMap.set(kv.key.id, { name: kv.key.name || "", type: kv.key.type || "" });
+            }
+            if (kv?.key?.type === "block" && Array.isArray(kv.values)) {
+                for (const v of kv.values) {
+                    if (v?.block?.id && v.block.refSubtype === "d") {
+                        knownDocIds.add(v.block.id);
+                    }
                 }
             }
-            const effectsByCol = new Map<string, Array<{ docId: string; value: string }>>();
-            for (const op of updateOps) {
-                const meta = colMetaMap.get(op.keyID);
-                if (!meta || !detectSpecialColKind(meta.name, meta.type)) continue;
-                if (!effectsByCol.has(op.keyID)) effectsByCol.set(op.keyID, []);
-                effectsByCol.get(op.keyID)!.push({
-                    docId: op.itemID, // updateOps 中 itemID 尚未映射，正是绑定块/文档 ID
-                    value: extractSpecialCellText(op.value)
-                });
-            }
-            for (const [colId, targets] of effectsByCol.entries()) {
-                const meta = colMetaMap.get(colId)!;
-                await applySpecialColEffects(meta.name, meta.type, targets);
-            }
-
-            return finalUpdateValues.length;
         }
-        return 0;
+
+        const effectsByDoc = new Map<string, DocEffectBundle>();
+        const appendEffect = (docId: string, colId: string, rawVal: any) => {
+            const meta = colMetaMap.get(colId);
+            const kind = meta ? detectSpecialColKind(meta.name, meta.type) : null;
+            if (!kind) return;
+            const text = extractSpecialCellText(rawVal);
+            if (!text) return;
+            const bundle = effectsByDoc.get(docId) || {};
+            if (kind === "icon") bundle.icon = text;
+            else if (kind === "title-img") bundle.titleImg = text;
+            else if (kind === "template") bundle.template = text;
+            effectsByDoc.set(docId, bundle);
+        };
+
+        for (const op of updateOps) {
+            appendEffect(op.itemID, op.keyID, op.value);
+        }
+        for (const newDocId of options?.newlyAddedDocIds || []) {
+            for (const rule of config.inheritanceRules) {
+                if (rule.mode === "none") continue;
+                const existing = colInfo.colToCells[rule.colId]?.get(newDocId);
+                if (existing) appendEffect(newDocId, rule.colId, existing);
+            }
+        }
+
+        if (effectsByDoc.size > 0) {
+            await applyDocEffectsBatch(effectsByDoc, knownDocIds.size > 0 ? knownDocIds : undefined);
+        }
+
+        return updateOps.length;
     } catch (e) {
         console.error("[Materialized Sync] Fatal Error", e);
         throw e;
