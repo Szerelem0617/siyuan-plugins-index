@@ -3,7 +3,7 @@ import { showMessage } from "siyuan";
 import { ATTR_LINKED_AV, ATTR_LINKED_AV_BLOCK, ATTR_LAST_SYNC } from "../../../shared/constants";
 import { runtimeStore } from "../../unified-attributes/store/runtime-store";
 import { post } from "../../../shared/api-client/request";
-import { formatDate } from "../../../shared/utils";
+import { formatDate, i18n } from "../../../shared/utils";
 import { getColIDMap, hexToEmoji } from "../../../shared/utils/av-utils";
 
 export interface DBItemProp {
@@ -531,5 +531,63 @@ export async function createDatabaseWithBlocks(sourceBlockIds: string[], silent:
     } catch (e: any) {
         console.error("[Data] Create DB Error:", e);
         if (!silent) showMessage(`❌ 操作失败: ${e.message}`, 3000, "error");
+    }
+}
+
+/**
+ * 移除列表绑定的关联数据库：
+ * 1. 删除绑定的数据库块
+ * 2. 清空列表块上的 AV 绑定属性
+ * 3. 检查工作区是否仍有其他文档镜像引用该 avId：
+ *    - 有其他引用：仅解绑列表并保留 .json 数据文件与继承配置
+ *    - 无其他引用：清理 runtimeStore 配置并删除 /data/storage/av/<avId>.json，避免孤儿垃圾文件
+ */
+export async function removeLinkedDatabase(listBlockId: string): Promise<void> {
+    if (!listBlockId) return;
+    try {
+        const attrs = (await client.getBlockAttrs({ id: listBlockId }))?.data || {};
+        const avId = String(attrs[ATTR_LINKED_AV] || "").trim();
+        const avBlockId = String(attrs[ATTR_LINKED_AV_BLOCK] || "").trim();
+        if (!avId) return;
+
+        // 1. 删除绑定的数据库块（若已被用户提前手动删除则忽略）
+        if (avBlockId) {
+            await client.deleteBlock({ id: avBlockId }).catch(() => {});
+        }
+
+        // 2. 清空列表块上的绑定属性
+        await client.setBlockAttrs({
+            id: listBlockId,
+            attrs: {
+                [ATTR_LINKED_AV]: "",
+                [ATTR_LINKED_AV_BLOCK]: "",
+                [ATTR_LAST_SYNC]: ""
+            }
+        });
+
+        // 3. 检查是否仍有其他文档的 AV 块引用同一个 avId
+        const escapedAvId = avId.replace(/'/g, "''");
+        const excludeClause = avBlockId ? ` AND id != '${avBlockId.replace(/'/g, "''")}'` : "";
+        const refRes = await client.sql({
+            stmt: `SELECT id FROM blocks WHERE type = 'av' AND markdown LIKE '%data-av-id="${escapedAvId}"%'${excludeClause} LIMIT 1`
+        });
+        const hasOtherRefs = Array.isArray(refRes?.data) && refRes.data.length > 0;
+
+        // 4. 清理插件运行时配置与底层 .json 文件
+        await runtimeStore.init();
+        if (hasOtherRefs) {
+            const cfg = runtimeStore.getAvConfig(avId);
+            runtimeStore.saveAvConfig(avId, {
+                linkedListIds: cfg.linkedListIds.filter(id => id !== listBlockId)
+            });
+            showMessage(i18n.dataMenu.removeDatabaseKeptFile);
+        } else {
+            runtimeStore.deleteAvConfig(avId);
+            await post("/api/file/removeFile", { path: `/data/storage/av/${avId}.json` });
+            showMessage(i18n.dataMenu.removeDatabaseSuccess);
+        }
+    } catch (e: any) {
+        console.error("[Data] Remove Linked DB Error:", e);
+        showMessage(`❌ 移除数据库失败: ${e.message}`, 3000, "error");
     }
 }

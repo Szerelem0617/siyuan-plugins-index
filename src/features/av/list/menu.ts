@@ -1,8 +1,8 @@
 import { focusDatabaseView } from "./focus-db";
-import { createDatabaseWithBlocks } from "./create-db";
+import { createDatabaseWithBlocks, removeLinkedDatabase } from "./create-db";
 import { ATTR_LINKED_AV } from "../../../shared/constants";
 import { getOutermostList, getBlockAttribute } from "../../../shared/utils/dom-utils";
-import { i18n } from "../../../shared/utils";
+import { i18n, confirmDialog } from "../../../shared/utils";
 import { addPluginMenuItem } from "../../../shared/utils/menu-utils";
 import { withDocWriteLock } from "../../../shared/api-client";
 
@@ -25,21 +25,34 @@ export function addDataMenuItems({ detail }: any) {
 
     if (!outermostList || !outermostId) return;
 
-    // 1. 创建数据库 (仅当点击的就是最外层列表块时显示)
+    // 同步读取最外层列表是否已绑定数据库（异步 await 会导致菜单已打开而无法添加项）
+    const linkedAv = getBlockAttribute(outermostList, ATTR_LINKED_AV);
+
+    // 1. 创建 / 移除数据库 (仅当点击的就是最外层列表块时显示)
     if (blockType === "NodeList" && blockId === outermostId) {
         const rootDocId = protyle?.block?.rootID || "";
-        addPluginMenuItem(menu, {
-            id: "indexos-create-db",
-            icon: "iconDatabase",
-            label: i18n.dataMenu.createDatabase,
-            click: () => withDocWriteLock(rootDocId, () => createDatabaseWithBlocks([blockId]))
-        });
+        if (linkedAv) {
+            addPluginMenuItem(menu, {
+                id: "indexos-remove-db",
+                icon: "iconTrashcan",
+                label: i18n.dataMenu.removeDatabase,
+                click: () => confirmDialog(
+                    i18n.dataMenu.removeDatabaseTitle,
+                    i18n.dataMenu.removeDatabaseConfirm,
+                    () => void withDocWriteLock(rootDocId, () => removeLinkedDatabase(blockId))
+                )
+            });
+        } else {
+            addPluginMenuItem(menu, {
+                id: "indexos-create-db",
+                icon: "iconDatabase",
+                label: i18n.dataMenu.createDatabase,
+                click: () => withDocWriteLock(rootDocId, () => createDatabaseWithBlocks([blockId]))
+            });
+        }
     }
 
     // 2. 聚焦层级 (只要最外层列表绑定了数据库，则在所有子项/子列表上显示)
-    // 注意：必须同步检查 DOM 属性，异步 await 会导致菜单已打开而无法添加项
-    const linkedAv = getBlockAttribute(outermostList, ATTR_LINKED_AV);
-
     if (linkedAv) {
         addPluginMenuItem(menu, {
             id: "indexos-db-focus",

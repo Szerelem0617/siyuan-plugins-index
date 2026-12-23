@@ -171,6 +171,11 @@
   },
   "dataMenu": {
     "createDatabase": "📊 创建数据库",
+    "removeDatabase": "🗑️ 移除数据库",
+    "removeDatabaseTitle": "移除关联数据库",
+    "removeDatabaseConfirm": "确定要移除当前列表关联的数据库吗？将删除对应数据库块及底层数据文件（若无其他文档引用），此操作不可撤销。",
+    "removeDatabaseSuccess": "✅ 已移除关联数据库并清理数据文件",
+    "removeDatabaseKeptFile": "✅ 已解除绑定并移除当前数据库块（检测到其他文档仍引用该库，已保留数据文件）",
     "dbFocus": "🔍 数据库聚焦",
     "level": "同级",
     "siblings": "兄弟",

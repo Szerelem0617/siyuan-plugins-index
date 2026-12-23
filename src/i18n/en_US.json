@@ -171,6 +171,11 @@
   },
   "dataMenu": {
     "createDatabase": "📊 Create Database",
+    "removeDatabase": "🗑️ Remove Database",
+    "removeDatabaseTitle": "Remove Linked Database",
+    "removeDatabaseConfirm": "Remove the database linked to this list? Both the database block and its underlying data file (if unreferenced elsewhere) will be permanently deleted.",
+    "removeDatabaseSuccess": "✅ Linked database and data file removed",
+    "removeDatabaseKeptFile": "✅ Unlinked and removed database block (data file kept because another document still references it)",
     "dbFocus": "🔍 Database Focus",
     "level": "Level",
     "siblings": "Siblings",
