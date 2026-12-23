@@ -18,7 +18,14 @@ export async function triggerConditionalCommands(
     blockId: string,
     cleanTag: string,
     eventName: TriggerEventName,
-    extraContext?: { targetBlockId?: string; hostBlockId?: string; txBatcher?: TransactionBatcher; ruleId?: string }
+    extraContext?: {
+        targetBlockId?: string;
+        hostBlockId?: string;
+        txBatcher?: TransactionBatcher;
+        ruleId?: string;
+        relativeDepth?: number;
+        docDepth?: number;
+    }
 ): Promise<void> {
     try {
         const allRules = await querySupertagRules(cleanTag);
@@ -65,6 +72,12 @@ export async function triggerConditionalCommands(
             pipelineVars["id"] = targetId;
             pipelineVars["host_id"] = hostId;
             pipelineVars["project_id"] = hostId;
+            if (extraContext?.relativeDepth !== undefined) {
+                pipelineVars["relative_depth"] = String(extraContext.relativeDepth);
+            }
+            if (extraContext?.docDepth !== undefined) {
+                pipelineVars["doc_depth"] = String(extraContext.docDepth);
+            }
         } catch (e) {
             console.warn(`[Supertag-Trigger] Failed to pre-load block attributes for ${targetId}:`, e);
         }
@@ -85,7 +98,9 @@ export async function triggerConditionalCommands(
                     id: targetId,
                     attrs,
                     content: targetEl?.textContent || "",
-                    tags: [cleanTag]
+                    tags: [cleanTag],
+                    relativeDepth: extraContext?.relativeDepth,
+                    docDepth: extraContext?.docDepth
                 });
                 if (!ok) continue;
             }

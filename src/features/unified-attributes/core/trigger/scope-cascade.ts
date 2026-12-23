@@ -5,6 +5,7 @@
  * 支持 self (自身)、current_doc (当前文档)、inner_blocks (内部子块) 毫秒级匹配
  */
 
+import { showMessage } from "siyuan";
 import { post } from "../../../../shared/api-client/request";
 import { globalSupertagsCache, SUPERTAG_REGISTRY } from "../../../command/registration";
 import { parseSupertags, cleanTagString } from "../supertag-diff";
@@ -12,6 +13,12 @@ import { evaluateCondition } from "../condition-evaluator";
 import { resolveTargetBlockInfo } from "./target-resolver";
 import { querySupertagRules } from "./rule-query";
 import { triggerConditionalCommands } from "./executor";
+import {
+    checkDescendantDepthCircuitBreaker,
+    extractAncestorDocIdsFromPath,
+    hasAnyDescendantDocRule,
+    tagHasDescendantDocRule
+} from "./descendant-doc-guard";
 import { HostCandidate, TriggerEventName, TargetBlockInfo } from "./types";
 
 // 模块级 2000ms 防重锁：防止同一事务被 HTTP 拦截与 WebSocket 广播双重触达时重复执行
@@ -183,7 +190,8 @@ export async function dispatchScopeEvents(
         const hostCandidates: HostCandidate[] = [];
 
         if (targetInfo.isDoc) {
-            // A. 目标是子文档：唯一可能作为宿主的是它的直接父文档 (parent_id)
+            // A. 目标是子文档：
+            // 1) 始终检查直接父文档 (relativeDepth = 1)
             if (targetInfo.parent_id) {
                 let parentTags: string[] = globalSupertagsCache.get(targetInfo.parent_id) || [];
                 if (parentTags.length === 0) {
@@ -203,9 +211,46 @@ export async function dispatchScopeEvents(
                         root_id: targetInfo.parent_id,
                         parent_id: "",
                         path: targetInfo.path,
-                        tags: parentTags
+                        tags: parentTags,
+                        relativeDepth: 1
                     });
                     globalSupertagsCache.set(targetInfo.parent_id, parentTags);
+                }
+            }
+
+            // 2) 若存在开启「子孙文档继承监听」的根标签，沿 path 收集祖先文档 (relativeDepth >= 2)
+            if (eventName === "block_created" && hasAnyDescendantDocRule()) {
+                const ancestorIds = extractAncestorDocIdsFromPath(targetInfo.path);
+                for (let idx = 0; idx < ancestorIds.length; idx++) {
+                    const ancestorId = ancestorIds[idx];
+                    const relativeDepth = idx + 1;
+                    if (ancestorId === targetInfo.parent_id) continue;
+
+                    let ancestorTags: string[] = globalSupertagsCache.get(ancestorId) || [];
+                    if (ancestorTags.length === 0) {
+                        const titleEl = document.querySelector(`.protyle-title[data-node-id="${ancestorId}"]`);
+                        ancestorTags = titleEl ? parseSupertags(titleEl.getAttribute("custom-supertags") || "") : [];
+                    }
+                    if (ancestorTags.length === 0) {
+                        try {
+                            const attrsRes = await post("/api/attr/getBlockAttrs", { id: ancestorId });
+                            const attrs = attrsRes?.data || attrsRes || {};
+                            ancestorTags = parseSupertags(attrs["custom-supertags"] || "");
+                        } catch (_) {}
+                    }
+                    if (ancestorTags.length > 0) {
+                        globalSupertagsCache.set(ancestorId, ancestorTags);
+                        if (ancestorTags.some(t => tagHasDescendantDocRule(t))) {
+                            hostCandidates.push({
+                                id: ancestorId,
+                                root_id: ancestorId,
+                                parent_id: "",
+                                path: targetInfo.path,
+                                tags: ancestorTags,
+                                relativeDepth
+                            });
+                        }
+                    }
                 }
             }
         } else {
@@ -320,7 +365,9 @@ export async function dispatchScopeEvents(
 
                         if (hostIsDoc) {
                             if (!isDescendants) {
-                                scopeMatched = Boolean(targetInfo.isDoc) && (targetInfo.parent_id === host.id);
+                                const isDirectChildDoc = Boolean(targetInfo.isDoc) && (targetInfo.parent_id === host.id);
+                                const isDescendantDoc = Boolean(targetInfo.isDoc) && Boolean(rule.includeDescendantDocs) && (host.relativeDepth ?? 0) > 1;
+                                scopeMatched = isDirectChildDoc || isDescendantDoc;
                             } else {
                                 scopeMatched = !targetInfo.isDoc && (targetInfo.root_id === host.id);
                             }
@@ -344,6 +391,11 @@ export async function dispatchScopeEvents(
                         scopeMatched = (host.id === targetInfo.id);
                     }
 
+                    const docDepth = targetInfo.isDoc && targetInfo.path
+                        ? targetInfo.path.split("/").filter(Boolean).length
+                        : undefined;
+                    const relativeDepth = host.relativeDepth;
+
                     let conditionMatched = true;
                     if (rule.condition && rule.condition.trim()) {
                         let targetAttrs: Record<string, string> = {};
@@ -359,7 +411,9 @@ export async function dispatchScopeEvents(
                             markdown: targetInfo.markdown || "",
                             tags: targetInfo.tags,
                             type: targetInfo.type,
-                            subType: targetInfo.subType
+                            subType: targetInfo.subType,
+                            relativeDepth,
+                            docDepth
                         });
                     }
 
@@ -411,11 +465,22 @@ export async function dispatchScopeEvents(
                                 ? true
                                 : acquireTriggerLock(triggerKey);
                             if (!triggeredKeys.has(triggerKey) && lockOk) {
+                                if (eventName === "block_created" && targetInfo.isDoc && rule.includeDescendantDocs && relativeDepth !== undefined) {
+                                    const cb = checkDescendantDepthCircuitBreaker(host.id, relativeDepth);
+                                    if (!cb.allowed) {
+                                        if (cb.justTripped) {
+                                            showMessage(`⚠️ 检测到 #${cleanTag} 子孙文档规则连续跨多层递归触发，已自动熔断以防死循环`, 5000, "error");
+                                        }
+                                        continue;
+                                    }
+                                }
                                 triggeredKeys.add(triggerKey);
                                 await triggerConditionalCommands(host.id, cleanTag, eventName as TriggerEventName, {
                                     targetBlockId: actualTargetId,
                                     hostBlockId: host.id,
-                                    ruleId: rule.id
+                                    ruleId: rule.id,
+                                    relativeDepth,
+                                    docDepth
                                 });
                             }
                         }

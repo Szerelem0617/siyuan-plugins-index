@@ -3,10 +3,12 @@
  * 为指定块或页面添加、移除或切换超级标签 (Supertag) 命令 (universal)
  */
 
+import { showMessage } from "siyuan";
 import { post } from "../../../shared/api-client/request";
 import type { CommandContext, DispatchResult } from "../dispatcher";
 import { withTransactionBatcher } from "../dispatcher/tx-batcher";
 import { triggerConditionalCommands, dispatchScopeEvents } from "../../unified-attributes/core/trigger";
+import { findConflictingDescendantDocAncestor } from "../../unified-attributes/core/trigger/descendant-doc-guard";
 import { parseSupertags, serializeSupertags } from "../../unified-attributes/core/supertag-diff";
 import { globalSupertagsCache } from "../registration";
 import { SupertagRenderer } from "../../unified-attributes/renderer/SupertagRenderer";
@@ -95,6 +97,13 @@ export async function triggerToggleSupertag(
         const shouldRemove = action === "remove" || (action === "toggle" && hasTag);
 
         if (shouldAdd && !hasTag) {
+            const conflict = await findConflictingDescendantDocAncestor(targetBlockId, cleanTag);
+            if (conflict) {
+                const msg = `禁止添加 #${cleanTag}：祖先文档已存在子孙文档监听根标签 #${conflict.ancestorTag}`;
+                showMessage(`⚠️ ${msg}`, 4000, "error");
+                return dispatchFailure(`[ToggleSupertag] ${msg}`);
+            }
+
             const nextSupertags = [...currentSupertags, cleanTag];
             const newRawCustomTags = serializeSupertags(nextSupertags);
 

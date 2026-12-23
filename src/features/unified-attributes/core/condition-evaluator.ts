@@ -23,6 +23,8 @@ export interface ConditionContext {
     tags?: string[];
     type?: string;
     subType?: string;
+    relativeDepth?: number;
+    docDepth?: number;
 }
 
 /**
@@ -120,6 +122,12 @@ function getAttrVal(key: string, ctx: ConditionContext): string {
     if (cleanKey === "type") return ctx.type || "";
     if (cleanKey === "subtype" || cleanKey === "subType") return ctx.subType || "";
     if (cleanKey === "id") return ctx.id || "";
+    if (cleanKey === "relative_depth" || cleanKey === "relativeDepth") {
+        return ctx.relativeDepth !== undefined ? String(ctx.relativeDepth) : "";
+    }
+    if (cleanKey === "doc_depth" || cleanKey === "docDepth") {
+        return ctx.docDepth !== undefined ? String(ctx.docDepth) : "";
+    }
     if (cleanKey === "supertags" || cleanKey === "custom-supertags" || cleanKey === "tags") {
         if (ctx.tags && ctx.tags.length > 0) return JSON.stringify(ctx.tags);
     }
@@ -226,8 +234,10 @@ function evaluateSingleClause(clause: string, ctx: ConditionContext): boolean {
     if (numOpMatch) {
         const key = numOpMatch[1].trim();
         const op = numOpMatch[2].trim();
+        const rawActual = getAttrVal(key, ctx).trim();
+        if (rawActual === "") return false;
         const expectedNum = Number(normalizeVal(numOpMatch[3]));
-        const actualNum = Number(getAttrVal(key, ctx));
+        const actualNum = Number(rawActual);
 
         if (!isNaN(expectedNum) && !isNaN(actualNum)) {
             if (op === ">=") return actualNum >= expectedNum;

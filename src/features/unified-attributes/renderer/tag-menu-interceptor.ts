@@ -6,6 +6,7 @@ import { globalSupertagsCache, isDevInitSysEnabled } from "../../command/registr
 import { SupertagRenderer } from "./SupertagRenderer";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
 import { getUnifiedSupertagList } from "../core/supertag-entity";
+import { findConflictingDescendantDocAncestor } from "../core/trigger/descendant-doc-guard";
 
 interface DocContext {
     docId: string;
@@ -53,6 +54,11 @@ async function toggleDocumentSupertag(docId: string, tag: string, context?: DocC
         if (exists) {
             updatedCustom = currentCustom.filter(t => t.toLowerCase() !== tag.toLowerCase());
         } else {
+            const conflict = await findConflictingDescendantDocAncestor(docId, tag);
+            if (conflict) {
+                showMessage(`⚠️ 禁止添加 #${tag}：祖先文档已存在子孙文档监听根标签 #${conflict.ancestorTag}`, 4000, "error");
+                return false;
+            }
             updatedCustom = Array.from(new Set([...currentCustom, tag]));
         }
 

@@ -3,9 +3,10 @@
  * 复用统一 FloatingPalette 控制器，展示与 ;; 命令面板一致的 2D 卡片网格与外部点击收起体验。
  */
 
-import { Plugin } from "siyuan";
+import { Plugin, showMessage } from "siyuan";
 import { TransactionBatcher } from "../../command/dispatcher/tx-batcher";
 import { supertagMonitor } from "../core/supertag-listener";
+import { findConflictingDescendantDocAncestor } from "../core/trigger/descendant-doc-guard";
 import { globalSupertagsCache } from "../../command/registration";
 import { SupertagRenderer } from "../renderer/SupertagRenderer";
 import { parseSupertags, serializeSupertags } from "../core/supertag-diff";
@@ -170,6 +171,13 @@ async function applySupertag(
     }
     const raw = blockEl.getAttribute("custom-supertags");
     const currentCustom = parseSupertags(raw);
+    if (!currentCustom.some(t => t.toLowerCase() === tag.toLowerCase())) {
+        const conflict = await findConflictingDescendantDocAncestor(blockId, tag);
+        if (conflict) {
+            showMessage(`⚠️ 禁止添加 #${tag}：祖先文档已存在子孙文档监听根标签 #${conflict.ancestorTag}`, 4000, "error");
+            return;
+        }
+    }
     const updatedCustom = Array.from(new Set([...currentCustom, tag]));
     const updatedCustomJSON = serializeSupertags(updatedCustom);
 

@@ -39,6 +39,8 @@ export interface SupertagRule {
     tagButtonLabel?: string;
     /** 自动触发范围（仅 triggers 包含 "block_created" 时生效） */
     scope?: "self" | "children" | "descendants";
+    /** scope === "children" 时是否同时继承监听子孙后代文档（仅推荐用于 Root 根文档） */
+    includeDescendantDocs?: boolean;
     /** 自动触发内容类型过滤（仅 triggers 包含 "block_created" 时生效） */
     filter?: string;
     /** 条件表达式（控制手动按钮显隐或自动事件触发前置门禁） */
@@ -107,6 +109,7 @@ export function createDefaultRule(name = "", script = ""): SupertagRule {
         pinToTag: false,
         tagButtonLabel: "",
         scope: "children",
+        includeDescendantDocs: false,
         filter: "all",
         condition: "",
         script
@@ -147,6 +150,9 @@ export function parseSupertagRules(raw: string): SupertagRule[] {
                     pinToTag: Boolean(item.pinToTag),
                     tagButtonLabel: item.tagButtonLabel ? String(item.tagButtonLabel).trim() : "",
                     scope: item.scope ? String(item.scope) as any : (hasBlockCreated ? "children" : "self"),
+                    includeDescendantDocs: item.scope === "children" || (!item.scope && hasBlockCreated)
+                        ? Boolean(item.includeDescendantDocs)
+                        : false,
                     filter: item.filter ? String(item.filter) : "all",
                     condition: item.condition ? String(item.condition).trim() : "",
                     ...(Array.isArray(item.targetTags) && item.targetTags.length > 0
@@ -189,7 +195,9 @@ export function summarizeRuleTrigger(rule: SupertagRule): { icon: string; title:
 
     for (const ev of autoTriggers) {
         if (ev === "block_created") {
-            const scopeLabel = CREATED_SCOPE_OPTIONS.find(s => s.id === rule.scope)?.shortLabel || "直接子级";
+            const scopeLabel = rule.scope === "children" && rule.includeDescendantDocs
+                ? "子孙文档"
+                : (CREATED_SCOPE_OPTIONS.find(s => s.id === rule.scope)?.shortLabel || "直接子级");
             const filterLabel = FILTER_OPTIONS.find(f => f.id === (rule.filter || "all"))?.label || "任意内容";
             parts.push(`${scopeLabel}新建「${filterLabel}」时`);
         } else {

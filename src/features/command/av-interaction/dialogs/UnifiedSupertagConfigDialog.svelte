@@ -201,6 +201,9 @@
             showInMenu,
             pinToTag: isPinned,
             tagButtonLabel: isPinned ? (editingRule.tagButtonLabel || "").trim() : "",
+            includeDescendantDocs: finalTriggers.includes("block_created") && editingRule.scope === "children"
+                ? Boolean(editingRule.includeDescendantDocs)
+                : false,
             condition: (editingRule.condition || "").trim(),
             targetTags: cleanTargetTags,
             targetMode: cleanTargetTags && editingRule.targetMode === "exclude" ? "exclude" : undefined,
@@ -725,6 +728,30 @@
                                         </select>
                                     </div>
                                 </div>
+                                {#if editingRule.scope === "children"}
+                                    <label class="check-item">
+                                        <input type="checkbox" bind:checked={editingRule.includeDescendantDocs} />
+                                        <span>同时继承监听全部子孙后代文档（不推荐常规开启）</span>
+                                    </label>
+                                    {#if editingRule.includeDescendantDocs}
+                                        <div class="pin-note">
+                                            ⚠️ 仅建议用于根文档（Root）统一管理整棵文档树：禁止在祖先/后代文档重复挂载同类根标签；3 秒内连续跨 4 层级联触发将自动熔断防死循环。
+                                        </div>
+                                        <div class="preset-chips" style="margin-top: 2px;">
+                                            <span class="field-label" style="align-self: center;">快捷限定层级：</span>
+                                            {#each [1, 2, 3, 4] as lvl}
+                                                <button
+                                                    type="button"
+                                                    class="mini-chip"
+                                                    class:is-active={editingRule.condition === `relative_depth == ${lvl}`}
+                                                    on:click={() => { if (editingRule) editingRule.condition = `relative_depth == ${lvl}`; }}
+                                                >
+                                                    第 {lvl} 层
+                                                </button>
+                                            {/each}
+                                        </div>
+                                    {/if}
+                                {/if}
                             </div>
                         {/if}
 
@@ -741,7 +768,7 @@
                                     <button
                                         type="button"
                                         class="mini-chip"
-                                        on:click={() => { if (editingRule) editingRule.condition = preset.expr; }}
+                                        on:click={() => { if (editingRule) editingRule.condition = preset.filter; }}
                                     >
                                         {preset.label}
                                     </button>

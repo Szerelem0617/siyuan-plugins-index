@@ -51,4 +51,6 @@ export interface HostCandidate {
     isHeading?: boolean;
     headingLevel?: number;
     isDirectHeadingChild?: boolean;
+    /** 新建文档相对该文档宿主的层级距离（直接子文档=1，孙子文档=2…） */
+    relativeDepth?: number;
 }
