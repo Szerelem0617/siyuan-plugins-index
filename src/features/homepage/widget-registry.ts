@@ -2,7 +2,8 @@
  * widget-registry.ts
  *
  * IndexOS 嵌入式组件挂载底座（基于思源 3.9+ 原生 NodeCustomBlock）：
- * 直接注册 plugin.customBlockRenders，由思源内核托管事件隔离、生命周期回收与 .sy 持久化。
+ * - 注册 plugin.customBlockRenders，由思源内核托管事件隔离、生命周期回收与 .sy 持久化；
+ * - 仅当当前激活文档为已绑定主页时，将可选组件置顶注册到 `/` 斜杠菜单；切离主页即清空，零全局污染。
  */
 
 import { showMessage, type App, type Plugin } from "siyuan";
@@ -23,8 +24,7 @@ export interface IndexOSWidgetInstance {
 export interface IndexOSWidgetDef {
     id: string;
     name: string;
-    description: string;
-    slashFilters: string[];
+    slashFilters?: string[];
     defaultContent?: string;
     mount: (container: HTMLElement, ctx: IndexOSWidgetMountContext) => IndexOSWidgetInstance;
 }
@@ -34,6 +34,7 @@ export class HomepageWidgetManager {
     private defs = new Map<string, IndexOSWidgetDef>();
     private activeInstances = new Set<IndexOSWidgetInstance>();
     private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    private slashActive = false;
     public readonly supportsNativeCustomBlock: boolean;
 
     constructor(plugin: Plugin) {
@@ -69,18 +70,39 @@ export class HomepageWidgetManager {
             };
         }
 
-        this.syncSlashCommands();
+        if (this.slashActive) {
+            this.pushSlashCommands();
+        }
     }
 
-    private syncSlashCommands(): void {
-        const cmds = Array.from(this.defs.values()).map((def) => ({
-            filter: def.slashFilters,
-            html: `<div class="b3-list-item__first"><span class="b3-list-item__text">◈ ${def.name}</span><span class="b3-list-item__meta">IndexOS</span></div>`,
-            id: `indexos-widget-${def.id}`,
-            callback: (protyle: any) => {
-                this.insertWidgetViaSlash(protyle, def);
-            }
-        }));
+    /**
+     * 仅在主页文档激活时置顶暴露组件斜杠命令；切离主页时立即清空。
+     */
+    public setHomeSlashActive(active: boolean): void {
+        if (this.slashActive === active) return;
+        this.slashActive = active;
+        if (active) {
+            this.pushSlashCommands();
+        } else {
+            updateHomepageSlashCommands([]);
+        }
+    }
+
+    private pushSlashCommands(): void {
+        const cmds = Array.from(this.defs.values())
+            .filter(def => Array.isArray(def.slashFilters) && def.slashFilters.length > 0)
+            .map((def) => ({
+                filter: def.slashFilters!,
+                html: `<div class="b3-list-item__first"><span class="b3-list-item__text">◈ ${def.name}</span><span class="b3-list-item__meta">主页组件</span></div>`,
+                id: `indexos-home-widget-${def.id}`,
+                callback: (protyle: any) => {
+                    if (!this.supportsNativeCustomBlock) {
+                        showMessage("主页组件需要思源笔记 v3.9 及以上版本", 3000, "error");
+                        return;
+                    }
+                    protyle.insert(this.buildWidgetMarkdown(def.id), true, true);
+                }
+            }));
         updateHomepageSlashCommands(cmds);
     }
 
@@ -89,6 +111,7 @@ export class HomepageWidgetManager {
             clearTimeout(this.refreshTimer);
             this.refreshTimer = null;
         }
+        this.slashActive = false;
         updateHomepageSlashCommands([]);
         if (this.supportsNativeCustomBlock && (this.plugin as any).customBlockRenders) {
             for (const id of this.defs.keys()) {
@@ -117,13 +140,5 @@ export class HomepageWidgetManager {
         const def = this.defs.get(widgetId);
         const payload = content ?? def?.defaultContent ?? "{}";
         return `;;;${this.plugin.name}/${widgetId}\n${payload}\n;;;`;
-    }
-
-    private insertWidgetViaSlash(protyle: any, def: IndexOSWidgetDef): void {
-        if (!this.supportsNativeCustomBlock) {
-            showMessage("IndexOS 嵌入式组件需要思源笔记 v3.9 及以上版本", 3000, "error");
-            return;
-        }
-        protyle.insert(this.buildWidgetMarkdown(def.id), true, true);
     }
 }

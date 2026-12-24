@@ -116,6 +116,10 @@
         "title": "大纲自动更新",
         "content": "文档加载时是否自动更新大纲"
       },
+      "homepageEnabled": {
+        "title": "开启主页功能",
+        "content": "默认开启；关闭后将隐藏顶栏主页图标并停用清透主页主题与组件（需思源 v3.9+）"
+      },
       "devMode": {
         "title": "开发者模式",
         "content": "开启命令管理，supertag，数据库管理等功能"

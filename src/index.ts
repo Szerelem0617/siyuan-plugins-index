@@ -63,7 +63,7 @@ import {
 import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
 import { enqueueNewDocDirectIngest, destroyDirectIngest } from "./features/av/list/direct-ingest";
-import { initHomepage, destroyHomepage } from "./features/homepage";
+import { initHomepage, destroyHomepage, ensureRootSupertag } from "./features/homepage";
 
 const DOC_CREATE_WS_CMDS = new Set(["create", "heading2doc", "li2doc", "createdailynote"]);
 
@@ -122,6 +122,11 @@ export default class IndexPlugin extends Plugin {
             }
         };
 
+        // 原生主页功能独立开关（默认开启，不依赖开发者模式）
+        if (settings.get("homepageEnabled") ?? true) {
+            await initHomepage(this);
+        }
+
         // 严格根据开发者模式（默认关闭）加载高级实验功能
         if (isDevInitSysEnabled()) {
             await this.enableDevFeatures();
@@ -135,9 +140,15 @@ export default class IndexPlugin extends Plugin {
             }
         };
 
-        // 监听设置变化事件，实现开发者模式开关实时双向生效
+        // 监听设置变化事件，实现主页功能与开发者模式开关实时双向生效
         this.settingChangeHandler = (e: CustomEvent) => {
-            if (e.detail?.key === "devMode") {
+            if (e.detail?.key === "homepageEnabled") {
+                if (e.detail.value) {
+                    void initHomepage(this);
+                } else {
+                    destroyHomepage();
+                }
+            } else if (e.detail?.key === "devMode") {
                 if (e.detail.value) {
                     void this.enableDevFeatures();
                 } else {
@@ -295,14 +306,14 @@ export default class IndexPlugin extends Plugin {
         avProjectionToggle.init();
         avEventHandler.init();
 
-        // 3. 命令系统与原生主页嵌入式组件
+        // 3. 命令系统与 #root 超级标签初始化
+        await ensureRootSupertag();
         refreshSupertagRegistry();
         await refreshEntryRegistrations();
         initInlineButtonListener();
         initCommandPalette();
         initAvHeaderIndicators();
         backgroundScheduler.init(this);
-        await initHomepage(this);
 
         // 4. 事件监听挂载
         this.eventBus.on("click-blockicon", addDataMenuItems);
@@ -343,9 +354,8 @@ export default class IndexPlugin extends Plugin {
             this.eventBus.off("loaded-protyle-dynamic", this.protyleLoadedHandler);
         }
 
-        // 2. 命令系统、原生主页与持久化刷盘清理
+        // 2. 命令系统与持久化刷盘清理
         void flushAllStores();
-        destroyHomepage();
         destroyInlineButtonListener();
         destroyCommandPalette();
         destroyAvHeaderIndicators();
@@ -368,8 +378,9 @@ export default class IndexPlugin extends Plugin {
     }
 
     onunload() {
-        // 1. 彻底禁用与清理所有开发者模式功能及托管库屏蔽器
+        // 1. 彻底禁用与清理所有开发者模式功能、主页功能及托管库屏蔽器
         this.disableDevFeatures();
+        destroyHomepage();
         destroyAvVaultTreeHider();
 
         // 2. 清理基础功能监听器

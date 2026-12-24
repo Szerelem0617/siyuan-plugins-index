@@ -5,6 +5,11 @@
     export let tabbarfocus: string;
     export let settingsStrings: any;
 
+    const homepageEnabledContent = {
+        title: i18n.settingsTab.items.homepageEnabled.title,
+        content: i18n.settingsTab.items.homepageEnabled.content,
+    };
+
     const devModeContent = {
         title: i18n.settingsTab.items.devMode.title,
         content: i18n.settingsTab.items.devMode.content,
@@ -17,6 +22,13 @@
     >
         {i18n.dataMenu.warning}
     </div>
+
+    <SettingItem
+        content={homepageEnabledContent}
+        type="switch"
+        settingKey="homepageEnabled"
+        bind:settingValue={settingsStrings.homepageEnabled}
+    />
 
     <SettingItem
         content={devModeContent}

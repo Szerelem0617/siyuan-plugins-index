@@ -21,6 +21,7 @@ export class SettingsProperty {
     icon: boolean;
     iconOutline: boolean;
     outlineIconChar: string;
+    homepageEnabled: boolean;
     devMode: boolean;
 
     constructor() {
@@ -42,6 +43,7 @@ export class SettingsProperty {
         this.icon = false;
         this.iconOutline = false;
         this.outlineIconChar = "🔖";
+        this.homepageEnabled = true;
         this.devMode = false;
     }
 
@@ -64,6 +66,7 @@ export class SettingsProperty {
         this.icon = settings.get("icon") ?? false;
         this.iconOutline = settings.get("iconOutline") ?? false;
         this.outlineIconChar = settings.get("outlineIconChar") || "🔖";
+        this.homepageEnabled = settings.get("homepageEnabled") ?? true;
         this.devMode = settings.get("devMode") ?? false;
     }
 }

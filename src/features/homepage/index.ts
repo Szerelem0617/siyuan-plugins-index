@@ -3,8 +3,8 @@
  *
  * IndexOS 原生主页与嵌入式组件模块入口（严格随 devMode 启停，仅面向思源 v3.9+ NodeCustomBlock）：
  * 1. 幂等确保 #root 超级标签存在（绝不覆盖用户已有规则与配置）；
- * 2. 注册三大水滴清透组件：home-hero（搜索与快捷方式）、root-board（#root 根空间看板）、recent-focus（最近编辑与书签）；
- * 3. 管理原生主页绑定、页面级清透主题接管与顶栏一键跳转，并监听文档与属性变更自动刷新组件。
+ * 2. 注册主页清透组件：home-hero（起始页头/搜索/Agent 联动/快捷方式）、recent-focus（可拖拽拆分合并的最近编辑与核心空间）、activity-heatmap（创作热力图）；
+ * 3. 仅在主页激活时将可选组件置顶注册到 `/` 斜杠菜单；管理空白文档绑定、默认锁定沉浸态与右上角解锁按钮。
  */
 
 import { fetchSyncPost, showMessage, type Plugin } from "siyuan";
@@ -12,15 +12,17 @@ import { supertagStore } from "../unified-attributes/store/supertag-store";
 import { refreshSupertagRegistry } from "../command/utils/sync-service";
 import { HomepageWidgetManager } from "./widget-registry";
 import {
+    ACTIVITY_HEATMAP_WIDGET_ID,
+    COUNTDOWN_WIDGET_ID,
     HOME_HERO_WIDGET_ID,
     NativeHomeController,
-    RECENT_FOCUS_WIDGET_ID,
-    ROOT_BOARD_WIDGET_ID
+    RECENT_FOCUS_WIDGET_ID
 } from "./native-home-controller";
 import { ROOT_SUPERTAG_NAME } from "./root-data-source";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
-import RootBoardWidget from "./RootBoardWidget.svelte";
 import RecentFocusWidget from "./RecentFocusWidget.svelte";
+import ActivityHeatmapWidget from "./ActivityHeatmapWidget.svelte";
+import CountdownWidget from "./CountdownWidget.svelte";
 
 let activePlugin: Plugin | null = null;
 let widgetManager: HomepageWidgetManager | null = null;
@@ -40,14 +42,14 @@ function hasAttrOp(detail: any): boolean {
     return false;
 }
 
-async function ensureRootSupertag(): Promise<void> {
+export async function ensureRootSupertag(): Promise<void> {
     await supertagStore.init();
     if (supertagStore.get(ROOT_SUPERTAG_NAME)) return;
     supertagStore.ensure(ROOT_SUPERTAG_NAME, {
         enabled: true,
         isBuiltin: false,
         scope: "entity",
-        description: "强结构空间根文档（用于 IndexOS 原生主页聚合与整棵子树规则总控）",
+        description: "强结构空间根文档（用于 IndexOS 原生主页核心空间聚合与整棵子树规则总控）",
         schema: [
             {
                 name: "domain",
@@ -78,13 +80,12 @@ async function ensureRootSupertag(): Promise<void> {
 
 async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string): Promise<void> {
     if (!widgetManager || !widgetManager.supportsNativeCustomBlock) {
-        showMessage("当前思源版本低于 v3.9，暂不支持自动插入自定义块组件", 3000, "error");
+        showMessage("当前思源版本低于 v3.9，暂不支持自动插入主页组件", 3000, "error");
         return;
     }
 
     const md = [
         widgetManager.buildWidgetMarkdown(HOME_HERO_WIDGET_ID, "{}"),
-        widgetManager.buildWidgetMarkdown(ROOT_BOARD_WIDGET_ID, "{}"),
         widgetManager.buildWidgetMarkdown(RECENT_FOCUS_WIDGET_ID, "{}")
     ].join("\n\n");
 
@@ -100,22 +101,18 @@ async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string): Prom
     if (emptyBlockId) {
         await fetchSyncPost("/api/block/deleteBlock", { id: emptyBlockId });
     }
-    showMessage("已生成清透主页默认布局，可自由编辑或拖入超级块拼装 Bento 多栏", 3000);
 }
 
 export async function initHomepage(plugin: Plugin): Promise<void> {
     if (widgetManager) return;
     activePlugin = plugin;
 
-    await ensureRootSupertag();
-
     widgetManager = new HomepageWidgetManager(plugin);
 
     widgetManager.register({
         id: HOME_HERO_WIDGET_ID,
-        name: "主页起始页头与快捷方式",
-        description: "Chrome 风格清透搜索栏与可自定义思源文档/外部链接快捷方式",
-        slashFilters: ["home-hero", "home", "index-home", "快捷方式", "起始页", "主页"],
+        name: "起始页头与快捷方式",
+        slashFilters: ["home-hero", "hero", "home", "起始页", "快捷方式", "搜索"],
         defaultContent: "{}",
         mount: (container, ctx) => {
             const instance = new HomeHeroWidget({
@@ -134,38 +131,17 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     });
 
     widgetManager.register({
-        id: ROOT_BOARD_WIDGET_ID,
-        name: "Root 根空间聚合看板",
-        description: "在任意原生文档中嵌入 #root / #root.* 聚合看板（支持按块锁定子标签）",
-        slashFilters: ["root-board", "index-root", "root", "聚合主页", "根空间"],
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new RootBoardWidget({
-                target: container,
-                props: {
-                    app: ctx.app,
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
         id: RECENT_FOCUS_WIDGET_ID,
-        name: "最近编辑与书签焦点",
-        description: "聚合展示最近编辑的文档与思源原生书签文档，点击即达",
-        slashFilters: ["recent-focus", "recent", "focus", "最近编辑", "书签焦点"],
+        name: "最近编辑与核心空间",
+        slashFilters: ["recent-focus", "focus", "root", "最近编辑", "核心空间"],
         defaultContent: "{}",
         mount: (container, ctx) => {
             const instance = new RecentFocusWidget({
                 target: container,
                 props: {
                     app: ctx.app,
+                    blockId: ctx.blockId,
+                    pluginName: plugin.name,
                     content: ctx.content,
                     setContent: ctx.setContent,
                     getHomeDocId: () => homeController?.getHomeDocId() || ""
@@ -178,8 +154,51 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
         }
     });
 
+    widgetManager.register({
+        id: ACTIVITY_HEATMAP_WIDGET_ID,
+        name: "创作热力图",
+        slashFilters: ["heatmap", "activity-heatmap", "stats", "热力图", "统计"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new ActivityHeatmapWidget({
+                target: container,
+                props: {
+                    content: ctx.content,
+                    setContent: ctx.setContent
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
+    widgetManager.register({
+        id: COUNTDOWN_WIDGET_ID,
+        name: "倒计时与里程碑",
+        slashFilters: ["countdown", "milestone", "deadline", "倒计时", "里程碑"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new CountdownWidget({
+                target: container,
+                props: {
+                    content: ctx.content,
+                    setContent: ctx.setContent
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
     homeController = new NativeHomeController(plugin, {
-        onSeedEmptyHome: seedDefaultHomeLayout
+        onSeedHome: seedDefaultHomeLayout,
+        onHomeActiveChange: (isHomeActive) => {
+            widgetManager?.setHomeSlashActive(isHomeActive);
+        }
     });
     await homeController.init();
 

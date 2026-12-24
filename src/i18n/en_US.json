@@ -116,6 +116,10 @@
         "title": "Outline Auto Update",
         "content": "Auto update outline on doc load"
       },
+      "homepageEnabled": {
+        "title": "Enable Homepage",
+        "content": "Enabled by default; turn off to hide the top-bar Home icon and disable homepage theme & widgets (SiYuan v3.9+)"
+      },
       "devMode": {
         "title": "Developer Mode",
         "content": "Enable command registry management and database diagnostic tools (not recommended for general users)"

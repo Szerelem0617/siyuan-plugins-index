@@ -1,14 +1,18 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import type { App } from "siyuan";
+    import { showMessage, type App } from "siyuan";
     import {
+        appendToTodayDailyNote,
         extractDisplayHost,
+        fetchOpenNotebooks,
         normalizeExternalUrl,
         openRootDocument,
         openShortcutTarget,
+        openSiYuanAgentWithPrompt,
         parseSiYuanBlockId,
         searchWorkspaceDocuments,
-        type WorkspaceDocSummary
+        type WorkspaceDocSummary,
+        type WorkspaceNotebook
     } from "./root-data-source";
 
     export interface HomeShortcut {
@@ -20,11 +24,15 @@
         iconIsImage?: boolean;
     }
 
+    type SearchEnterAction = "daily" | "agent";
+
     interface HeroPersistedConfig {
         title?: string;
         subtitle?: string;
         shortcutsCollapsed?: boolean;
         shortcuts?: HomeShortcut[];
+        enterAction?: SearchEnterAction;
+        dailyNotebookId?: string;
     }
 
     export let app: App;
@@ -45,6 +53,9 @@
     let customSubtitle = "";
     let shortcutsCollapsed = false;
     let shortcuts: HomeShortcut[] = [];
+    let enterAction: SearchEnterAction = "daily";
+    let dailyNotebookId = "";
+    let notebooks: WorkspaceNotebook[] = [];
 
     // 时钟与问候语
     let clockStr = "";
@@ -52,10 +63,12 @@
     let greetingStr = "";
     let clockTimer: ReturnType<typeof setInterval> | null = null;
 
-    // 标题行内编辑
-    let editingHeader = false;
+    // 组件设置弹窗
+    let settingsModalOpen = false;
     let draftTitle = "";
     let draftSubtitle = "";
+    let draftEnterAction: SearchEnterAction = "daily";
+    let draftDailyNotebookId = "";
 
     // Omni-Search 全局搜索
     let searchQuery = "";
@@ -100,6 +113,12 @@
                 shortcuts = Array.isArray(parsed.shortcuts)
                     ? parsed.shortcuts.filter(s => s && s.id && s.target && s.label)
                     : [];
+                if (parsed.enterAction === "daily" || parsed.enterAction === "agent") {
+                    enterAction = parsed.enterAction;
+                }
+                if (typeof parsed.dailyNotebookId === "string") {
+                    dailyNotebookId = parsed.dailyNotebookId;
+                }
             }
         } catch {
             // keep defaults on malformed JSON
@@ -111,6 +130,8 @@
             ...(customTitle.trim() ? { title: customTitle.trim() } : {}),
             ...(customSubtitle.trim() ? { subtitle: customSubtitle.trim() } : {}),
             ...(shortcutsCollapsed ? { shortcutsCollapsed: true } : {}),
+            ...(enterAction !== "daily" ? { enterAction } : {}),
+            ...(dailyNotebookId ? { dailyNotebookId } : {}),
             shortcuts
         };
         setContent?.(JSON.stringify(payload));
@@ -252,8 +273,59 @@
             });
         }
 
-        return list.slice(0, 9);
+        // 未搜到文档时，按配置的默认回车动作排在首位（默认：回车记入今日日记，Cmd/Ctrl+Enter 发给 Agent）
+        const dailyOption: SearchOption = {
+            key: `daily:${q}`,
+            badge: enterAction === "daily" ? "回车 · 日记" : "记日记",
+            title: `记入今日日记：${q}`,
+            subtitle: "追加到今日日记末尾（带时间戳）",
+            icon: "✎",
+            iconIsImage: false,
+            action: () => {
+                void triggerDailyCapture(q);
+            }
+        };
+        const agentOption: SearchOption = {
+            key: `agent:${q}`,
+            badge: enterAction === "agent" ? "回车 · Agent" : "⌘↵ Agent",
+            title: `问问 Agent：${q}`,
+            subtitle: "打开右侧思源 Agent 面板并自动填入消息",
+            icon: "✦",
+            iconIsImage: false,
+            action: () => {
+                void triggerAgentWithQuery(q);
+            }
+        };
+
+        if (enterAction === "daily") {
+            list.push(dailyOption, agentOption);
+        } else {
+            list.push(agentOption, dailyOption);
+        }
+
+        return list.slice(0, 10);
     })();
+
+    async function triggerDailyCapture(rawText: string): Promise<void> {
+        const text = rawText.trim();
+        if (!text) return;
+        closeSearch();
+        const res = await appendToTodayDailyNote(text, dailyNotebookId || undefined);
+        if (res.ok) {
+            showMessage(`已记入「${res.notebookName}」今日日记`, 2500);
+        } else {
+            showMessage(`记入日记失败：${res.error || "未知错误"}`, 3000, "error");
+        }
+    }
+
+    async function triggerAgentWithQuery(prompt: string): Promise<void> {
+        const text = prompt.trim();
+        closeSearch();
+        const ok = await openSiYuanAgentWithPrompt(text);
+        if (!ok) {
+            showMessage("未找到右侧 Agent 面板，请确认已在思源设置中启用 AI / Agent 功能", 3000, "info");
+        }
+    }
 
     function closeSearch(): void {
         searchFocused = false;
@@ -268,6 +340,11 @@
             closeSearch();
             return;
         }
+        if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+            ev.preventDefault();
+            void triggerAgentWithQuery(searchQuery);
+            return;
+        }
         if (ev.key === "ArrowDown" && searchOptions.length > 0) {
             ev.preventDefault();
             activeResultIndex = (activeResultIndex + 1) % searchOptions.length;
@@ -278,10 +355,18 @@
             activeResultIndex = (activeResultIndex - 1 + searchOptions.length) % searchOptions.length;
             return;
         }
-        if (ev.key === "Enter" && searchOptions.length > 0) {
+        if (ev.key === "Enter") {
             ev.preventDefault();
-            const chosen = searchOptions[activeResultIndex] || searchOptions[0];
-            chosen?.action();
+            if (searchOptions.length > 0) {
+                const chosen = searchOptions[activeResultIndex] || searchOptions[0];
+                chosen?.action();
+            } else if (searchQuery.trim()) {
+                if (enterAction === "daily") {
+                    void triggerDailyCapture(searchQuery);
+                } else {
+                    void triggerAgentWithQuery(searchQuery);
+                }
+            }
         }
     }
 
@@ -416,16 +501,27 @@
         persistConfig();
     }
 
-    function startEditHeader(): void {
+    function openSettingsModal(): void {
         draftTitle = customTitle;
         draftSubtitle = customSubtitle;
-        editingHeader = true;
+        draftEnterAction = enterAction;
+        draftDailyNotebookId = dailyNotebookId;
+        settingsModalOpen = true;
+        if (notebooks.length === 0) {
+            void fetchOpenNotebooks().then(list => { notebooks = list; });
+        }
     }
 
-    function saveHeader(): void {
+    function closeSettingsModal(): void {
+        settingsModalOpen = false;
+    }
+
+    function saveSettings(): void {
         customTitle = draftTitle.trim();
         customSubtitle = draftSubtitle.trim();
-        editingHeader = false;
+        enterAction = draftEnterAction;
+        dailyNotebookId = draftDailyNotebookId;
+        settingsModalOpen = false;
         persistConfig();
     }
 
@@ -443,6 +539,7 @@
         if (ev.key === "Escape") {
             ev.preventDefault();
             closeModal();
+            closeSettingsModal();
         }
     }
 
@@ -455,6 +552,7 @@
 
     onMount(() => {
         clockTimer = setInterval(updateClock, 30000);
+        void fetchOpenNotebooks().then(list => { notebooks = list; });
     });
 
     onDestroy(() => {
@@ -467,48 +565,27 @@
 <div class="hero-stage">
     <!-- 1. 极简清透时钟与问候区 -->
     <div class="hero-identity">
-        {#if editingHeader}
-            <div class="hero-edit-box">
-                <input
-                    type="text"
-                    class="glass-input"
-                    placeholder="自定义主页主标题（留空显示实时时钟）"
-                    bind:value={draftTitle}
-                />
-                <input
-                    type="text"
-                    class="glass-input"
-                    placeholder="自定义副标题 / 座右铭（留空显示问候与日期）"
-                    bind:value={draftSubtitle}
-                />
-                <div class="hero-edit-actions">
-                    <button type="button" class="pill-btn" on:click={() => { editingHeader = false; }}>取消</button>
-                    <button type="button" class="pill-btn primary" on:click={saveHeader}>保存</button>
-                </div>
-            </div>
-        {:else}
-            <div class="hero-title-row">
-                <h1 class="hero-clock">{customTitle || clockStr}</h1>
-                <button
-                    type="button"
-                    class="ghost-edit-btn"
-                    on:click={startEditHeader}
-                    title="自定义主页标题与副标题"
-                    aria-label="自定义主页标题与副标题"
-                >
-                    ✎
-                </button>
-            </div>
-            <div class="hero-sub">
-                {#if customSubtitle}
-                    {customSubtitle}
-                {:else}
-                    <span>{greetingStr}</span>
-                    <span class="sub-dot">·</span>
-                    <span>{dateStr}</span>
-                {/if}
-            </div>
-        {/if}
+        <div class="hero-title-row">
+            <h1 class="hero-clock">{customTitle || clockStr}</h1>
+            <button
+                type="button"
+                class="ghost-edit-btn indexos-home-edit-only"
+                on:click={openSettingsModal}
+                title="配置起始页头（标题、副标题、回车默认动作与日记本）"
+                aria-label="配置起始页头"
+            >
+                ✎
+            </button>
+        </div>
+        <div class="hero-sub">
+            {#if customSubtitle}
+                {customSubtitle}
+            {:else}
+                <span>{greetingStr}</span>
+                <span class="sub-dot">·</span>
+                <span>{dateStr}</span>
+            {/if}
+        </div>
     </div>
 
     <!-- 2. Chrome 风格悬浮清透搜索胶囊 -->
@@ -518,7 +595,8 @@
             <input
                 type="search"
                 class="omni-input"
-                placeholder="搜索文档、快捷方式，或输入网址回车直达…"
+                autocomplete="off"
+                placeholder={enterAction === "daily" ? "搜索文档、回车记入今日日记，或 ⌘↵ 问 Agent…" : "搜索文档、输入网址，或回车直达 Agent…"}
                 bind:value={searchQuery}
                 on:focus={() => { searchFocused = true; }}
                 on:blur={() => { setTimeout(() => { searchFocused = false; }, 160); }}
@@ -534,6 +612,15 @@
                     ×
                 </button>
             {/if}
+            <button
+                type="button"
+                class="omni-agent-btn"
+                on:mousedown|preventDefault={() => void triggerAgentWithQuery(searchQuery)}
+                title="打开右侧 Agent 面板并填入内容（Ctrl/Cmd + Enter）"
+            >
+                <span class="agent-spark" aria-hidden="true">✦</span>
+                <span>Agent</span>
+            </button>
         </div>
 
         {#if searchFocused && searchQuery.trim()}
@@ -603,7 +690,7 @@
                     </button>
                     <button
                         type="button"
-                        class="shortcut-edit-trigger"
+                        class="shortcut-edit-trigger indexos-home-edit-only"
                         on:click={(ev) => openEditShortcutModal(item, ev)}
                         title="编辑或移除快捷方式"
                         aria-label={`编辑 ${item.label}`}
@@ -613,7 +700,7 @@
                 </div>
             {/each}
 
-            <div class="shortcut-slot">
+            <div class="shortcut-slot indexos-home-edit-only">
                 <button
                     type="button"
                     class="shortcut-btn"
@@ -645,6 +732,91 @@
         {/if}
     </div>
 </div>
+
+<!-- 起始页头统一配置浮层 -->
+{#if settingsModalOpen}
+    <div
+        use:portalToBody
+        class="modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="起始页头配置"
+        tabindex="-1"
+        on:click|self={closeSettingsModal}
+        on:keydown={handleModalKeydown}
+    >
+        <div class="modal-card indexos-glass-panel">
+            <div class="modal-header">
+                <span class="modal-title">起始页头配置</span>
+                <button type="button" class="modal-close" on:click={closeSettingsModal} aria-label="关闭">×</button>
+            </div>
+
+            <div class="field-group">
+                <label class="field-label" for="home-hero-title">自定义主标题</label>
+                <input
+                    id="home-hero-title"
+                    type="text"
+                    class="glass-input"
+                    placeholder="留空显示实时时钟"
+                    bind:value={draftTitle}
+                />
+            </div>
+
+            <div class="field-group">
+                <label class="field-label" for="home-hero-subtitle">自定义副标题 / 座右铭</label>
+                <input
+                    id="home-hero-subtitle"
+                    type="text"
+                    class="glass-input"
+                    placeholder="留空显示问候与日期"
+                    bind:value={draftSubtitle}
+                />
+            </div>
+
+            <div class="field-group">
+                <span class="field-label">搜索无匹配时直接回车</span>
+                <div class="kind-tabs">
+                    <button
+                        type="button"
+                        class="kind-tab"
+                        class:active={draftEnterAction === "daily"}
+                        on:click={() => { draftEnterAction = "daily"; }}
+                    >
+                        ✎ 记入今日日记
+                    </button>
+                    <button
+                        type="button"
+                        class="kind-tab"
+                        class:active={draftEnterAction === "agent"}
+                        on:click={() => { draftEnterAction = "agent"; }}
+                    >
+                        ✦ 问问 Agent
+                    </button>
+                </div>
+            </div>
+
+            {#if draftEnterAction === "daily" && notebooks.length > 0}
+                <div class="field-group">
+                    <label class="field-label" for="home-hero-nb">日记目标笔记本</label>
+                    <select id="home-hero-nb" class="glass-input" bind:value={draftDailyNotebookId}>
+                        <option value="">自动（{notebooks[0].name}）</option>
+                        {#each notebooks as nb (nb.id)}
+                            <option value={nb.id}>{nb.name}</option>
+                        {/each}
+                    </select>
+                </div>
+            {/if}
+
+            <div class="modal-footer">
+                <div></div>
+                <div class="edit-right-actions">
+                    <button type="button" class="pill-btn" on:click={closeSettingsModal}>取消</button>
+                    <button type="button" class="pill-btn primary" on:click={saveSettings}>保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+{/if}
 
 <!-- 快捷方式编辑浮层 -->
 {#if modalOpen}
@@ -838,28 +1010,29 @@
 
     .ghost-edit-btn {
         position: absolute;
-        right: -30px;
-        width: 24px;
-        height: 24px;
-        border: 1px solid transparent;
+        right: -32px;
+        width: 26px;
+        height: 26px;
+        border: 1px solid var(--home-glass-border);
         border-radius: 999px;
-        background: transparent;
+        background: var(--home-glass-soft);
         color: var(--home-text-sub);
         font-size: 12px;
         cursor: pointer;
-        opacity: 0;
-        transition: opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+        opacity: 0.56;
+        transition: opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
     }
 
     .hero-identity:hover .ghost-edit-btn,
     .ghost-edit-btn:focus-visible {
-        opacity: 0.85;
+        opacity: 0.92;
     }
 
     .ghost-edit-btn:hover {
         opacity: 1;
-        background: var(--home-glass-bg);
-        border-color: var(--home-glass-border);
+        background: var(--home-glass-strong);
+        border-color: var(--indexos-accent-primary);
+        color: var(--indexos-accent-primary);
     }
 
     .hero-sub {
@@ -881,26 +1054,6 @@
 
     .sub-dot {
         opacity: 0.5;
-    }
-
-    .hero-edit-box {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        width: min(380px, 88vw);
-        padding: 14px;
-        border-radius: 16px;
-        background: var(--home-glass-strong);
-        border: 1px solid var(--home-glass-border-strong);
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-        box-shadow: var(--home-glass-specular), var(--home-glass-shadow);
-    }
-
-    .hero-edit-actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
     }
 
     /* 2. 悬浮搜索胶囊 */
@@ -975,6 +1128,36 @@
     .omni-clear:hover {
         color: var(--indexos-text-main);
         background: var(--indexos-accent-badge-bg);
+    }
+
+    .omni-agent-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 30px;
+        padding: 0 11px;
+        margin-right: -6px;
+        border-radius: 999px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-droplet-bg);
+        box-shadow: var(--home-glass-specular);
+        color: var(--indexos-accent-primary);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+    }
+
+    .omni-agent-btn:hover {
+        border-color: var(--indexos-accent-primary);
+        box-shadow: var(--home-glass-specular), 0 4px 12px var(--indexos-accent-glow);
+        transform: translateY(-1px);
+    }
+
+    .agent-spark {
+        font-size: 11px;
+        line-height: 1;
     }
 
     .omni-dropdown {
@@ -1086,7 +1269,7 @@
 
     .shortcut-slot {
         position: relative;
-        width: 84px;
+        width: 92px;
     }
 
     .shortcut-btn {

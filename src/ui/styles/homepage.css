@@ -69,6 +69,7 @@ html[data-theme-mode="dark"],
 
 /* ─── 2. 主页主题接管（超越思源任意主题，仅作用于绑定主页文档） ─── */
 .protyle[data-indexos-home="true"] {
+    position: relative;
     background: var(--home-canvas-bg) !important;
     color: var(--indexos-text-main) !important;
 }
@@ -102,8 +103,88 @@ html[data-theme-mode="dark"],
     border: none !important;
 }
 
-/* 主页文档标题轻量化呈现：无笨重边框、与清透背景融为一体，仍保留完整原生编辑与图标能力 */
-.protyle[data-indexos-home="true"] > .protyle-content .protyle-title {
+/* 主页锁定态（默认）：自动隐藏文档图标、标题、添加标签/题头图提示、块标、面包屑与辅助滚动条，仅保留题头图与右上角锁按钮 */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-breadcrumb,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-gutters,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-scroll,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__ia,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__img .protyle-icons,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-title,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .protyle-attr,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .protyle-icons,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .indexos-home-edit-only {
+    display: none !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background {
+    min-height: 0 !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg {
+    padding-top: 24px !important;
+}
+
+/* 锁定态右上角悬浮水滴锁按钮（复用思源原生只读锁；仅在锁定隐藏面包屑时显现，点击直接触发原生解锁） */
+.protyle[data-indexos-home="true"] > .indexos-home-lock-btn {
+    display: none;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-lock-btn {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--home-glass-border-strong);
+    background: var(--home-glass-strong);
+    backdrop-filter: blur(18px) saturate(1.3);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    box-shadow: var(--home-glass-specular), 0 4px 14px rgba(15, 36, 59, 0.12);
+    color: var(--home-text-sub);
+    cursor: pointer;
+    opacity: 0.72;
+    transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.16s ease;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-lock-btn svg {
+    width: 15px;
+    height: 15px;
+    fill: currentColor;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-lock-btn:hover {
+    opacity: 1;
+    color: var(--indexos-accent-primary);
+    border-color: var(--indexos-accent-primary);
+    transform: translateY(-1px);
+}
+
+/* 解锁编辑态：直接高亮思源面包屑栏右上角原生锁按钮（零重复按钮、零遮挡） */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-breadcrumb button[data-type="readonly"] {
+    background: var(--indexos-accent-primary) !important;
+    color: var(--indexos-btn-primary-text) !important;
+    border-radius: 6px !important;
+    box-shadow: 0 2px 10px var(--indexos-accent-glow);
+    opacity: 1 !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-breadcrumb button[data-type="readonly"]:hover {
+    background: var(--indexos-accent-hover) !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-breadcrumb button[data-type="readonly"] svg {
+    color: var(--indexos-btn-primary-text) !important;
+    fill: currentColor !important;
+}
+
+/* 解锁编辑态下文档标题仍保持轻量化呈现 */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-content .protyle-title {
     max-width: 1080px !important;
     margin: 14px auto 4px !important;
     padding-left: clamp(20px, 4vw, 52px) !important;
@@ -111,20 +192,12 @@ html[data-theme-mode="dark"],
     background: transparent !important;
 }
 
-.protyle[data-indexos-home="true"] > .protyle-content .protyle-title__input {
-    font-size: 15px !important;
+.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-content .protyle-title__input {
+    font-size: 16px !important;
     font-weight: 600 !important;
     letter-spacing: 0.02em;
-    color: var(--home-text-sub) !important;
-    background: transparent !important;
-    opacity: 0.72;
-    transition: opacity 0.18s ease, color 0.18s ease;
-}
-
-.protyle[data-indexos-home="true"] > .protyle-content .protyle-title__input:hover,
-.protyle[data-indexos-home="true"] > .protyle-content .protyle-title__input:focus {
-    opacity: 1;
     color: var(--home-text-hero) !important;
+    background: transparent !important;
 }
 
 /* 多栏超级块自动升级为 Bento Grid 间距 */
@@ -176,6 +249,16 @@ html[data-theme-mode="dark"],
 
 .indexos-glass-panel:hover {
     border-color: var(--home-glass-border-strong);
+}
+
+/* ─── 4. 顶部页签栏主页蓝金色轮廓标识 ─── */
+.layout-tab-bar li[data-type="tab-header"][data-indexos-home-tab="true"] {
+    box-shadow: inset 0 0 0 1px rgba(217, 167, 74, 0.78), 0 0 8px rgba(161, 196, 230, 0.24) !important;
+    background: linear-gradient(135deg, rgba(217, 167, 74, 0.14) 0%, rgba(161, 196, 230, 0.16) 100%) !important;
+}
+
+.layout-tab-bar li[data-type="tab-header"][data-indexos-home-tab="true"].item--focus {
+    box-shadow: inset 0 0 0 1.5px rgba(217, 167, 74, 0.94), 0 0 10px rgba(161, 196, 230, 0.36) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

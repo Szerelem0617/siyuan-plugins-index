@@ -33,7 +33,7 @@ export function updateEntrySlashCommands(cmds: any[]) {
     addSlash();
 }
 
-/** IndexOS 原生主页嵌入式组件 → slash 菜单项 */
+/** 仅在绑定主页文档激活时置顶展示的组件斜杠命令 */
 export function updateHomepageSlashCommands(cmds: any[]) {
     homepageSlashCommands = cmds;
     addSlash();
@@ -44,8 +44,10 @@ export function addSlash() {
     const shortcutIndex = isMobile ? "" : (isMac ? "⌥⌘I" : "Alt+Ctrl+I");
     const shortcutOutline = isMobile ? "" : (isMac ? "⌥⌘O" : "Alt+Ctrl+O");
 
-    const protyleSlashContent: any[] = [{
-        filter: ["insert index", "插入文档目录", "crawml"],
+    const protyleSlashContent: any[] = [
+        ...homepageSlashCommands,
+        {
+            filter: ["insert index", "插入文档目录", "crawml"],
         html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${i18n.insertIndex}</span><span class="b3-list-item__meta">${shortcutIndex}</span></div>`,
         id: "insertIndex",
         async callback(_protyle: Protyle) {
@@ -79,11 +81,6 @@ export function addSlash() {
     // 追加入口配置 "/菜单" 绑定的命令
     for (const eCmd of entrySlashCommands) {
         protyleSlashContent.push(eCmd);
-    }
-
-    // 追加 IndexOS 嵌入式组件命令
-    for (const hCmd of homepageSlashCommands) {
-        protyleSlashContent.push(hCmd);
     }
 
     plugin.protyleSlash = protyleSlashContent;
