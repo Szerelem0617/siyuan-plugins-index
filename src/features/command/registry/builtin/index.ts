@@ -6,6 +6,7 @@
  */
 
 import open from "./open.json";
+import openDailyNote from "./open-daily-note.json";
 import uiToast from "./ui-toast.json";
 import toggleFlashcard from "./toggle-flashcard.json";
 import duplicateContent from "./duplicate-content.json";
@@ -23,6 +24,7 @@ import extractToSubdoc from "./extract-to-subdoc.json";
 
 export const BUILTIN_COMMANDS = [
     open,
+    openDailyNote,
     uiToast,
     toggleFlashcard,
     duplicateContent,

@@ -1,0 +1,41 @@
+{
+    "id": "index.openDailyNote",
+    "name": "打开今日笔记",
+    "description": "打开（若不存在则创建）指定笔记本的今日日记",
+    "dispatch": {
+        "method": "custom"
+    },
+    "params": [
+        {
+            "key": "notebook",
+            "type": "string",
+            "paramMode": "fixed",
+            "default": "",
+            "description": "目标笔记本 ID 或名称（留空则自动使用首个已打开笔记本）。"
+        },
+        {
+            "key": "position",
+            "type": "enum",
+            "paramMode": "fixed",
+            "options": ["tab", "right", "bottom"],
+            "default": "tab",
+            "description": "打开位置：常规页签 (tab)、右侧分屏 (right)、下方分屏 (bottom)。"
+        }
+    ],
+    "constraints": {
+        "environment": "ui",
+        "targetScope": "any",
+        "comment": "一键打开或创建今日日记，适用于主页快捷方式、命令面板与复合命令"
+    },
+    "meta": {
+        "contextNeed": "none",
+        "category": "view",
+        "source": "builtin",
+        "tier": "core"
+    },
+    "seed": {
+        "rowID": "20261224224800-daily001",
+        "label": "📅 打开今日笔记",
+        "paramMapping": "{}"
+    }
+}

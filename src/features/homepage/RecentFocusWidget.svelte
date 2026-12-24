@@ -61,7 +61,7 @@
 
     let tabs: FocusTabItem[] = [DEFAULT_RECENT_TAB];
     let activeTabId = "recent";
-    let limit = 10;
+    let limit = 8;
 
     let recentItems: WorkspaceDocSummary[] = [];
     let todoItems: BlockJumpItem[] = [];

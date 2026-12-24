@@ -84,6 +84,14 @@ html[data-theme-mode="dark"],
 .protyle[data-indexos-home="true"] > .protyle-content {
     background: transparent !important;
     background-image: none !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+
+.protyle[data-indexos-home="true"] > .protyle-content::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
 }
 
 .protyle[data-indexos-home="true"] > .protyle-content > .protyle-top {
@@ -120,8 +128,22 @@ html[data-theme-mode="dark"],
     min-height: 0 !important;
 }
 
+/* 锁定态保留并精致呈现题头图：4:1 黄金横幅比例 + 底部柔雾羽化融入冰蓝画布 */
+.protyle[data-indexos-home="true"] .protyle-background__img img {
+    height: clamp(165px, 22vh, 225px) !important;
+    object-fit: cover;
+    object-position: center;
+    mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__img {
+    margin-bottom: 0 !important;
+}
+
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg {
-    padding-top: 24px !important;
+    padding-top: 4px !important;
+    padding-bottom: 20px !important;
 }
 
 /* 锁定态右上角悬浮水滴锁按钮（复用思源原生只读锁；仅在锁定隐藏面包屑时显现，点击直接触发原生解锁） */

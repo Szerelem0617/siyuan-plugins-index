@@ -52,6 +52,7 @@ import { triggerSafeUpdateBlock } from "./features/command/effect/safe-update-bl
 import { triggerToggleSupertag } from "./features/command/effect/toggle-supertag";
 import { triggerInsertBlockBelow } from "./features/command/effect/insert-block-below";
 import { handleOpenTargetCommand } from "./features/command/effect/open-target";
+import { handleOpenDailyNoteCommand } from "./features/command/effect/open-daily-note";
 import { triggerMoveContent } from "./features/command/effect/move-content";
 import { triggerDeleteContent } from "./features/command/effect/delete-content";
 import { triggerDuplicateContent } from "./features/command/effect/duplicate-content";
@@ -76,6 +77,7 @@ export default class IndexPlugin extends Plugin {
     private protyleLoadedHandler?: (event: any) => void;
     private isDevFeaturesEnabled = false;
     private isDevRuntimeInitialized = false;
+    private isBuiltinCommandsLoaded = false;
 
     //加载插件
     async onload() {
@@ -122,6 +124,9 @@ export default class IndexPlugin extends Plugin {
             }
         };
 
+        // 内置基础命令与执行器始终就绪（纯内存注册，无 UI 面板/SQLite 开销），确保主页默认快捷命令在不开启开发者模式时也能正常触发
+        await this.ensureBuiltinCommandsLoaded();
+
         // 原生主页功能独立开关（默认开启，不依赖开发者模式）
         if (settings.get("homepageEnabled") ?? true) {
             await initHomepage(this);
@@ -165,12 +170,49 @@ export default class IndexPlugin extends Plugin {
     }
 
     /**
-     * 仅在开发者模式首次开启时初始化 IndexOS 底层运行时（命令注册表、Agent、SQLite 底座与协议监听）
+     * 轻量注册内置命令定义并绑定执行器（无 Dock/菜单/SQLite 副作用，支持非开发者模式下的命令直接调用）
+     */
+    private async ensureBuiltinCommandsLoaded() {
+        if (this.isBuiltinCommandsLoaded) return;
+        this.isBuiltinCommandsLoaded = true;
+
+        commandRegistry.loadBuiltins();
+
+        const [{ updateBlockAttribute }, { triggerCreatePage }] = await Promise.all([
+            import("./features/command/effect/set-block-attribute"),
+            import("./features/command/effect/create-page")
+        ]);
+        const builtinExecutors: [string, any][] = [
+            ["index.visualEffect", triggerVisualEffect],
+            ["index.showToast", triggerShowMessage],
+            ["index.safeUpdateBlock", triggerSafeUpdateBlock],
+            ["index.toggleSupertag", triggerToggleSupertag],
+            ["index.openTarget", handleOpenTargetCommand],
+            ["index.openDailyNote", handleOpenDailyNoteCommand],
+            ["index.insertContentBelow", triggerInsertBlockBelow],
+            ["index.updateBlockAttribute", updateBlockAttribute],
+            ["index.moveContent", triggerMoveContent],
+            ["index.deleteContent", triggerDeleteContent],
+            ["index.toggleFlashcard", triggerToggleFlashcard],
+            ["index.duplicateContent", triggerDuplicateContent],
+            ["index.createPage", triggerCreatePage],
+            ["index.insertIndex", triggerInsertIndex],
+            ["index.insertOutline", triggerInsertOutline],
+            ["index.extractToSubdoc", triggerExtractToSubdoc]
+        ];
+        for (const [id, executor] of builtinExecutors) {
+            commandStore.bindExecutor(id, executor);
+        }
+    }
+
+    /**
+     * 仅在开发者模式首次开启时初始化 IndexOS 底层运行时（全局 API、Agent、SQLite 底座与协议监听）
      */
     private async ensureDevRuntimeInitialized() {
         if (this.isDevRuntimeInitialized) return;
         this.isDevRuntimeInitialized = true;
 
+        await this.ensureBuiltinCommandsLoaded();
         await supertagBinder.loadPrefs();
 
         (window as any).indexOS = {
@@ -221,33 +263,6 @@ export default class IndexPlugin extends Plugin {
                 getSupertag: (tagName: string) => supertagStore.get(tagName)
             }
         };
-
-        commandRegistry.loadBuiltins();
-
-        const [{ updateBlockAttribute }, { triggerCreatePage }] = await Promise.all([
-            import("./features/command/effect/set-block-attribute"),
-            import("./features/command/effect/create-page")
-        ]);
-        const builtinExecutors: [string, any][] = [
-            ["index.visualEffect", triggerVisualEffect],
-            ["index.showToast", triggerShowMessage],
-            ["index.safeUpdateBlock", triggerSafeUpdateBlock],
-            ["index.toggleSupertag", triggerToggleSupertag],
-            ["index.openTarget", handleOpenTargetCommand],
-            ["index.insertContentBelow", triggerInsertBlockBelow],
-            ["index.updateBlockAttribute", updateBlockAttribute],
-            ["index.moveContent", triggerMoveContent],
-            ["index.deleteContent", triggerDeleteContent],
-            ["index.toggleFlashcard", triggerToggleFlashcard],
-            ["index.duplicateContent", triggerDuplicateContent],
-            ["index.createPage", triggerCreatePage],
-            ["index.insertIndex", triggerInsertIndex],
-            ["index.insertOutline", triggerInsertOutline],
-            ["index.extractToSubdoc", triggerExtractToSubdoc]
-        ];
-        for (const [id, executor] of builtinExecutors) {
-            commandStore.bindExecutor(id, executor);
-        }
 
         registerAllAgentCapabilities(this);
 

@@ -8,7 +8,7 @@
  * - 原主页被删除时自动清理失效绑定并提示重新绑定；关闭开发者模式时彻底还原主题与命令。
  */
 
-import { fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
+import { Dialog, fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
 
 export const HOME_HERO_WIDGET_ID = "home-hero";
@@ -17,12 +17,11 @@ export const ACTIVITY_HEATMAP_WIDGET_ID = "activity-heatmap";
 export const COUNTDOWN_WIDGET_ID = "countdown";
 export const TIME_PROGRESS_WIDGET_ID = "time-progress";
 export const SERENDIPITY_WIDGET_ID = "serendipity";
-export const QUICK_ACTIONS_WIDGET_ID = "quick-actions";
 export const HABIT_STRIP_WIDGET_ID = "habit-strip";
-export const DAILY_CALENDAR_WIDGET_ID = "daily-calendar";
 export const INDEXOS_HOME_ICON_ID = "iconIndexOSHome";
 
 const HOME_CONFIG_STORAGE = "indexos-home.json";
+const HOME_COVER_ASSET_NAME = "indexos-home-cover.webp";
 const HOME_ATTR = "data-indexos-home";
 const HOME_LOCKED_ATTR = "data-indexos-home-locked";
 const HOME_TAB_ATTR = "data-indexos-home-tab";
@@ -40,8 +39,50 @@ const INDEXOS_HOME_ICON_SVG = `<symbol id="${INDEXOS_HOME_ICON_ID}" viewBox="0 0
 
 const LOCKED_SVG = `<svg><use xlink:href="#iconLock"></use></svg>`;
 
+interface HomeSnapshot {
+    kramdown: string;
+    coverStyle?: string;
+    savedAt: number;
+}
+
 interface HomeConfig {
     homeDocId: string;
+    snapshot?: HomeSnapshot;
+}
+
+/**
+ * 清理 Kramdown 中的旧块 ID 与文档级属性，保留全部自定义块 JSON 与多栏超级块宽幅 style，
+ * 以便无冲突地还原到新空白主页文档中。
+ */
+function stripBlockIdsForRestore(kramdown: string): string {
+    const lines = kramdown.split(/\r?\n/);
+    const out: string[] = [];
+    let inCustomBlock = false;
+    for (const line of lines) {
+        if (line.trimStart().startsWith(";;;")) {
+            inCustomBlock = !inCustomBlock;
+            out.push(line);
+            continue;
+        }
+        if (!inCustomBlock && /^\{:\s+.+\}\s*$/.test(line)) {
+            const cleaned = line
+                .replace(/\s+(?:id|updated|title|type|title-img|custom-sy-readonly)="[^"]*"/g, "")
+                .replace(/^\{:\s+/, "{: ")
+                .trim();
+            if (cleaned !== "{: }" && cleaned !== "{:}") {
+                out.push(cleaned);
+            }
+            continue;
+        }
+        out.push(line);
+    }
+    return out.join("\n").trim();
+}
+
+function formatSnapshotTime(ts: number): string {
+    const d = new Date(ts);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 interface ActiveDocInfo {
@@ -94,13 +135,14 @@ export class NativeHomeController {
     private active = false;
     private hintObservers = new Map<HTMLElement, MutationObserver>();
     private readonlyObservers = new Map<HTMLElement, MutationObserver>();
-    private onSeedHome?: (docId: string, emptyBlockId?: string) => Promise<void>;
+    private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+    private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
     constructor(
         plugin: Plugin,
         options?: {
-            onSeedHome?: (docId: string, emptyBlockId?: string) => Promise<void>;
+            onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
             onHomeActiveChange?: (isHomeActive: boolean) => void;
         }
     ) {
@@ -333,6 +375,18 @@ export class NativeHomeController {
         if (saved && typeof saved.homeDocId === "string") {
             this.config.homeDocId = saved.homeDocId;
         }
+        if (saved?.snapshot && typeof saved.snapshot.kramdown === "string" && saved.snapshot.kramdown.trim()) {
+            this.config.snapshot = {
+                kramdown: saved.snapshot.kramdown,
+                ...(typeof saved.snapshot.coverStyle === "string" ? { coverStyle: saved.snapshot.coverStyle } : {}),
+                savedAt: Number(saved.snapshot.savedAt) || Date.now()
+            };
+        }
+
+        // 首次升级时若已有绑定主页但尚无快照，后台自动补采一次
+        if (this.config.homeDocId && !this.config.snapshot) {
+            this.scheduleSnapshotBackup();
+        }
 
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
@@ -381,6 +435,10 @@ export class NativeHomeController {
     public destroy(): void {
         this.active = false;
         this.onHomeActiveChange?.(false);
+        if (this.snapshotTimer) {
+            clearTimeout(this.snapshotTimer);
+            this.snapshotTimer = null;
+        }
         this.removeRegisteredCommands();
         for (const obs of this.hintObservers.values()) {
             obs.disconnect();
@@ -407,6 +465,53 @@ export class NativeHomeController {
 
     private async saveConfig(): Promise<void> {
         await this.plugin.saveData(HOME_CONFIG_STORAGE, this.config);
+    }
+
+    /**
+     * 轻量防抖采集当前已绑定主页的 Kramdown 布局与封面快照（运行时仍严格以 .sy 块为唯一真理源，
+     * 快照仅在删页/换页重建主页时作为可选恢复源）。
+     */
+    public scheduleSnapshotBackup(): void {
+        if (!this.active || !this.config.homeDocId) return;
+        if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+        this.snapshotTimer = setTimeout(() => {
+            this.snapshotTimer = null;
+            void this.captureHomeSnapshot();
+        }, 2200);
+    }
+
+    public async captureHomeSnapshot(): Promise<void> {
+        const docId = this.config.homeDocId;
+        if (!docId) return;
+        try {
+            const [kramRes, attrRes] = await Promise.all([
+                fetchSyncPost("/api/block/getBlockKramdown", { id: docId }),
+                fetchSyncPost("/api/attr/getBlockAttrs", { id: docId })
+            ]);
+            const rawKramdown = String(kramRes?.data?.kramdown || "");
+            if (!rawKramdown.includes(";;;")) return;
+
+            const cleaned = stripBlockIdsForRestore(rawKramdown);
+            if (!cleaned) return;
+
+            const coverStyle = typeof attrRes?.data?.["title-img"] === "string"
+                ? attrRes.data["title-img"].trim()
+                : "";
+
+            const prev = this.config.snapshot;
+            if (prev && prev.kramdown === cleaned && (prev.coverStyle || "") === coverStyle) {
+                return;
+            }
+
+            this.config.snapshot = {
+                kramdown: cleaned,
+                ...(coverStyle ? { coverStyle } : {}),
+                savedAt: Date.now()
+            };
+            await this.saveConfig();
+        } catch {
+            // snapshot backup is best-effort and must never interrupt editing
+        }
     }
 
     public async handleHomeAction(): Promise<void> {
@@ -463,6 +568,42 @@ export class NativeHomeController {
         }
 
         const safeTitle = escapeHtml(activeDoc.title);
+        const snapshot = this.config.snapshot;
+
+        if (snapshot?.kramdown) {
+            const timeLabel = formatSnapshotTime(snapshot.savedAt);
+            const lead = wasDeleted ? "原绑定的主页文档已不存在。" : "当前尚未绑定主页。";
+            const dialog = new Dialog({
+                title: "绑定主页",
+                content: `<div class="b3-dialog__content">
+                    <div class="ft__breakword">
+                        ${lead}<br>
+                        是否将空白文档 <strong>「${safeTitle}」</strong> 设为主页？<br><br>
+                        <span style="opacity:0.78;font-size:12.5px;">检测到上次主页配置快照（保存于 ${timeLabel}），可一键恢复快捷方式、组件配置与多栏排版。</span>
+                    </div>
+                </div>
+                <div class="b3-dialog__action">
+                    <button class="b3-button b3-button--cancel" data-act="cancel">取消</button>
+                    <div class="fn__space"></div>
+                    <button class="b3-button b3-button--cancel" data-act="default">使用默认模板</button>
+                    <div class="fn__space"></div>
+                    <button class="b3-button b3-button--text" data-act="restore">恢复上次配置</button>
+                </div>`,
+                width: "540px"
+            });
+            dialog.element.classList.add("indexos-dialog");
+            dialog.element.querySelector('[data-act="cancel"]')?.addEventListener("click", () => dialog.destroy());
+            dialog.element.querySelector('[data-act="default"]')?.addEventListener("click", () => {
+                dialog.destroy();
+                void this.bindEmptyDocAsHome(activeDoc, emptyCheck.emptyBlockId, false);
+            });
+            dialog.element.querySelector('[data-act="restore"]')?.addEventListener("click", () => {
+                dialog.destroy();
+                void this.bindEmptyDocAsHome(activeDoc, emptyCheck.emptyBlockId, true);
+            });
+            return;
+        }
+
         const promptText = wasDeleted
             ? `原绑定的主页文档已不存在。<br>是否将空白文档 <strong>「${safeTitle}」</strong> 设为主页？确认后将自动启用清透样式并生成起始页组件。`
             : `当前尚未绑定主页。<br>是否将空白文档 <strong>「${safeTitle}」</strong> 设为主页？确认后将自动启用清透样式并生成起始页组件。`;
@@ -471,7 +612,7 @@ export class NativeHomeController {
             "绑定主页",
             promptText,
             () => {
-                void this.bindEmptyDocAsHome(activeDoc, emptyCheck.emptyBlockId);
+                void this.bindEmptyDocAsHome(activeDoc, emptyCheck.emptyBlockId, false);
             },
             undefined,
             "设为主页"
@@ -483,29 +624,74 @@ export class NativeHomeController {
             showMessage("当前尚未绑定主页", 2000, "info");
             return;
         }
+        // 解除绑定前立即落盘一份最新快照，便于后续换页一键搬家恢复
+        await this.captureHomeSnapshot();
         this.config.homeDocId = "";
         await this.saveConfig();
         this.syncHomeThemeMark();
-        showMessage("已解除主页绑定并还原原主题样式", 2500);
+        showMessage("已解除主页绑定并保存配置快照", 2500);
     }
 
-    private async bindEmptyDocAsHome(doc: ActiveDocInfo, emptyBlockId?: string): Promise<void> {
+    /**
+     * 将插件内置题头图写入思源原生工作区 assets/ 目录（与思源内置题头图同机制）：
+     * - 跨端同步（手机/网页/多电脑）100% 稳定，不依赖插件安装目录或是否卸载插件；
+     * - 固定文件名覆盖写入，重复绑定不产生垃圾副本。
+     */
+    private async ensureHomeCoverAsset(): Promise<string> {
+        const pluginAssetUrl = `/plugins/${this.plugin.name}/assets/home-cover.webp`;
+        const resp = await fetch(pluginAssetUrl);
+        if (!resp.ok) {
+            throw new Error(`无法读取插件内置题头图 (${pluginAssetUrl}, HTTP ${resp.status})`);
+        }
+        const blob = await resp.blob();
+        const formData = new FormData();
+        formData.append("path", `/data/assets/${HOME_COVER_ASSET_NAME}`);
+        formData.append("isDir", "false");
+        formData.append("file", blob, HOME_COVER_ASSET_NAME);
+        const putRes = await fetchSyncPost("/api/file/putFile", formData);
+        if (putRes?.code !== 0) {
+            throw new Error(putRes?.msg || "写入思源 assets 目录失败");
+        }
+        return `assets/${HOME_COVER_ASSET_NAME}`;
+    }
+
+    private async bindEmptyDocAsHome(doc: ActiveDocInfo, emptyBlockId?: string, useSnapshot = false): Promise<void> {
         if (!(await docExists(doc.id))) {
             showMessage("绑定失败：当前文档不存在或无法访问", 3000, "error");
             return;
         }
+        const restoreKramdown = useSnapshot ? this.config.snapshot?.kramdown : undefined;
+        const restoreCoverStyle = useSnapshot ? this.config.snapshot?.coverStyle : undefined;
+
         this.config.homeDocId = doc.id;
         await this.saveConfig();
 
         if (this.onSeedHome) {
-            await this.onSeedHome(doc.id, emptyBlockId);
+            await this.onSeedHome(doc.id, emptyBlockId, restoreKramdown);
         }
-        // 生成默认组件后自动启用思源原生只读锁，立即进入纯交互锁定态
+
+        const attrs: Record<string, string> = { "custom-sy-readonly": "true" };
+        if (restoreCoverStyle) {
+            attrs["title-img"] = restoreCoverStyle;
+        } else {
+            try {
+                const coverRelPath = await this.ensureHomeCoverAsset();
+                attrs["title-img"] = `background-image:url("${coverRelPath}");`;
+            } catch (err: any) {
+                console.error("[Homepage] 默认题头图写入失败:", err);
+                showMessage(`主页已绑定，但默认题头图写入失败：${err?.message || err}`, 4000, "error");
+            }
+        }
+
         await fetchSyncPost("/api/attr/setBlockAttrs", {
             id: doc.id,
-            attrs: { "custom-sy-readonly": "true" }
+            attrs
         });
         this.syncHomeThemeMark();
-        showMessage(`已将「${doc.title}」设为主页`, 2500);
+        this.scheduleSnapshotBackup();
+        showMessage(
+            restoreKramdown ? `已将「${doc.title}」设为主页并恢复上次配置` : `已将「${doc.title}」设为主页`,
+            2500
+        );
     }
 }

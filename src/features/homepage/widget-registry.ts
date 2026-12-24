@@ -35,10 +35,12 @@ export class HomepageWidgetManager {
     private activeInstances = new Set<IndexOSWidgetInstance>();
     private refreshTimer: ReturnType<typeof setTimeout> | null = null;
     private slashActive = false;
+    private onHomeContentPersisted?: () => void;
     public readonly supportsNativeCustomBlock: boolean;
 
-    constructor(plugin: Plugin) {
+    constructor(plugin: Plugin, options?: { onHomeContentPersisted?: () => void }) {
         this.plugin = plugin;
+        this.onHomeContentPersisted = options?.onHomeContentPersisted;
         this.supportsNativeCustomBlock = "customBlockRenders" in (plugin as any);
     }
 
@@ -56,7 +58,11 @@ export class HomepageWidgetManager {
                     const blockEl = element.closest<HTMLElement>("[data-node-id]");
                     const blockId = blockEl?.getAttribute("data-node-id") || "";
                     const persistContent = (next: string): boolean => {
-                        if (setContent(next)) return true;
+                        const isInHome = Boolean(blockEl?.closest('.protyle[data-indexos-home="true"]'));
+                        if (setContent(next)) {
+                            if (isInHome) this.onHomeContentPersisted?.();
+                            return true;
+                        }
                         // 主页处于原生只读锁定时，Protyle 会拦截前端 setContent；
                         // 对于快捷方式、倒计时、习惯打卡等组件内日常交互，直接通过内核 updateBlock 落盘（保持文档锁定态不变）
                         const isLockedHome = Boolean(
@@ -68,6 +74,8 @@ export class HomepageWidgetManager {
                             id: blockId,
                             dataType: "markdown",
                             data: this.buildWidgetMarkdown(def.id, next)
+                        }).then(() => {
+                            this.onHomeContentPersisted?.();
                         });
                         return true;
                     };

@@ -14,11 +14,9 @@ import { HomepageWidgetManager } from "./widget-registry";
 import {
     ACTIVITY_HEATMAP_WIDGET_ID,
     COUNTDOWN_WIDGET_ID,
-    DAILY_CALENDAR_WIDGET_ID,
     HABIT_STRIP_WIDGET_ID,
     HOME_HERO_WIDGET_ID,
     NativeHomeController,
-    QUICK_ACTIONS_WIDGET_ID,
     RECENT_FOCUS_WIDGET_ID,
     SERENDIPITY_WIDGET_ID,
     TIME_PROGRESS_WIDGET_ID
@@ -31,9 +29,7 @@ import ActivityHeatmapWidget from "./ActivityHeatmapWidget.svelte";
 import CountdownWidget from "./CountdownWidget.svelte";
 import TimeProgressWidget from "./TimeProgressWidget.svelte";
 import SerendipityWidget from "./SerendipityWidget.svelte";
-import QuickActionsWidget from "./QuickActionsWidget.svelte";
 import HabitStripWidget from "./HabitStripWidget.svelte";
-import DailyCalendarWidget from "./DailyCalendarWidget.svelte";
 
 let activePlugin: Plugin | null = null;
 let widgetManager: HomepageWidgetManager | null = null;
@@ -89,16 +85,30 @@ export async function ensureRootSupertag(): Promise<void> {
     await refreshSupertagRegistry();
 }
 
-async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string): Promise<void> {
+const DEFAULT_HERO_CONTENT = JSON.stringify({
+    shortcuts: [
+        {
+            id: "sc-default-daily-note",
+            kind: "cmd",
+            label: "今日笔记",
+            target: "index.openDailyNote",
+            icon: "📅"
+        }
+    ]
+});
+
+async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string, restoreKramdown?: string): Promise<void> {
     if (!widgetManager || !widgetManager.supportsNativeCustomBlock) {
         showMessage("当前思源版本低于 v3.9，暂不支持自动插入主页组件", 3000, "error");
         return;
     }
 
-    const md = [
-        widgetManager.buildWidgetMarkdown(HOME_HERO_WIDGET_ID, "{}"),
-        widgetManager.buildWidgetMarkdown(RECENT_FOCUS_WIDGET_ID, "{}")
-    ].join("\n\n");
+    const md = restoreKramdown?.trim()
+        ? restoreKramdown
+        : [
+            widgetManager.buildWidgetMarkdown(HOME_HERO_WIDGET_ID),
+            widgetManager.buildWidgetMarkdown(RECENT_FOCUS_WIDGET_ID)
+        ].join("\n\n");
 
     const res = await fetchSyncPost("/api/block/prependBlock", {
         dataType: "markdown",
@@ -119,13 +129,17 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     activePlugin = plugin;
     registerHomepageWebTab(plugin);
 
-    widgetManager = new HomepageWidgetManager(plugin);
+    widgetManager = new HomepageWidgetManager(plugin, {
+        onHomeContentPersisted: () => {
+            homeController?.scheduleSnapshotBackup();
+        }
+    });
 
     widgetManager.register({
         id: HOME_HERO_WIDGET_ID,
         name: "起始页头与快捷方式",
         slashFilters: ["home-hero", "hero", "home", "起始页", "快捷方式", "搜索"],
-        defaultContent: "{}",
+        defaultContent: DEFAULT_HERO_CONTENT,
         mount: (container, ctx) => {
             const instance = new HomeHeroWidget({
                 target: container,
@@ -249,27 +263,6 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     });
 
     widgetManager.register({
-        id: QUICK_ACTIONS_WIDGET_ID,
-        name: "快捷动作条",
-        slashFilters: ["quick-actions", "actions", "command", "快捷动作", "动作条"],
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new QuickActionsWidget({
-                target: container,
-                props: {
-                    app: ctx.app,
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
         id: HABIT_STRIP_WIDGET_ID,
         name: "每日习惯打卡",
         slashFilters: ["habit", "counter", "habit-strip", "打卡", "习惯"],
@@ -278,27 +271,6 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
             const instance = new HabitStripWidget({
                 target: container,
                 props: {
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
-        id: DAILY_CALENDAR_WIDGET_ID,
-        name: "日记迷你月历",
-        slashFilters: ["calendar", "daily-calendar", "diary", "月历", "日历", "日记"],
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new DailyCalendarWidget({
-                target: container,
-                props: {
-                    app: ctx.app,
                     content: ctx.content,
                     setContent: ctx.setContent
                 }
@@ -324,6 +296,13 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
             widgetManager?.scheduleRefreshAll();
         } else if (cmd === "setBlockAttrs" || (cmd === "transactions" && hasAttrOp(detail))) {
             widgetManager?.scheduleRefreshAll();
+        }
+        // 主页正处于激活态时，捕捉排版/增删块事务并防抖刷新配置快照
+        if (cmd === "transactions" || cmd === "setBlockAttrs") {
+            const homeId = homeController?.getHomeDocId();
+            if (homeId && document.querySelector(`.protyle[data-indexos-home="true"]`)) {
+                homeController?.scheduleSnapshotBackup();
+            }
         }
     };
     protyleThemeHandler = () => {

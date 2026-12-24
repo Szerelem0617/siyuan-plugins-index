@@ -15,19 +15,24 @@
         type WorkspaceNotebook
     } from "./root-data-source";
     import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
+    import { commandRegistry } from "../command/registry/command-registry";
+    import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
+    import { isDevInitSysEnabled } from "../command/registration";
 
     type SearchEnterAction = "daily" | "agent";
     type UrlOpenMode = "external" | "tab";
     type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
+    type ShortcutKind = "doc" | "url" | "cmd";
 
     export interface HomeShortcut {
         id: string;
-        kind: "doc" | "url";
+        kind: ShortcutKind;
         label: string;
         target: string;
         icon?: string;
         iconIsImage?: boolean;
         openMode?: ShortcutUrlOpenMode;
+        cmdParams?: Record<string, unknown>;
     }
 
     interface HeroPersistedConfig {
@@ -89,12 +94,16 @@
     // 快捷方式弹窗状态
     let modalOpen = false;
     let editingShortcutId: string | null = null;
-    let formKind: "doc" | "url" = "doc";
+    let formKind: ShortcutKind = "doc";
     let formLabel = "";
     let formTarget = "";
     let formIcon = "";
     let formIconIsImage = false;
     let formOpenMode: ShortcutUrlOpenMode = "inherit";
+    let formCmdNotebook = "";
+    let cmdQuery = "";
+    let availableCommands: { id: string; name: string; description?: string }[] = [];
+    let devModeEnabled = isDevInitSysEnabled();
     const canUseInAppWebview = supportsInAppWebview();
     let pickerQuery = "";
     let pickerDocs: WorkspaceDocSummary[] = [];
@@ -156,6 +165,38 @@
         if (sc.openMode === "external") return false;
         return urlOpenMode === "tab";
     }
+
+    async function runShortcut(sc: HomeShortcut, altKey = false): Promise<void> {
+        if (sc.kind === "cmd") {
+            const res = await dispatchCommand(sc.target, sc.cmdParams, { executionMode: "foreground" });
+            if (!res.success) {
+                showMessage(`命令执行失败：${res.detail || "未知错误"}`, 3000, "error");
+            }
+            return;
+        }
+        openShortcutTarget(app, sc.kind, sc.target, {
+            openInTab: resolveShortcutOpenInTab(sc, altKey),
+            title: sc.label,
+            splitRight: true,
+            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
+        });
+    }
+
+    function refreshAvailableCommands(): void {
+        availableCommands = commandRegistry.getAllCommands().map(c => ({
+            id: c.id,
+            name: c.name || c.id,
+            description: c.description
+        }));
+    }
+
+    $: filteredCommands = (() => {
+        const q = cmdQuery.trim().toLowerCase();
+        if (!q) return availableCommands;
+        return availableCommands.filter(
+            c => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)
+        );
+    })();
 
     function updateClock(): void {
         const now = new Date();
@@ -269,18 +310,13 @@
                 if (sc.kind === "doc") seenDocIds.add(sc.target);
                 list.push({
                     key: `sc:${sc.id}`,
-                    badge: sc.kind === "url" ? "快捷外链" : "快捷方式",
+                    badge: sc.kind === "cmd" ? "快捷命令" : sc.kind === "url" ? "快捷外链" : "快捷方式",
                     title: sc.label,
-                    subtitle: sc.kind === "url" ? extractDisplayHost(sc.target) : "思源文档",
-                    icon: sc.icon || (sc.kind === "url" ? "🌐" : "📄"),
+                    subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : "思源文档",
+                    icon: sc.icon || (sc.kind === "cmd" ? "⚡" : sc.kind === "url" ? "🌐" : "📄"),
                     iconIsImage: Boolean(sc.iconIsImage),
                     action: () => {
-                        openShortcutTarget(app, sc.kind, sc.target, {
-                            openInTab: resolveShortcutOpenInTab(sc),
-                            title: sc.label,
-                            splitRight: true,
-                            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
-                        });
+                        void runShortcut(sc);
                         closeSearch();
                     }
                 });
@@ -308,7 +344,7 @@
             key: `daily:${q}`,
             badge: enterAction === "daily" ? "回车 · 日记" : "记日记",
             title: `记入今日日记：${q}`,
-            subtitle: "追加到今日日记末尾（带时间戳）",
+            subtitle: "追加到今日日记末尾",
             icon: "✎",
             iconIsImage: false,
             action: () => {
@@ -401,6 +437,7 @@
     }
 
     function openAddShortcutModal(): void {
+        devModeEnabled = isDevInitSysEnabled();
         editingShortcutId = null;
         formKind = "doc";
         formLabel = "";
@@ -408,14 +445,18 @@
         formIcon = "";
         formIconIsImage = false;
         formOpenMode = "inherit";
+        formCmdNotebook = "";
+        cmdQuery = "";
         pickerQuery = "";
         formError = "";
         modalOpen = true;
+        if (devModeEnabled) refreshAvailableCommands();
         void loadPickerDocs("");
     }
 
     function openEditShortcutModal(item: HomeShortcut, ev: MouseEvent): void {
         ev.stopPropagation();
+        devModeEnabled = isDevInitSysEnabled();
         editingShortcutId = item.id;
         formKind = item.kind;
         formLabel = item.label;
@@ -423,9 +464,12 @@
         formIcon = item.icon || "";
         formIconIsImage = Boolean(item.iconIsImage);
         formOpenMode = item.openMode || "inherit";
+        formCmdNotebook = typeof item.cmdParams?.notebook === "string" ? item.cmdParams.notebook : "";
+        cmdQuery = "";
         pickerQuery = "";
         formError = "";
         modalOpen = true;
+        if (devModeEnabled) refreshAvailableCommands();
         if (item.kind === "doc") {
             void loadPickerDocs("");
         }
@@ -460,19 +504,35 @@
         formError = "";
     }
 
-    function switchFormKind(next: "doc" | "url"): void {
+    function switchFormKind(next: ShortcutKind): void {
         if (formKind === next) return;
         formKind = next;
         formError = "";
+        devModeEnabled = isDevInitSysEnabled();
         if (next === "doc" && pickerDocs.length === 0) {
             void loadPickerDocs(pickerQuery);
+        } else if (next === "cmd" && devModeEnabled) {
+            refreshAvailableCommands();
         }
+    }
+
+    function selectPickerCommand(cmd: { id: string; name: string }): void {
+        formTarget = cmd.id;
+        if (!formLabel.trim()) formLabel = cmd.name;
+        if (!formIcon.trim()) formIcon = cmd.id === "index.openDailyNote" ? "📅" : "⚡";
+        formIconIsImage = false;
+        formError = "";
     }
 
     function saveShortcut(): void {
         const rawTarget = formTarget.trim();
         if (!rawTarget) {
-            formError = formKind === "doc" ? "请选择思源文档或输入文档 ID" : "请输入目标网址";
+            formError =
+                formKind === "doc"
+                    ? "请选择思源文档或输入文档 ID"
+                    : formKind === "cmd"
+                        ? "请选择要执行的命令"
+                        : "请输入目标网址";
             return;
         }
 
@@ -487,10 +547,19 @@
             }
             finalTarget = parsedId;
             if (!finalLabel) finalLabel = "未命名文档";
+        } else if (formKind === "cmd") {
+            if (!finalLabel) {
+                finalLabel = availableCommands.find(c => c.id === rawTarget)?.name || rawTarget;
+            }
         } else {
             finalTarget = normalizeExternalUrl(rawTarget);
             if (!finalLabel) finalLabel = extractDisplayHost(finalTarget) || "外部链接";
         }
+
+        const cmdParams =
+            formKind === "cmd" && finalTarget === "index.openDailyNote" && formCmdNotebook
+                ? { notebook: formCmdNotebook }
+                : undefined;
 
         const nextEntry: HomeShortcut = {
             id: editingShortcutId || `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -498,7 +567,8 @@
             label: finalLabel,
             target: finalTarget,
             ...(formIcon.trim() ? { icon: formIcon.trim(), iconIsImage: formIconIsImage } : {}),
-            ...(formKind === "url" && formOpenMode !== "inherit" ? { openMode: formOpenMode } : {})
+            ...(formKind === "url" && formOpenMode !== "inherit" ? { openMode: formOpenMode } : {}),
+            ...(cmdParams ? { cmdParams } : {})
         };
 
         if (editingShortcutId) {
@@ -701,13 +771,14 @@
                     <button
                         type="button"
                         class="shortcut-btn"
-                        on:click={(ev) => openShortcutTarget(app, item.kind, item.target, {
-                            openInTab: resolveShortcutOpenInTab(item, ev.altKey),
-                            title: item.label,
-                            splitRight: true,
-                            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
-                        })}
-                        title={item.kind === "url" ? `${item.label} (${item.target})${resolveShortcutOpenInTab(item) ? " · 思源页签内打开" : ""}` : `打开 ${item.label}`}
+                        on:click={(ev) => void runShortcut(item, ev.altKey)}
+                        title={
+                            item.kind === "cmd"
+                                ? `执行命令：${item.label} (${item.target})`
+                                : item.kind === "url"
+                                    ? `${item.label} (${item.target})${resolveShortcutOpenInTab(item) ? " · 思源页签内打开" : ""}`
+                                    : `打开 ${item.label}`
+                        }
                     >
                         <span class="droplet-circle">
                             {#if item.icon && item.iconIsImage}
@@ -724,6 +795,8 @@
                             {/if}
                             {#if item.kind === "url"}
                                 <span class="ext-dot" title="外部链接">↗</span>
+                            {:else if item.kind === "cmd"}
+                                <span class="ext-dot" title="快捷命令">⚡</span>
                             {/if}
                         </span>
                         <span class="shortcut-label">{item.label}</span>
@@ -755,7 +828,7 @@
             </div>
         {/if}
 
-        {#if shortcuts.length > 0}
+        {#if shortcuts.length >= 6 || shortcutsCollapsed}
             <div class="shortcut-slot">
                 <button
                     type="button"
@@ -900,7 +973,7 @@
                 <button type="button" class="modal-close" on:click={closeModal} aria-label="关闭">×</button>
             </div>
 
-            <div class="kind-tabs">
+            <div class="kind-tabs tri">
                 <button
                     type="button"
                     class="kind-tab"
@@ -916,6 +989,14 @@
                     on:click={() => switchFormKind("url")}
                 >
                     🌐 外部链接
+                </button>
+                <button
+                    type="button"
+                    class="kind-tab"
+                    class:active={formKind === "cmd"}
+                    on:click={() => switchFormKind("cmd")}
+                >
+                    ⚡ 执行命令
                 </button>
             </div>
 
@@ -959,18 +1040,70 @@
                 </div>
             {/if}
 
-            <div class="field-group">
-                <label class="field-label" for="home-sc-target">
-                    {formKind === "doc" ? "文档 / 块 ID（或 siyuan://blocks/... 链接）" : "网址 URL"}
-                </label>
-                <input
-                    id="home-sc-target"
-                    type="text"
-                    class="glass-input mono"
-                    placeholder={formKind === "doc" ? "如 20261224154500-xxxxxxx" : "如 https://github.com"}
-                    bind:value={formTarget}
-                />
-            </div>
+            {#if formKind === "cmd"}
+                {#if !devModeEnabled}
+                    <div class="dev-gate-notice">
+                        <span class="dev-gate-title">⚡ 需要开启开发者模式</span>
+                        <span class="dev-gate-desc">请在「插件设置 → 测试功能」中开启<strong>开发者模式</strong>后再选择或添加自定义命令快捷方式。</span>
+                    </div>
+                {:else}
+                    <div class="field-group">
+                        <label class="field-label" for="home-sc-cmd-picker">搜索并选择命令</label>
+                        <input
+                            id="home-sc-cmd-picker"
+                            type="search"
+                            class="glass-input"
+                            placeholder="输入命令名称筛选（如 打开今日笔记）…"
+                            bind:value={cmdQuery}
+                        />
+                        <div class="picker-list">
+                            {#if filteredCommands.length === 0}
+                                <div class="picker-empty">无匹配命令</div>
+                            {:else}
+                                {#each filteredCommands as cmd (cmd.id)}
+                                    <button
+                                        type="button"
+                                        class="picker-item"
+                                        class:selected={formTarget === cmd.id}
+                                        on:click={() => selectPickerCommand(cmd)}
+                                    >
+                                        <span class="picker-icon">{cmd.id === "index.openDailyNote" ? "📅" : "⚡"}</span>
+                                        <span class="picker-name">{cmd.name}</span>
+                                        <span class="picker-nb">{cmd.id}</span>
+                                    </button>
+                                {/each}
+                            {/if}
+                        </div>
+                    </div>
+                {/if}
+
+                {#if formTarget === "index.openDailyNote" && notebooks.length > 0 && (devModeEnabled || editingShortcutId)}
+                    <div class="field-group">
+                        <label class="field-label" for="home-sc-cmd-nb">日记目标笔记本</label>
+                        <select id="home-sc-cmd-nb" class="glass-input" bind:value={formCmdNotebook}>
+                            <option value="">自动（{notebooks[0].name}）</option>
+                            {#each notebooks as nb (nb.id)}
+                                <option value={nb.id}>{nb.name}</option>
+                            {/each}
+                        </select>
+                    </div>
+                {/if}
+            {/if}
+
+            {#if !(formKind === "cmd" && !devModeEnabled)}
+                <div class="field-group">
+                    <label class="field-label" for="home-sc-target">
+                        {formKind === "doc" ? "文档 / 块 ID（或 siyuan://blocks/... 链接）" : formKind === "cmd" ? "命令 ID" : "网址 URL"}
+                    </label>
+                    <input
+                        id="home-sc-target"
+                        type="text"
+                        class="glass-input mono"
+                        placeholder={formKind === "doc" ? "如 20261224154500-xxxxxxx" : formKind === "cmd" ? "如 index.openDailyNote" : "如 https://github.com"}
+                        bind:value={formTarget}
+                    />
+                </div>
+            {/if}
 
             {#if formKind === "url" && canUseInAppWebview}
                 <div class="field-group">
@@ -1004,42 +1137,44 @@
                 </div>
             {/if}
 
-            <div class="field-row">
-                <div class="field-group grow">
-                    <label class="field-label" for="home-sc-label">显示名称</label>
-                    <input
-                        id="home-sc-label"
-                        type="text"
-                        class="glass-input"
-                        placeholder={formKind === "doc" ? "默认使用文档标题" : "默认使用网站域名"}
-                        bind:value={formLabel}
-                    />
+            {#if !(formKind === "cmd" && !devModeEnabled && !editingShortcutId)}
+                <div class="field-row">
+                    <div class="field-group grow">
+                        <label class="field-label" for="home-sc-label">显示名称</label>
+                        <input
+                            id="home-sc-label"
+                            type="text"
+                            class="glass-input"
+                            placeholder={formKind === "doc" ? "默认使用文档标题" : formKind === "cmd" ? "默认使用命令名称" : "默认使用网站域名"}
+                            bind:value={formLabel}
+                        />
+                    </div>
+                    <div class="field-group icon-field">
+                        <label class="field-label" for="home-sc-icon">图标</label>
+                        <input
+                            id="home-sc-icon"
+                            type="text"
+                            class="glass-input center"
+                            placeholder="留空自动"
+                            bind:value={formIcon}
+                            on:input={() => { formIconIsImage = false; }}
+                        />
+                    </div>
                 </div>
-                <div class="field-group icon-field">
-                    <label class="field-label" for="home-sc-icon">图标</label>
-                    <input
-                        id="home-sc-icon"
-                        type="text"
-                        class="glass-input center"
-                        placeholder="留空自动"
-                        bind:value={formIcon}
-                        on:input={() => { formIconIsImage = false; }}
-                    />
-                </div>
-            </div>
 
-            <div class="quick-icons">
-                {#each QUICK_ICONS as emoji}
-                    <button
-                        type="button"
-                        class="quick-icon-btn"
-                        class:active={formIcon === emoji && !formIconIsImage}
-                        on:click={() => { formIcon = emoji; formIconIsImage = false; }}
-                    >
-                        {emoji}
-                    </button>
-                {/each}
-            </div>
+                <div class="quick-icons">
+                    {#each QUICK_ICONS as emoji}
+                        <button
+                            type="button"
+                            class="quick-icon-btn"
+                            class:active={formIcon === emoji && !formIconIsImage}
+                            on:click={() => { formIcon = emoji; formIconIsImage = false; }}
+                        >
+                            {emoji}
+                        </button>
+                    {/each}
+                </div>
+            {/if}
 
             {#if formError}
                 <div class="form-error">{formError}</div>
@@ -1057,7 +1192,9 @@
                 {/if}
                 <div class="edit-right-actions">
                     <button type="button" class="pill-btn" on:click={closeModal}>取消</button>
-                    <button type="button" class="pill-btn primary" on:click={saveShortcut}>保存</button>
+                    {#if !(formKind === "cmd" && !devModeEnabled && !editingShortcutId)}
+                        <button type="button" class="pill-btn primary" on:click={saveShortcut}>保存</button>
+                    {/if}
                 </div>
             </div>
         </div>
@@ -1069,8 +1206,8 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 22px;
-        padding: 28px 12px 18px;
+        gap: 16px;
+        padding: 10px 12px 6px;
         width: 100%;
         box-sizing: border-box;
         user-select: none;
@@ -1095,7 +1232,7 @@
 
     .hero-clock {
         margin: 0;
-        font-size: clamp(36px, 5vw, 52px);
+        font-size: clamp(34px, 4.4vw, 46px);
         font-weight: 300;
         letter-spacing: 0.04em;
         line-height: 1.1;
@@ -1744,6 +1881,29 @@
     .form-error {
         font-size: 12px;
         color: var(--indexos-status-error);
+    }
+
+    .dev-gate-notice {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px dashed var(--home-glass-border-strong);
+        background: var(--home-glass-soft);
+        text-align: center;
+    }
+
+    .dev-gate-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--home-text-hero);
+    }
+
+    .dev-gate-desc {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--home-text-sub);
     }
 
     .modal-footer {
