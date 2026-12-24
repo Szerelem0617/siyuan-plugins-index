@@ -3,7 +3,7 @@
  * 主页组件共享 UI 工具：Portal 挂载、弹窗 ESC 拦截与中英双语轻量助手。
  */
 
-export type SearchEnterAction = "daily" | "agent";
+export type SearchEnterAction = "daily" | "agent" | "none";
 export type UrlOpenMode = "external" | "tab";
 export type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
 export type ShortcutKind = "doc" | "url" | "cmd";

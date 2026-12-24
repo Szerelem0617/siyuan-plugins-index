@@ -107,13 +107,16 @@
         </div>
 
         <div class="indexos-home-field">
-            <span class="indexos-home-label">{ht("搜索无匹配时直接回车", "Default Enter Action")}</span>
-            <div class="indexos-seg-tabs">
+            <span class="indexos-home-label">{ht("搜索无匹配时直接回车", "When No Doc Matches (Enter)")}</span>
+            <div class="indexos-seg-tabs tri">
                 <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "daily"} on:click={() => { draftEnterAction = "daily"; }}>
-                    ✎ {ht("记入今日日记", "Daily Note")}
+                    ✎ {ht("记入日记", "Daily Note")}
                 </button>
                 <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "agent"} on:click={() => { draftEnterAction = "agent"; }}>
-                    ✦ {ht("问问 Agent", "Ask Agent")}
+                    ✦ {ht("问 Agent", "Ask Agent")}
+                </button>
+                <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "none"} on:click={() => { draftEnterAction = "none"; }}>
+                    ⊘ {ht("仅搜索", "Search Only")}
                 </button>
             </div>
         </div>

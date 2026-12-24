@@ -42,6 +42,7 @@
 
     interface SearchOption {
         key: string;
+        kind: "open" | "daily" | "agent";
         badge: string;
         title: string;
         subtitle: string;
@@ -69,6 +70,8 @@
     ];
 
     const canUseInAppWebview = supportsInAppWebview();
+    const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
+    const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
 
     let customTitle = "";
     let customSubtitle = "";
@@ -117,7 +120,9 @@
             shortcuts = Array.isArray(p.shortcuts)
                 ? p.shortcuts.filter(s => s && s.id && s.target && s.label)
                 : [];
-            if (p.enterAction === "daily" || p.enterAction === "agent") enterAction = p.enterAction;
+            if (p.enterAction === "daily" || p.enterAction === "agent" || p.enterAction === "none") {
+                enterAction = p.enterAction;
+            }
             if (typeof p.dailyNotebookId === "string") dailyNotebookId = p.dailyNotebookId;
             if (p.urlOpenMode === "external" || p.urlOpenMode === "tab") urlOpenMode = p.urlOpenMode;
         } catch {
@@ -204,34 +209,7 @@
         });
     }
 
-    function scheduleDocSearch(q: string): void {
-        if (searchDebounce) clearTimeout(searchDebounce);
-        const trimmed = q.trim();
-        if (!trimmed) {
-            docSearchResults = [];
-            searchLoading = false;
-            return;
-        }
-        searchLoading = true;
-        const seq = ++searchSeq;
-        searchDebounce = setTimeout(async () => {
-            try {
-                const res = await searchWorkspaceDocuments(trimmed, 8);
-                if (seq === searchSeq) {
-                    docSearchResults = res;
-                    activeResultIndex = 0;
-                }
-            } finally {
-                if (seq === searchSeq) searchLoading = false;
-            }
-        }, 140);
-    }
-
-    $: scheduleDocSearch(searchQuery);
-
-    $: searchOptions = (() => {
-        const q = searchQuery.trim();
-        if (!q) return [] as SearchOption[];
+    function buildSearchOptions(q: string, docs: WorkspaceDocSummary[]): { options: SearchOption[]; hasMatch: boolean } {
         const lower = q.toLowerCase();
         const list: SearchOption[] = [];
 
@@ -239,6 +217,7 @@
             const url = normalizeExternalUrl(q);
             list.push({
                 key: `url:${url}`,
+                kind: "open",
                 badge: urlOpenMode === "tab" && canUseInAppWebview ? ht("页签打开", "Tab") : ht("外链", "URL"),
                 title: `${ht("打开", "Open")} ${extractDisplayHost(url)}`,
                 subtitle: url,
@@ -260,6 +239,7 @@
         if (directId) {
             list.push({
                 key: `id:${directId}`,
+                kind: "open",
                 badge: ht("直达", "Jump"),
                 title: `${ht("打开思源块", "Open Block")} ${directId}`,
                 subtitle: `siyuan://blocks/${directId}`,
@@ -278,6 +258,7 @@
                 if (sc.kind === "doc") seenDocIds.add(sc.target);
                 list.push({
                     key: `sc:${sc.id}`,
+                    kind: "open",
                     badge: sc.kind === "cmd" ? ht("快捷命令", "Cmd") : sc.kind === "url" ? ht("快捷外链", "Link") : ht("快捷方式", "Shortcut"),
                     title: sc.label,
                     subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : ht("思源文档", "Document"),
@@ -291,10 +272,11 @@
             }
         }
 
-        for (const doc of docSearchResults) {
+        for (const doc of docs) {
             if (seenDocIds.has(doc.id)) continue;
             list.push({
                 key: `doc:${doc.id}`,
+                kind: "open",
                 badge: doc.notebookName,
                 title: doc.title,
                 subtitle: doc.hpath || doc.notebookName,
@@ -307,9 +289,12 @@
             });
         }
 
+        const hasMatch = list.length > 0;
+        const looksLikeQuestion = /[?？]$/.test(q);
         const dailyOption: SearchOption = {
             key: `daily:${q}`,
-            badge: enterAction === "daily" ? ht("回车 · 日记", "Enter · Daily") : ht("记日记", "Daily"),
+            kind: "daily",
+            badge: "⇧↵",
             title: `${ht("记入今日日记：", "Log to Daily Note: ")}${q}`,
             subtitle: ht("追加到今日日记末尾", "Append to today's daily note"),
             icon: "✎",
@@ -318,7 +303,8 @@
         };
         const agentOption: SearchOption = {
             key: `agent:${q}`,
-            badge: enterAction === "agent" ? ht("回车 · Agent", "Enter · Agent") : "⌘↵ Agent",
+            kind: "agent",
+            badge: agentShortcutLabel,
             title: `${ht("问问 Agent：", "Ask Agent: ")}${q}`,
             subtitle: ht("打开右侧思源 Agent 面板并自动填入消息", "Open SiYuan Agent panel with this prompt"),
             icon: "✦",
@@ -326,11 +312,57 @@
             action: () => { void triggerAgentWithQuery(q); }
         };
 
-        if (enterAction === "daily") list.push(dailyOption, agentOption);
-        else list.push(agentOption, dailyOption);
+        // 无文档命中且句尾带问号时，直觉优先推荐 Agent；否则按配置的偏好排序
+        if ((!hasMatch && looksLikeQuestion) || enterAction === "agent") {
+            list.push(agentOption, dailyOption);
+        } else {
+            list.push(dailyOption, agentOption);
+        }
 
-        return list.slice(0, 10);
+        return { options: list.slice(0, 10), hasMatch };
+    }
+
+    function scheduleDocSearch(q: string): void {
+        if (searchDebounce) clearTimeout(searchDebounce);
+        const trimmed = q.trim();
+        if (!trimmed) {
+            docSearchResults = [];
+            searchLoading = false;
+            activeResultIndex = -1;
+            return;
+        }
+        searchLoading = true;
+        const seq = ++searchSeq;
+        searchDebounce = setTimeout(async () => {
+            try {
+                const res = await searchWorkspaceDocuments(trimmed, 8);
+                if (seq === searchSeq) {
+                    docSearchResults = res;
+                    const built = buildSearchOptions(trimmed, res);
+                    activeResultIndex = built.hasMatch || enterAction !== "none" ? 0 : -1;
+                }
+            } finally {
+                if (seq === searchSeq) searchLoading = false;
+            }
+        }, 140);
+    }
+
+    $: scheduleDocSearch(searchQuery);
+
+    $: searchState = (() => {
+        const q = searchQuery.trim();
+        if (!q) return { options: [] as SearchOption[], hasMatch: false };
+        return buildSearchOptions(q, docSearchResults);
     })();
+
+    $: searchOptions = searchState.options;
+    $: activeOption = activeResultIndex >= 0 ? searchOptions[activeResultIndex] : undefined;
+    $: primaryEnterLabel =
+        activeOption?.kind === "daily"
+            ? ht("记入日记", "Daily Note")
+            : activeOption?.kind === "agent"
+                ? ht("问 Agent", "Ask Agent")
+                : ht("打开", "Open");
 
     async function triggerDailyCapture(rawText: string): Promise<void> {
         const text = rawText.trim();
@@ -368,34 +400,58 @@
         }, 160);
     }
 
-    function handleSearchKeydown(ev: KeyboardEvent): void {
+    async function handleSearchKeydown(ev: KeyboardEvent): Promise<void> {
         if (ev.key === "Escape") {
             ev.preventDefault();
             closeSearch();
             return;
         }
+        // 全局固定终点键：无视搜索结果，任何时候直接分流
         if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
             ev.preventDefault();
             void triggerAgentWithQuery(searchQuery);
             return;
         }
+        if (ev.shiftKey && ev.key === "Enter") {
+            ev.preventDefault();
+            void triggerDailyCapture(searchQuery);
+            return;
+        }
         if (ev.key === "ArrowDown" && searchOptions.length > 0) {
             ev.preventDefault();
-            activeResultIndex = (activeResultIndex + 1) % searchOptions.length;
+            activeResultIndex = activeResultIndex < 0 ? 0 : (activeResultIndex + 1) % searchOptions.length;
             return;
         }
         if (ev.key === "ArrowUp" && searchOptions.length > 0) {
             ev.preventDefault();
-            activeResultIndex = (activeResultIndex - 1 + searchOptions.length) % searchOptions.length;
+            activeResultIndex = activeResultIndex <= 0 ? searchOptions.length - 1 : activeResultIndex - 1;
             return;
         }
         if (ev.key === "Enter") {
             ev.preventDefault();
-            if (searchOptions.length > 0) {
-                (searchOptions[activeResultIndex] || searchOptions[0])?.action();
-            } else if (searchQuery.trim()) {
-                if (enterAction === "daily") void triggerDailyCapture(searchQuery);
-                else void triggerAgentWithQuery(searchQuery);
+            const q = searchQuery.trim();
+            if (!q) return;
+
+            // 若检索仍在防抖窗口内，立即落定本次检索再决策，杜绝快手敲回车误写入日记
+            if (searchLoading) {
+                if (searchDebounce) {
+                    clearTimeout(searchDebounce);
+                    searchDebounce = null;
+                }
+                const seq = ++searchSeq;
+                const freshDocs = await searchWorkspaceDocuments(q, 8);
+                if (seq !== searchSeq) return;
+                docSearchResults = freshDocs;
+                searchLoading = false;
+                const fresh = buildSearchOptions(q, freshDocs);
+                if (fresh.hasMatch || enterAction !== "none") {
+                    fresh.options[0]?.action();
+                }
+                return;
+            }
+
+            if (activeResultIndex >= 0 && searchOptions[activeResultIndex]) {
+                searchOptions[activeResultIndex].action();
             }
         }
     }
@@ -525,7 +581,7 @@
         {/if}
     </div>
 
-    <!-- 2. 悬浮清透搜索胶囊 -->
+    <!-- 2. 无模式清透搜索胶囊（先打字，后分流） -->
     <div class="omni-wrap">
         <div class="omni-pill" class:focused={searchFocused}>
             <span class="omni-icon" aria-hidden="true">⌕</span>
@@ -533,65 +589,113 @@
                 type="search"
                 class="omni-input"
                 autocomplete="off"
-                placeholder={enterAction === "daily"
-                    ? ht("搜索文档、回车记入今日日记，或 ⌘↵ 问 Agent…", "Search docs, Enter for Daily Note, or ⌘↵ for Agent…")
-                    : ht("搜索文档、输入网址，或回车直达 Agent…", "Search docs, open URL, or Enter for Agent…")}
+                placeholder={ht("搜文档、记闪念，或直接问 Agent…", "Search notes, capture a thought, or ask Agent…")}
                 bind:value={searchQuery}
                 on:focus={() => { searchFocused = true; }}
                 on:blur={handleSearchBlur}
                 on:keydown={handleSearchKeydown}
             />
-            {#if searchQuery}
-                <button
-                    type="button"
-                    class="omni-clear"
-                    on:mousedown|preventDefault={closeSearch}
-                    aria-label={ht("清空搜索", "Clear search")}
-                >
-                    ×
-                </button>
+            {#if searchQuery.trim()}
+                <div class="omni-quick-exits">
+                    <button
+                        type="button"
+                        class="omni-exit-icon"
+                        on:mousedown|preventDefault={() => void triggerDailyCapture(searchQuery)}
+                        title={ht("记入今日日记 (⇧↵)", "Log to Daily Note (⇧↵)")}
+                        aria-label={ht("记入今日日记", "Log to Daily Note")}
+                    >
+                        ✎
+                    </button>
+                    <button
+                        type="button"
+                        class="omni-exit-icon accent"
+                        on:mousedown|preventDefault={() => void triggerAgentWithQuery(searchQuery)}
+                        title={ht(`问 Agent (${agentShortcutLabel})`, `Ask Agent (${agentShortcutLabel})`)}
+                        aria-label={ht("问 Agent", "Ask Agent")}
+                    >
+                        ✦
+                    </button>
+                    <button
+                        type="button"
+                        class="omni-clear"
+                        on:mousedown|preventDefault={closeSearch}
+                        aria-label={ht("清空搜索", "Clear search")}
+                    >
+                        ×
+                    </button>
+                </div>
             {/if}
-            <button
-                type="button"
-                class="omni-agent-btn"
-                on:mousedown|preventDefault={() => void triggerAgentWithQuery(searchQuery)}
-                title={ht("打开右侧 Agent 面板并填入内容（Ctrl/Cmd + Enter）", "Open Agent panel (Ctrl/Cmd + Enter)")}
-            >
-                <span class="agent-spark" aria-hidden="true">✦</span>
-                <span>Agent</span>
-            </button>
         </div>
 
         {#if searchFocused && searchQuery.trim()}
             <div class="omni-dropdown" role="listbox">
-                {#if searchLoading && searchOptions.length === 0}
-                    <div class="omni-empty">{ht("正在检索工作区…", "Searching workspace…")}</div>
-                {:else if searchOptions.length === 0}
-                    <div class="omni-empty">{ht("未找到匹配文档", "No matches")}</div>
-                {:else}
-                    {#each searchOptions as opt, idx (opt.key)}
+                <div class="omni-list">
+                    {#if searchLoading && searchOptions.length === 0}
+                        <div class="omni-empty">{ht("正在检索工作区…", "Searching workspace…")}</div>
+                    {:else if searchOptions.length === 0}
+                        <div class="omni-empty">{ht("未找到匹配文档", "No matches")}</div>
+                    {:else}
+                        {#each searchOptions as opt, idx (opt.key)}
+                            <button
+                                type="button"
+                                class="omni-item"
+                                class:active={idx === activeResultIndex}
+                                on:mousedown|preventDefault={opt.action}
+                                on:mouseenter={() => { activeResultIndex = idx; }}
+                            >
+                                <span class="omni-item-icon">
+                                    {#if opt.iconIsImage}
+                                        <img src={`/emojis/${opt.icon}`} alt="" />
+                                    {:else}
+                                        {opt.icon}
+                                    {/if}
+                                </span>
+                                <span class="omni-item-body">
+                                    <span class="omni-item-title">{opt.title}</span>
+                                    <span class="omni-item-sub">{opt.subtitle}</span>
+                                </span>
+                                <span class="omni-item-right">
+                                    <span class="omni-item-badge">{opt.badge}</span>
+                                    {#if idx === activeResultIndex}
+                                        <kbd class="omni-kbd primary">↵</kbd>
+                                    {/if}
+                                </span>
+                            </button>
+                        {/each}
+                    {/if}
+                </div>
+
+                <div class="omni-action-bar">
+                    {#if activeOption}
+                        <span class="omni-bar-hint">
+                            <kbd class="omni-kbd">↵</kbd>
+                            <span>{primaryEnterLabel}</span>
+                        </span>
+                    {:else}
+                        <span class="omni-bar-hint">
+                            <kbd class="omni-kbd">↑↓</kbd>
+                            <span>{ht("选择", "Select")}</span>
+                        </span>
+                    {/if}
+                    <div class="omni-bar-actions">
                         <button
                             type="button"
-                            class="omni-item"
-                            class:active={idx === activeResultIndex}
-                            on:mousedown|preventDefault={opt.action}
-                            on:mouseenter={() => { activeResultIndex = idx; }}
+                            class="omni-bar-btn"
+                            on:mousedown|preventDefault={() => void triggerDailyCapture(searchQuery)}
                         >
-                            <span class="omni-item-icon">
-                                {#if opt.iconIsImage}
-                                    <img src={`/emojis/${opt.icon}`} alt="" />
-                                {:else}
-                                    {opt.icon}
-                                {/if}
-                            </span>
-                            <span class="omni-item-body">
-                                <span class="omni-item-title">{opt.title}</span>
-                                <span class="omni-item-sub">{opt.subtitle}</span>
-                            </span>
-                            <span class="omni-item-badge">{opt.badge}</span>
+                            <kbd class="omni-kbd">⇧↵</kbd>
+                            <span>{ht("记日记", "Daily")}</span>
                         </button>
-                    {/each}
-                {/if}
+                        <button
+                            type="button"
+                            class="omni-bar-btn"
+                            on:mousedown|preventDefault={() => void triggerAgentWithQuery(searchQuery)}
+                        >
+                            <kbd class="omni-kbd">{agentShortcutLabel}</kbd>
+                            <span>Agent</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         {/if}
     </div>
@@ -858,51 +962,57 @@
         opacity: 0.78;
     }
 
-    .omni-clear {
-        width: 22px;
-        height: 22px;
-        border: none;
+    .omni-quick-exits {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+        margin-right: -6px;
+    }
+
+    .omni-exit-icon {
+        width: 28px;
+        height: 28px;
         border-radius: 999px;
+        border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
-        font-size: 14px;
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+
+    .omni-exit-icon.accent {
+        color: var(--indexos-accent-primary);
+        background: var(--home-droplet-bg);
+    }
+
+    .omni-exit-icon:hover {
+        border-color: var(--indexos-accent-primary);
+        color: var(--indexos-accent-primary);
+        background: var(--home-glass-strong);
+        transform: translateY(-1px);
+    }
+
+    .omni-clear {
+        width: 24px;
+        height: 24px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 15px;
         line-height: 1;
         cursor: pointer;
     }
 
     .omni-clear:hover {
         color: var(--indexos-text-main);
-        background: var(--indexos-accent-badge-bg);
-    }
-
-    .omni-agent-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        height: 30px;
-        padding: 0 11px;
-        margin-right: -6px;
-        border-radius: 999px;
-        border: 1px solid var(--home-glass-border-strong);
-        background: var(--home-droplet-bg);
-        box-shadow: var(--home-glass-specular);
-        color: var(--indexos-accent-primary);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
-    }
-
-    .omni-agent-btn:hover {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 4px 12px var(--indexos-accent-glow);
-        transform: translateY(-1px);
-    }
-
-    .agent-spark {
-        font-size: 11px;
-        line-height: 1;
+        background: var(--home-glass-soft);
     }
 
     .omni-dropdown {
@@ -910,18 +1020,94 @@
         top: calc(100% + 8px);
         left: 0;
         right: 0;
-        padding: 6px;
         border-radius: 18px;
         background: var(--home-dropdown-bg);
         border: 1px solid var(--home-glass-border-strong);
         backdrop-filter: blur(26px) saturate(1.3);
         -webkit-backdrop-filter: blur(26px) saturate(1.3);
         box-shadow: var(--home-glass-specular), 0 20px 48px rgba(15, 36, 59, 0.18);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .omni-list {
+        padding: 6px;
         display: flex;
         flex-direction: column;
         gap: 2px;
-        max-height: 340px;
+        max-height: 310px;
         overflow-y: auto;
+    }
+
+    .omni-item-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .omni-action-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 12px;
+        border-top: 1px solid var(--home-glass-divider);
+        background: var(--home-glass-soft);
+        font-size: 11px;
+        color: var(--home-text-sub);
+    }
+
+    .omni-bar-hint,
+    .omni-bar-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .omni-bar-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .omni-bar-btn:hover {
+        background: var(--home-glass-strong);
+        border-color: var(--home-glass-border);
+        color: var(--indexos-text-main);
+    }
+
+    .omni-kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 5px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-glass-strong);
+        color: var(--home-text-sub);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+    }
+
+    .omni-kbd.primary {
+        border-color: var(--indexos-accent-primary);
+        background: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text);
     }
 
     .omni-item {
