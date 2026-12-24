@@ -18,8 +18,7 @@
   <div style="background: linear-gradient(135deg, #F4F8FA 0%, #EBF2F7 100%); border: 1px solid #A1C4E6; border-left: 4px solid #28517F; border-radius: 8px; padding: 16px 20px; margin-bottom: 18px;">
     <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
     <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">目录插件 &amp; IndexOS</div>
-    <div style="font-size: 13px; color: #5A7A95;">一键生成文档目录与大纲；内置 Supertag、命令编排、标签数据库与原生 Agent 联动。</div>
-    <div style="font-size: 12px; color: #28517F; margin-top: 6px;">v1.11.8 及以上支持目录和大纲双向同步，在设置中启用后，更新目录列表内容或插入新内容，将会同步更新到文档树。</div>
+    <div style="font-size: 13px; color: #5A7A95;">一键生成文档目录与大纲，批量管理页面图标、题头图与模板；内置 Supertag、命令编排与原生 Agent 联动。</div>
   </div>
   <!-- 核心功能 -->
   <div style="margin-bottom: 18px;">
@@ -34,6 +33,14 @@
         <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🌲 文档大纲插入</div>
         <div style="font-size: 12px; color: #5A7A95; margin-bottom: 6px;">左键点击顶栏 <strong>☰</strong> 图标在当前文档插入大纲列表</div>
         <div style="font-family: ui-monospace, monospace; font-size: 11px; color: #28517F; background: #F4F8FA; display: inline-block; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(161, 196, 230, 0.45);">Ctrl + Alt + O</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">🔄 目录与大纲双向同步</div>
+        <div style="font-size: 12px; color: #5A7A95;">设置中开启自动更新后，修改或新增列表项将自动同步到文档树与标题；<code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">Alt + Click</code> 目录图标可直接换图标。</div>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid rgba(161, 196, 230, 0.65); border-radius: 8px; padding: 14px 16px;">
+        <div style="font-size: 14px; font-weight: 600; color: #0F243B; margin-bottom: 4px;">📊 批量管理图标、题头图与模板</div>
+        <div style="font-size: 12px; color: #5A7A95;">目录块菜单点 <strong>创建数据库</strong>；<code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">Alt + Click</code> 单元格配置文档的图标、题头图和模板，<code style="background: #F4F8FA; padding: 1px 4px; border-radius: 3px;">Alt + Click</code> 列头可批量应用或开启继承。</div>
       </div>
     </div>
   </div>
