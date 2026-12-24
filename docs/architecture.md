@@ -155,5 +155,6 @@ stateDiagram-v2
 - **统一属性管理与超级标签 (Unified Attributes & Supertags)**：`src/features/unified-attributes/` (`core/`, `projection/`, `inspector/`, `manager/`, `renderer/`, `suggestion/`, `store/`)
 - **属性视图与配置弹窗**：`src/features/command/av-interaction/` (`command-db-handler.ts`, `type-db-handler.ts`, `dialogs/`)
 - **入口注册与 Agent 联动**：`src/features/command/global-registration/`、`src/features/command/menu-hooks.ts`、`src/features/agentic/`
+- **原生主页与嵌入式组件（devMode）**：`src/features/homepage/` (`index.ts`, `widget-registry.ts`, `root-data-source.ts`, `RootBoardWidget.svelte`, `native-home-controller.ts`)，详细设计见 [homepage-design.md](./homepage-design.md)
 - **后台调度与通用工具**：`src/features/command/background/` 与 `src/features/command/utils/`
 - **初始化与存储管理**：`src/features/command/indexos/` (`command-sqlite.ts`, `seed-data.ts`) 与 `src/features/command/registration.ts`

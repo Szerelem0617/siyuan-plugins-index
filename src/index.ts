@@ -63,6 +63,7 @@ import {
 import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
 import { enqueueNewDocDirectIngest, destroyDirectIngest } from "./features/av/list/direct-ingest";
+import { initHomepage, destroyHomepage } from "./features/homepage";
 
 const DOC_CREATE_WS_CMDS = new Set(["create", "heading2doc", "li2doc", "createdailynote"]);
 
@@ -294,13 +295,14 @@ export default class IndexPlugin extends Plugin {
         avProjectionToggle.init();
         avEventHandler.init();
 
-        // 3. 命令系统
+        // 3. 命令系统与原生主页嵌入式组件
         refreshSupertagRegistry();
         await refreshEntryRegistrations();
         initInlineButtonListener();
         initCommandPalette();
         initAvHeaderIndicators();
         backgroundScheduler.init(this);
+        await initHomepage(this);
 
         // 4. 事件监听挂载
         this.eventBus.on("click-blockicon", addDataMenuItems);
@@ -341,8 +343,9 @@ export default class IndexPlugin extends Plugin {
             this.eventBus.off("loaded-protyle-dynamic", this.protyleLoadedHandler);
         }
 
-        // 2. 命令系统与持久化刷盘清理
+        // 2. 命令系统、原生主页与持久化刷盘清理
         void flushAllStores();
+        destroyHomepage();
         destroyInlineButtonListener();
         destroyCommandPalette();
         destroyAvHeaderIndicators();

@@ -20,6 +20,7 @@ function getCurrentBlockId(): string | null {
 
 let dynamicSlashCommands: any[] = [];
 let entrySlashCommands: any[] = [];
+let homepageSlashCommands: any[] = [];
 
 export function updateDynamicSlashCommands(cmds: any[]) {
     dynamicSlashCommands = cmds;
@@ -29,6 +30,12 @@ export function updateDynamicSlashCommands(cmds: any[]) {
 /** 入口配置 "/菜单" 位置的命令 → slash 菜单项 */
 export function updateEntrySlashCommands(cmds: any[]) {
     entrySlashCommands = cmds;
+    addSlash();
+}
+
+/** IndexOS 原生主页嵌入式组件 → slash 菜单项 */
+export function updateHomepageSlashCommands(cmds: any[]) {
+    homepageSlashCommands = cmds;
     addSlash();
 }
 
@@ -72,6 +79,11 @@ export function addSlash() {
     // 追加入口配置 "/菜单" 绑定的命令
     for (const eCmd of entrySlashCommands) {
         protyleSlashContent.push(eCmd);
+    }
+
+    // 追加 IndexOS 嵌入式组件命令
+    for (const hCmd of homepageSlashCommands) {
+        protyleSlashContent.push(hCmd);
     }
 
     plugin.protyleSlash = protyleSlashContent;
