@@ -1,19 +1,14 @@
 /**
- * root-data-source.ts
- *
- * IndexOS 主页统一数据适配层：
- * - #root / #root.* 根空间查询（未来平滑迁移思源 4.0 原生 Type 的唯一隔离点）
- * - 工作区文档搜索（用于首页全局搜索与快捷方式文档选择器）
- * - 最近编辑文档查询（用于首页底部双页签组件）
- * - 思源内部文档 / 外部 URL 统一打开与解析工具
+ * home-queries.ts
+ * 主页只读数据查询层：#root 核心空间、文档搜索、最近编辑、书签/标签/未完成待办、热力图与知识偶遇。
  */
 
-import { fetchSyncPost, openTab, type App } from "siyuan";
+import { fetchSyncPost } from "siyuan";
 import { parseSupertags } from "../unified-attributes/core/supertag-diff";
+import { ht } from "./home-ui";
 
 export const ROOT_SUPERTAG_NAME = "root";
-const SIYUAN_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
-const SIYUAN_URL_ID_RE = /^siyuan:\/\/blocks\/(\d{14}-[0-9a-z]{7})/i;
+const UNFINISHED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[ \]/;
 
 export interface WorkspaceDocSummary {
     id: string;
@@ -28,16 +23,49 @@ export interface WorkspaceDocSummary {
 
 export interface RootDocItem extends WorkspaceDocSummary {
     path: string;
-    /** 命中 #root 或 #root.* 的完整标签列表 */
     rootTags: string[];
-    /** 主展示用标签（优先取更具体的 subtag，如 root.教研；否则为 root） */
     primaryTag: string;
-    /** Subtag 后缀（如 "教研"；纯 #root 时为空字符串） */
     subtag: string;
     status: string;
     domain: string;
     desc: string;
     created: string;
+}
+
+export interface WorkspaceNamedCount {
+    name: string;
+    count: number;
+}
+
+export interface BlockJumpItem {
+    id: string;
+    rootId: string;
+    type: string;
+    title: string;
+    notebookName: string;
+    hpath: string;
+    iconText: string;
+    iconIsImage: boolean;
+    updated: string;
+}
+
+export interface WorkspaceNotebook {
+    id: string;
+    name: string;
+    closed: boolean;
+}
+
+export interface ActivityHeatmapData {
+    countsByDate: Record<string, number>;
+    totalEdits: number;
+    activeDays: number;
+    currentStreak: number;
+    maxDaily: number;
+}
+
+export interface OnThisDayNote extends WorkspaceDocSummary {
+    createdYear: number;
+    yearsAgo: number;
 }
 
 function isRootFamilyTag(tag: string): boolean {
@@ -84,24 +112,24 @@ export function decodeDocIcon(rawIcon: string): { text: string; isImage: boolean
 async function fetchNotebookNameMap(): Promise<Map<string, string>> {
     const map = new Map<string, string>();
     const res = await fetchSyncPost("/api/notebook/lsNotebooks", {});
-    const data = res?.data as { notebooks?: any[] } | undefined;
-    const notebooks: any[] = Array.isArray(data?.notebooks) ? data.notebooks : [];
+    const notebooks: any[] = Array.isArray(res?.data?.notebooks) ? res.data.notebooks : [];
     for (const nb of notebooks) {
-        if (nb?.id) {
-            map.set(String(nb.id), String(nb.name || nb.id));
-        }
+        if (nb?.id) map.set(String(nb.id), String(nb.name || nb.id));
     }
     return map;
+}
+
+function isVaultNotebook(notebookMap: Map<string, string>, box: unknown): boolean {
+    return String(notebookMap.get(String(box || "")) || "").startsWith("IndexOS_AV_Vault");
 }
 
 function mapDocSummaryRow(row: any, notebookMap: Map<string, string>): WorkspaceDocSummary {
     const id = String(row.id || "");
     const box = String(row.box || "");
-    const ial = String(row.ial || "");
-    const iconDecoded = decodeDocIcon(extractAttrFromIAL(ial, "icon"));
+    const iconDecoded = decodeDocIcon(extractAttrFromIAL(String(row.ial || ""), "icon"));
     return {
         id,
-        title: String(row.content || "").trim() || "未命名文档",
+        title: String(row.content || "").trim() || ht("未命名文档", "Untitled"),
         box,
         notebookName: notebookMap.get(box) || box,
         hpath: String(row.hpath || ""),
@@ -109,6 +137,56 @@ function mapDocSummaryRow(row: any, notebookMap: Map<string, string>): Workspace
         iconIsImage: iconDecoded.isImage,
         updated: String(row.updated || "")
     };
+}
+
+function mapBlockJumpRow(row: any, notebookMap: Map<string, string>): BlockJumpItem {
+    const id = String(row.id || "");
+    const rootId = String(row.root_id || id);
+    const box = String(row.box || "");
+    const iconDecoded = decodeDocIcon(extractAttrFromIAL(String(row.ial || ""), "icon"));
+    const rawContent = String(row.content || "").replace(/\s+/g, " ").trim();
+    const fallbackName = String(row.hpath || "").split("/").filter(Boolean).pop() || ht("未命名块", "Untitled Block");
+    return {
+        id,
+        rootId,
+        type: String(row.type || "d"),
+        title: rawContent || fallbackName,
+        notebookName: notebookMap.get(box) || box,
+        hpath: String(row.hpath || ""),
+        iconText: iconDecoded.text,
+        iconIsImage: iconDecoded.isImage,
+        updated: String(row.updated || "")
+    };
+}
+
+export function formatRelativeSiYuanTime(ts: string): string {
+    if (!ts || ts.length < 14) return "";
+    const parsed = new Date(
+        Number(ts.slice(0, 4)),
+        Number(ts.slice(4, 6)) - 1,
+        Number(ts.slice(6, 8)),
+        Number(ts.slice(8, 10)),
+        Number(ts.slice(10, 12)),
+        Number(ts.slice(12, 14))
+    ).getTime();
+    if (!Number.isFinite(parsed)) return "";
+    const diffMin = Math.floor((Date.now() - parsed) / 60000);
+    if (diffMin < 1) return ht("刚刚", "Just now");
+    if (diffMin < 60) return ht(`${diffMin} 分钟前`, `${diffMin}m ago`);
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return ht(`${diffHour} 小时前`, `${diffHour}h ago`);
+    const diffDay = Math.floor(diffHour / 24);
+    if (diffDay === 1) return ht("昨天", "Yesterday");
+    if (diffDay < 7) return ht(`${diffDay} 天前`, `${diffDay}d ago`);
+    return `${ts.slice(4, 6)}-${ts.slice(6, 8)}`;
+}
+
+export async function fetchOpenNotebooks(): Promise<WorkspaceNotebook[]> {
+    const res = await fetchSyncPost("/api/notebook/lsNotebooks", {});
+    const notebooks: any[] = Array.isArray(res?.data?.notebooks) ? res.data.notebooks : [];
+    return notebooks
+        .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("IndexOS_AV_Vault"))
+        .map(nb => ({ id: String(nb.id), name: String(nb.name || nb.id), closed: Boolean(nb.closed) }));
 }
 
 export async function fetchRootDocuments(): Promise<RootDocItem[]> {
@@ -126,17 +204,12 @@ export async function fetchRootDocuments(): Promise<RootDocItem[]> {
 
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
     const items: RootDocItem[] = [];
-
     for (const row of rows) {
-        const allTags = parseSupertags(row.supertags_raw);
-        const rootTags = allTags.filter(isRootFamilyTag);
+        const rootTags = parseSupertags(row.supertags_raw).filter(isRootFamilyTag);
         if (rootTags.length === 0) continue;
-
         const base = mapDocSummaryRow(row, notebookMap);
         const ial = String(row.ial || "");
-        const specificTag = rootTags.find(t => t.toLowerCase() !== ROOT_SUPERTAG_NAME);
-        const primaryTag = specificTag || rootTags[0];
-
+        const primaryTag = rootTags.find(t => t.toLowerCase() !== ROOT_SUPERTAG_NAME) || rootTags[0];
         items.push({
             ...base,
             path: String(row.path || ""),
@@ -149,7 +222,6 @@ export async function fetchRootDocuments(): Promise<RootDocItem[]> {
             created: String(row.created || "")
         });
     }
-
     return items;
 }
 
@@ -174,7 +246,7 @@ export async function searchWorkspaceDocuments(query: string, limit = 10): Promi
 
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
     return rows
-        .filter(r => r?.id && !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault"))
+        .filter(r => r?.id && !isVaultNotebook(notebookMap, r.box))
         .map(r => mapDocSummaryRow(r, notebookMap));
 }
 
@@ -193,107 +265,9 @@ export async function fetchRecentDocuments(limit = 8, excludeDocId = ""): Promis
 
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
     return rows
-        .filter(r => r?.id && r.id !== excludeDocId && !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault"))
+        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
         .slice(0, limit)
         .map(r => mapDocSummaryRow(r, notebookMap));
-}
-
-export function formatSiYuanTimestamp(ts: string): string {
-    if (!ts || ts.length < 12) return "";
-    return `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)} ${ts.slice(8, 10)}:${ts.slice(10, 12)}`;
-}
-
-export function formatRelativeSiYuanTime(ts: string): string {
-    if (!ts || ts.length < 14) return "";
-    const parsed = new Date(
-        Number(ts.slice(0, 4)),
-        Number(ts.slice(4, 6)) - 1,
-        Number(ts.slice(6, 8)),
-        Number(ts.slice(8, 10)),
-        Number(ts.slice(10, 12)),
-        Number(ts.slice(12, 14))
-    ).getTime();
-    if (!Number.isFinite(parsed)) return "";
-    const diffMin = Math.floor((Date.now() - parsed) / 60000);
-    if (diffMin < 1) return "刚刚";
-    if (diffMin < 60) return `${diffMin} 分钟前`;
-    const diffHour = Math.floor(diffMin / 60);
-    if (diffHour < 24) return `${diffHour} 小时前`;
-    const diffDay = Math.floor(diffHour / 24);
-    if (diffDay === 1) return "昨天";
-    if (diffDay < 7) return `${diffDay} 天前`;
-    return `${ts.slice(4, 6)}-${ts.slice(6, 8)}`;
-}
-
-export function parseSiYuanBlockId(rawTarget: string): string | null {
-    const trimmed = String(rawTarget || "").trim();
-    if (!trimmed) return null;
-    if (SIYUAN_ID_RE.test(trimmed)) return trimmed;
-    const match = trimmed.match(SIYUAN_URL_ID_RE);
-    return match ? match[1] : null;
-}
-
-export function normalizeExternalUrl(rawUrl: string): string {
-    const trimmed = String(rawUrl || "").trim();
-    if (!trimmed) return "";
-    if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
-}
-
-export function extractDisplayHost(rawUrl: string): string {
-    try {
-        const u = new URL(normalizeExternalUrl(rawUrl));
-        return u.hostname.replace(/^www\./i, "");
-    } catch {
-        return rawUrl.trim();
-    }
-}
-
-export function openRootDocument(app: App, docId: string): void {
-    if (!docId) return;
-    openTab({
-        app,
-        doc: { id: docId }
-    });
-}
-
-export interface WorkspaceNamedCount {
-    name: string;
-    count: number;
-}
-
-export interface BlockJumpItem {
-    id: string;
-    rootId: string;
-    type: string;
-    title: string;
-    notebookName: string;
-    hpath: string;
-    iconText: string;
-    iconIsImage: boolean;
-    updated: string;
-}
-
-function mapBlockJumpRow(row: any, notebookMap: Map<string, string>): BlockJumpItem {
-    const id = String(row.id || "");
-    const rootId = String(row.root_id || id);
-    const type = String(row.type || "d");
-    const box = String(row.box || "");
-    const ial = String(row.ial || "");
-    const iconDecoded = decodeDocIcon(extractAttrFromIAL(ial, "icon"));
-    const rawContent = String(row.content || "").replace(/\s+/g, " ").trim();
-    const fallbackName = String(row.hpath || "").split("/").filter(Boolean).pop() || "未命名块";
-    return {
-        id,
-        rootId,
-        type,
-        title: rawContent || fallbackName,
-        notebookName: notebookMap.get(box) || box,
-        hpath: String(row.hpath || ""),
-        iconText: iconDecoded.text,
-        iconIsImage: iconDecoded.isImage,
-        updated: String(row.updated || "")
-    };
 }
 
 export async function fetchWorkspaceBookmarks(): Promise<WorkspaceNamedCount[]> {
@@ -332,21 +306,23 @@ export async function fetchBlocksByBookmark(bookmarkName: string, limit = 24): P
 
 export async function fetchWorkspaceSiYuanTags(): Promise<WorkspaceNamedCount[]> {
     const sqlRes = await fetchSyncPost("/api/query/sql", {
-        stmt: `SELECT tag FROM blocks WHERE tag != '' LIMIT 3000`
+        stmt: `SELECT tag FROM blocks WHERE tag != '' LIMIT 2000`
     });
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
-    const countMap = new Map<string, number>();
-    const tagRe = /#([^#\s]+)#/g;
+    const counts = new Map<string, number>();
     for (const row of rows) {
         const raw = String(row?.tag || "");
-        let m: RegExpExecArray | null;
-        while ((m = tagRe.exec(raw)) !== null) {
-            const name = m[1].trim();
-            if (name) countMap.set(name, (countMap.get(name) || 0) + 1);
+        const seen = new Set<string>();
+        for (const match of raw.matchAll(/#([^#\s]+)#/g)) {
+            const name = match[1]?.trim();
+            if (!name || seen.has(name)) continue;
+            seen.add(name);
+            counts.set(name, (counts.get(name) || 0) + 1);
         }
     }
-    return Array.from(countMap.entries())
+    return Array.from(counts.entries())
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 120)
         .map(([name, count]) => ({ name, count }));
 }
 
@@ -368,67 +344,6 @@ export async function fetchBlocksBySiYuanTag(tagName: string, limit = 24): Promi
     return rows.filter(r => r?.id).map(r => mapBlockJumpRow(r, notebookMap));
 }
 
-export function openJumpBlock(app: App, item: { id: string; rootId?: string; type?: string }): void {
-    if (!item?.id) return;
-    const isDoc = item.type === "d" || !item.rootId || item.id === item.rootId;
-    openTab({
-        app,
-        doc: isDoc ? { id: item.id } : { id: item.id, zoomIn: false }
-    });
-}
-
-export interface WorkspaceNotebook {
-    id: string;
-    name: string;
-    closed: boolean;
-}
-
-export async function fetchOpenNotebooks(): Promise<WorkspaceNotebook[]> {
-    const res = await fetchSyncPost("/api/notebook/lsNotebooks", {});
-    const data = res?.data as { notebooks?: any[] } | undefined;
-    const notebooks: any[] = Array.isArray(data?.notebooks) ? data.notebooks : [];
-    return notebooks
-        .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("IndexOS_AV_Vault"))
-        .map(nb => ({ id: String(nb.id), name: String(nb.name || nb.id), closed: Boolean(nb.closed) }));
-}
-
-/**
- * 将闪念文本追加到指定笔记本（未指定则取首个已打开笔记本）的今日日记末尾。
- */
-export async function appendToTodayDailyNote(
-    text: string,
-    notebookId?: string
-): Promise<{ ok: boolean; docId?: string; notebookName?: string; error?: string }> {
-    const clean = text.trim();
-    if (!clean) return { ok: false, error: "内容为空" };
-
-    const notebooks = await fetchOpenNotebooks();
-    if (notebooks.length === 0) {
-        return { ok: false, error: "当前没有已打开的笔记本" };
-    }
-    const targetNb = (notebookId && notebooks.find(n => n.id === notebookId)) || notebooks[0];
-
-    const dailyRes = await fetchSyncPost("/api/filetree/createDailyNote", {
-        notebook: targetNb.id
-    });
-    const dailyDocId = dailyRes?.data?.id;
-    if (dailyRes?.code !== 0 || !dailyDocId) {
-        return { ok: false, error: dailyRes?.msg || "创建/获取今日日记失败" };
-    }
-
-    const appendRes = await fetchSyncPost("/api/block/appendBlock", {
-        dataType: "markdown",
-        data: clean,
-        parentID: dailyDocId
-    });
-    if (appendRes?.code !== 0) {
-        return { ok: false, error: appendRes?.msg || "写入今日日记失败" };
-    }
-    return { ok: true, docId: dailyDocId, notebookName: targetNb.name };
-}
-
-const UNFINISHED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[ \]/;
-
 export async function fetchPendingTodos(limit = 24): Promise<BlockJumpItem[]> {
     const safeLimit = Math.max(1, Math.min(limit, 50));
     const [sqlRes, notebookMap] = await Promise.all([
@@ -447,45 +362,14 @@ export async function fetchPendingTodos(limit = 24): Promise<BlockJumpItem[]> {
         .filter(r =>
             r?.id &&
             UNFINISHED_TASK_RE.test(String(r.markdown || "")) &&
-            !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault")
+            !isVaultNotebook(notebookMap, r.box)
         )
         .slice(0, safeLimit)
         .map(r => mapBlockJumpRow(r, notebookMap));
 }
 
-export async function completeTodoBlock(blockId: string): Promise<boolean> {
-    if (!blockId) return false;
-    const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: blockId });
-    const kramdown = String(kramRes?.data?.kramdown || "");
-    if (!kramdown || !kramdown.includes("[ ]")) return false;
-
-    const updated = kramdown.replace("[ ]", "[x]");
-    const res = await fetchSyncPost("/api/block/updateBlock", {
-        dataType: "markdown",
-        data: updated,
-        id: blockId
-    });
-    return res?.code === 0;
-}
-
-export interface HeatmapDayStat {
-    dateKey: string; // YYYY-MM-DD
-    count: number;
-}
-
-export interface ActivityHeatmapData {
-    countsByDate: Record<string, number>;
-    totalEdits: number;
-    activeDays: number;
-    currentStreak: number;
-    maxDaily: number;
-}
-
 function formatDateKey(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export async function fetchActivityHeatmap(days = 365): Promise<ActivityHeatmapData> {
@@ -517,9 +401,6 @@ export async function fetchActivityHeatmap(days = 365): Promise<ActivityHeatmapD
         if (cnt > maxDaily) maxDaily = cnt;
     }
 
-    const activeDays = Object.keys(countsByDate).length;
-
-    // 计算当前连续活跃天数（若今日尚无记录，允许从昨日起算）
     let currentStreak = 0;
     const cursor = new Date();
     cursor.setHours(0, 0, 0, 0);
@@ -531,68 +412,13 @@ export async function fetchActivityHeatmap(days = 365): Promise<ActivityHeatmapD
         cursor.setDate(cursor.getDate() - 1);
     }
 
-    return { countsByDate, totalEdits, activeDays, currentStreak, maxDaily };
-}
-
-/**
- * 打开思源右侧原生 Agent 面板并将文本填入输入框（基于 SiYuan 3.9+ dock.toggleModel("agentChat", true) 与 composer.setData）
- */
-export async function openSiYuanAgentWithPrompt(promptText: string): Promise<boolean> {
-    const layout = (window as any).siyuan?.layout;
-    const docks = [layout?.rightDock, layout?.leftDock, layout?.bottomDock].filter(Boolean);
-    const targetDock = docks.find((d: any) =>
-        d?.data?.agentChat !== undefined ||
-        Boolean(d?.element?.querySelector?.('.dock__item[data-type="agentChat"]'))
-    );
-    if (!targetDock) return false;
-
-    const activeItem = document.querySelector('.dock__item[data-type="agentChat"].dock__item--active');
-    if (!targetDock.data?.agentChat || !activeItem) {
-        targetDock.toggleModel("agentChat", true);
-    } else if (typeof targetDock.isFloating === "function" && targetDock.isFloating()) {
-        targetDock.showDock?.();
-    }
-
-    const trimmed = String(promptText || "").trim();
-    for (let i = 0; i < 6; i++) {
-        const chat = targetDock.data?.agentChat;
-        const composer = chat?.composer;
-        if (composer && typeof composer.setData === "function") {
-            if (trimmed) {
-                composer.setData({ text: trimmed, blockHTML: "", references: [] });
-            }
-            composer.focus?.(true);
-            return true;
-        }
-        await new Promise(r => setTimeout(r, 60));
-    }
-    return Boolean(targetDock.data?.agentChat);
-}
-
-export function openShortcutTarget(
-    app: App,
-    kind: "doc" | "url",
-    target: string,
-    options?: { openInTab?: boolean; title?: string; splitRight?: boolean; openInTabFn?: (url: string, title?: string, splitRight?: boolean) => boolean }
-): void {
-    const clean = String(target || "").trim();
-    if (!clean) return;
-    const blockId = kind === "doc" ? (parseSiYuanBlockId(clean) || clean) : parseSiYuanBlockId(clean);
-    if (blockId) {
-        openRootDocument(app, blockId);
-        return;
-    }
-    const url = normalizeExternalUrl(clean);
-    if (!url) return;
-    if (options?.openInTab && options.openInTabFn?.(url, options.title, options.splitRight)) {
-        return;
-    }
-    window.open(url, "_blank", "noopener,noreferrer");
-}
-
-export interface OnThisDayNote extends WorkspaceDocSummary {
-    createdYear: number;
-    yearsAgo: number;
+    return {
+        countsByDate,
+        totalEdits,
+        activeDays: Object.keys(countsByDate).length,
+        currentStreak,
+        maxDaily
+    };
 }
 
 export async function fetchRandomDocuments(limit = 6, excludeDocId = ""): Promise<WorkspaceDocSummary[]> {
@@ -610,7 +436,7 @@ export async function fetchRandomDocuments(limit = 6, excludeDocId = ""): Promis
 
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
     return rows
-        .filter(r => r?.id && r.id !== excludeDocId && !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault"))
+        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
         .slice(0, safeLimit)
         .map(r => mapDocSummaryRow(r, notebookMap));
 }
@@ -634,7 +460,7 @@ export async function fetchOnThisDayDocuments(excludeDocId = ""): Promise<OnThis
 
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
     return rows
-        .filter(r => r?.id && r.id !== excludeDocId && !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault"))
+        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
         .map(r => {
             const base = mapDocSummaryRow(r, notebookMap);
             const createdYear = Number(String(r.created || "").slice(0, 4)) || curYear - 1;

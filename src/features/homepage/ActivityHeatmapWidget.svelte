@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { fetchActivityHeatmap, type ActivityHeatmapData } from "./root-data-source";
+    import { fetchActivityHeatmap, type ActivityHeatmapData } from "./home-queries";
 
     type RangeMode = "half" | "year";
 

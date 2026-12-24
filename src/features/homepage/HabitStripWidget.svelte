@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { onModalEscape, portalToBody } from "./home-ui";
+
     export interface HabitItem {
         id: string;
         label: string;
@@ -80,14 +82,16 @@
         setContent?.(JSON.stringify({ habits }));
     }
 
-    function tapHabit(item: HabitItem): void {
+    function stepHabit(item: HabitItem, delta: 1 | -1): void {
         const today = todayKey();
         const yest = yesterdayKey();
         habits = habits.map(h => {
             if (h.id !== item.id) return h;
             const wasDone = h.count >= h.target;
             let nextCount: number;
-            if (h.target === 1) {
+            if (delta === -1) {
+                nextCount = Math.max(0, h.count - 1);
+            } else if (h.target === 1) {
                 nextCount = wasDone ? 0 : 1;
             } else {
                 nextCount = h.count >= h.target ? 0 : h.count + 1;
@@ -174,19 +178,6 @@
         modalOpen = false;
     }
 
-    function portalToBody(node: HTMLElement) {
-        document.body.appendChild(node);
-        return { destroy() { node.remove(); } };
-    }
-
-    function handleModalKeydown(ev: KeyboardEvent): void {
-        ev.stopPropagation();
-        if (ev.key === "Escape") {
-            ev.preventDefault();
-            modalOpen = false;
-        }
-    }
-
     export function refresh(): void {
         habits = normalizeDailyReset(habits);
     }
@@ -222,8 +213,9 @@
                     type="button"
                     class="hb-card"
                     class:done
-                    on:click={() => tapHabit(item)}
-                    title={item.target > 1 ? `点击 +1（达标后点击归零）` : `点击切换今日完成状态`}
+                    on:click={() => stepHabit(item, 1)}
+                    on:contextmenu|preventDefault={() => stepHabit(item, -1)}
+                    title={item.target > 1 ? "左键 +1，右键 -1（达标后左键归零）" : "点击切换今日完成状态"}
                 >
                     <span class="hb-progress-fill" style={`width:${pct}%;`}></span>
                     <span class="hb-icon">{item.icon || "💧"}</span>
@@ -256,36 +248,36 @@
 {#if modalOpen}
     <div
         use:portalToBody
-        class="modal-backdrop"
+        class="indexos-home-modal-backdrop"
         role="dialog"
         aria-modal="true"
         aria-label={editingId ? "编辑每日习惯" : "添加每日习惯"}
         tabindex="-1"
         on:click|self={() => { modalOpen = false; }}
-        on:keydown={handleModalKeydown}
+        on:keydown={(ev) => onModalEscape(ev, () => { modalOpen = false; })}
     >
-        <div class="modal-card indexos-glass-panel">
-            <div class="modal-header">
-                <span class="modal-title">{editingId ? "编辑每日习惯" : "添加每日习惯"}</span>
-                <button type="button" class="modal-close" on:click={() => { modalOpen = false; }}>×</button>
+        <div class="indexos-home-modal-card compact indexos-glass-panel">
+            <div class="indexos-home-modal-header">
+                <span class="indexos-home-modal-title">{editingId ? "编辑每日习惯" : "添加每日习惯"}</span>
+                <button type="button" class="indexos-home-modal-close" on:click={() => { modalOpen = false; }}>×</button>
             </div>
 
-            <div class="field-row">
-                <div class="field-group grow">
-                    <label class="field-label" for="hb-label">习惯名称</label>
-                    <input id="hb-label" type="text" class="glass-input" placeholder="如 喝水 / 阅读 / 运动" bind:value={formLabel} />
+            <div class="indexos-home-field-row">
+                <div class="indexos-home-field grow">
+                    <label class="indexos-home-label" for="hb-label">习惯名称</label>
+                    <input id="hb-label" type="text" class="indexos-glass-input" placeholder="如 喝水 / 阅读 / 运动" bind:value={formLabel} />
                 </div>
-                <div class="field-group icon-field">
-                    <label class="field-label" for="hb-icon">图标</label>
-                    <input id="hb-icon" type="text" class="glass-input center" bind:value={formIcon} />
+                <div class="indexos-home-field icon-col">
+                    <label class="indexos-home-label" for="hb-icon">图标</label>
+                    <input id="hb-icon" type="text" class="indexos-glass-input center" bind:value={formIcon} />
                 </div>
             </div>
 
-            <div class="quick-icons">
+            <div class="indexos-quick-icons">
                 {#each QUICK_ICONS as emoji}
                     <button
                         type="button"
-                        class="quick-icon-btn"
+                        class="indexos-quick-icon-btn"
                         class:active={formIcon === emoji}
                         on:click={() => { formIcon = emoji; }}
                     >
@@ -294,24 +286,24 @@
                 {/each}
             </div>
 
-            <div class="field-group">
-                <label class="field-label" for="hb-target">每日目标次数（1 为单次打卡，>1 为计次器）</label>
-                <input id="hb-target" type="number" class="glass-input" min="1" max="99" bind:value={formTarget} />
+            <div class="indexos-home-field">
+                <label class="indexos-home-label" for="hb-target">每日目标次数（1 为单次打卡，>1 为计次器）</label>
+                <input id="hb-target" type="number" class="indexos-glass-input" min="1" max="99" bind:value={formTarget} />
             </div>
 
             {#if formError}
-                <div class="form-error">{formError}</div>
+                <div class="indexos-form-error">{formError}</div>
             {/if}
 
-            <div class="modal-footer">
+            <div class="indexos-home-modal-footer">
                 {#if editingId}
-                    <button type="button" class="pill-btn danger" on:click={deleteEditing}>删除</button>
+                    <button type="button" class="indexos-pill-btn danger" on:click={deleteEditing}>删除</button>
                 {:else}
                     <div></div>
                 {/if}
-                <div class="right-acts">
-                    <button type="button" class="pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
-                    <button type="button" class="pill-btn primary" on:click={saveHabit}>保存</button>
+                <div class="indexos-home-actions">
+                    <button type="button" class="indexos-pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
+                    <button type="button" class="indexos-pill-btn primary" on:click={saveHabit}>保存</button>
                 </div>
             </div>
         </div>
@@ -470,155 +462,5 @@
     .hb-slot:hover .hb-edit-btn,
     .hb-edit-btn:focus-visible {
         opacity: 1;
-    }
-
-    .modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 1000;
-        background: rgba(11, 20, 38, 0.28);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-    }
-
-    .modal-card {
-        width: min(380px, 100%);
-        padding: 18px 20px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        background: var(--home-dropdown-bg);
-    }
-
-    .modal-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-
-    .modal-title {
-        font-size: 15px;
-        font-weight: 700;
-        color: var(--indexos-text-main);
-    }
-
-    .modal-close {
-        width: 26px;
-        height: 26px;
-        border: none;
-        border-radius: 999px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 18px;
-        cursor: pointer;
-    }
-
-    .field-group {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-    }
-
-    .field-row {
-        display: flex;
-        gap: 10px;
-    }
-
-    .field-group.grow {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .field-group.icon-field {
-        width: 84px;
-        flex-shrink: 0;
-    }
-
-    .field-label {
-        font-size: 11.5px;
-        font-weight: 600;
-        color: var(--home-text-sub);
-    }
-
-    .glass-input {
-        height: 33px;
-        padding: 0 10px;
-        border-radius: 9px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        color: var(--indexos-text-main);
-        font-size: 12.5px;
-        outline: none;
-        box-sizing: border-box;
-        width: 100%;
-    }
-
-    .glass-input.center {
-        text-align: center;
-    }
-
-    .quick-icons {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-
-    .quick-icon-btn {
-        width: 30px;
-        height: 30px;
-        border-radius: 8px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        cursor: pointer;
-        font-size: 14px;
-    }
-
-    .quick-icon-btn.active {
-        border-color: var(--indexos-accent-primary);
-        background: var(--home-chip-active-bg);
-    }
-
-    .form-error {
-        font-size: 12px;
-        color: var(--indexos-status-error);
-    }
-
-    .modal-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-    }
-
-    .right-acts {
-        display: flex;
-        gap: 6px;
-    }
-
-    .pill-btn {
-        height: 30px;
-        padding: 0 13px;
-        border-radius: 999px;
-        border: 1px solid var(--home-glass-border-strong);
-        background: var(--home-glass-soft);
-        color: var(--indexos-text-main);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-    }
-
-    .pill-btn.primary {
-        background: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
-    }
-
-    .pill-btn.danger {
-        color: var(--indexos-status-error);
-        border-color: rgba(220, 38, 38, 0.35);
     }
 </style>

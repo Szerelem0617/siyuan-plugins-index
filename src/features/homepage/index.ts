@@ -21,7 +21,8 @@ import {
     SERENDIPITY_WIDGET_ID,
     TIME_PROGRESS_WIDGET_ID
 } from "./native-home-controller";
-import { ROOT_SUPERTAG_NAME } from "./root-data-source";
+import { ROOT_SUPERTAG_NAME } from "./home-queries";
+import { ht } from "./home-ui";
 import { registerHomepageWebTab, unregisterHomepageWebTab } from "./web-tab";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
 import RecentFocusWidget from "./RecentFocusWidget.svelte";
@@ -137,7 +138,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: HOME_HERO_WIDGET_ID,
-        name: "起始页头与快捷方式",
+        name: ht("起始页头与快捷方式", "Hero & Shortcuts"),
         slashFilters: ["home-hero", "hero", "home", "起始页", "快捷方式", "搜索"],
         defaultContent: DEFAULT_HERO_CONTENT,
         mount: (container, ctx) => {
@@ -158,7 +159,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: RECENT_FOCUS_WIDGET_ID,
-        name: "最近编辑与核心空间",
+        name: ht("最近编辑与核心空间", "Recent & Focus Board"),
         slashFilters: ["recent-focus", "focus", "root", "最近编辑", "核心空间"],
         defaultContent: "{}",
         mount: (container, ctx) => {
@@ -182,7 +183,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: ACTIVITY_HEATMAP_WIDGET_ID,
-        name: "创作热力图",
+        name: ht("创作热力图", "Activity Heatmap"),
         slashFilters: ["heatmap", "activity-heatmap", "stats", "热力图", "统计"],
         defaultContent: "{}",
         mount: (container, ctx) => {
@@ -202,7 +203,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: COUNTDOWN_WIDGET_ID,
-        name: "倒计时与里程碑",
+        name: ht("倒计时与里程碑", "Countdown & Milestones"),
         slashFilters: ["countdown", "milestone", "deadline", "倒计时", "里程碑"],
         defaultContent: "{}",
         mount: (container, ctx) => {
@@ -222,7 +223,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: TIME_PROGRESS_WIDGET_ID,
-        name: "时光进度条",
+        name: ht("时光进度条", "Time Progress"),
         slashFilters: ["progress", "time-progress", "year", "life", "时光进度", "进度条"],
         defaultContent: "{}",
         mount: (container, ctx) => {
@@ -242,7 +243,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: SERENDIPITY_WIDGET_ID,
-        name: "知识偶遇与往年今日",
+        name: ht("知识偶遇与往年今日", "Random & On This Day"),
         slashFilters: ["random", "serendipity", "onthisday", "随机", "偶遇", "往年今日"],
         defaultContent: "{}",
         mount: (container, ctx) => {
@@ -264,7 +265,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: HABIT_STRIP_WIDGET_ID,
-        name: "每日习惯打卡",
+        name: ht("每日习惯打卡", "Daily Habits"),
         slashFilters: ["habit", "counter", "habit-strip", "打卡", "习惯"],
         defaultContent: "{}",
         mount: (container, ctx) => {
@@ -297,12 +298,9 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
         } else if (cmd === "setBlockAttrs" || (cmd === "transactions" && hasAttrOp(detail))) {
             widgetManager?.scheduleRefreshAll();
         }
-        // 主页正处于激活态时，捕捉排版/增删块事务并防抖刷新配置快照
-        if (cmd === "transactions" || cmd === "setBlockAttrs") {
-            const homeId = homeController?.getHomeDocId();
-            if (homeId && document.querySelector(`.protyle[data-indexos-home="true"]`)) {
-                homeController?.scheduleSnapshotBackup();
-            }
+        // 仅当当前激活聚焦的文档本身就是主页时，才捕捉排版/增删块事务并防抖刷新快照（避免在普通文档打字时触发无效请求）
+        if ((cmd === "transactions" || cmd === "setBlockAttrs") && homeController?.isHomeCurrentlyActive()) {
+            homeController.scheduleSnapshotBackup();
         }
     };
     protyleThemeHandler = () => {

@@ -9,7 +9,7 @@
  */
 
 import { getFrontend, openTab, type App, type Plugin } from "siyuan";
-import { extractDisplayHost, normalizeExternalUrl } from "./root-data-source";
+import { extractDisplayHost, normalizeExternalUrl } from "./home-actions";
 
 export const INDEXOS_WEB_TAB_TYPE = "_indexos_web_tab";
 const OPEN_TAB_MSG_PREFIX = "__INDEXOS_WEB_OPEN_TAB__:";

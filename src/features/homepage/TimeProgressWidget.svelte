@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
+    import { onModalEscape, portalToBody } from "./home-ui";
 
     interface TimeProgressConfig {
         showDay?: boolean;
@@ -148,19 +149,6 @@
         persistConfig();
     }
 
-    function portalToBody(node: HTMLElement) {
-        document.body.appendChild(node);
-        return { destroy() { node.remove(); } };
-    }
-
-    function handleModalKeydown(ev: KeyboardEvent): void {
-        ev.stopPropagation();
-        if (ev.key === "Escape") {
-            ev.preventDefault();
-            modalOpen = false;
-        }
-    }
-
     export function refresh(): void {
         now = new Date();
     }
@@ -211,18 +199,18 @@
 {#if modalOpen}
     <div
         use:portalToBody
-        class="modal-backdrop"
+        class="indexos-home-modal-backdrop"
         role="dialog"
         aria-modal="true"
         aria-label="配置时光进度"
         tabindex="-1"
         on:click|self={() => { modalOpen = false; }}
-        on:keydown={handleModalKeydown}
+        on:keydown={(ev) => onModalEscape(ev, () => { modalOpen = false; })}
     >
-        <div class="modal-card indexos-glass-panel">
-            <div class="modal-header">
-                <span class="modal-title">时光进度配置</span>
-                <button type="button" class="modal-close" on:click={() => { modalOpen = false; }}>×</button>
+        <div class="indexos-home-modal-card compact indexos-glass-panel">
+            <div class="indexos-home-modal-header">
+                <span class="indexos-home-modal-title">时光进度配置</span>
+                <button type="button" class="indexos-home-modal-close" on:click={() => { modalOpen = false; }}>×</button>
             </div>
 
             <div class="check-grid">
@@ -235,20 +223,20 @@
 
             {#if dLife}
                 <div class="num-row">
-                    <label class="num-field">
-                        <span>出生年份</span>
-                        <input type="number" class="glass-input" min="1920" max="2030" bind:value={dBirthYear} />
+                    <label class="indexos-home-field">
+                        <span class="indexos-home-label">出生年份</span>
+                        <input type="number" class="indexos-glass-input" min="1920" max="2030" bind:value={dBirthYear} />
                     </label>
-                    <label class="num-field">
-                        <span>预期岁数</span>
-                        <input type="number" class="glass-input" min="40" max="120" bind:value={dLifeExpectancy} />
+                    <label class="indexos-home-field">
+                        <span class="indexos-home-label">预期岁数</span>
+                        <input type="number" class="indexos-glass-input" min="40" max="120" bind:value={dLifeExpectancy} />
                     </label>
                 </div>
             {/if}
 
-            <div class="modal-footer">
-                <button type="button" class="pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
-                <button type="button" class="pill-btn primary" on:click={saveSettings}>保存</button>
+            <div class="indexos-home-modal-footer end">
+                <button type="button" class="indexos-pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
+                <button type="button" class="indexos-pill-btn primary" on:click={saveSettings}>保存</button>
             </div>
         </div>
     </div>
@@ -352,51 +340,6 @@
         transition: width 0.35s ease;
     }
 
-    .modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 1000;
-        background: rgba(11, 20, 38, 0.28);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-    }
-
-    .modal-card {
-        width: min(360px, 100%);
-        padding: 16px 18px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        background: var(--home-dropdown-bg);
-    }
-
-    .modal-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-
-    .modal-title {
-        font-size: 14.5px;
-        font-weight: 700;
-        color: var(--indexos-text-main);
-    }
-
-    .modal-close {
-        width: 26px;
-        height: 26px;
-        border: none;
-        border-radius: 999px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 18px;
-        cursor: pointer;
-    }
-
     .check-grid {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
@@ -416,50 +359,5 @@
         display: grid;
         grid-template-columns: repeat(2, 1fr);
         gap: 10px;
-    }
-
-    .num-field {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        font-size: 11.5px;
-        color: var(--home-text-sub);
-    }
-
-    .glass-input {
-        height: 32px;
-        padding: 0 10px;
-        border-radius: 9px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        color: var(--indexos-text-main);
-        font-size: 12.5px;
-        outline: none;
-        box-sizing: border-box;
-        width: 100%;
-    }
-
-    .modal-footer {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-    }
-
-    .pill-btn {
-        height: 30px;
-        padding: 0 13px;
-        border-radius: 999px;
-        border: 1px solid var(--home-glass-border-strong);
-        background: var(--home-glass-soft);
-        color: var(--indexos-text-main);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-    }
-
-    .pill-btn.primary {
-        background: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
     }
 </style>

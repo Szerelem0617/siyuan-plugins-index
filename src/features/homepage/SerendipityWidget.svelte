@@ -5,10 +5,10 @@
         fetchOnThisDayDocuments,
         fetchRandomDocuments,
         formatRelativeSiYuanTime,
-        openRootDocument,
         type OnThisDayNote,
         type WorkspaceDocSummary
-    } from "./root-data-source";
+    } from "./home-queries";
+    import { openRootDocument } from "./home-actions";
 
     type SerendipityTab = "random" | "onthisday";
 

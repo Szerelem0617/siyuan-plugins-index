@@ -23,7 +23,6 @@
     import { fetchSyncPost, showMessage, type App } from "siyuan";
     import { isDevInitSysEnabled } from "../command/registration";
     import {
-        completeTodoBlock,
         fetchBlocksByBookmark,
         fetchBlocksBySiYuanTag,
         fetchPendingTodos,
@@ -32,13 +31,13 @@
         fetchWorkspaceBookmarks,
         fetchWorkspaceSiYuanTags,
         formatRelativeSiYuanTime,
-        openJumpBlock,
-        openRootDocument,
         type BlockJumpItem,
         type RootDocItem,
         type WorkspaceDocSummary,
         type WorkspaceNamedCount
-    } from "./root-data-source";
+    } from "./home-queries";
+    import { completeTodoBlock, openJumpBlock, openRootDocument } from "./home-actions";
+    import { onModalEscape, portalToBody } from "./home-ui";
 
     interface FocusPersistedConfig {
         tabs?: Array<FocusTabItem | string>;
@@ -237,15 +236,6 @@
 
     // ─── 添加新页签弹窗（书签 / 标签 / 内置） ───
 
-    function portalToBody(node: HTMLElement) {
-        document.body.appendChild(node);
-        return {
-            destroy() {
-                node.remove();
-            }
-        };
-    }
-
     async function openAddTabModal(): Promise<void> {
         pickerFilter = "";
         pickerMode = "bookmark";
@@ -275,14 +265,6 @@
         persistConfig();
         closeAddTabModal();
         void loadTabData(item);
-    }
-
-    function handleModalKeydown(ev: KeyboardEvent): void {
-        ev.stopPropagation();
-        if (ev.key === "Escape") {
-            ev.preventDefault();
-            closeAddTabModal();
-        }
     }
 
     $: filteredBookmarks = pickerFilter.trim()
@@ -698,24 +680,24 @@
 {#if addModalOpen}
     <div
         use:portalToBody
-        class="modal-backdrop"
+        class="indexos-home-modal-backdrop"
         role="dialog"
         aria-modal="true"
         aria-label="添加展示页签"
         tabindex="-1"
         on:click|self={closeAddTabModal}
-        on:keydown={handleModalKeydown}
+        on:keydown={(ev) => onModalEscape(ev, closeAddTabModal)}
     >
-        <div class="modal-card indexos-glass-panel">
-            <div class="modal-header">
-                <span class="modal-title">添加展示页签</span>
-                <button type="button" class="modal-close" on:click={closeAddTabModal} aria-label="关闭">×</button>
+        <div class="indexos-home-modal-card compact indexos-glass-panel">
+            <div class="indexos-home-modal-header">
+                <span class="indexos-home-modal-title">添加展示页签</span>
+                <button type="button" class="indexos-home-modal-close" on:click={closeAddTabModal} aria-label="关闭">×</button>
             </div>
 
-            <div class="picker-tabs">
+            <div class="indexos-seg-tabs tri">
                 <button
                     type="button"
-                    class="picker-tab"
+                    class="indexos-seg-tab"
                     class:active={pickerMode === "bookmark"}
                     on:click={() => { pickerMode = "bookmark"; pickerFilter = ""; }}
                 >
@@ -723,7 +705,7 @@
                 </button>
                 <button
                     type="button"
-                    class="picker-tab"
+                    class="indexos-seg-tab"
                     class:active={pickerMode === "tag"}
                     on:click={() => { pickerMode = "tag"; pickerFilter = ""; }}
                 >
@@ -731,7 +713,7 @@
                 </button>
                 <button
                     type="button"
-                    class="picker-tab"
+                    class="indexos-seg-tab"
                     class:active={pickerMode === "builtin"}
                     on:click={() => { pickerMode = "builtin"; pickerFilter = ""; }}
                 >
@@ -742,7 +724,7 @@
             {#if pickerMode === "bookmark" || pickerMode === "tag"}
                 <input
                     type="search"
-                    class="picker-search"
+                    class="indexos-glass-input"
                     autocomplete="off"
                     placeholder={pickerMode === "bookmark" ? "筛选工作区书签…" : "筛选工作区标签…"}
                     bind:value={pickerFilter}
@@ -1248,101 +1230,7 @@
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
-    /* 添加页签弹窗 */
-    .modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 1000;
-        background: rgba(11, 20, 38, 0.28);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-    }
-
-    .modal-card {
-        width: min(400px, 100%);
-        padding: 16px 18px;
-        display: flex;
-        flex-direction: column;
-        gap: 11px;
-        background: var(--home-dropdown-bg);
-    }
-
-    .modal-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-
-    .modal-title {
-        font-size: 14.5px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-    }
-
-    .modal-close {
-        width: 26px;
-        height: 26px;
-        border: none;
-        border-radius: 999px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 18px;
-        cursor: pointer;
-    }
-
-    .modal-close:hover {
-        background: var(--home-glass-soft);
-        color: var(--indexos-text-main);
-    }
-
-    .picker-tabs {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 4px;
-        padding: 3px;
-        border-radius: 11px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-border);
-    }
-
-    .picker-tab {
-        height: 29px;
-        border: none;
-        border-radius: 8px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-    }
-
-    .picker-tab.active {
-        background: var(--home-glass-strong);
-        color: var(--indexos-accent-primary);
-        box-shadow: 0 2px 6px rgba(40, 81, 127, 0.10);
-    }
-
-    .picker-search {
-        height: 33px;
-        padding: 0 11px;
-        border-radius: 10px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        color: var(--indexos-text-main);
-        font-size: 12.5px;
-        outline: none;
-        user-select: text;
-    }
-
-    .picker-search:focus {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
-    }
-
+    /* 添加页签弹窗列表 */
     .picker-list {
         max-height: 240px;
         overflow-y: auto;

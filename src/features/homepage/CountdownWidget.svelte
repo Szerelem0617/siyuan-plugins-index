@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { onModalEscape, portalToBody } from "./home-ui";
+
     export interface CountdownMilestone {
         id: string;
         title: string;
@@ -62,15 +64,6 @@
             return a.diff - b.diff;
         });
 
-    function portalToBody(node: HTMLElement) {
-        document.body.appendChild(node);
-        return {
-            destroy() {
-                node.remove();
-            }
-        };
-    }
-
     function openAddModal(): void {
         editingId = null;
         formTitle = "";
@@ -124,14 +117,6 @@
         items = items.filter(m => m.id !== id);
         persistConfig();
         if (editingId === id) closeModal();
-    }
-
-    function handleModalKeydown(ev: KeyboardEvent): void {
-        ev.stopPropagation();
-        if (ev.key === "Escape") {
-            ev.preventDefault();
-            closeModal();
-        }
     }
 
     export function refresh(): void {
@@ -222,47 +207,47 @@
 {#if modalOpen}
     <div
         use:portalToBody
-        class="modal-backdrop"
+        class="indexos-home-modal-backdrop"
         role="dialog"
         aria-modal="true"
         aria-label={editingId ? "编辑里程碑" : "添加里程碑"}
         tabindex="-1"
         on:click|self={closeModal}
-        on:keydown={handleModalKeydown}
+        on:keydown={(ev) => onModalEscape(ev, closeModal)}
     >
-        <div class="modal-card indexos-glass-panel">
-            <div class="modal-header">
-                <span class="modal-title">{editingId ? "编辑里程碑" : "添加里程碑"}</span>
-                <button type="button" class="modal-close" on:click={closeModal} aria-label="关闭">×</button>
+        <div class="indexos-home-modal-card compact indexos-glass-panel">
+            <div class="indexos-home-modal-header">
+                <span class="indexos-home-modal-title">{editingId ? "编辑里程碑" : "添加里程碑"}</span>
+                <button type="button" class="indexos-home-modal-close" on:click={closeModal} aria-label="关闭">×</button>
             </div>
 
-            <div class="field-group">
-                <label class="field-label" for="cd-title">名称</label>
+            <div class="indexos-home-field">
+                <label class="indexos-home-label" for="cd-title">名称</label>
                 <input
                     id="cd-title"
                     type="text"
-                    class="glass-input"
+                    class="indexos-glass-input"
                     placeholder="如 v2.0 正式发布 / 期末考试"
                     bind:value={formTitle}
                 />
             </div>
 
-            <div class="field-row">
-                <div class="field-group grow">
-                    <label class="field-label" for="cd-date">目标日期</label>
-                    <input id="cd-date" type="date" class="glass-input" bind:value={formDate} />
+            <div class="indexos-home-field-row">
+                <div class="indexos-home-field grow">
+                    <label class="indexos-home-label" for="cd-date">目标日期</label>
+                    <input id="cd-date" type="date" class="indexos-glass-input" bind:value={formDate} />
                 </div>
-                <div class="field-group icon-field">
-                    <label class="field-label" for="cd-icon">图标</label>
-                    <input id="cd-icon" type="text" class="glass-input center" bind:value={formIcon} />
+                <div class="indexos-home-field icon-col">
+                    <label class="indexos-home-label" for="cd-icon">图标</label>
+                    <input id="cd-icon" type="text" class="indexos-glass-input center" bind:value={formIcon} />
                 </div>
             </div>
 
-            <div class="quick-icons">
+            <div class="indexos-quick-icons">
                 {#each QUICK_ICONS as emoji}
                     <button
                         type="button"
-                        class="quick-icon-btn"
+                        class="indexos-quick-icon-btn"
                         class:active={formIcon === emoji}
                         on:click={() => { formIcon = emoji; }}
                     >
@@ -272,15 +257,12 @@
             </div>
 
             {#if formError}
-                <div class="form-error">{formError}</div>
+                <div class="indexos-form-error">{formError}</div>
             {/if}
 
-            <div class="modal-footer">
-                <div></div>
-                <div class="footer-right">
-                    <button type="button" class="pill-btn" on:click={closeModal}>取消</button>
-                    <button type="button" class="pill-btn primary" on:click={saveItem}>保存</button>
-                </div>
+            <div class="indexos-home-modal-footer end">
+                <button type="button" class="indexos-pill-btn" on:click={closeModal}>取消</button>
+                <button type="button" class="indexos-pill-btn primary" on:click={saveItem}>保存</button>
             </div>
         </div>
     </div>
@@ -498,157 +480,5 @@
         text-align: center;
         font-size: 12px;
         color: var(--home-text-sub);
-    }
-
-    .modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 1000;
-        background: rgba(11, 20, 38, 0.28);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-    }
-
-    .modal-card {
-        width: min(390px, 100%);
-        padding: 16px 18px;
-        display: flex;
-        flex-direction: column;
-        gap: 11px;
-        background: var(--home-dropdown-bg);
-    }
-
-    .modal-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-
-    .modal-title {
-        font-size: 14.5px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-    }
-
-    .modal-close {
-        width: 26px;
-        height: 26px;
-        border: none;
-        border-radius: 999px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 18px;
-        cursor: pointer;
-    }
-
-    .field-group {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-    }
-
-    .field-row {
-        display: flex;
-        gap: 10px;
-    }
-
-    .field-group.grow {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .field-group.icon-field {
-        width: 82px;
-        flex-shrink: 0;
-    }
-
-    .field-label {
-        font-size: 11.5px;
-        font-weight: 600;
-        color: var(--home-text-sub);
-    }
-
-    .glass-input {
-        height: 33px;
-        padding: 0 10px;
-        border-radius: 10px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        color: var(--indexos-text-main);
-        font-size: 12.5px;
-        outline: none;
-        user-select: text;
-        width: 100%;
-        box-sizing: border-box;
-    }
-
-    .glass-input:focus {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
-    }
-
-    .glass-input.center {
-        text-align: center;
-    }
-
-    .quick-icons {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-    }
-
-    .quick-icon-btn {
-        width: 30px;
-        height: 30px;
-        border-radius: 999px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        font-size: 14px;
-        cursor: pointer;
-    }
-
-    .quick-icon-btn.active,
-    .quick-icon-btn:hover {
-        border-color: var(--indexos-accent-primary);
-        background: var(--home-chip-active-bg);
-    }
-
-    .form-error {
-        font-size: 12px;
-        color: var(--indexos-status-error);
-    }
-
-    .modal-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding-top: 4px;
-    }
-
-    .footer-right {
-        display: flex;
-        gap: 6px;
-    }
-
-    .pill-btn {
-        height: 30px;
-        padding: 0 13px;
-        border-radius: 999px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        color: var(--indexos-text-main);
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-    }
-
-    .pill-btn.primary {
-        background: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
     }
 </style>

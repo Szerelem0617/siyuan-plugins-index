@@ -10,6 +10,7 @@
 
 import { Dialog, fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
+import { ht } from "./home-ui";
 
 export const HOME_HERO_WIDGET_ID = "home-hero";
 export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
@@ -153,6 +154,26 @@ export class NativeHomeController {
 
     public getHomeDocId(): string {
         return this.config.homeDocId;
+    }
+
+    public isHomeCurrentlyActive(): boolean {
+        if (!this.active || !this.config.homeDocId) return false;
+        return getActiveDocInfo()?.id === this.config.homeDocId;
+    }
+
+    private pruneDisconnectedObservers(): void {
+        for (const [el, obs] of this.hintObservers) {
+            if (!el.isConnected) {
+                obs.disconnect();
+                this.hintObservers.delete(el);
+            }
+        }
+        for (const [el, obs] of this.readonlyObservers) {
+            if (!el.isConnected) {
+                obs.disconnect();
+                this.readonlyObservers.delete(el);
+            }
+        }
     }
 
     private removeRegisteredCommands(): void {
@@ -317,6 +338,7 @@ export class NativeHomeController {
      */
     public syncHomeThemeMark(): void {
         if (typeof document === "undefined") return;
+        this.pruneDisconnectedObservers();
         const homeId = this.active ? this.config.homeDocId : "";
         const homeTabIds = new Set<string>();
         const protyles = document.querySelectorAll<HTMLElement>(".protyle.fn__flex-1");
@@ -391,7 +413,7 @@ export class NativeHomeController {
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
                 icon: INDEXOS_HOME_ICON_ID,
-                title: "主页",
+                title: ht("主页", "Homepage"),
                 position: "left",
                 callback: () => {
                     if (!this.active) return;
@@ -403,7 +425,7 @@ export class NativeHomeController {
         this.removeRegisteredCommands();
         this.plugin.addCommand({
             langKey: "openIndexOSHome",
-            langText: "打开主页",
+            langText: ht("打开主页", "Open Homepage"),
             hotkey: "",
             callback: () => {
                 if (!this.active) return;
@@ -412,7 +434,7 @@ export class NativeHomeController {
         });
         this.plugin.addCommand({
             langKey: "bindCurrentDocAsIndexOSHome",
-            langText: "将当前空白文档设为主页",
+            langText: ht("将当前空白文档设为主页", "Bind Current Empty Document as Homepage"),
             hotkey: "",
             callback: () => {
                 if (!this.active) return;
@@ -421,7 +443,7 @@ export class NativeHomeController {
         });
         this.plugin.addCommand({
             langKey: "unbindIndexOSHome",
-            langText: "解除主页绑定",
+            langText: ht("解除主页绑定", "Unbind Homepage"),
             hotkey: "",
             callback: () => {
                 if (!this.active) return;
@@ -572,22 +594,24 @@ export class NativeHomeController {
 
         if (snapshot?.kramdown) {
             const timeLabel = formatSnapshotTime(snapshot.savedAt);
-            const lead = wasDeleted ? "原绑定的主页文档已不存在。" : "当前尚未绑定主页。";
+            const lead = wasDeleted
+                ? ht("原绑定的主页文档已不存在。", "The previously bound homepage document no longer exists.")
+                : ht("当前尚未绑定主页。", "No homepage is bound yet.");
             const dialog = new Dialog({
-                title: "绑定主页",
+                title: ht("绑定主页", "Bind Homepage"),
                 content: `<div class="b3-dialog__content">
                     <div class="ft__breakword">
                         ${lead}<br>
-                        是否将空白文档 <strong>「${safeTitle}」</strong> 设为主页？<br><br>
-                        <span style="opacity:0.78;font-size:12.5px;">检测到上次主页配置快照（保存于 ${timeLabel}），可一键恢复快捷方式、组件配置与多栏排版。</span>
+                        ${ht(`是否将空白文档 <strong>「${safeTitle}」</strong> 设为主页？`, `Set empty document <strong>"${safeTitle}"</strong> as your homepage?`)}<br>
+                        <span class="indexos-home-restore-hint">${ht(`检测到上次主页配置快照（保存于 ${timeLabel}），可一键恢复快捷方式、组件配置与多栏排版。`, `Found a previous homepage snapshot (${timeLabel}) with your shortcuts, widgets, and layout.`)}</span>
                     </div>
                 </div>
                 <div class="b3-dialog__action">
-                    <button class="b3-button b3-button--cancel" data-act="cancel">取消</button>
+                    <button class="b3-button b3-button--cancel" data-act="cancel">${ht("取消", "Cancel")}</button>
                     <div class="fn__space"></div>
-                    <button class="b3-button b3-button--cancel" data-act="default">使用默认模板</button>
+                    <button class="b3-button b3-button--cancel" data-act="default">${ht("使用默认模板", "Default Template")}</button>
                     <div class="fn__space"></div>
-                    <button class="b3-button b3-button--text" data-act="restore">恢复上次配置</button>
+                    <button class="b3-button b3-button--text" data-act="restore">${ht("恢复上次配置", "Restore Snapshot")}</button>
                 </div>`,
                 width: "540px"
             });
