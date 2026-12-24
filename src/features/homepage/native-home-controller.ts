@@ -15,6 +15,11 @@ export const HOME_HERO_WIDGET_ID = "home-hero";
 export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
 export const ACTIVITY_HEATMAP_WIDGET_ID = "activity-heatmap";
 export const COUNTDOWN_WIDGET_ID = "countdown";
+export const TIME_PROGRESS_WIDGET_ID = "time-progress";
+export const SERENDIPITY_WIDGET_ID = "serendipity";
+export const QUICK_ACTIONS_WIDGET_ID = "quick-actions";
+export const HABIT_STRIP_WIDGET_ID = "habit-strip";
+export const DAILY_CALENDAR_WIDGET_ID = "daily-calendar";
 export const INDEXOS_HOME_ICON_ID = "iconIndexOSHome";
 
 const HOME_CONFIG_STORAGE = "indexos-home.json";
@@ -291,7 +296,22 @@ export class NativeHomeController {
 
         document.querySelectorAll<HTMLElement>('.layout-tab-bar li[data-type="tab-header"]').forEach((tabEl) => {
             const tabId = tabEl.getAttribute("data-id") || "";
-            if (homeId && homeTabIds.has(tabId)) {
+            let isHomeTab = Boolean(homeId && homeTabIds.has(tabId));
+            // 思源首次加载时未激活页签采用懒加载，尚未渲染 .protyle，其文档 rootId 保存在 data-initdata 中
+            if (!isHomeTab && homeId) {
+                const initRaw = tabEl.getAttribute("data-initdata");
+                if (initRaw && initRaw.includes(homeId)) {
+                    try {
+                        const initData = JSON.parse(initRaw);
+                        if (initData?.instance === "Editor" && initData?.rootId === homeId) {
+                            isHomeTab = true;
+                        }
+                    } catch {
+                        // ignore invalid JSON
+                    }
+                }
+            }
+            if (isHomeTab) {
                 tabEl.setAttribute(HOME_TAB_ATTR, "true");
             } else if (tabEl.hasAttribute(HOME_TAB_ATTR)) {
                 tabEl.removeAttribute(HOME_TAB_ATTR);

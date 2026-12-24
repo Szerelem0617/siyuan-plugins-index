@@ -573,7 +573,12 @@ export async function openSiYuanAgentWithPrompt(promptText: string): Promise<boo
     return Boolean(targetDock.data?.agentChat);
 }
 
-export function openShortcutTarget(app: App, kind: "doc" | "url", target: string): void {
+export function openShortcutTarget(
+    app: App,
+    kind: "doc" | "url",
+    target: string,
+    options?: { openInTab?: boolean; title?: string; splitRight?: boolean; openInTabFn?: (url: string, title?: string, splitRight?: boolean) => boolean }
+): void {
     const clean = String(target || "").trim();
     if (!clean) return;
     const blockId = kind === "doc" ? (parseSiYuanBlockId(clean) || clean) : parseSiYuanBlockId(clean);
@@ -582,7 +587,191 @@ export function openShortcutTarget(app: App, kind: "doc" | "url", target: string
         return;
     }
     const url = normalizeExternalUrl(clean);
-    if (url) {
-        window.open(url, "_blank", "noopener,noreferrer");
+    if (!url) return;
+    if (options?.openInTab && options.openInTabFn?.(url, options.title, options.splitRight)) {
+        return;
     }
+    window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export interface OnThisDayNote extends WorkspaceDocSummary {
+    createdYear: number;
+    yearsAgo: number;
+}
+
+export async function fetchRandomDocuments(limit = 6, excludeDocId = ""): Promise<WorkspaceDocSummary[]> {
+    const safeLimit = Math.max(1, Math.min(limit, 16));
+    const [sqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT id, box, hpath, content, updated, ial
+                   FROM blocks
+                   WHERE type = 'd'
+                   ORDER BY RANDOM()
+                   LIMIT ${safeLimit * 2 + 4}`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    return rows
+        .filter(r => r?.id && r.id !== excludeDocId && !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault"))
+        .slice(0, safeLimit)
+        .map(r => mapDocSummaryRow(r, notebookMap));
+}
+
+export async function fetchOnThisDayDocuments(excludeDocId = ""): Promise<OnThisDayNote[]> {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const mmdd = `${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+    const [sqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT id, box, hpath, content, created, updated, ial
+                   FROM blocks
+                   WHERE type = 'd'
+                     AND substr(created, 5, 4) = '${mmdd}'
+                     AND substr(created, 1, 4) < '${curYear}'
+                   ORDER BY created DESC
+                   LIMIT 20`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    return rows
+        .filter(r => r?.id && r.id !== excludeDocId && !String(notebookMap.get(String(r.box || "")) || "").startsWith("IndexOS_AV_Vault"))
+        .map(r => {
+            const base = mapDocSummaryRow(r, notebookMap);
+            const createdYear = Number(String(r.created || "").slice(0, 4)) || curYear - 1;
+            return {
+                ...base,
+                createdYear,
+                yearsAgo: Math.max(1, curYear - createdYear)
+            };
+        });
+}
+
+export interface WorkspaceTemplateItem {
+    path: string;
+    name: string;
+}
+
+export async function fetchWorkspaceTemplates(): Promise<WorkspaceTemplateItem[]> {
+    const res = await fetchSyncPost("/api/search/searchTemplate", { k: "" });
+    const list: any[] = Array.isArray(res?.data?.templates) ? res.data.templates : [];
+    return list
+        .filter(t => t?.path)
+        .map(t => ({
+            path: String(t.path),
+            name: String(t.content || t.path).replace(/\.md$/i, "")
+        }));
+}
+
+export async function openTodayDailyNote(
+    app: App,
+    notebookId?: string
+): Promise<{ ok: boolean; notebookName?: string; error?: string }> {
+    const notebooks = await fetchOpenNotebooks();
+    if (notebooks.length === 0) return { ok: false, error: "当前没有已打开的笔记本" };
+    const targetNb = (notebookId && notebooks.find(n => n.id === notebookId)) || notebooks[0];
+    const res = await fetchSyncPost("/api/filetree/createDailyNote", { notebook: targetNb.id });
+    const docId = res?.data?.id;
+    if (res?.code !== 0 || !docId) {
+        return { ok: false, error: res?.msg || "打开今日日记失败" };
+    }
+    openRootDocument(app, docId);
+    return { ok: true, notebookName: targetNb.name };
+}
+
+export async function createDocWithOptionalTemplate(
+    app: App,
+    notebookId: string,
+    rawTitle: string,
+    templatePath?: string
+): Promise<{ ok: boolean; docId?: string; error?: string }> {
+    const notebooks = await fetchOpenNotebooks();
+    if (notebooks.length === 0) return { ok: false, error: "当前没有已打开的笔记本" };
+    const targetNb = (notebookId && notebooks.find(n => n.id === notebookId)) || notebooks[0];
+
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const title = (rawTitle.trim() || `新文档 ${dateStr}`).replace(/\{\{\s*date\s*\}\}/gi, dateStr);
+    const hpath = title.startsWith("/") ? title : `/${title}`;
+
+    const createRes = await fetchSyncPost("/api/filetree/createDocWithMd", {
+        notebook: targetNb.id,
+        path: hpath,
+        markdown: ""
+    });
+    const docId = typeof createRes?.data === "string" ? createRes.data : createRes?.data?.id;
+    if (createRes?.code !== 0 || !docId) {
+        return { ok: false, error: createRes?.msg || "创建文档失败" };
+    }
+
+    if (templatePath) {
+        const renderRes = await fetchSyncPost("/api/template/render", {
+            id: docId,
+            path: templatePath
+        });
+        const rendered = renderRes?.data?.content;
+        if (renderRes?.code === 0 && typeof rendered === "string" && rendered.trim()) {
+            await fetchSyncPost("/api/block/prependBlock", {
+                dataType: "dom",
+                data: rendered,
+                parentID: docId
+            });
+        }
+    }
+
+    openRootDocument(app, docId);
+    return { ok: true, docId };
+}
+
+/**
+ * 查询指定笔记本某年某月已存在的日记文档（基于思源原生 custom-dailynote-YYYYMMDD 属性，零启发式）
+ * 返回 Map<YYYY-MM-DD, docId>
+ */
+export async function fetchMonthlyDailyNotes(
+    notebookId: string,
+    year: number,
+    month: number // 1-12
+): Promise<Record<string, string>> {
+    if (!notebookId) return {};
+    const escapedBox = notebookId.replace(/'/g, "''");
+    const prefix = `custom-dailynote-${year}${String(month).padStart(2, "0")}`;
+    const sqlRes = await fetchSyncPost("/api/query/sql", {
+        stmt: `SELECT block_id, name
+               FROM attributes
+               WHERE box = '${escapedBox}'
+                 AND name LIKE '${prefix}%'
+                 AND block_id = root_id`
+    });
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    const map: Record<string, string> = {};
+    for (const r of rows) {
+        const name = String(r?.name || "");
+        const blockId = String(r?.block_id || "");
+        const digits = name.slice("custom-dailynote-".length);
+        if (digits.length === 8 && blockId) {
+            const key = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+            if (!map[key]) map[key] = blockId;
+        }
+    }
+    return map;
+}
+
+export async function openOrCreateDailyNoteByDate(
+    app: App,
+    notebookId: string,
+    dateStr: string // YYYY-MM-DD
+): Promise<{ ok: boolean; docId?: string; error?: string }> {
+    const res = await fetchSyncPost("/api/filetree/createDailyNote", {
+        notebook: notebookId,
+        date: dateStr
+    });
+    const docId = res?.data?.id;
+    if (res?.code !== 0 || !docId) {
+        return { ok: false, error: res?.msg || "打开/创建日记失败" };
+    }
+    openRootDocument(app, docId);
+    return { ok: true, docId };
 }

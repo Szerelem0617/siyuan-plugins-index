@@ -1069,6 +1069,8 @@
         align-items: center;
         gap: 9px;
         width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         padding: 10px 12px;
         border-radius: 13px;
         border: 1px solid var(--home-glass-border);

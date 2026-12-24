@@ -152,7 +152,7 @@
         </div>
         <button
             type="button"
-            class="cd-add-btn indexos-home-edit-only"
+            class="cd-add-btn"
             on:click={openAddModal}
             title="添加重要日期或里程碑"
         >
@@ -163,7 +163,7 @@
     <div class="cd-body">
         {#if decoratedItems.length === 0}
             <div class="cd-empty">
-                暂无里程碑节点（解锁主页后点击右上角「+ 添加节点」）
+                暂无里程碑节点，点击右上角「+ 添加节点」
             </div>
         {:else}
             <div class="cd-grid">
@@ -192,7 +192,7 @@
                                 <span class="cd-unit">天</span>
                             {/if}
                         </div>
-                        <div class="cd-actions indexos-home-edit-only">
+                        <div class="cd-actions">
                             <button
                                 type="button"
                                 class="cd-mini-btn"

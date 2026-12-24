@@ -14,6 +14,11 @@
         type WorkspaceDocSummary,
         type WorkspaceNotebook
     } from "./root-data-source";
+    import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
+
+    type SearchEnterAction = "daily" | "agent";
+    type UrlOpenMode = "external" | "tab";
+    type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
 
     export interface HomeShortcut {
         id: string;
@@ -22,9 +27,8 @@
         target: string;
         icon?: string;
         iconIsImage?: boolean;
+        openMode?: ShortcutUrlOpenMode;
     }
-
-    type SearchEnterAction = "daily" | "agent";
 
     interface HeroPersistedConfig {
         title?: string;
@@ -33,6 +37,7 @@
         shortcuts?: HomeShortcut[];
         enterAction?: SearchEnterAction;
         dailyNotebookId?: string;
+        urlOpenMode?: UrlOpenMode;
     }
 
     export let app: App;
@@ -55,6 +60,7 @@
     let shortcuts: HomeShortcut[] = [];
     let enterAction: SearchEnterAction = "daily";
     let dailyNotebookId = "";
+    let urlOpenMode: UrlOpenMode = "external";
     let notebooks: WorkspaceNotebook[] = [];
 
     // 时钟与问候语
@@ -69,6 +75,7 @@
     let draftSubtitle = "";
     let draftEnterAction: SearchEnterAction = "daily";
     let draftDailyNotebookId = "";
+    let draftUrlOpenMode: UrlOpenMode = "external";
 
     // Omni-Search 全局搜索
     let searchQuery = "";
@@ -87,6 +94,8 @@
     let formTarget = "";
     let formIcon = "";
     let formIconIsImage = false;
+    let formOpenMode: ShortcutUrlOpenMode = "inherit";
+    const canUseInAppWebview = supportsInAppWebview();
     let pickerQuery = "";
     let pickerDocs: WorkspaceDocSummary[] = [];
     let pickerLoading = false;
@@ -119,6 +128,9 @@
                 if (typeof parsed.dailyNotebookId === "string") {
                     dailyNotebookId = parsed.dailyNotebookId;
                 }
+                if (parsed.urlOpenMode === "external" || parsed.urlOpenMode === "tab") {
+                    urlOpenMode = parsed.urlOpenMode;
+                }
             }
         } catch {
             // keep defaults on malformed JSON
@@ -132,9 +144,17 @@
             ...(shortcutsCollapsed ? { shortcutsCollapsed: true } : {}),
             ...(enterAction !== "daily" ? { enterAction } : {}),
             ...(dailyNotebookId ? { dailyNotebookId } : {}),
+            ...(urlOpenMode !== "external" ? { urlOpenMode } : {}),
             shortcuts
         };
         setContent?.(JSON.stringify(payload));
+    }
+
+    function resolveShortcutOpenInTab(sc: HomeShortcut, altKey = false): boolean {
+        if (altKey) return true;
+        if (sc.openMode === "tab") return true;
+        if (sc.openMode === "external") return false;
+        return urlOpenMode === "tab";
     }
 
     function updateClock(): void {
@@ -210,13 +230,18 @@
             const url = normalizeExternalUrl(q);
             list.push({
                 key: `url:${url}`,
-                badge: "外链",
+                badge: urlOpenMode === "tab" && canUseInAppWebview ? "页签打开" : "外链",
                 title: `打开 ${extractDisplayHost(url)}`,
                 subtitle: url,
                 icon: "🌐",
                 iconIsImage: false,
                 action: () => {
-                    window.open(url, "_blank", "noopener,noreferrer");
+                    openShortcutTarget(app, "url", url, {
+                        openInTab: urlOpenMode === "tab",
+                        title: extractDisplayHost(url),
+                        splitRight: true,
+                        openInTabFn: (u, title, splitRight) => openInSiYuanWebTab(app, u, title, { splitRight })
+                    });
                     closeSearch();
                 }
             });
@@ -250,7 +275,12 @@
                     icon: sc.icon || (sc.kind === "url" ? "🌐" : "📄"),
                     iconIsImage: Boolean(sc.iconIsImage),
                     action: () => {
-                        openShortcutTarget(app, sc.kind, sc.target);
+                        openShortcutTarget(app, sc.kind, sc.target, {
+                            openInTab: resolveShortcutOpenInTab(sc),
+                            title: sc.label,
+                            splitRight: true,
+                            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
+                        });
                         closeSearch();
                     }
                 });
@@ -377,6 +407,7 @@
         formTarget = "";
         formIcon = "";
         formIconIsImage = false;
+        formOpenMode = "inherit";
         pickerQuery = "";
         formError = "";
         modalOpen = true;
@@ -391,6 +422,7 @@
         formTarget = item.target;
         formIcon = item.icon || "";
         formIconIsImage = Boolean(item.iconIsImage);
+        formOpenMode = item.openMode || "inherit";
         pickerQuery = "";
         formError = "";
         modalOpen = true;
@@ -465,7 +497,8 @@
             kind: formKind,
             label: finalLabel,
             target: finalTarget,
-            ...(formIcon.trim() ? { icon: formIcon.trim(), iconIsImage: formIconIsImage } : {})
+            ...(formIcon.trim() ? { icon: formIcon.trim(), iconIsImage: formIconIsImage } : {}),
+            ...(formKind === "url" && formOpenMode !== "inherit" ? { openMode: formOpenMode } : {})
         };
 
         if (editingShortcutId) {
@@ -506,6 +539,7 @@
         draftSubtitle = customSubtitle;
         draftEnterAction = enterAction;
         draftDailyNotebookId = dailyNotebookId;
+        draftUrlOpenMode = urlOpenMode;
         settingsModalOpen = true;
         if (notebooks.length === 0) {
             void fetchOpenNotebooks().then(list => { notebooks = list; });
@@ -521,6 +555,7 @@
         customSubtitle = draftSubtitle.trim();
         enterAction = draftEnterAction;
         dailyNotebookId = draftDailyNotebookId;
+        urlOpenMode = draftUrlOpenMode;
         settingsModalOpen = false;
         persistConfig();
     }
@@ -666,8 +701,13 @@
                     <button
                         type="button"
                         class="shortcut-btn"
-                        on:click={() => openShortcutTarget(app, item.kind, item.target)}
-                        title={item.kind === "url" ? `${item.label} (${item.target})` : `打开 ${item.label}`}
+                        on:click={(ev) => openShortcutTarget(app, item.kind, item.target, {
+                            openInTab: resolveShortcutOpenInTab(item, ev.altKey),
+                            title: item.label,
+                            splitRight: true,
+                            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
+                        })}
+                        title={item.kind === "url" ? `${item.label} (${item.target})${resolveShortcutOpenInTab(item) ? " · 思源页签内打开" : ""}` : `打开 ${item.label}`}
                     >
                         <span class="droplet-circle">
                             {#if item.icon && item.iconIsImage}
@@ -690,7 +730,7 @@
                     </button>
                     <button
                         type="button"
-                        class="shortcut-edit-trigger indexos-home-edit-only"
+                        class="shortcut-edit-trigger"
                         on:click={(ev) => openEditShortcutModal(item, ev)}
                         title="编辑或移除快捷方式"
                         aria-label={`编辑 ${item.label}`}
@@ -700,7 +740,7 @@
                 </div>
             {/each}
 
-            <div class="shortcut-slot indexos-home-edit-only">
+            <div class="shortcut-slot">
                 <button
                     type="button"
                     class="shortcut-btn"
@@ -807,6 +847,30 @@
                 </div>
             {/if}
 
+            {#if canUseInAppWebview}
+                <div class="field-group">
+                    <span class="field-label">外部链接默认打开方式（仅桌面端）</span>
+                    <div class="kind-tabs">
+                        <button
+                            type="button"
+                            class="kind-tab"
+                            class:active={draftUrlOpenMode === "external"}
+                            on:click={() => { draftUrlOpenMode = "external"; }}
+                        >
+                            🌐 外部浏览器
+                        </button>
+                        <button
+                            type="button"
+                            class="kind-tab"
+                            class:active={draftUrlOpenMode === "tab"}
+                            on:click={() => { draftUrlOpenMode = "tab"; }}
+                        >
+                            🗔 思源右侧页签
+                        </button>
+                    </div>
+                </div>
+            {/if}
+
             <div class="modal-footer">
                 <div></div>
                 <div class="edit-right-actions">
@@ -907,6 +971,38 @@
                     bind:value={formTarget}
                 />
             </div>
+
+            {#if formKind === "url" && canUseInAppWebview}
+                <div class="field-group">
+                    <span class="field-label">打开方式（覆盖页头默认）</span>
+                    <div class="kind-tabs tri">
+                        <button
+                            type="button"
+                            class="kind-tab"
+                            class:active={formOpenMode === "inherit"}
+                            on:click={() => { formOpenMode = "inherit"; }}
+                        >
+                            跟随默认
+                        </button>
+                        <button
+                            type="button"
+                            class="kind-tab"
+                            class:active={formOpenMode === "external"}
+                            on:click={() => { formOpenMode = "external"; }}
+                        >
+                            外部浏览器
+                        </button>
+                        <button
+                            type="button"
+                            class="kind-tab"
+                            class:active={formOpenMode === "tab"}
+                            on:click={() => { formOpenMode = "tab"; }}
+                        >
+                            思源页签
+                        </button>
+                    </div>
+                </div>
+            {/if}
 
             <div class="field-row">
                 <div class="field-group grow">
@@ -1471,6 +1567,10 @@
         border-radius: 12px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-border);
+    }
+
+    .kind-tabs.tri {
+        grid-template-columns: repeat(3, 1fr);
     }
 
     .kind-tab {

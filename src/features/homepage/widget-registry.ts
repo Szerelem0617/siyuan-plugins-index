@@ -6,7 +6,7 @@
  * - 仅当当前激活文档为已绑定主页时，将可选组件置顶注册到 `/` 斜杠菜单；切离主页即清空，零全局污染。
  */
 
-import { showMessage, type App, type Plugin } from "siyuan";
+import { fetchSyncPost, showMessage, type App, type Plugin } from "siyuan";
 import { updateHomepageSlashCommands } from "../../core/slash";
 
 export interface IndexOSWidgetMountContext {
@@ -55,11 +55,27 @@ export class HomepageWidgetManager {
                 }) => {
                     const blockEl = element.closest<HTMLElement>("[data-node-id]");
                     const blockId = blockEl?.getAttribute("data-node-id") || "";
+                    const persistContent = (next: string): boolean => {
+                        if (setContent(next)) return true;
+                        // 主页处于原生只读锁定时，Protyle 会拦截前端 setContent；
+                        // 对于快捷方式、倒计时、习惯打卡等组件内日常交互，直接通过内核 updateBlock 落盘（保持文档锁定态不变）
+                        const isLockedHome = Boolean(
+                            blockId &&
+                            blockEl?.closest('.protyle[data-indexos-home="true"][data-indexos-home-locked="true"]')
+                        );
+                        if (!isLockedHome) return false;
+                        void fetchSyncPost("/api/block/updateBlock", {
+                            id: blockId,
+                            dataType: "markdown",
+                            data: this.buildWidgetMarkdown(def.id, next)
+                        });
+                        return true;
+                    };
                     const inst = def.mount(element, {
                         app: this.plugin.app,
                         blockId,
                         content,
-                        setContent
+                        setContent: persistContent
                     });
                     this.activeInstances.add(inst);
                     return () => {

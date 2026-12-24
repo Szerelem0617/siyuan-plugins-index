@@ -14,15 +14,26 @@ import { HomepageWidgetManager } from "./widget-registry";
 import {
     ACTIVITY_HEATMAP_WIDGET_ID,
     COUNTDOWN_WIDGET_ID,
+    DAILY_CALENDAR_WIDGET_ID,
+    HABIT_STRIP_WIDGET_ID,
     HOME_HERO_WIDGET_ID,
     NativeHomeController,
-    RECENT_FOCUS_WIDGET_ID
+    QUICK_ACTIONS_WIDGET_ID,
+    RECENT_FOCUS_WIDGET_ID,
+    SERENDIPITY_WIDGET_ID,
+    TIME_PROGRESS_WIDGET_ID
 } from "./native-home-controller";
 import { ROOT_SUPERTAG_NAME } from "./root-data-source";
+import { registerHomepageWebTab, unregisterHomepageWebTab } from "./web-tab";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
 import RecentFocusWidget from "./RecentFocusWidget.svelte";
 import ActivityHeatmapWidget from "./ActivityHeatmapWidget.svelte";
 import CountdownWidget from "./CountdownWidget.svelte";
+import TimeProgressWidget from "./TimeProgressWidget.svelte";
+import SerendipityWidget from "./SerendipityWidget.svelte";
+import QuickActionsWidget from "./QuickActionsWidget.svelte";
+import HabitStripWidget from "./HabitStripWidget.svelte";
+import DailyCalendarWidget from "./DailyCalendarWidget.svelte";
 
 let activePlugin: Plugin | null = null;
 let widgetManager: HomepageWidgetManager | null = null;
@@ -106,6 +117,7 @@ async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string): Prom
 export async function initHomepage(plugin: Plugin): Promise<void> {
     if (widgetManager) return;
     activePlugin = plugin;
+    registerHomepageWebTab(plugin);
 
     widgetManager = new HomepageWidgetManager(plugin);
 
@@ -194,6 +206,110 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
         }
     });
 
+    widgetManager.register({
+        id: TIME_PROGRESS_WIDGET_ID,
+        name: "时光进度条",
+        slashFilters: ["progress", "time-progress", "year", "life", "时光进度", "进度条"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new TimeProgressWidget({
+                target: container,
+                props: {
+                    content: ctx.content,
+                    setContent: ctx.setContent
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
+    widgetManager.register({
+        id: SERENDIPITY_WIDGET_ID,
+        name: "知识偶遇与往年今日",
+        slashFilters: ["random", "serendipity", "onthisday", "随机", "偶遇", "往年今日"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new SerendipityWidget({
+                target: container,
+                props: {
+                    app: ctx.app,
+                    content: ctx.content,
+                    setContent: ctx.setContent,
+                    getHomeDocId: () => homeController?.getHomeDocId() || ""
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
+    widgetManager.register({
+        id: QUICK_ACTIONS_WIDGET_ID,
+        name: "快捷动作条",
+        slashFilters: ["quick-actions", "actions", "command", "快捷动作", "动作条"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new QuickActionsWidget({
+                target: container,
+                props: {
+                    app: ctx.app,
+                    content: ctx.content,
+                    setContent: ctx.setContent
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
+    widgetManager.register({
+        id: HABIT_STRIP_WIDGET_ID,
+        name: "每日习惯打卡",
+        slashFilters: ["habit", "counter", "habit-strip", "打卡", "习惯"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new HabitStripWidget({
+                target: container,
+                props: {
+                    content: ctx.content,
+                    setContent: ctx.setContent
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
+    widgetManager.register({
+        id: DAILY_CALENDAR_WIDGET_ID,
+        name: "日记迷你月历",
+        slashFilters: ["calendar", "daily-calendar", "diary", "月历", "日历", "日记"],
+        defaultContent: "{}",
+        mount: (container, ctx) => {
+            const instance = new DailyCalendarWidget({
+                target: container,
+                props: {
+                    app: ctx.app,
+                    content: ctx.content,
+                    setContent: ctx.setContent
+                }
+            });
+            return {
+                refresh: () => instance.refresh(),
+                destroy: () => instance.$destroy()
+            };
+        }
+    });
+
     homeController = new NativeHomeController(plugin, {
         onSeedHome: seedDefaultHomeLayout,
         onHomeActiveChange: (isHomeActive) => {
@@ -220,6 +336,10 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     plugin.eventBus.on("switch-protyle", protyleThemeHandler);
 }
 
+export function syncHomepageState(): void {
+    homeController?.syncHomeThemeMark();
+}
+
 export function destroyHomepage(): void {
     if (activePlugin && wsHandler) {
         activePlugin.eventBus.off("ws-main", wsHandler);
@@ -237,5 +357,6 @@ export function destroyHomepage(): void {
 
     widgetManager?.destroy();
     widgetManager = null;
+    unregisterHomepageWebTab();
     activePlugin = null;
 }

@@ -63,7 +63,7 @@ import {
 import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
 import { enqueueNewDocDirectIngest, destroyDirectIngest } from "./features/av/list/direct-ingest";
-import { initHomepage, destroyHomepage, ensureRootSupertag } from "./features/homepage";
+import { initHomepage, destroyHomepage, ensureRootSupertag, syncHomepageState } from "./features/homepage";
 
 const DOC_CREATE_WS_CMDS = new Set(["create", "heading2doc", "li2doc", "createdailynote"]);
 
@@ -134,6 +134,7 @@ export default class IndexPlugin extends Plugin {
 
         // 兜底：仅在开发者模式开启时同步 Dock 显隐状态
         this.onLayoutReady = () => {
+            syncHomepageState();
             if (this.isDevFeaturesEnabled) {
                 updateDockDom(this);
                 updateWorkbenchDockDom(this);

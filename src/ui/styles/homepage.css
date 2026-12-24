@@ -90,13 +90,13 @@ html[data-theme-mode="dark"],
     background: transparent !important;
 }
 
-/* 宽幅居中 Bento 工作台画布 */
+/* 宽幅居中 Bento 工作台画布（铺满宽度并用 padding 居中，确保左右边缘拖拽成多栏超级块的命中区完整） */
 .protyle[data-indexos-home="true"] > .protyle-content > .protyle-wysiwyg {
-    max-width: 1080px !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
-    padding-left: clamp(20px, 4vw, 52px) !important;
-    padding-right: clamp(20px, 4vw, 52px) !important;
+    max-width: none !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding-left: max(clamp(20px, 4vw, 52px), calc((100% - 1080px) / 2)) !important;
+    padding-right: max(clamp(20px, 4vw, 52px), calc((100% - 1080px) / 2)) !important;
     padding-bottom: 96px !important;
     background: transparent !important;
     box-shadow: none !important;
@@ -200,11 +200,29 @@ html[data-theme-mode="dark"],
     background: transparent !important;
 }
 
-/* 多栏超级块自动升级为 Bento Grid 间距 */
-.protyle[data-indexos-home="true"] .protyle-wysiwyg > .sb[data-sb-layout="col"],
+/* 多栏超级块保留思源原生 .sb__resize 间距计算，同时让并排自定义块等高对齐 */
 .protyle[data-indexos-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] {
-    gap: 16px !important;
     align-items: stretch;
+    margin: 10px 0 !important;
+}
+
+.protyle[data-indexos-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] {
+    margin: 0 !important;
+    display: flex;
+    flex-direction: column;
+}
+
+.protyle[data-indexos-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] > .custom-block__content,
+.protyle[data-indexos-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] > .custom-block__content > .indexos-glass-panel {
+    flex: 1;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+/* 思源原生 customBlockRender 在 .custom-block__content 上对 dragover/drop 调用了 stopPropagation，导致无法直接拖到自定义块左右边缘分栏；
+ * 在拖拽块标（.protyle-gutters--dragging）期间穿透内容层指针事件，让原生拖拽直接命中外层 NodeCustomBlock 触发左右分栏。 */
+.protyle[data-indexos-home="true"]:has(> .protyle-gutters.protyle-gutters--dragging) [data-type="NodeCustomBlock"] > .custom-block__content {
+    pointer-events: none !important;
 }
 
 /* 原生段落/引述/标注块在主页下融入清透玻璃体系 */
@@ -259,6 +277,94 @@ html[data-theme-mode="dark"],
 
 .layout-tab-bar li[data-type="tab-header"][data-indexos-home-tab="true"].item--focus {
     box-shadow: inset 0 0 0 1.5px rgba(217, 167, 74, 0.94), 0 0 10px rgba(161, 196, 230, 0.36) !important;
+}
+
+/* ─── 5. 思源内置极简网页页签（<webview>） ─── */
+.indexos-web-tab {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--b3-theme-background);
+}
+
+.indexos-web-tab__bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 10px;
+    flex-shrink: 0;
+    background: var(--home-breadcrumb-bg);
+    border-bottom: 1px solid var(--home-glass-divider);
+    user-select: none;
+}
+
+.indexos-web-tab__nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.indexos-web-tab__btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--indexos-text-main);
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.indexos-web-tab__btn:hover {
+    background: var(--home-glass-strong);
+    border-color: var(--home-glass-border);
+}
+
+.indexos-web-tab__url {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--home-text-sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.indexos-web-tab__ext {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--home-glass-border-strong);
+    background: var(--home-glass-strong);
+    color: var(--indexos-accent-primary);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.indexos-web-tab__ext:hover {
+    border-color: var(--indexos-accent-primary);
+}
+
+.indexos-web-tab__view {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    border: none;
+}
+
+.indexos-web-tab__empty {
+    padding: 32px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--home-text-sub);
 }
 
 @media (prefers-reduced-motion: reduce) {
