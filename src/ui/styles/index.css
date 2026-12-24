@@ -4,13 +4,4 @@
 
 @import "./tokens.css";
 @import "./utilities.css";
-
-/* 思源 3.0–3.8 兼容模式下的嵌入式组件块：隐藏占位文本，仅展示组件容器 */
-.indexos-widget-block > [contenteditable="true"] {
-    display: none !important;
-}
-
-.indexos-embedded-widget-host {
-    width: 100%;
-    margin: 4px 0;
-}
+@import "./homepage.css";
