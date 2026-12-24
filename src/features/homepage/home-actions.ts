@@ -3,7 +3,7 @@
  * 主页交互动作层：文档/块跳转、外链规范化与打开、今日日记快记、待办勾选、思源 Agent 面板联动。
  */
 
-import { fetchSyncPost, openTab, type App } from "siyuan";
+import { fetchSyncPost, getAllModels, openTab, type App } from "siyuan";
 import { fetchOpenNotebooks } from "./home-queries";
 import { ht } from "./home-ui";
 
@@ -119,6 +119,48 @@ export async function completeTodoBlock(blockId: string): Promise<boolean> {
         id: blockId
     });
     return res?.code === 0;
+}
+
+export function openSiYuanGlobalSearch(app: App, rawKeyword: string): void {
+    const keyword = rawKeyword.trim();
+    if (!keyword) return;
+
+    const existing = (getAllModels() as any)?.search?.[0];
+    if (existing && typeof existing.updateSearch === "function") {
+        existing.parent?.parent?.switchTab?.(existing.parent.headElement);
+        existing.updateSearch(keyword, false);
+        return;
+    }
+
+    const localData = (window as any)?.siyuan?.storage?.["local-searchdata"] || {};
+    void openTab({
+        app,
+        search: {
+            k: keyword,
+            r: "",
+            hasReplace: false,
+            method: typeof localData.method === "number" ? localData.method : 0,
+            hPath: "",
+            idPath: [],
+            group: typeof localData.group === "number" ? localData.group : 0,
+            sort: typeof localData.sort === "number" ? localData.sort : 0,
+            types: localData.types ? { ...localData.types } : {
+                document: true,
+                heading: true,
+                list: true,
+                listItem: true,
+                codeBlock: true,
+                htmlBlock: true,
+                mathBlock: true,
+                table: true,
+                blockquote: true,
+                superBlock: true,
+                paragraph: true,
+                embedBlock: true,
+                databaseBlock: true
+            }
+        } as any
+    });
 }
 
 export async function openSiYuanAgentWithPrompt(promptText: string): Promise<boolean> {

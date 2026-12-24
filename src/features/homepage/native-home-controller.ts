@@ -10,7 +10,8 @@
 
 import { Dialog, fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
-import { ht } from "./home-ui";
+import { ht, parseHeroSearchConfigFromKramdown, setLiveHeroSearchConfig } from "./home-ui";
+import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 
 export const HOME_HERO_WIDGET_ID = "home-hero";
 export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
@@ -30,6 +31,7 @@ const HOME_NAV_STYLE_ID = "indexos-home-nav-style";
 const LOCK_BTN_CLASS = "indexos-home-lock-btn";
 const HOME_COMMAND_KEYS = new Set([
     "openIndexOSHome",
+    "openIndexOSOmniSearch",
     "bindCurrentDocAsIndexOSHome",
     "unbindIndexOSHome"
 ]);
@@ -137,6 +139,7 @@ export class NativeHomeController {
     private hintObservers = new Map<HTMLElement, MutationObserver>();
     private readonlyObservers = new Map<HTMLElement, MutationObserver>();
     private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+    private floatingSearchMount: { instance: FloatingOmniSearch; host: HTMLElement } | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
@@ -403,6 +406,8 @@ export class NativeHomeController {
                 ...(typeof saved.snapshot.coverStyle === "string" ? { coverStyle: saved.snapshot.coverStyle } : {}),
                 savedAt: Number(saved.snapshot.savedAt) || Date.now()
             };
+            const cachedSearchCfg = parseHeroSearchConfigFromKramdown(saved.snapshot.kramdown);
+            if (cachedSearchCfg) setLiveHeroSearchConfig(cachedSearchCfg);
         }
 
         // 首次升级时若已有绑定主页但尚无快照，后台自动补采一次
@@ -423,6 +428,15 @@ export class NativeHomeController {
         }
 
         this.removeRegisteredCommands();
+        this.plugin.addCommand({
+            langKey: "openIndexOSOmniSearch",
+            langText: ht("呼出快速搜索", "Open Quick Search"),
+            hotkey: "⌥⇧ ",
+            callback: () => {
+                if (!this.active) return;
+                this.toggleFloatingOmniSearch();
+            }
+        });
         this.plugin.addCommand({
             langKey: "openIndexOSHome",
             langText: ht("打开主页", "Open Homepage"),
@@ -456,6 +470,7 @@ export class NativeHomeController {
 
     public destroy(): void {
         this.active = false;
+        this.closeFloatingOmniSearch();
         this.onHomeActiveChange?.(false);
         if (this.snapshotTimer) {
             clearTimeout(this.snapshotTimer);
@@ -536,6 +551,41 @@ export class NativeHomeController {
         }
     }
 
+    private closeFloatingOmniSearch(): void {
+        if (!this.floatingSearchMount) return;
+        this.floatingSearchMount.instance.$destroy();
+        this.floatingSearchMount.host.remove();
+        this.floatingSearchMount = null;
+    }
+
+    public toggleFloatingOmniSearch(): void {
+        if (this.floatingSearchMount) {
+            this.closeFloatingOmniSearch();
+            return;
+        }
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const instance = new FloatingOmniSearch({
+            target: host,
+            props: { app: this.plugin.app }
+        });
+        instance.$on("close", () => this.closeFloatingOmniSearch());
+        this.floatingSearchMount = { instance, host };
+    }
+
+    private focusHomepageSearchInput(attempt = 0): void {
+        const input = document.querySelector<HTMLInputElement>(
+            `.protyle[${HOME_ATTR}="true"]:not(.fn__none) .indexos-home-omni-input`
+        );
+        if (input) {
+            input.focus();
+            return;
+        }
+        if (attempt < 6) {
+            setTimeout(() => this.focusHomepageSearchInput(attempt + 1), 80);
+        }
+    }
+
     public async handleHomeAction(): Promise<void> {
         let wasDeleted = false;
         if (this.config.homeDocId) {
@@ -544,7 +594,10 @@ export class NativeHomeController {
                     app: this.plugin.app,
                     doc: { id: this.config.homeDocId }
                 });
-                setTimeout(() => this.syncHomeThemeMark(), 120);
+                setTimeout(() => {
+                    this.syncHomeThemeMark();
+                    this.focusHomepageSearchInput();
+                }, 120);
                 return;
             }
             wasDeleted = true;

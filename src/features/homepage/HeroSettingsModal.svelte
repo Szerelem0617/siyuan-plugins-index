@@ -13,7 +13,7 @@
     export let title = "";
     export let subtitle = "";
     export let subtitleMode: SubtitleMode = "greeting";
-    export let enterAction: SearchEnterAction = "daily";
+    export let enterAction: SearchEnterAction = "search";
     export let dailyNotebookId = "";
     export let urlOpenMode: UrlOpenMode = "external";
     export let notebooks: WorkspaceNotebook[] = [];
@@ -107,21 +107,18 @@
         </div>
 
         <div class="indexos-home-field">
-            <span class="indexos-home-label">{ht("搜索无匹配时直接回车", "When No Doc Matches (Enter)")}</span>
-            <div class="indexos-seg-tabs tri">
-                <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "daily"} on:click={() => { draftEnterAction = "daily"; }}>
-                    ✎ {ht("记入日记", "Daily Note")}
-                </button>
-                <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "agent"} on:click={() => { draftEnterAction = "agent"; }}>
-                    ✦ {ht("问 Agent", "Ask Agent")}
+            <span class="indexos-home-label">{ht("普通词未命中标题时直接回车（句号→日记，问号→Agent）", "No Title Match on Enter (. → Daily, ? → Agent)")}</span>
+            <div class="indexos-seg-tabs">
+                <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "search"} on:click={() => { draftEnterAction = "search"; }}>
+                    ⌕ {ht("思源全文搜索", "Full-Text Search")}
                 </button>
                 <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "none"} on:click={() => { draftEnterAction = "none"; }}>
-                    ⊘ {ht("仅搜索", "Search Only")}
+                    ⊘ {ht("仅停留列表", "Stay in List")}
                 </button>
             </div>
         </div>
 
-        {#if draftEnterAction === "daily" && notebooks.length > 0}
+        {#if notebooks.length > 0}
             <div class="indexos-home-field">
                 <label class="indexos-home-label" for="home-hero-nb">{ht("日记目标笔记本", "Daily Note Notebook")}</label>
                 <select id="home-hero-nb" class="indexos-glass-input" bind:value={draftDailyNotebookId}>

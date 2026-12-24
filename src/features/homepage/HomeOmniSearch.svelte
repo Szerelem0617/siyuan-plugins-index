@@ -1,0 +1,859 @@
+<script lang="ts">
+    import { createEventDispatcher, onDestroy, onMount } from "svelte";
+    import { showMessage, type App } from "siyuan";
+    import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
+    import { searchWorkspaceDocuments, type WorkspaceDocSummary } from "./home-queries";
+    import {
+        appendToTodayDailyNote,
+        extractDisplayHost,
+        normalizeExternalUrl,
+        openRootDocument,
+        openShortcutTarget,
+        openSiYuanAgentWithPrompt,
+        openSiYuanGlobalSearch,
+        parseSiYuanBlockId
+    } from "./home-actions";
+    import {
+        ht,
+        type HomeShortcut,
+        type SearchEnterAction,
+        type UrlOpenMode
+    } from "./home-ui";
+    import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
+
+    interface SearchOption {
+        key: string;
+        kind: "open" | "search" | "daily" | "agent";
+        badge: string;
+        title: string;
+        subtitle: string;
+        icon: string;
+        iconIsImage: boolean;
+        action: () => void;
+    }
+
+    export let app: App;
+    export let shortcuts: HomeShortcut[] = [];
+    export let enterAction: SearchEnterAction = "search";
+    export let dailyNotebookId = "";
+    export let urlOpenMode: UrlOpenMode = "external";
+    export let autoFocus = false;
+    export let floating = false;
+
+    const dispatch = createEventDispatcher<{ close: void }>();
+
+    const canUseInAppWebview = supportsInAppWebview();
+    const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
+    const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
+
+    let searchInputEl: HTMLInputElement | null = null;
+    let omniListEl: HTMLElement | null = null;
+    let searchQuery = "";
+    let searchFocused = false;
+    let searchLoading = false;
+    let docSearchResults: WorkspaceDocSummary[] = [];
+    let activeResultIndex = -1;
+    let keyboardNavActive = false;
+    let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    let searchSeq = 0;
+
+    export function focus(): void {
+        searchInputEl?.focus();
+    }
+
+    function looksLikeExternalUrl(q: string): boolean {
+        const trimmed = q.trim();
+        if (!trimmed || /\s/.test(trimmed)) return false;
+        return /^https?:\/\//i.test(trimmed) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed);
+    }
+
+    function detectPunctuationIntent(q: string): "daily" | "agent" | null {
+        if (looksLikeExternalUrl(q)) return null;
+        if (/[?？]$/.test(q)) return "agent";
+        if (/[。.]$/.test(q)) return "daily";
+        return null;
+    }
+
+    function resolveShortcutOpenInTab(sc: HomeShortcut): boolean {
+        if (sc.openMode === "tab") return true;
+        if (sc.openMode === "external") return false;
+        return urlOpenMode === "tab";
+    }
+
+    async function runShortcut(sc: HomeShortcut): Promise<void> {
+        if (sc.kind === "cmd") {
+            const res = await dispatchCommand(sc.target, sc.cmdParams, { executionMode: "foreground" });
+            if (!res.success) {
+                showMessage(ht(`命令执行失败：${res.detail || "未知错误"}`, `Command failed: ${res.detail || "Unknown"}`), 3000, "error");
+            }
+            return;
+        }
+        openShortcutTarget(app, sc.kind, sc.target, {
+            openInTab: resolveShortcutOpenInTab(sc),
+            title: sc.label,
+            splitRight: true,
+            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
+        });
+    }
+
+    function buildSearchOptions(
+        q: string,
+        docs: WorkspaceDocSummary[]
+    ): { options: SearchOption[]; defaultIndex: number } {
+        const lower = q.toLowerCase();
+        const matches: SearchOption[] = [];
+
+        if (looksLikeExternalUrl(q)) {
+            const url = normalizeExternalUrl(q);
+            matches.push({
+                key: `url:${url}`,
+                kind: "open",
+                badge: urlOpenMode === "tab" && canUseInAppWebview ? ht("页签打开", "Tab") : ht("外链", "URL"),
+                title: `${ht("打开", "Open")} ${extractDisplayHost(url)}`,
+                subtitle: url,
+                icon: "🌐",
+                iconIsImage: false,
+                action: () => {
+                    openShortcutTarget(app, "url", url, {
+                        openInTab: urlOpenMode === "tab",
+                        title: extractDisplayHost(url),
+                        splitRight: true,
+                        openInTabFn: (u, title, splitRight) => openInSiYuanWebTab(app, u, title, { splitRight })
+                    });
+                    finishAndClose();
+                }
+            });
+        }
+
+        const directId = parseSiYuanBlockId(q);
+        if (directId) {
+            matches.push({
+                key: `id:${directId}`,
+                kind: "open",
+                badge: ht("直达", "Jump"),
+                title: `${ht("打开思源块", "Open Block")} ${directId}`,
+                subtitle: `siyuan://blocks/${directId}`,
+                icon: "◈",
+                iconIsImage: false,
+                action: () => {
+                    openRootDocument(app, directId);
+                    finishAndClose();
+                }
+            });
+        }
+
+        const seenDocIds = new Set<string>();
+        for (const sc of shortcuts) {
+            if (sc.label.toLowerCase().includes(lower) || sc.target.toLowerCase().includes(lower)) {
+                if (sc.kind === "doc") seenDocIds.add(sc.target);
+                matches.push({
+                    key: `sc:${sc.id}`,
+                    kind: "open",
+                    badge: sc.kind === "cmd" ? ht("快捷命令", "Cmd") : sc.kind === "url" ? ht("快捷外链", "Link") : ht("快捷方式", "Shortcut"),
+                    title: sc.label,
+                    subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : ht("思源文档", "Document"),
+                    icon: sc.icon || (sc.kind === "cmd" ? "⚡" : sc.kind === "url" ? "🌐" : "📄"),
+                    iconIsImage: Boolean(sc.iconIsImage),
+                    action: () => {
+                        void runShortcut(sc);
+                        finishAndClose();
+                    }
+                });
+            }
+        }
+
+        for (const doc of docs) {
+            if (seenDocIds.has(doc.id)) continue;
+            matches.push({
+                key: `doc:${doc.id}`,
+                kind: "open",
+                badge: doc.notebookName,
+                title: doc.title,
+                subtitle: doc.hpath || doc.notebookName,
+                icon: doc.iconText || "📄",
+                iconIsImage: doc.iconIsImage,
+                action: () => {
+                    openRootDocument(app, doc.id);
+                    finishAndClose();
+                }
+            });
+        }
+
+        const globalSearchOption: SearchOption = {
+            key: `gsearch:${q}`,
+            kind: "search",
+            badge: ht("全文搜索", "Full-Text"),
+            title: `${ht("在思源全文搜索：", "Full-Text Search: ")}${q}`,
+            subtitle: ht("检索工作区全部正文块", "Search all blocks across workspace"),
+            icon: "⌕",
+            iconIsImage: false,
+            action: () => {
+                openSiYuanGlobalSearch(app, q);
+                finishAndClose();
+            }
+        };
+        const dailyOption: SearchOption = {
+            key: `daily:${q}`,
+            kind: "daily",
+            badge: "⇧↵",
+            title: `${ht("记入今日日记：", "Log to Daily Note: ")}${q}`,
+            subtitle: ht("追加到今日日记末尾", "Append to today's daily note"),
+            icon: "✎",
+            iconIsImage: false,
+            action: () => { void triggerDailyCapture(q); }
+        };
+        const agentOption: SearchOption = {
+            key: `agent:${q}`,
+            kind: "agent",
+            badge: agentShortcutLabel,
+            title: `${ht("问问 Agent：", "Ask Agent: ")}${q}`,
+            subtitle: ht("打开右侧思源 Agent 面板并自动填入消息", "Open SiYuan Agent panel with this prompt"),
+            icon: "✦",
+            iconIsImage: false,
+            action: () => { void triggerAgentWithQuery(q); }
+        };
+
+        const intent = detectPunctuationIntent(q);
+        if (intent === "daily") {
+            return { options: [dailyOption, agentOption, ...matches.slice(0, 6), globalSearchOption], defaultIndex: 0 };
+        }
+        if (intent === "agent") {
+            return { options: [agentOption, dailyOption, ...matches.slice(0, 6), globalSearchOption], defaultIndex: 0 };
+        }
+        if (matches.length > 0) {
+            return { options: [...matches.slice(0, 7), globalSearchOption, dailyOption, agentOption], defaultIndex: 0 };
+        }
+        return {
+            options: [globalSearchOption, dailyOption, agentOption],
+            defaultIndex: enterAction === "search" ? 0 : -1
+        };
+    }
+
+    function scheduleDocSearch(q: string): void {
+        if (searchDebounce) clearTimeout(searchDebounce);
+        keyboardNavActive = false;
+        const trimmed = q.trim();
+        if (!trimmed) {
+            docSearchResults = [];
+            searchLoading = false;
+            activeResultIndex = -1;
+            return;
+        }
+        if (detectPunctuationIntent(trimmed)) {
+            docSearchResults = [];
+            searchLoading = false;
+            activeResultIndex = 0;
+            return;
+        }
+        searchLoading = true;
+        const seq = ++searchSeq;
+        searchDebounce = setTimeout(async () => {
+            try {
+                const res = await searchWorkspaceDocuments(trimmed, 8);
+                if (seq === searchSeq) {
+                    docSearchResults = res;
+                    activeResultIndex = buildSearchOptions(trimmed, res).defaultIndex;
+                }
+            } finally {
+                if (seq === searchSeq) searchLoading = false;
+            }
+        }, 140);
+    }
+
+    $: scheduleDocSearch(searchQuery);
+
+    $: searchState = (() => {
+        const q = searchQuery.trim();
+        if (!q) return { options: [] as SearchOption[], defaultIndex: -1 };
+        return buildSearchOptions(q, docSearchResults);
+    })();
+
+    $: searchOptions = searchState.options;
+    $: activeOption = activeResultIndex >= 0 ? searchOptions[activeResultIndex] : undefined;
+    $: primaryEnterLabel =
+        activeOption?.kind === "daily"
+            ? ht("记入日记", "Daily Note")
+            : activeOption?.kind === "agent"
+                ? ht("问 Agent", "Ask Agent")
+                : activeOption?.kind === "search"
+                    ? ht("全文搜索", "Full-Text")
+                    : ht("打开", "Open");
+
+    function scrollActiveOptionIntoView(): void {
+        if (!omniListEl || activeResultIndex < 0) return;
+        const el = omniListEl.children[activeResultIndex] as HTMLElement | undefined;
+        el?.scrollIntoView({ block: "nearest" });
+    }
+
+    function cycleActionZone(delta: 1 | -1): void {
+        if (searchOptions.length === 0) return;
+        const firstPrimaryIdx = searchOptions.findIndex(o => o.kind === "open" || o.kind === "search");
+        const dailyIdx = searchOptions.findIndex(o => o.kind === "daily");
+        const agentIdx = searchOptions.findIndex(o => o.kind === "agent");
+        const stops = [firstPrimaryIdx, dailyIdx, agentIdx].filter(i => i >= 0);
+        if (stops.length === 0) return;
+
+        const curKind = activeOption?.kind;
+        let curStopPos =
+            curKind === "daily"
+                ? stops.indexOf(dailyIdx)
+                : curKind === "agent"
+                    ? stops.indexOf(agentIdx)
+                    : stops.indexOf(firstPrimaryIdx);
+        if (curStopPos === -1) curStopPos = delta > 0 ? -1 : 0;
+        activeResultIndex = stops[(curStopPos + delta + stops.length) % stops.length];
+        keyboardNavActive = true;
+        scrollActiveOptionIntoView();
+    }
+
+    async function triggerDailyCapture(rawText: string): Promise<void> {
+        const text = rawText.trim();
+        if (!text) return;
+        finishAndClose();
+        const res = await appendToTodayDailyNote(text, dailyNotebookId || undefined);
+        if (res.ok) {
+            showMessage(ht(`已记入「${res.notebookName}」今日日记`, `Appended to ${res.notebookName} daily note`), 2500);
+        } else {
+            showMessage(ht(`记入日记失败：${res.error || "未知错误"}`, `Failed: ${res.error || "Unknown"}`), 3000, "error");
+        }
+    }
+
+    async function triggerAgentWithQuery(prompt: string): Promise<void> {
+        const text = prompt.trim();
+        finishAndClose();
+        const ok = await openSiYuanAgentWithPrompt(text);
+        if (!ok) {
+            showMessage(ht("未找到右侧 Agent 面板，请确认已在思源设置中启用 AI / Agent 功能", "Agent panel not found. Enable AI / Agent in SiYuan settings."), 3000, "info");
+        }
+    }
+
+    function clearSearch(): void {
+        searchQuery = "";
+        docSearchResults = [];
+        activeResultIndex = -1;
+        keyboardNavActive = false;
+    }
+
+    function finishAndClose(): void {
+        clearSearch();
+        searchFocused = false;
+        if (floating) dispatch("close");
+    }
+
+    function handleSearchBlur(): void {
+        if (floating) return;
+        if (blurTimer) clearTimeout(blurTimer);
+        blurTimer = setTimeout(() => {
+            blurTimer = null;
+            searchFocused = false;
+        }, 160);
+    }
+
+    async function handleSearchKeydown(ev: KeyboardEvent): Promise<void> {
+        if (ev.key === "Escape") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            finishAndClose();
+            return;
+        }
+        if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+            ev.preventDefault();
+            void triggerAgentWithQuery(searchQuery);
+            return;
+        }
+        if (ev.shiftKey && ev.key === "Enter") {
+            ev.preventDefault();
+            void triggerDailyCapture(searchQuery);
+            return;
+        }
+        if (ev.key === "ArrowDown" && searchOptions.length > 0) {
+            ev.preventDefault();
+            keyboardNavActive = true;
+            activeResultIndex = activeResultIndex < 0 ? 0 : (activeResultIndex + 1) % searchOptions.length;
+            scrollActiveOptionIntoView();
+            return;
+        }
+        if (ev.key === "ArrowUp" && searchOptions.length > 0) {
+            ev.preventDefault();
+            keyboardNavActive = true;
+            activeResultIndex = activeResultIndex <= 0 ? searchOptions.length - 1 : activeResultIndex - 1;
+            scrollActiveOptionIntoView();
+            return;
+        }
+        if ((ev.key === "ArrowRight" || ev.key === "ArrowLeft") && searchQuery.trim() && searchOptions.length > 0) {
+            const atEnd =
+                searchInputEl &&
+                searchInputEl.selectionStart === searchQuery.length &&
+                searchInputEl.selectionEnd === searchQuery.length;
+            if (atEnd && (ev.key === "ArrowRight" || keyboardNavActive)) {
+                ev.preventDefault();
+                cycleActionZone(ev.key === "ArrowRight" ? 1 : -1);
+                return;
+            }
+            keyboardNavActive = false;
+            return;
+        }
+        if (ev.key === "Enter") {
+            ev.preventDefault();
+            const q = searchQuery.trim();
+            if (!q) return;
+
+            if (searchLoading) {
+                if (searchDebounce) {
+                    clearTimeout(searchDebounce);
+                    searchDebounce = null;
+                }
+                const seq = ++searchSeq;
+                const freshDocs = await searchWorkspaceDocuments(q, 8);
+                if (seq !== searchSeq) return;
+                docSearchResults = freshDocs;
+                searchLoading = false;
+                const fresh = buildSearchOptions(q, freshDocs);
+                if (fresh.defaultIndex >= 0) {
+                    fresh.options[fresh.defaultIndex]?.action();
+                }
+                return;
+            }
+
+            if (activeResultIndex >= 0 && searchOptions[activeResultIndex]) {
+                searchOptions[activeResultIndex].action();
+            }
+        }
+    }
+
+    onMount(() => {
+        if (autoFocus) {
+            requestAnimationFrame(() => searchInputEl?.focus());
+        }
+    });
+
+    onDestroy(() => {
+        if (searchDebounce) clearTimeout(searchDebounce);
+        if (blurTimer) clearTimeout(blurTimer);
+    });
+</script>
+
+<div class="omni-wrap" class:floating>
+    <div class="omni-pill" class:focused={searchFocused || floating}>
+        <span class="omni-icon" aria-hidden="true">⌕</span>
+        <input
+            bind:this={searchInputEl}
+            type="search"
+            class="omni-input indexos-home-omni-input"
+            autocomplete="off"
+            placeholder={ht("搜文档、句号记日记，或问号问 Agent…", "Search docs, end with . for Daily Note or ? for Agent…")}
+            bind:value={searchQuery}
+            on:focus={() => { searchFocused = true; }}
+            on:blur={handleSearchBlur}
+            on:keydown={handleSearchKeydown}
+        />
+        {#if searchQuery.trim()}
+            <div class="omni-quick-exits">
+                <button
+                    type="button"
+                    class="omni-exit-icon"
+                    on:mousedown|preventDefault={() => void triggerDailyCapture(searchQuery)}
+                    title={ht("记入今日日记 (⇧↵)", "Log to Daily Note (⇧↵)")}
+                    aria-label={ht("记入今日日记", "Log to Daily Note")}
+                >
+                    ✎
+                </button>
+                <button
+                    type="button"
+                    class="omni-exit-icon accent"
+                    on:mousedown|preventDefault={() => void triggerAgentWithQuery(searchQuery)}
+                    title={ht(`问 Agent (${agentShortcutLabel})`, `Ask Agent (${agentShortcutLabel})`)}
+                    aria-label={ht("问 Agent", "Ask Agent")}
+                >
+                    ✦
+                </button>
+                <button
+                    type="button"
+                    class="omni-clear"
+                    on:mousedown|preventDefault={clearSearch}
+                    aria-label={ht("清空搜索", "Clear search")}
+                >
+                    ×
+                </button>
+            </div>
+        {/if}
+    </div>
+
+    {#if (searchFocused || floating) && searchQuery.trim()}
+        <div class="omni-dropdown" role="listbox">
+            <div class="omni-list" bind:this={omniListEl}>
+                {#if searchLoading && searchOptions.length === 0}
+                    <div class="omni-empty">{ht("正在检索工作区…", "Searching workspace…")}</div>
+                {:else if searchOptions.length === 0}
+                    <div class="omni-empty">{ht("未找到匹配文档", "No matches")}</div>
+                {:else}
+                    {#each searchOptions as opt, idx (opt.key)}
+                        <button
+                            type="button"
+                            class="omni-item"
+                            class:active={idx === activeResultIndex}
+                            on:mousedown|preventDefault={opt.action}
+                        >
+                            <span class="omni-item-icon">
+                                {#if opt.iconIsImage}
+                                    <img src={`/emojis/${opt.icon}`} alt="" />
+                                {:else}
+                                    {opt.icon}
+                                {/if}
+                            </span>
+                            <span class="omni-item-body">
+                                <span class="omni-item-title">{opt.title}</span>
+                                <span class="omni-item-sub">{opt.subtitle}</span>
+                            </span>
+                            <span class="omni-item-right">
+                                <span class="omni-item-badge">{opt.badge}</span>
+                                {#if idx === activeResultIndex}
+                                    <kbd class="omni-kbd primary">↵</kbd>
+                                {/if}
+                            </span>
+                        </button>
+                    {/each}
+                {/if}
+            </div>
+
+            <div class="omni-action-bar">
+                {#if activeOption}
+                    <span class="omni-bar-hint">
+                        <kbd class="omni-kbd">↵</kbd>
+                        <span>{primaryEnterLabel}</span>
+                    </span>
+                {:else}
+                    <span class="omni-bar-hint">
+                        <kbd class="omni-kbd">↑↓</kbd>
+                        <span>{ht("选择", "Select")}</span>
+                    </span>
+                {/if}
+                <div class="omni-bar-actions">
+                    <button
+                        type="button"
+                        class="omni-bar-btn"
+                        class:active={activeOption?.kind === "daily"}
+                        on:mousedown|preventDefault={() => void triggerDailyCapture(searchQuery)}
+                    >
+                        <kbd class="omni-kbd">⇧↵</kbd>
+                        <span>{ht("记日记", "Daily")}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="omni-bar-btn"
+                        class:active={activeOption?.kind === "agent"}
+                        on:mousedown|preventDefault={() => void triggerAgentWithQuery(searchQuery)}
+                    >
+                        <kbd class="omni-kbd">{agentShortcutLabel}</kbd>
+                        <span>Agent</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    {/if}
+</div>
+
+<style>
+    .omni-wrap {
+        position: relative;
+        width: min(580px, 100%);
+        z-index: 20;
+        font-family: var(--b3-font-family);
+    }
+
+    .omni-wrap.floating {
+        width: min(620px, calc(100vw - 32px));
+    }
+
+    .omni-pill {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 46px;
+        padding: 0 18px;
+        border-radius: 999px;
+        background: var(--home-search-bg);
+        border: 1px solid var(--home-glass-border);
+        backdrop-filter: blur(24px) saturate(1.3);
+        -webkit-backdrop-filter: blur(24px) saturate(1.3);
+        box-shadow: var(--home-glass-specular), var(--home-glass-shadow);
+        transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .omni-wrap.floating .omni-pill {
+        height: 50px;
+        background: var(--home-search-focus-bg);
+        box-shadow: var(--home-glass-specular), 0 22px 54px rgba(11, 20, 38, 0.24), 0 0 0 1px var(--home-glass-border-strong);
+    }
+
+    .omni-pill:hover {
+        border-color: var(--home-glass-border-strong);
+        background: var(--home-search-focus-bg);
+    }
+
+    .omni-pill.focused {
+        background: var(--home-search-focus-bg);
+        border-color: var(--indexos-accent-primary);
+        box-shadow: var(--home-glass-specular), 0 12px 34px rgba(40, 81, 127, 0.14), 0 0 0 3px var(--indexos-accent-glow);
+    }
+
+    .omni-icon {
+        font-size: 17px;
+        color: var(--home-text-sub);
+        flex-shrink: 0;
+        line-height: 1;
+    }
+
+    .omni-input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        border: none;
+        background: transparent;
+        color: var(--indexos-text-main);
+        font-size: 13.5px;
+        outline: none;
+        user-select: text;
+    }
+
+    .omni-input::placeholder {
+        color: var(--home-text-sub);
+        opacity: 0.78;
+    }
+
+    .omni-quick-exits {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+        margin-right: -6px;
+    }
+
+    .omni-exit-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--home-text-sub);
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+
+    .omni-exit-icon.accent {
+        color: var(--indexos-accent-primary);
+        background: var(--home-droplet-bg);
+    }
+
+    .omni-exit-icon:hover {
+        border-color: var(--indexos-accent-primary);
+        color: var(--indexos-accent-primary);
+        background: var(--home-glass-strong);
+        transform: translateY(-1px);
+    }
+
+    .omni-clear {
+        width: 24px;
+        height: 24px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .omni-clear:hover {
+        color: var(--indexos-text-main);
+        background: var(--home-glass-soft);
+    }
+
+    .omni-dropdown {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 0;
+        right: 0;
+        border-radius: 18px;
+        background: var(--home-dropdown-bg);
+        border: 1px solid var(--home-glass-border-strong);
+        backdrop-filter: blur(26px) saturate(1.3);
+        -webkit-backdrop-filter: blur(26px) saturate(1.3);
+        box-shadow: var(--home-glass-specular), 0 20px 48px rgba(15, 36, 59, 0.18);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .omni-list {
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 310px;
+        overflow-y: auto;
+    }
+
+    .omni-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 12px;
+        border: none;
+        border-radius: 12px;
+        background: transparent;
+        color: var(--indexos-text-main);
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.12s ease;
+    }
+
+    .omni-item:hover {
+        background: var(--home-glass-soft);
+    }
+
+    .omni-item.active {
+        background: var(--indexos-accent-badge-bg);
+    }
+
+    .omni-item-icon {
+        width: 22px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 15px;
+        flex-shrink: 0;
+    }
+
+    .omni-item-icon img {
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+    }
+
+    .omni-item-body {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+    }
+
+    .omni-item-title {
+        font-size: 13px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .omni-item-sub {
+        font-size: 11px;
+        color: var(--home-text-sub);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .omni-item-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .omni-item-badge {
+        flex-shrink: 0;
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-border);
+        color: var(--indexos-accent-badge-text);
+    }
+
+    .omni-empty {
+        padding: 14px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--home-text-sub);
+    }
+
+    .omni-action-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 12px;
+        border-top: 1px solid var(--home-glass-divider);
+        background: var(--home-glass-soft);
+        font-size: 11px;
+        color: var(--home-text-sub);
+    }
+
+    .omni-bar-hint,
+    .omni-bar-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .omni-bar-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .omni-bar-btn:hover {
+        background: var(--home-glass-strong);
+        border-color: var(--home-glass-border);
+        color: var(--indexos-text-main);
+    }
+
+    .omni-bar-btn.active {
+        background: var(--home-chip-active-bg);
+        border-color: var(--home-glass-border-strong);
+        color: var(--indexos-accent-primary);
+    }
+
+    .omni-kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 5px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-glass-strong);
+        color: var(--home-text-sub);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+    }
+
+    .omni-kbd.primary {
+        border-color: var(--indexos-accent-primary);
+        background: var(--indexos-accent-primary);
+        color: var(--indexos-btn-primary-text);
+    }
+</style>
