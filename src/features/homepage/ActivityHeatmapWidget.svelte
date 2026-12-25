@@ -297,8 +297,8 @@
     .stat-pill {
         font-size: 11px;
         color: var(--home-text-sub);
-        padding: 2px 9px;
-        border-radius: 999px;
+        padding: 2px 8px;
+        border-radius: 3px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-border);
     }
@@ -320,7 +320,7 @@
     .range-switch {
         display: inline-flex;
         padding: 2px;
-        border-radius: 999px;
+        border-radius: 8px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-border);
     }
@@ -329,7 +329,7 @@
         height: 22px;
         padding: 0 9px;
         border: none;
-        border-radius: 999px;
+        border-radius: 6px;
         background: transparent;
         color: var(--home-text-sub);
         font-size: 11px;
@@ -340,13 +340,13 @@
     .range-btn.active {
         background: var(--home-glass-strong);
         color: var(--home-text-hero);
-        box-shadow: 0 1px 4px rgba(40, 81, 127, 0.10);
+        box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
     }
 
     .refresh-btn {
         width: 26px;
         height: 26px;
-        border-radius: 999px;
+        border-radius: 7px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);

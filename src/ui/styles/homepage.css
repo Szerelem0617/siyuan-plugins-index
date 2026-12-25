@@ -10,44 +10,32 @@
 html[data-theme-mode="light"],
 .theme-light {
     --home-canvas-bg:
-        radial-gradient(ellipse 64% 52% at var(--home-m1-x, 82%) var(--home-m1-y, 24%), rgba(161, 196, 230, 0.50) 0%, rgba(220, 238, 250, 0.22) 44%, transparent 74%),
-        radial-gradient(ellipse 58% 50% at var(--home-m2-x, 18%) var(--home-m2-y, 62%), rgba(108, 180, 238, 0.30) 0%, rgba(161, 196, 230, 0.14) 46%, transparent 72%),
-        radial-gradient(ellipse 68% 46% at var(--home-m3-x, 34%) var(--home-m3-y, 92%), rgba(40, 81, 127, 0.22) 0%, rgba(122, 174, 224, 0.16) 44%, transparent 74%),
-        radial-gradient(ellipse 48% 42% at var(--home-m4-x, 76%) var(--home-m4-y, 44%), rgba(217, 167, 74, 0.15) 0%, rgba(217, 167, 74, 0.04) 48%, transparent 72%),
-        linear-gradient(var(--home-bg-angle, 162deg), #FAFDFE 0%, #EFF7FE 38%, #E1EFFB 72%, #D1E5F7 100%);
-    --home-aurora-bg:
-        radial-gradient(ellipse 56% 48% at var(--home-m2-x, 22%) var(--home-m1-y, 28%), rgba(161, 196, 230, 0.42) 0%, transparent 70%),
-        radial-gradient(ellipse 52% 44% at var(--home-m4-x, 74%) var(--home-m2-y, 68%), rgba(74, 144, 217, 0.24) 0%, transparent 68%),
-        radial-gradient(ellipse 46% 38% at var(--home-m5-x, 54%) var(--home-m5-y, 44%), rgba(255, 255, 255, 0.56) 0%, transparent 66%);
-    --home-vignette-bg:
-        radial-gradient(ellipse 50% 42% at var(--home-m1-x, 78%) var(--home-m3-y, 86%), rgba(40, 81, 127, 0.15) 0%, transparent 68%),
-        radial-gradient(ellipse 44% 36% at var(--home-m3-x, 26%) var(--home-m4-y, 36%), rgba(217, 167, 74, 0.11) 0%, transparent 64%),
-        linear-gradient(152deg, transparent 24%, rgba(255, 255, 255, 0.30) 48%, transparent 72%);
-    --home-ripple-core: radial-gradient(circle at 38% 35%, rgba(255, 255, 255, 0.96) 0%, rgba(161, 196, 230, 0.65) 55%, transparent 100%);
-    --home-ripple-outer-border: rgba(255, 255, 255, 0.90);
-    --home-ripple-outer-glow: 0 0 12px rgba(74, 144, 217, 0.42), inset 0 0 8px rgba(161, 196, 230, 0.45);
-    --home-ripple-inner-border: rgba(122, 184, 245, 0.78);
-    --home-ripple-inner-glow: 0 0 8px rgba(217, 167, 74, 0.24), inset 0 0 6px rgba(255, 255, 255, 0.68);
-    --home-breadcrumb-bg: rgba(248, 252, 255, 0.64);
-    --home-glass-bg: rgba(255, 255, 255, 0.62);
-    --home-glass-strong: rgba(255, 255, 255, 0.84);
-    --home-glass-soft: rgba(242, 248, 255, 0.56);
+        radial-gradient(ellipse 90% 52% at 50% 104%, rgba(40, 81, 127, 0.20) 0%, rgba(161, 196, 230, 0.22) 40%, transparent 72%),
+        linear-gradient(180deg, #FAFDFE 0%, #EFF7FE 34%, #DCECFB 68%, #B6D5EE 100%);
+    --home-breadcrumb-bg: rgba(248, 252, 255, 0.56);
+    --home-glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(242, 249, 255, 0.30) 52%, rgba(226, 241, 253, 0.40) 100%);
+    --home-glass-strong: linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(246, 251, 255, 0.54) 100%);
+    --home-glass-soft: rgba(240, 248, 255, 0.42);
     --home-glass-hover: rgba(255, 255, 255, 0.88);
-    --home-glass-border: rgba(161, 196, 230, 0.44);
-    --home-glass-border-strong: rgba(161, 196, 230, 0.68);
-    --home-glass-border-hover: rgba(40, 81, 127, 0.34);
-    --home-glass-divider: rgba(161, 196, 230, 0.26);
-    --home-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(161, 196, 230, 0.14);
-    --home-glass-shadow: 0 10px 30px rgba(40, 81, 127, 0.06), 0 2px 8px rgba(40, 81, 127, 0.03);
-    --home-glass-shadow-hover: 0 16px 38px rgba(40, 81, 127, 0.11), 0 4px 12px rgba(161, 196, 230, 0.22);
-    --home-droplet-bg: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.96) 0%, rgba(226, 241, 253, 0.72) 68%, rgba(196, 222, 246, 0.56) 100%);
-    --home-droplet-shadow: inset 0 1.5px 2px rgba(255, 255, 255, 0.96), inset 0 -2px 5px rgba(161, 196, 230, 0.26), 0 8px 18px rgba(40, 81, 127, 0.09);
-    --home-droplet-shadow-hover: inset 0 1.5px 2px rgba(255, 255, 255, 0.98), inset 0 -2px 6px rgba(40, 81, 127, 0.16), 0 12px 26px rgba(40, 81, 127, 0.16);
-    --home-search-bg: rgba(255, 255, 255, 0.78);
-    --home-search-focus-bg: rgba(255, 255, 255, 0.94);
-    --home-dropdown-bg: rgba(252, 254, 255, 0.94);
-    --home-text-hero: #0D233D;
-    --home-text-sub: #537391;
+    --home-glass-border: rgba(161, 196, 230, 0.48);
+    --home-glass-border-strong: rgba(132, 178, 222, 0.72);
+    --home-glass-border-hover: rgba(40, 81, 127, 0.42);
+    --home-glass-divider: rgba(161, 196, 230, 0.24);
+    --home-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(161, 196, 230, 0.16);
+    --home-glass-shadow: 0 1px 2px rgba(15, 36, 59, 0.04), 0 12px 32px -6px rgba(24, 58, 98, 0.10);
+    --home-glass-shadow-hover: 0 4px 14px rgba(40, 81, 127, 0.12), 0 0 0 1px rgba(161, 196, 230, 0.32);
+    --home-glass-bevel: linear-gradient(138deg, rgba(255, 255, 255, 0.96) 0%, rgba(161, 196, 230, 0.54) 46%, rgba(40, 81, 127, 0.14) 76%, rgba(255, 255, 255, 0.78) 100%);
+    --home-glass-sheen: rgba(255, 255, 255, 0.32);
+    --home-glass-rim-flare: rgba(255, 255, 255, 1);
+    --home-droplet-bg: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.95) 0%, rgba(235, 246, 255, 0.56) 52%, rgba(188, 218, 246, 0.36) 84%, rgba(255, 255, 255, 0.72) 100%);
+    --home-droplet-hover: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 1) 0%, rgba(240, 249, 255, 0.76) 56%, rgba(196, 224, 248, 0.52) 100%);
+    --home-droplet-shadow: inset 0 1.5px 2px rgba(255, 255, 255, 0.96), inset 0 -2px 5px rgba(132, 180, 224, 0.28), 0 8px 20px -4px rgba(24, 58, 98, 0.12);
+    --home-droplet-shadow-hover: inset 0 1.5px 2px rgba(255, 255, 255, 1), inset 0 -2px 6px rgba(74, 144, 217, 0.28), 0 12px 26px -4px rgba(24, 58, 98, 0.18), 0 0 12px rgba(161, 196, 230, 0.34);
+    --home-search-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.66) 0%, rgba(244, 250, 255, 0.44) 100%);
+    --home-search-focus-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(248, 252, 255, 0.78) 100%);
+    --home-dropdown-bg: rgba(250, 253, 255, 0.95);
+    --home-text-hero: #0B2038;
+    --home-text-sub: #4F6F8E;
     --home-chip-active-bg: rgba(220, 238, 250, 0.85);
     --home-topbar-stroke: #4A90D9;
     --home-topbar-fill: rgba(122, 184, 245, 0.24);
@@ -57,41 +45,28 @@ html[data-theme-mode="light"],
 html[data-theme-mode="dark"],
 .theme-dark {
     --home-canvas-bg:
-        radial-gradient(ellipse 64% 52% at var(--home-m1-x, 22%) var(--home-m1-y, 20%), rgba(56, 189, 248, 0.22) 0%, rgba(161, 196, 230, 0.08) 44%, transparent 72%),
-        radial-gradient(ellipse 60% 48% at var(--home-m2-x, 80%) var(--home-m2-y, 58%), rgba(40, 81, 127, 0.38) 0%, transparent 72%),
-        radial-gradient(ellipse 66% 48% at var(--home-m3-x, 38%) var(--home-m3-y, 92%), rgba(30, 64, 145, 0.30) 0%, transparent 72%),
-        radial-gradient(ellipse 46% 38% at var(--home-m4-x, 76%) var(--home-m4-y, 32%), rgba(217, 167, 74, 0.14) 0%, transparent 66%),
-        linear-gradient(var(--home-bg-angle, 162deg), #060B16 0%, #0A1324 44%, #0E1B34 78%, #122340 100%);
-    --home-aurora-bg:
-        radial-gradient(ellipse 56% 48% at var(--home-m2-x, 76%) var(--home-m1-y, 26%), rgba(56, 189, 248, 0.16) 0%, transparent 70%),
-        radial-gradient(ellipse 54% 44% at var(--home-m4-x, 24%) var(--home-m2-y, 70%), rgba(40, 81, 127, 0.30) 0%, transparent 70%),
-        radial-gradient(ellipse 44% 36% at var(--home-m5-x, 52%) var(--home-m5-y, 46%), rgba(161, 196, 230, 0.10) 0%, transparent 66%);
-    --home-vignette-bg:
-        radial-gradient(ellipse 50% 42% at var(--home-m1-x, 22%) var(--home-m3-y, 86%), rgba(56, 189, 248, 0.12) 0%, transparent 68%),
-        radial-gradient(ellipse 42% 34% at var(--home-m3-x, 74%) var(--home-m4-y, 38%), rgba(217, 167, 74, 0.11) 0%, transparent 64%),
-        linear-gradient(152deg, transparent 24%, rgba(161, 196, 230, 0.06) 48%, transparent 72%);
-    --home-ripple-core: radial-gradient(circle at 38% 35%, rgba(224, 242, 254, 0.92) 0%, rgba(56, 189, 248, 0.55) 55%, transparent 100%);
-    --home-ripple-outer-border: rgba(124, 196, 250, 0.84);
-    --home-ripple-outer-glow: 0 0 14px rgba(56, 189, 248, 0.48), inset 0 0 8px rgba(124, 196, 250, 0.36);
-    --home-ripple-inner-border: rgba(232, 186, 93, 0.55);
-    --home-ripple-inner-glow: 0 0 10px rgba(56, 189, 248, 0.28), inset 0 0 6px rgba(224, 242, 254, 0.32);
-    --home-breadcrumb-bg: rgba(11, 19, 36, 0.58);
-    --home-glass-bg: rgba(20, 32, 54, 0.56);
-    --home-glass-strong: rgba(28, 43, 70, 0.76);
-    --home-glass-soft: rgba(15, 25, 44, 0.50);
-    --home-glass-hover: rgba(34, 52, 82, 0.72);
-    --home-glass-border: rgba(161, 196, 230, 0.18);
-    --home-glass-border-strong: rgba(161, 196, 230, 0.30);
-    --home-glass-border-hover: rgba(56, 189, 248, 0.45);
-    --home-glass-divider: rgba(220, 238, 250, 0.10);
-    --home-glass-specular: inset 0 1px 0 rgba(220, 238, 250, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.30);
-    --home-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.30), 0 2px 8px rgba(0, 0, 0, 0.20);
-    --home-glass-shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.38), 0 0 22px rgba(56, 189, 248, 0.12);
-    --home-droplet-bg: radial-gradient(circle at 30% 24%, rgba(161, 196, 230, 0.24) 0%, rgba(28, 44, 72, 0.72) 66%, rgba(15, 24, 42, 0.84) 100%);
-    --home-droplet-shadow: inset 0 1px 1.5px rgba(220, 238, 250, 0.26), inset 0 -2px 6px rgba(0, 0, 0, 0.36), 0 8px 20px rgba(0, 0, 0, 0.32);
-    --home-droplet-shadow-hover: inset 0 1px 2px rgba(220, 238, 250, 0.38), 0 12px 28px rgba(0, 0, 0, 0.40), 0 0 18px rgba(56, 189, 248, 0.18);
-    --home-search-bg: rgba(20, 32, 54, 0.68);
-    --home-search-focus-bg: rgba(26, 40, 66, 0.88);
+        linear-gradient(180deg, #070C18 0%, #0C172B 52%, #132544 100%);
+    --home-breadcrumb-bg: rgba(11, 19, 36, 0.56);
+    --home-glass-bg: linear-gradient(145deg, rgba(30, 48, 80, 0.54) 0%, rgba(15, 26, 46, 0.34) 56%, rgba(18, 32, 56, 0.48) 100%);
+    --home-glass-strong: linear-gradient(145deg, rgba(30, 48, 78, 0.62) 0%, rgba(18, 30, 52, 0.48) 100%);
+    --home-glass-soft: rgba(15, 25, 44, 0.44);
+    --home-glass-hover: rgba(36, 58, 92, 0.74);
+    --home-glass-border: rgba(161, 196, 230, 0.22);
+    --home-glass-border-strong: rgba(124, 196, 250, 0.40);
+    --home-glass-border-hover: rgba(56, 189, 248, 0.56);
+    --home-glass-divider: rgba(161, 196, 230, 0.12);
+    --home-glass-specular: inset 0 1px 0 rgba(224, 242, 254, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+    --home-glass-shadow: 0 2px 4px rgba(0, 0, 0, 0.24), 0 14px 36px -6px rgba(0, 0, 0, 0.42);
+    --home-glass-shadow-hover: 0 4px 16px rgba(0, 0, 0, 0.36), 0 0 14px rgba(56, 189, 248, 0.18);
+    --home-glass-bevel: linear-gradient(138deg, rgba(186, 230, 253, 0.48) 0%, rgba(161, 196, 230, 0.16) 44%, rgba(56, 189, 248, 0.30) 76%, rgba(186, 230, 253, 0.32) 100%);
+    --home-glass-sheen: rgba(125, 211, 252, 0.14);
+    --home-glass-rim-flare: rgba(186, 230, 253, 0.88);
+    --home-droplet-bg: radial-gradient(circle at 30% 22%, rgba(186, 224, 255, 0.28) 0%, rgba(26, 42, 72, 0.56) 56%, rgba(12, 22, 42, 0.74) 100%);
+    --home-droplet-hover: radial-gradient(circle at 30% 22%, rgba(186, 230, 253, 0.38) 0%, rgba(34, 56, 92, 0.68) 60%, rgba(16, 28, 52, 0.82) 100%);
+    --home-droplet-shadow: inset 0 1.5px 2px rgba(224, 242, 254, 0.30), inset 0 -2px 6px rgba(0, 0, 0, 0.40), 0 8px 22px rgba(0, 0, 0, 0.36);
+    --home-droplet-shadow-hover: inset 0 1.5px 2px rgba(224, 242, 254, 0.44), 0 12px 26px rgba(0, 0, 0, 0.44), 0 0 16px rgba(56, 189, 248, 0.22);
+    --home-search-bg: linear-gradient(145deg, rgba(26, 42, 70, 0.60) 0%, rgba(15, 26, 46, 0.44) 100%);
+    --home-search-focus-bg: linear-gradient(145deg, rgba(30, 50, 84, 0.84) 0%, rgba(18, 32, 56, 0.72) 100%);
     --home-dropdown-bg: rgba(15, 24, 42, 0.94);
     --home-text-hero: #F2F8FF;
     --home-text-sub: #A1C4E6;
@@ -154,142 +129,14 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     overflow: hidden;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::before,
-.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::after {
-    content: "";
+/* 实时水面与涟漪 Canvas 层（严格位于毛玻璃组件之下 z-index: -1，点击水波会穿过毛玻璃自然折射） */
+.protyle[data-indexos-home="true"] > .indexos-home-water-canvas {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
-}
-
-.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::before {
-    z-index: -2;
-    background: var(--home-aurora-bg);
-    will-change: transform, opacity;
-    animation: indexosHomeTideA 23s ease-in-out infinite alternate;
-}
-
-.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::after {
     z-index: -1;
-    background: var(--home-vignette-bg);
-    will-change: transform, opacity;
-    animation: indexosHomeTideB 37s ease-in-out -11s infinite alternate;
-}
-
-@keyframes indexosHomeTideA {
-    0% {
-        opacity: 0.72;
-        transform: translate3d(-2.2%, -1.4%, 0) scale(1);
-    }
-    50% {
-        opacity: 0.96;
-        transform: translate3d(1.6%, -2.0%, 0) scale(1.06);
-    }
-    100% {
-        opacity: 0.84;
-        transform: translate3d(2.4%, 1.8%, 0) scale(1.03);
-    }
-}
-
-@keyframes indexosHomeTideB {
-    0% {
-        opacity: 0.68;
-        transform: translate3d(1.8%, 1.2%, 0) scale(1.04);
-    }
-    50% {
-        opacity: 0.95;
-        transform: translate3d(-1.8%, 2.0%, 0) scale(1);
-    }
-    100% {
-        opacity: 0.78;
-        transform: translate3d(-2.2%, -1.4%, 0) scale(1.05);
-    }
-}
-
-/* ─── 水滴点击涟漪特效（双层折射波纹 + 中心水珠高光，仅 crystal 模式生效） ─── */
-.protyle[data-indexos-home="true"] > .indexos-water-ripple {
-    position: absolute;
-    width: var(--ripple-size, 92px);
-    height: var(--ripple-size, 92px);
-    transform: translate(-50%, -50%) rotate(var(--ripple-rot, 0deg));
-    pointer-events: none;
-    z-index: 5;
-}
-
-.indexos-water-core {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--home-ripple-core);
-    transform: translate(-50%, -50%) scale(0.3);
-    animation: indexosDropCore 280ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
-}
-
-.indexos-water-ring {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    box-sizing: border-box;
-    opacity: 0;
-}
-
-.indexos-water-ring.outer {
-    border: 1.5px solid var(--home-ripple-outer-border);
-    box-shadow: var(--home-ripple-outer-glow);
-    animation: indexosDropRingOuter 720ms cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
-}
-
-.indexos-water-ring.inner {
-    inset: 16%;
-    border: 1.2px solid var(--home-ripple-inner-border);
-    box-shadow: var(--home-ripple-inner-glow);
-    animation: indexosDropRingInner 720ms cubic-bezier(0.16, 0.84, 0.32, 1) 110ms forwards;
-}
-
-@keyframes indexosDropCore {
-    0% {
-        opacity: 0.95;
-        transform: translate(-50%, -50%) scale(0.35);
-    }
-    45% {
-        opacity: 0.85;
-        transform: translate(-50%, -50%) scale(1.15);
-    }
-    100% {
-        opacity: 0;
-        transform: translate(-50%, -50%) scale(1.7);
-    }
-}
-
-@keyframes indexosDropRingOuter {
-    0% {
-        opacity: 0.88;
-        transform: scale(0.12);
-    }
-    38% {
-        opacity: 0.62;
-    }
-    100% {
-        opacity: 0;
-        transform: scale(1);
-    }
-}
-
-@keyframes indexosDropRingInner {
-    0% {
-        opacity: 0.78;
-        transform: scale(0.10);
-    }
-    42% {
-        opacity: 0.50;
-    }
-    100% {
-        opacity: 0;
-        transform: scale(0.92);
-    }
 }
 
 .protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-breadcrumb {
@@ -335,6 +182,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     --home-glass-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
     --home-glass-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.08);
     --home-droplet-bg: var(--b3-theme-surface);
+    --home-droplet-hover: var(--b3-list-hover, var(--b3-theme-surface-light));
     --home-droplet-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
     --home-droplet-shadow-hover: 0 4px 10px rgba(0, 0, 0, 0.10);
     --home-search-bg: var(--b3-theme-surface);
@@ -354,9 +202,19 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     --indexos-btn-primary-text: var(--b3-theme-on-primary, #FFFFFF);
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .indexos-glass-panel {
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .indexos-glass-panel,
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .omni-pill {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .indexos-glass-panel::before,
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .indexos-glass-panel::after,
+[data-indexos-home-theme="native"] .indexos-glass-panel::before,
+[data-indexos-home-theme="native"] .indexos-glass-panel::after,
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .omni-pill::before,
+[data-indexos-home-theme="native"] .omni-pill::before {
+    display: none !important;
 }
 
 /* 宽幅居中 Bento 工作台画布（铺满宽度并用 padding 居中，确保左右边缘拖拽成多栏超级块的命中区完整） */
@@ -408,6 +266,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg {
     padding-top: 16px !important;
     padding-bottom: 28px !important;
+    cursor: default;
 }
 
 /* 右上角悬浮迷你胶囊（仅锁定隐藏面包屑时显现；解锁态隐藏，由面包屑栏原生锁左侧按钮接管） */
@@ -422,16 +281,16 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     z-index: 6;
     display: inline-flex;
     align-items: center;
-    height: 32px;
+    height: 30px;
     padding: 0 3px;
-    border-radius: 999px;
-    border: 1px solid var(--home-glass-border-strong);
+    border-radius: 9px;
+    border: 1px solid var(--home-glass-border);
     background: var(--home-glass-strong);
-    backdrop-filter: blur(18px) saturate(1.3);
-    -webkit-backdrop-filter: blur(18px) saturate(1.3);
-    box-shadow: var(--home-glass-specular), 0 4px 14px rgba(15, 36, 59, 0.12);
-    opacity: 0.72;
-    transition: opacity 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
+    backdrop-filter: blur(16px) saturate(1.5);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    box-shadow: var(--home-glass-specular), 0 4px 12px rgba(15, 36, 59, 0.10);
+    opacity: 0.74;
+    transition: opacity 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
 }
 
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-corner-bar:hover {
@@ -444,15 +303,15 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 28px;
+    width: 28px;
+    height: 26px;
     padding: 0;
     border: none;
-    border-radius: 999px;
+    border-radius: 4px;
     background: transparent;
     color: var(--home-text-sub);
     cursor: pointer;
-    transition: color 0.15s ease, background-color 0.15s ease;
+    transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .protyle[data-indexos-home="true"] > .indexos-home-corner-bar > .indexos-home-corner-btn svg {
@@ -556,14 +415,15 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     pointer-events: none !important;
 }
 
-/* 原生段落/引述/标注块在主页下融入清透玻璃体系 */
+/* 原生段落/引述/标注块在主页下融入清冷科技玻璃体系 */
 .protyle[data-indexos-home="true"] .protyle-wysiwyg > .bq,
 .protyle[data-indexos-home="true"] .protyle-wysiwyg > .callout {
     background: var(--home-glass-bg) !important;
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
     border: 1px solid var(--home-glass-border) !important;
-    border-radius: 16px !important;
+    border-left: 2.5px solid var(--indexos-accent-primary) !important;
+    border-radius: 6px !important;
     box-shadow: var(--home-glass-specular), var(--home-glass-shadow) !important;
     padding: 12px 16px !important;
 }
@@ -582,18 +442,104 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     background: transparent !important;
 }
 
-/* ─── 3. 通用水滴玻璃容器（在任意文档嵌入组件时同样保持精致） ─── */
+/* ─── 3. 清透晶钻玻璃容器（刚柔平衡：14px 现代圆角 + 1px 镜面棱边 + 指针追光） ─── */
 .indexos-glass-panel {
     position: relative;
-    border-radius: 20px;
+    isolation: isolate;
+    border-radius: 14px;
     border: 1px solid var(--home-glass-border);
     background: var(--home-glass-bg);
-    backdrop-filter: blur(22px) saturate(1.28);
-    -webkit-backdrop-filter: blur(22px) saturate(1.28);
+    backdrop-filter: blur(20px) saturate(1.8) contrast(1.03) brightness(1.03);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8) contrast(1.03) brightness(1.03);
     box-shadow: var(--home-glass-specular), var(--home-glass-shadow);
     color: var(--indexos-text-main);
     container-type: inline-size;
-    transition: border-color 0.2s ease, box-shadow 0.22s ease;
+    transition: border-color 0.18s ease, box-shadow 0.22s ease;
+}
+
+/* 精密 1px 冰蓝镜面折射边框（悬停时高光跟随光标在锐利棱边上滑动） */
+.indexos-glass-panel::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--home-glass-bevel);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0.92;
+    transition: opacity 0.2s ease;
+}
+
+.indexos-glass-panel[data-glass-hover="true"]::before {
+    background:
+        radial-gradient(240px circle at var(--glass-x, 50%) var(--glass-y, 50%), var(--home-glass-rim-flare) 0%, transparent 66%),
+        var(--home-glass-bevel);
+    opacity: 1;
+}
+
+/* 玻璃表层清冷高光 + 随鼠标平滑游走的表面折射反光 */
+.indexos-glass-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(175deg, rgba(255, 255, 255, 0.28) 0%, transparent 24%);
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.85;
+    transition: opacity 0.24s ease;
+}
+
+.indexos-glass-panel[data-glass-hover="true"]::after {
+    background:
+        radial-gradient(260px circle at var(--glass-x, 50%) var(--glass-y, 50%), var(--home-glass-sheen) 0%, transparent 60%),
+        linear-gradient(175deg, rgba(255, 255, 255, 0.28) 0%, transparent 24%);
+    opacity: 1;
+}
+
+.indexos-glass-panel > * {
+    position: relative;
+    z-index: 2;
+}
+
+/* 搜索指令栏同步享有精密折射棱边与指针追光 */
+.protyle[data-indexos-home="true"] .omni-pill::before,
+.omni-overlay .omni-pill::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--home-glass-bevel);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0.92;
+}
+
+.protyle[data-indexos-home="true"] .omni-pill[data-glass-hover="true"]::before {
+    background:
+        radial-gradient(200px circle at var(--glass-x, 50%) var(--glass-y, 50%), var(--home-glass-rim-flare) 0%, transparent 66%),
+        var(--home-glass-bevel);
+    opacity: 1;
+}
+
+html[data-theme-mode="dark"] .indexos-glass-panel,
+.theme-dark .indexos-glass-panel {
+    backdrop-filter: blur(18px) saturate(1.65);
+    -webkit-backdrop-filter: blur(18px) saturate(1.65);
+}
+
+html[data-theme-mode="dark"] .indexos-glass-panel::after,
+.theme-dark .indexos-glass-panel::after {
+    background: linear-gradient(175deg, rgba(224, 242, 254, 0.09) 0%, transparent 24%);
 }
 
 .indexos-glass-panel:hover {
@@ -792,8 +738,8 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 
 .indexos-glass-input {
     height: 34px;
-    padding: 0 11px;
-    border-radius: 10px;
+    padding: 0 10px;
+    border-radius: 5px;
     border: 1px solid var(--home-glass-border);
     background: var(--home-glass-strong);
     color: var(--indexos-text-main);
@@ -822,9 +768,9 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 .indexos-seg-tabs {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 6px;
+    gap: 4px;
     padding: 3px;
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--home-glass-soft);
     border: 1px solid var(--home-glass-border);
 }
@@ -838,9 +784,9 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 }
 
 .indexos-seg-tab {
-    height: 30px;
+    height: 28px;
     border: none;
-    border-radius: 9px;
+    border-radius: 6px;
     background: transparent;
     color: var(--home-text-sub);
     font-size: 12px;
@@ -852,7 +798,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 .indexos-seg-tab.active {
     background: var(--home-glass-strong);
     color: var(--indexos-accent-primary);
-    box-shadow: 0 2px 8px rgba(40, 81, 127, 0.10);
+    box-shadow: 0 1px 4px rgba(15, 36, 59, 0.08);
 }
 
 .indexos-quick-icons {
@@ -864,7 +810,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 .indexos-quick-icon-btn {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 6px;
     border: 1px solid var(--home-glass-border);
     background: var(--home-glass-soft);
     cursor: pointer;
@@ -885,8 +831,8 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 
 .indexos-pill-btn {
     height: 30px;
-    padding: 0 13px;
-    border-radius: 999px;
+    padding: 0 14px;
+    border-radius: 7px;
     border: 1px solid var(--home-glass-border-strong);
     background: var(--home-glass-soft);
     color: var(--indexos-text-main);
@@ -930,8 +876,6 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .protyle[data-indexos-home="true"]::before,
-    .protyle[data-indexos-home="true"]::after,
     .protyle[data-indexos-home="true"] *,
     .indexos-glass-panel,
     .indexos-glass-panel * {

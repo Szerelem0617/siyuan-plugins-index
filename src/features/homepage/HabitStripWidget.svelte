@@ -339,10 +339,11 @@
     }
 
     .hb-summary {
-        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
         font-weight: 600;
-        padding: 1px 7px;
-        border-radius: 999px;
+        padding: 1px 6px;
+        border-radius: 2px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
         font-variant-numeric: tabular-nums;
@@ -351,7 +352,7 @@
     .hb-add-btn {
         width: 24px;
         height: 24px;
-        border-radius: 999px;
+        border-radius: 4px;
         border: 1px dashed var(--home-glass-border-strong);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
@@ -383,26 +384,27 @@
         display: inline-flex;
         align-items: center;
         gap: 7px;
-        height: 36px;
-        padding: 0 13px;
-        border-radius: 999px;
-        border: 1px solid var(--home-glass-border-strong);
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 9px;
+        border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
         color: var(--home-text-hero);
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: border-color 0.16s ease, transform 0.14s ease;
+        transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
     .hb-card:hover {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--home-glass-border-hover);
+        box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
         transform: translateY(-1px);
     }
 
     .hb-card.done {
-        border-color: rgba(5, 150, 105, 0.45);
+        border-color: rgba(5, 150, 105, 0.48);
     }
 
     .hb-progress-fill {
@@ -448,7 +450,7 @@
         right: -5px;
         width: 18px;
         height: 18px;
-        border-radius: 999px;
+        border-radius: 3px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         color: var(--home-text-sub);

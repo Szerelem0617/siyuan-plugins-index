@@ -289,7 +289,7 @@
         {urlOpenMode}
     />
 
-    <!-- 3. 水滴圆形快捷方式行（思源文档 / 外部链接 / 执行命令） -->
+    <!-- 3. 浏览器水滴圆泡快捷方式（保留经典单字/图标圆泡形态，升级晶莹玻璃质感） -->
     <div class="shortcuts-dock">
         {#if !shortcutsCollapsed}
             {#each shortcuts as item (item.id)}
@@ -301,7 +301,7 @@
                         on:click={(ev) => void runShortcut(item, ev.altKey)}
                         title={item.kind === "cmd" || item.kind === "url" ? `${item.label} (${item.target})` : item.label}
                     >
-                        <span class="droplet-circle">
+                        <span class="droplet-circle" class:is-cmd={item.kind === "cmd"}>
                             {#if item.icon && item.iconIsImage}
                                 <img class="droplet-img" src={`/emojis/${item.icon}`} alt="" />
                             {:else if item.icon}
@@ -314,7 +314,7 @@
                             {#if item.kind === "url"}
                                 <span class="ext-dot" title={ht("外部链接", "External Link")}>↗</span>
                             {:else if item.kind === "cmd"}
-                                <span class="ext-dot" title={ht("快捷命令", "Command")}>⚡</span>
+                                <span class="ext-dot cmd" title={ht("快捷命令", "Command")}>⚡</span>
                             {/if}
                         </span>
                         <span class="shortcut-label">{item.label}</span>
@@ -422,28 +422,28 @@
 
     .hero-clock {
         margin: 0;
-        font-size: clamp(38px, 4.8vw, 52px);
+        font-size: clamp(40px, 5vw, 54px);
         font-weight: 300;
-        letter-spacing: 0.04em;
-        line-height: 1.1;
+        letter-spacing: -0.02em;
+        line-height: 1.06;
         font-variant-numeric: tabular-nums;
         color: var(--home-text-hero);
-        text-shadow: 0 2px 18px rgba(161, 196, 230, 0.35);
+        text-shadow: 0 2px 16px rgba(161, 196, 230, 0.30);
     }
 
     .ghost-edit-btn {
         position: absolute;
-        right: -32px;
-        width: 26px;
-        height: 26px;
+        right: -34px;
+        width: 24px;
+        height: 24px;
         border: 1px solid var(--home-glass-border);
-        border-radius: 999px;
+        border-radius: 6px;
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
-        font-size: 12px;
+        font-size: 11px;
         cursor: pointer;
-        opacity: 0.56;
-        transition: opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+        opacity: 0.46;
+        transition: opacity 0.16s ease, background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
 
     .hero-identity:hover .ghost-edit-btn,
@@ -458,32 +458,32 @@
         color: var(--indexos-accent-primary);
     }
 
+    /* 副标题 / 名言：去框化轻盈排布，保持页头呼吸感与高级克制 */
     .hero-sub {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 4px 14px;
-        border-radius: 999px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-border);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        box-shadow: var(--home-glass-specular);
+        padding: 3px 10px;
+        border-radius: 6px;
+        background: transparent;
+        border: 1px solid transparent;
         font-size: 12.5px;
         font-weight: 500;
         color: var(--home-text-sub);
-        letter-spacing: 0.03em;
+        letter-spacing: 0.02em;
+        opacity: 0.9;
     }
 
     .hero-sub.quote-pill {
         cursor: pointer;
         font-style: italic;
-        transition: border-color 0.16s ease, background 0.16s ease;
+        transition: border-color 0.16s ease, background 0.16s ease, opacity 0.16s ease;
     }
 
     .hero-sub.quote-pill:hover {
-        border-color: var(--home-glass-border-strong);
-        background: var(--home-glass-strong);
+        opacity: 1;
+        border-color: var(--home-glass-border);
+        background: var(--home-glass-soft);
     }
 
     .sub-dot {
@@ -501,18 +501,18 @@
 
     .shortcut-slot {
         position: relative;
-        width: 92px;
+        width: 90px;
     }
 
     .shortcut-btn {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 8px;
+        gap: 7px;
         width: 100%;
-        padding: 8px 4px;
+        padding: 7px 4px;
         border: 1px solid transparent;
-        border-radius: 16px;
+        border-radius: 12px;
         background: transparent;
         color: var(--indexos-text-main);
         cursor: pointer;
@@ -521,7 +521,7 @@
 
     .shortcut-btn:hover {
         background: var(--home-glass-soft);
-        border-color: var(--home-glass-border);
+        border-color: var(--home-glass-divider);
     }
 
     .droplet-circle {
@@ -533,22 +533,33 @@
         align-items: center;
         justify-content: center;
         background: var(--home-droplet-bg);
-        border: 1px solid var(--home-glass-border-strong);
-        backdrop-filter: blur(18px) saturate(1.3);
-        -webkit-backdrop-filter: blur(18px) saturate(1.3);
+        border: 1px solid var(--home-glass-border);
+        backdrop-filter: blur(18px) saturate(1.65);
+        -webkit-backdrop-filter: blur(18px) saturate(1.65);
         box-shadow: var(--home-droplet-shadow);
-        transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+        transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .droplet-circle.is-cmd {
+        border-color: rgba(217, 167, 74, 0.45);
     }
 
     .shortcut-btn:hover .droplet-circle {
-        transform: translateY(-3px);
+        background: var(--home-droplet-hover);
+        transform: translateY(-2.5px);
         box-shadow: var(--home-droplet-shadow-hover);
         border-color: var(--home-glass-border-hover);
     }
 
     .droplet-circle.utility {
         background: var(--home-glass-soft);
-        border-style: dashed;
+        border: 1px dashed var(--home-glass-border-strong);
+        box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.65);
+    }
+
+    .shortcut-btn:hover .droplet-circle.utility {
+        border-style: solid;
+        border-color: var(--indexos-accent-primary);
     }
 
     .droplet-emoji {
@@ -574,7 +585,7 @@
     }
 
     .droplet-plus {
-        font-size: 22px;
+        font-size: 21px;
         font-weight: 300;
         color: var(--home-text-sub);
         line-height: 1;
@@ -604,6 +615,11 @@
         box-shadow: 0 2px 6px rgba(15, 36, 59, 0.12);
     }
 
+    .ext-dot.cmd {
+        border-color: rgba(217, 167, 74, 0.62);
+        color: #B47B1E;
+    }
+
     .shortcut-label {
         width: 100%;
         font-size: 12px;
@@ -623,7 +639,7 @@
         right: 4px;
         width: 20px;
         height: 20px;
-        border-radius: 999px;
+        border-radius: 6px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         color: var(--home-text-sub);
@@ -631,7 +647,7 @@
         line-height: 1;
         cursor: pointer;
         opacity: 0;
-        transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        transition: opacity 0.14s ease, color 0.14s ease, border-color 0.14s ease;
     }
 
     .shortcut-slot:hover .shortcut-edit-trigger,

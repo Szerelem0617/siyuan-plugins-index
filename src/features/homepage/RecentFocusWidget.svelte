@@ -842,21 +842,21 @@
     .focus-tabs {
         display: inline-flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 3px;
         padding: 2px;
-        border-radius: 999px;
+        border-radius: 8px;
         background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-border);
+        border: 1px solid var(--home-glass-divider);
     }
 
     .focus-tab {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        height: 25px;
+        height: 26px;
         padding: 0 10px 0 8px;
         border: 1px solid transparent;
-        border-radius: 999px;
+        border-radius: 6px;
         background: transparent;
         color: var(--home-text-sub);
         font-size: 12px;
@@ -871,8 +871,9 @@
 
     .focus-tab.active {
         background: var(--home-glass-strong);
+        border-color: var(--home-glass-border);
         color: var(--home-text-hero);
-        box-shadow: 0 1px 4px rgba(40, 81, 127, 0.10);
+        box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
     }
 
     .focus-tab.is-dragging {
@@ -899,7 +900,7 @@
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 10px;
         padding: 0 5px;
-        border-radius: 999px;
+        border-radius: 2px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
     }
@@ -911,7 +912,7 @@
         width: 15px;
         height: 15px;
         margin-right: -3px;
-        border-radius: 999px;
+        border-radius: 3px;
         font-size: 12px;
         line-height: 1;
         color: var(--home-text-sub);
@@ -929,11 +930,11 @@
     .tab-add-btn {
         width: 26px;
         height: 26px;
-        border-radius: 999px;
+        border-radius: 7px;
         border: 1px dashed var(--home-glass-border-strong);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
-        font-size: 16px;
+        font-size: 15px;
         font-weight: 400;
         line-height: 1;
         display: inline-flex;
@@ -960,8 +961,8 @@
     .merge-hint {
         font-size: 11px;
         font-weight: 600;
-        padding: 2px 9px;
-        border-radius: 999px;
+        padding: 2px 8px;
+        border-radius: 3px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
     }
@@ -969,7 +970,7 @@
     .refresh-btn {
         width: 27px;
         height: 27px;
-        border-radius: 999px;
+        border-radius: 7px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
@@ -1001,8 +1002,8 @@
         align-items: center;
         gap: 4px;
         height: 23px;
-        padding: 0 9px;
-        border-radius: 999px;
+        padding: 0 8px;
+        border-radius: 3px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
@@ -1053,30 +1054,30 @@
         width: 100%;
         min-width: 0;
         box-sizing: border-box;
-        padding: 10px 12px;
-        border-radius: 13px;
+        padding: 9px 11px;
+        border-radius: 9px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
         color: var(--indexos-text-main);
         text-align: left;
         cursor: pointer;
-        transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease, box-shadow 0.18s ease;
+        transition: border-color 0.15s ease, background 0.15s ease, transform 0.14s ease, box-shadow 0.18s ease;
     }
 
     .focus-item:hover {
         background: var(--home-glass-hover);
         border-color: var(--home-glass-border-hover);
         box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
-        transform: translateY(-1px);
+        transform: translateY(-1.5px);
     }
 
     .focus-icon {
         width: 26px;
         height: 26px;
-        border-radius: 999px;
-        background: var(--home-droplet-bg);
-        border: 1px solid var(--home-glass-border);
+        border-radius: 7px;
+        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-divider);
         display: inline-flex;
         align-items: center;
         justify-content: center;

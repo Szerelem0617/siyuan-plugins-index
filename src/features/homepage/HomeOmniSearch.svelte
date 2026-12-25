@@ -51,6 +51,7 @@
     const canUseInAppWebview = supportsInAppWebview();
     const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
     const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
+    const omniHotkeyLabel = isMacPlatform ? "⌥⇧Space" : "Alt+Shift+Space";
 
     let searchInputEl: HTMLInputElement | null = null;
     let omniListEl: HTMLElement | null = null;
@@ -607,6 +608,8 @@
                     ×
                 </button>
             </div>
+        {:else if !floating}
+            <kbd class="omni-kbd omni-idle-kbd">{omniHotkeyLabel}</kbd>
         {/if}
     </div>
 
@@ -715,28 +718,29 @@
     }
 
     .omni-pill {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 10px;
-        height: 46px;
-        padding: 0 18px;
-        border-radius: 999px;
+        height: 45px;
+        padding: 0 16px;
+        border-radius: 12px;
         background: var(--home-search-bg);
         border: 1px solid var(--home-glass-border);
-        backdrop-filter: blur(24px) saturate(1.3);
-        -webkit-backdrop-filter: blur(24px) saturate(1.3);
+        backdrop-filter: blur(20px) saturate(1.8) contrast(1.03);
+        -webkit-backdrop-filter: blur(20px) saturate(1.8) contrast(1.03);
         box-shadow: var(--home-glass-specular), var(--home-glass-shadow);
-        transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
     }
 
     .omni-wrap.floating .omni-pill {
-        height: 50px;
+        height: 49px;
         background: var(--home-search-focus-bg);
-        box-shadow: var(--home-glass-specular), 0 18px 46px rgba(11, 20, 38, 0.18), 0 4px 14px rgba(11, 20, 38, 0.08);
+        box-shadow: var(--home-glass-specular), 0 18px 46px rgba(11, 20, 38, 0.20), 0 4px 14px rgba(11, 20, 38, 0.08);
     }
 
     .omni-wrap.floating .omni-dropdown {
-        box-shadow: var(--home-glass-specular), 0 24px 56px rgba(11, 20, 38, 0.20), 0 6px 18px rgba(11, 20, 38, 0.08);
+        box-shadow: var(--home-glass-specular), 0 22px 54px rgba(11, 20, 38, 0.22), 0 6px 18px rgba(11, 20, 38, 0.08);
     }
 
     .omni-pill:hover {
@@ -747,7 +751,13 @@
     .omni-pill.focused {
         background: var(--home-search-focus-bg);
         border-color: var(--indexos-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 12px 34px rgba(40, 81, 127, 0.14), 0 0 0 3px var(--indexos-accent-glow);
+        box-shadow: var(--home-glass-specular), 0 10px 30px rgba(40, 81, 127, 0.14), 0 0 0 2px var(--indexos-accent-glow);
+    }
+
+    .omni-idle-kbd {
+        flex-shrink: 0;
+        opacity: 0.72;
+        font-size: 10px;
     }
 
     .omni-icon {
@@ -783,13 +793,13 @@
     }
 
     .omni-exit-icon {
-        width: 28px;
-        height: 28px;
-        border-radius: 999px;
+        width: 26px;
+        height: 26px;
+        border-radius: 4px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
-        font-size: 13px;
+        font-size: 12px;
         line-height: 1;
         display: inline-flex;
         align-items: center;
@@ -814,7 +824,7 @@
         width: 24px;
         height: 24px;
         border: none;
-        border-radius: 999px;
+        border-radius: 4px;
         background: transparent;
         color: var(--home-text-sub);
         font-size: 15px;
@@ -829,15 +839,15 @@
 
     .omni-dropdown {
         position: absolute;
-        top: calc(100% + 8px);
+        top: calc(100% + 7px);
         left: 0;
         right: 0;
-        border-radius: 18px;
+        border-radius: 12px;
         background: var(--home-dropdown-bg);
         border: 1px solid var(--home-glass-border-strong);
-        backdrop-filter: blur(26px) saturate(1.3);
-        -webkit-backdrop-filter: blur(26px) saturate(1.3);
-        box-shadow: var(--home-glass-specular), 0 20px 48px rgba(15, 36, 59, 0.18);
+        backdrop-filter: blur(22px) saturate(1.5);
+        -webkit-backdrop-filter: blur(22px) saturate(1.5);
+        box-shadow: var(--home-glass-specular), 0 18px 44px rgba(15, 36, 59, 0.18);
         overflow: hidden;
         display: flex;
         flex-direction: column;
@@ -857,9 +867,9 @@
         align-items: center;
         gap: 10px;
         width: 100%;
-        padding: 8px 12px;
+        padding: 8px 11px;
         border: none;
-        border-radius: 12px;
+        border-radius: 8px;
         background: transparent;
         color: var(--indexos-text-main);
         text-align: left;
@@ -931,10 +941,11 @@
 
     .omni-item-badge {
         flex-shrink: 0;
-        font-size: 10.5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
         font-weight: 600;
-        padding: 2px 7px;
-        border-radius: 999px;
+        padding: 2px 6px;
+        border-radius: 3px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-border);
         color: var(--indexos-accent-badge-text);

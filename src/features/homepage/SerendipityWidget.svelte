@@ -188,11 +188,11 @@
 
     .sr-tabs {
         display: inline-flex;
-        gap: 4px;
+        gap: 3px;
         padding: 2px;
-        border-radius: 999px;
+        border-radius: 8px;
         background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-border);
+        border: 1px solid var(--home-glass-divider);
     }
 
     .sr-tab {
@@ -200,9 +200,9 @@
         align-items: center;
         gap: 5px;
         height: 25px;
-        padding: 0 11px;
-        border: none;
-        border-radius: 999px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 6px;
         background: transparent;
         color: var(--home-text-sub);
         font-size: 12px;
@@ -212,22 +212,24 @@
 
     .sr-tab.active {
         background: var(--home-glass-strong);
+        border-color: var(--home-glass-border);
         color: var(--home-text-hero);
-        box-shadow: 0 1px 4px rgba(40, 81, 127, 0.10);
+        box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
     }
 
     .tab-badge {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 10px;
         padding: 0 5px;
-        border-radius: 999px;
+        border-radius: 2px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
     }
 
     .sr-refresh {
         height: 26px;
-        padding: 0 11px;
-        border-radius: 999px;
+        padding: 0 10px;
+        border-radius: 4px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
@@ -265,29 +267,29 @@
         width: 100%;
         min-width: 0;
         box-sizing: border-box;
-        padding: 10px 12px;
-        border-radius: 13px;
+        padding: 9px 11px;
+        border-radius: 9px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
         color: var(--indexos-text-main);
         text-align: left;
         cursor: pointer;
-        transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.16s ease;
+        transition: border-color 0.15s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
     .sr-card:hover {
         border-color: var(--home-glass-border-hover);
         box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
-        transform: translateY(-1px);
+        transform: translateY(-1.5px);
     }
 
     .sr-icon {
         width: 26px;
         height: 26px;
-        border-radius: 999px;
-        background: var(--home-droplet-bg);
-        border: 1px solid var(--home-glass-border);
+        border-radius: 7px;
+        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-divider);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -302,12 +304,12 @@
     }
 
     .sr-year {
-        padding: 2px 7px;
-        border-radius: 999px;
+        padding: 2px 6px;
+        border-radius: 3px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 11px;
+        font-size: 10.5px;
         font-weight: 700;
         flex-shrink: 0;
     }

@@ -305,18 +305,18 @@
 
     .cd-count {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10.5px;
+        font-size: 10px;
         font-weight: 600;
-        padding: 1px 7px;
-        border-radius: 999px;
+        padding: 1px 6px;
+        border-radius: 2px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
     }
 
     .cd-add-btn {
         height: 26px;
-        padding: 0 11px;
-        border-radius: 999px;
+        padding: 0 10px;
+        border-radius: 4px;
         border: 1px dashed var(--home-glass-border-strong);
         background: var(--home-glass-soft);
         color: var(--indexos-accent-primary);
@@ -353,22 +353,23 @@
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 11px 13px;
-        border-radius: 14px;
+        padding: 10px 12px;
+        border-radius: 9px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
-        transition: border-color 0.16s ease, transform 0.16s ease;
+        transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.18s ease;
     }
 
     .cd-card:hover {
         border-color: var(--home-glass-border-hover);
-        transform: translateY(-1px);
+        box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
+        transform: translateY(-1.5px);
     }
 
     .cd-card.is-today {
         border-color: var(--indexos-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 0 14px var(--indexos-accent-glow);
+        box-shadow: var(--home-glass-specular), 0 0 12px var(--indexos-accent-glow);
     }
 
     .cd-card.is-past {
@@ -376,11 +377,11 @@
     }
 
     .cd-icon {
-        width: 30px;
-        height: 30px;
-        border-radius: 999px;
-        background: var(--home-droplet-bg);
-        border: 1px solid var(--home-glass-border);
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-divider);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -415,8 +416,8 @@
         display: inline-flex;
         align-items: baseline;
         gap: 2px;
-        padding: 3px 9px;
-        border-radius: 999px;
+        padding: 2px 8px;
+        border-radius: 3px;
         background: var(--home-chip-active-bg);
         color: var(--indexos-accent-badge-text);
         flex-shrink: 0;
@@ -454,7 +455,7 @@
     .cd-mini-btn {
         width: 20px;
         height: 20px;
-        border-radius: 999px;
+        border-radius: 3px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
