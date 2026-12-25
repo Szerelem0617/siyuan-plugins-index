@@ -197,7 +197,7 @@
     "syncTo": "Sync to",
     "batchSyncTo": "Batch sync to descendants",
     "syncToFiltered": "Sync to filtered items",
-    "warning": "⚠️ Developer mode and database advanced features are currently in experimental phase. Recommended for use in test workspaces only. Backward compatibility is not guaranteed until plugin v2.0.0 stable release."
+    "warning": "⚠️ Developer Mode features should only be enabled in a test workspace. Backward compatibility is not guaranteed for either experimental feature under Test Features (Homepage & Developer Mode) before v2.0.0 stable."
   },
   "supertagManager": {
     "title": "Supertags & Commands",

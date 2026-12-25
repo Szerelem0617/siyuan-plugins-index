@@ -7,9 +7,10 @@
     import {
         ht,
         isZhLocale,
+        parseUrlOpenMode,
+        resolveUrlOpenBehavior,
         setLiveHeroSearchConfig,
         type HomeShortcut,
-        type SearchEnterAction,
         type SubtitleMode,
         type UrlOpenMode
     } from "./home-ui";
@@ -24,7 +25,6 @@
         subtitleMode?: SubtitleMode;
         shortcutsCollapsed?: boolean;
         shortcuts?: HomeShortcut[];
-        enterAction?: SearchEnterAction;
         dailyNotebookId?: string;
         urlOpenMode?: UrlOpenMode;
     }
@@ -55,7 +55,6 @@
     let quoteIndex = Math.floor(Math.random() * CURATED_QUOTES.length);
     let shortcutsCollapsed = false;
     let shortcuts: HomeShortcut[] = [];
-    let enterAction: SearchEnterAction = "search";
     let dailyNotebookId = "";
     let urlOpenMode: UrlOpenMode = "external";
     let notebooks: WorkspaceNotebook[] = [];
@@ -70,7 +69,7 @@
     let editingShortcut: HomeShortcut | null = null;
 
     function syncLiveSearchConfig(): void {
-        setLiveHeroSearchConfig({ shortcuts, enterAction, dailyNotebookId, urlOpenMode });
+        setLiveHeroSearchConfig({ shortcuts, dailyNotebookId, urlOpenMode });
     }
 
     function parseConfig(raw: string): void {
@@ -88,9 +87,8 @@
             shortcuts = Array.isArray(p.shortcuts)
                 ? p.shortcuts.filter(s => s && s.id && s.target && s.label)
                 : [];
-            if (p.enterAction === "search" || p.enterAction === "none") enterAction = p.enterAction;
             if (typeof p.dailyNotebookId === "string") dailyNotebookId = p.dailyNotebookId;
-            if (p.urlOpenMode === "external" || p.urlOpenMode === "tab") urlOpenMode = p.urlOpenMode;
+            urlOpenMode = parseUrlOpenMode(p.urlOpenMode);
         } catch {
             // keep defaults on malformed JSON
         }
@@ -104,7 +102,6 @@
             ...(subtitleMode !== "greeting" ? { subtitleMode } : {}),
             ...(subtitleMode === "custom" && customSubtitle.trim() ? { subtitle: customSubtitle.trim() } : {}),
             ...(shortcutsCollapsed ? { shortcutsCollapsed: true } : {}),
-            ...(enterAction !== "search" ? { enterAction } : {}),
             ...(dailyNotebookId ? { dailyNotebookId } : {}),
             ...(urlOpenMode !== "external" ? { urlOpenMode } : {}),
             shortcuts
@@ -148,13 +145,6 @@
         return host ? host[0].toUpperCase() : "◈";
     }
 
-    function resolveShortcutOpenInTab(sc: HomeShortcut, altKey = false): boolean {
-        if (altKey) return true;
-        if (sc.openMode === "tab") return true;
-        if (sc.openMode === "external") return false;
-        return urlOpenMode === "tab";
-    }
-
     async function runShortcut(sc: HomeShortcut, altKey = false): Promise<void> {
         if (sc.kind === "cmd") {
             const res = await dispatchCommand(sc.target, sc.cmdParams, { executionMode: "foreground" });
@@ -163,11 +153,12 @@
             }
             return;
         }
+        const { openInTab, splitRight } = resolveUrlOpenBehavior(sc.openMode, urlOpenMode, altKey);
         openShortcutTarget(app, sc.kind, sc.target, {
-            openInTab: resolveShortcutOpenInTab(sc, altKey),
+            openInTab,
             title: sc.label,
-            splitRight: true,
-            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
+            splitRight,
+            openInTabFn: (url, title, split) => openInSiYuanWebTab(app, url, title, { splitRight: split })
         });
     }
 
@@ -182,7 +173,6 @@
         title: string;
         subtitle: string;
         subtitleMode: SubtitleMode;
-        enterAction: SearchEnterAction;
         dailyNotebookId: string;
         urlOpenMode: UrlOpenMode;
     }>): void {
@@ -190,7 +180,6 @@
         customTitle = d.title;
         customSubtitle = d.subtitle;
         subtitleMode = d.subtitleMode;
-        enterAction = d.enterAction;
         dailyNotebookId = d.dailyNotebookId;
         urlOpenMode = d.urlOpenMode;
         settingsModalOpen = false;
@@ -296,7 +285,6 @@
     <HomeOmniSearch
         {app}
         {shortcuts}
-        {enterAction}
         {dailyNotebookId}
         {urlOpenMode}
     />
@@ -383,7 +371,6 @@
         title={customTitle}
         subtitle={customSubtitle}
         {subtitleMode}
-        {enterAction}
         {dailyNotebookId}
         {urlOpenMode}
         {notebooks}

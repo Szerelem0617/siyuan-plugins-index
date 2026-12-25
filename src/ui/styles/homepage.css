@@ -106,14 +106,18 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     box-shadow: inset 0 0 0 1px rgba(124, 196, 250, 0.46);
 }
 
-/* ─── 2. 主页主题接管（超越思源任意主题，仅作用于绑定主页文档） ─── */
+/* ─── 2. 主页主题接管（水滴清透 crystal vs 跟随思源主题 native） ─── */
 .protyle[data-indexos-home="true"] {
     position: relative;
+    isolation: isolate;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] {
     background: var(--home-canvas-bg) !important;
     color: var(--indexos-text-main) !important;
 }
 
-.protyle[data-indexos-home="true"] > .protyle-breadcrumb {
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-breadcrumb {
     background: var(--home-breadcrumb-bg) !important;
     backdrop-filter: blur(16px) saturate(1.25);
     -webkit-backdrop-filter: blur(16px) saturate(1.25);
@@ -121,10 +125,13 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 }
 
 .protyle[data-indexos-home="true"] > .protyle-content {
-    background: transparent !important;
-    background-image: none !important;
     scrollbar-width: none !important;
     -ms-overflow-style: none !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-content {
+    background: transparent !important;
+    background-image: none !important;
 }
 
 .protyle[data-indexos-home="true"] > .protyle-content::-webkit-scrollbar {
@@ -133,8 +140,48 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     height: 0 !important;
 }
 
-.protyle[data-indexos-home="true"] > .protyle-content > .protyle-top {
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-content > .protyle-top {
     background: transparent !important;
+}
+
+/* 跟随当前思源主题（native）：画布归还思源主题，所有组件/弹窗/悬浮搜索自动映射为思源原生变量 */
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"],
+[data-indexos-home-theme="native"] {
+    --home-breadcrumb-bg: var(--b3-theme-surface);
+    --home-glass-bg: var(--b3-theme-surface);
+    --home-glass-strong: var(--b3-theme-background);
+    --home-glass-soft: var(--b3-theme-surface-lighter, var(--b3-theme-surface));
+    --home-glass-hover: var(--b3-list-hover, var(--b3-theme-surface-light));
+    --home-glass-border: var(--b3-border-color);
+    --home-glass-border-strong: var(--b3-border-color);
+    --home-glass-border-hover: var(--b3-theme-primary);
+    --home-glass-divider: var(--b3-border-color);
+    --home-glass-specular: none;
+    --home-glass-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    --home-glass-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.08);
+    --home-droplet-bg: var(--b3-theme-surface);
+    --home-droplet-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    --home-droplet-shadow-hover: 0 4px 10px rgba(0, 0, 0, 0.10);
+    --home-search-bg: var(--b3-theme-surface);
+    --home-search-focus-bg: var(--b3-theme-background);
+    --home-dropdown-bg: var(--b3-menu-background, var(--b3-theme-background));
+    --home-text-hero: var(--b3-theme-on-background);
+    --home-text-sub: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+    --home-chip-active-bg: var(--b3-theme-primary-lightest, var(--b3-list-hover));
+
+    --indexos-text-main: var(--b3-theme-on-background);
+    --indexos-text-muted: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+    --indexos-accent-primary: var(--b3-theme-primary);
+    --indexos-accent-hover: var(--b3-theme-primary);
+    --indexos-accent-glow: var(--b3-theme-primary-lightest, rgba(0, 0, 0, 0.08));
+    --indexos-accent-badge-bg: var(--b3-theme-primary-lightest, var(--b3-list-hover));
+    --indexos-accent-badge-text: var(--b3-theme-primary);
+    --indexos-btn-primary-text: var(--b3-theme-on-primary, #FFFFFF);
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] .indexos-glass-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 /* 宽幅居中 Bento 工作台画布（铺满宽度并用 padding 居中，确保左右边缘拖拽成多栏超级块的命中区完整） */
@@ -145,9 +192,12 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     padding-left: max(clamp(20px, 4vw, 52px), calc((100% - 1080px) / 2)) !important;
     padding-right: max(clamp(20px, 4vw, 52px), calc((100% - 1080px) / 2)) !important;
     padding-bottom: 96px !important;
-    background: transparent !important;
     box-shadow: none !important;
     border: none !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-content > .protyle-wysiwyg {
+    background: transparent !important;
 }
 
 /* 主页锁定态（默认）：自动隐藏文档图标、标题、添加标签/题头图提示、块标、面包屑与辅助滚动条，仅保留题头图与右上角锁按钮 */
@@ -185,45 +235,90 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     padding-bottom: 28px !important;
 }
 
-/* 锁定态右上角悬浮水滴锁按钮（复用思源原生只读锁；仅在锁定隐藏面包屑时显现，点击直接触发原生解锁） */
-.protyle[data-indexos-home="true"] > .indexos-home-lock-btn {
+/* 右上角悬浮迷你胶囊（仅锁定隐藏面包屑时显现；解锁态隐藏，由面包屑栏原生锁左侧按钮接管） */
+.protyle[data-indexos-home="true"] > .indexos-home-corner-bar {
     display: none;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-lock-btn {
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-corner-bar {
     position: absolute;
     top: 16px;
     right: 20px;
-    z-index: 30;
+    z-index: 6;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: 32px;
     height: 32px;
-    padding: 0;
+    padding: 0 3px;
     border-radius: 999px;
     border: 1px solid var(--home-glass-border-strong);
     background: var(--home-glass-strong);
     backdrop-filter: blur(18px) saturate(1.3);
     -webkit-backdrop-filter: blur(18px) saturate(1.3);
     box-shadow: var(--home-glass-specular), 0 4px 14px rgba(15, 36, 59, 0.12);
-    color: var(--home-text-sub);
-    cursor: pointer;
     opacity: 0.72;
-    transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.16s ease;
+    transition: opacity 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-lock-btn svg {
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-corner-bar:hover {
+    opacity: 1;
+    border-color: var(--indexos-accent-primary);
+    transform: translateY(-1px);
+}
+
+.protyle[data-indexos-home="true"] > .indexos-home-corner-bar > .indexos-home-corner-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--home-text-sub);
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.protyle[data-indexos-home="true"] > .indexos-home-corner-bar > .indexos-home-corner-btn svg {
     width: 15px;
     height: 15px;
+}
+
+.protyle[data-indexos-home="true"] .indexos-home-theme-btn svg,
+.protyle[data-indexos-home="true"] .indexos-home-breadcrumb-theme-btn svg {
+    fill: none !important;
+    stroke: currentColor;
+}
+
+.protyle[data-indexos-home="true"] > .indexos-home-corner-bar > .indexos-home-lock-btn svg {
     fill: currentColor;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .indexos-home-lock-btn:hover {
-    opacity: 1;
+.protyle[data-indexos-home="true"] > .indexos-home-corner-bar > .indexos-home-corner-btn:hover {
     color: var(--indexos-accent-primary);
-    border-color: var(--indexos-accent-primary);
-    transform: translateY(-1px);
+    background: var(--home-glass-soft);
+}
+
+.protyle[data-indexos-home="true"] > .indexos-home-corner-bar > .indexos-home-corner-sep {
+    width: 1px;
+    height: 14px;
+    background: var(--home-glass-divider);
+    margin: 0 1px;
+}
+
+/* 解锁态：面包屑栏原生锁按钮左侧的风格切换图标 */
+.protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-theme-btn {
+    color: var(--home-text-sub);
+}
+
+.protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-theme-btn:hover {
+    color: var(--indexos-accent-primary);
+}
+
+.protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-theme-btn svg {
+    width: 14px;
+    height: 14px;
 }
 
 /* 解锁编辑态：直接高亮思源面包屑栏右上角原生锁按钮（零重复按钮、零遮挡） */
@@ -330,17 +425,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     border-color: var(--home-glass-border-strong);
 }
 
-/* ─── 4. 顶部页签栏主页蓝金色轮廓标识 ─── */
-.layout-tab-bar li[data-type="tab-header"][data-indexos-home-tab="true"] {
-    box-shadow: inset 0 0 0 1px rgba(217, 167, 74, 0.78), 0 0 8px rgba(161, 196, 230, 0.24) !important;
-    background: linear-gradient(135deg, rgba(217, 167, 74, 0.14) 0%, rgba(161, 196, 230, 0.16) 100%) !important;
-}
-
-.layout-tab-bar li[data-type="tab-header"][data-indexos-home-tab="true"].item--focus {
-    box-shadow: inset 0 0 0 1.5px rgba(217, 167, 74, 0.94), 0 0 10px rgba(161, 196, 230, 0.36) !important;
-}
-
-/* ─── 5. 思源内置极简网页页签（<webview>） ─── */
+/* ─── 4. 思源内置极简网页页签（<webview>） ─── */
 .indexos-web-tab {
     display: flex;
     flex-direction: column;
@@ -571,6 +656,10 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 
 .indexos-seg-tabs.tri {
     grid-template-columns: repeat(3, 1fr);
+}
+
+.indexos-seg-tabs.quad {
+    grid-template-columns: repeat(4, 1fr);
 }
 
 .indexos-seg-tab {

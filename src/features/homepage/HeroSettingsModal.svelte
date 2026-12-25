@@ -5,7 +5,6 @@
         ht,
         onModalEscape,
         portalToBody,
-        type SearchEnterAction,
         type SubtitleMode,
         type UrlOpenMode
     } from "./home-ui";
@@ -13,7 +12,6 @@
     export let title = "";
     export let subtitle = "";
     export let subtitleMode: SubtitleMode = "greeting";
-    export let enterAction: SearchEnterAction = "search";
     export let dailyNotebookId = "";
     export let urlOpenMode: UrlOpenMode = "external";
     export let notebooks: WorkspaceNotebook[] = [];
@@ -25,7 +23,6 @@
             title: string;
             subtitle: string;
             subtitleMode: SubtitleMode;
-            enterAction: SearchEnterAction;
             dailyNotebookId: string;
             urlOpenMode: UrlOpenMode;
         };
@@ -34,7 +31,6 @@
     let draftTitle = title;
     let draftSubtitle = subtitle;
     let draftSubtitleMode: SubtitleMode = subtitleMode;
-    let draftEnterAction: SearchEnterAction = enterAction;
     let draftDailyNotebookId = dailyNotebookId;
     let draftUrlOpenMode: UrlOpenMode = urlOpenMode;
 
@@ -48,7 +44,6 @@
             title: draftTitle.trim(),
             subtitle: cleanSub,
             subtitleMode: draftSubtitleMode === "custom" && !cleanSub ? "greeting" : draftSubtitleMode,
-            enterAction: draftEnterAction,
             dailyNotebookId: draftDailyNotebookId,
             urlOpenMode: draftUrlOpenMode
         });
@@ -106,18 +101,6 @@
             {/if}
         </div>
 
-        <div class="indexos-home-field">
-            <span class="indexos-home-label">{ht("普通词未命中标题时直接回车（句号→日记，问号→Agent）", "No Title Match on Enter (. → Daily, ? → Agent)")}</span>
-            <div class="indexos-seg-tabs">
-                <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "search"} on:click={() => { draftEnterAction = "search"; }}>
-                    ⌕ {ht("思源全文搜索", "Full-Text Search")}
-                </button>
-                <button type="button" class="indexos-seg-tab" class:active={draftEnterAction === "none"} on:click={() => { draftEnterAction = "none"; }}>
-                    ⊘ {ht("仅停留列表", "Stay in List")}
-                </button>
-            </div>
-        </div>
-
         {#if notebooks.length > 0}
             <div class="indexos-home-field">
                 <label class="indexos-home-label" for="home-hero-nb">{ht("日记目标笔记本", "Daily Note Notebook")}</label>
@@ -133,12 +116,15 @@
         {#if canUseInAppWebview}
             <div class="indexos-home-field">
                 <span class="indexos-home-label">{ht("外部链接默认打开方式（仅桌面端）", "External Link Open Mode (Desktop)")}</span>
-                <div class="indexos-seg-tabs">
+                <div class="indexos-seg-tabs tri">
                     <button type="button" class="indexos-seg-tab" class:active={draftUrlOpenMode === "external"} on:click={() => { draftUrlOpenMode = "external"; }}>
                         🌐 {ht("外部浏览器", "Browser")}
                     </button>
                     <button type="button" class="indexos-seg-tab" class:active={draftUrlOpenMode === "tab"} on:click={() => { draftUrlOpenMode = "tab"; }}>
-                        🗔 {ht("思源右侧页签", "SiYuan Tab")}
+                        🗔 {ht("思源新页签", "New Tab")}
+                    </button>
+                    <button type="button" class="indexos-seg-tab" class:active={draftUrlOpenMode === "split"} on:click={() => { draftUrlOpenMode = "split"; }}>
+                        ◫ {ht("右侧分屏", "Split Right")}
                     </button>
                 </div>
             </div>

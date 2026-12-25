@@ -3,8 +3,8 @@
  * 主页组件共享 UI 工具：Portal 挂载、弹窗 ESC 拦截与中英双语轻量助手。
  */
 
-export type SearchEnterAction = "search" | "none";
-export type UrlOpenMode = "external" | "tab";
+export type HomeThemeStyle = "crystal" | "native";
+export type UrlOpenMode = "external" | "tab" | "split";
 export type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
 export type ShortcutKind = "doc" | "url" | "cmd";
 export type SubtitleMode = "greeting" | "quote" | "custom";
@@ -22,17 +22,44 @@ export interface HomeShortcut {
 
 export interface HeroSearchRuntimeConfig {
     shortcuts: HomeShortcut[];
-    enterAction: SearchEnterAction;
     dailyNotebookId: string;
     urlOpenMode: UrlOpenMode;
 }
 
+let liveHomeThemeStyle: HomeThemeStyle = "crystal";
+
 let liveHeroSearchConfig: HeroSearchRuntimeConfig = {
     shortcuts: [],
-    enterAction: "search",
     dailyNotebookId: "",
     urlOpenMode: "external"
 };
+
+export function setLiveHomeThemeStyle(style: HomeThemeStyle): void {
+    liveHomeThemeStyle = style;
+}
+
+export function getLiveHomeThemeStyle(): HomeThemeStyle {
+    return liveHomeThemeStyle;
+}
+
+export function parseUrlOpenMode(raw: unknown): UrlOpenMode {
+    if (raw === "tab" || raw === "split") return raw;
+    return "external";
+}
+
+export function resolveUrlOpenBehavior(
+    shortcutMode: ShortcutUrlOpenMode | undefined,
+    defaultMode: UrlOpenMode,
+    altKey = false
+): { openInTab: boolean; splitRight: boolean } {
+    if (altKey) return { openInTab: true, splitRight: true };
+    const effective: UrlOpenMode =
+        shortcutMode && shortcutMode !== "inherit" ? shortcutMode : defaultMode;
+    return {
+        openInTab: effective !== "external",
+        splitRight: effective === "split"
+    };
+}
 
 export function setLiveHeroSearchConfig(next: HeroSearchRuntimeConfig): void {
     liveHeroSearchConfig = { ...next, shortcuts: [...next.shortcuts] };
@@ -51,9 +78,8 @@ export function parseHeroSearchConfigFromKramdown(kramdown?: string): HeroSearch
         if (!p || typeof p !== "object") return null;
         return {
             shortcuts: Array.isArray(p.shortcuts) ? p.shortcuts.filter((s: any) => s && s.id && s.target && s.label) : [],
-            enterAction: p.enterAction === "none" ? "none" : "search",
             dailyNotebookId: typeof p.dailyNotebookId === "string" ? p.dailyNotebookId : "",
-            urlOpenMode: p.urlOpenMode === "tab" ? "tab" : "external"
+            urlOpenMode: parseUrlOpenMode(p.urlOpenMode)
         };
     } catch {
         return null;
@@ -70,6 +96,7 @@ export function ht(zh: string, en: string): string {
 }
 
 export function portalToBody(node: HTMLElement) {
+    node.setAttribute("data-indexos-home-theme", liveHomeThemeStyle);
     document.body.appendChild(node);
     return {
         destroy() {

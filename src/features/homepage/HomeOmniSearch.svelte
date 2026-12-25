@@ -2,7 +2,13 @@
     import { createEventDispatcher, onDestroy, onMount } from "svelte";
     import { showMessage, type App } from "siyuan";
     import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
-    import { searchWorkspaceDocuments, type WorkspaceDocSummary } from "./home-queries";
+    import { commandRegistry } from "../command/registry/command-registry";
+    import { isDevInitSysEnabled } from "../command/registration";
+    import {
+        fetchRecentDocuments,
+        searchWorkspaceDocuments,
+        type WorkspaceDocSummary
+    } from "./home-queries";
     import {
         appendToTodayDailyNote,
         extractDisplayHost,
@@ -15,15 +21,16 @@
     } from "./home-actions";
     import {
         ht,
+        resolveUrlOpenBehavior,
         type HomeShortcut,
-        type SearchEnterAction,
         type UrlOpenMode
     } from "./home-ui";
+    import { evaluateQuickMath } from "./omni-calc";
     import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
 
     interface SearchOption {
         key: string;
-        kind: "open" | "search" | "daily" | "agent";
+        kind: "open" | "cmd" | "calc" | "search" | "daily" | "agent";
         badge: string;
         title: string;
         subtitle: string;
@@ -34,7 +41,6 @@
 
     export let app: App;
     export let shortcuts: HomeShortcut[] = [];
-    export let enterAction: SearchEnterAction = "search";
     export let dailyNotebookId = "";
     export let urlOpenMode: UrlOpenMode = "external";
     export let autoFocus = false;
@@ -52,6 +58,7 @@
     let searchFocused = false;
     let searchLoading = false;
     let docSearchResults: WorkspaceDocSummary[] = [];
+    let recentDocs: WorkspaceDocSummary[] = [];
     let activeResultIndex = -1;
     let keyboardNavActive = false;
     let searchDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -75,26 +82,73 @@
         return null;
     }
 
-    function resolveShortcutOpenInTab(sc: HomeShortcut): boolean {
-        if (sc.openMode === "tab") return true;
-        if (sc.openMode === "external") return false;
-        return urlOpenMode === "tab";
+    async function runCommandById(cmdId: string, params?: Record<string, unknown>): Promise<void> {
+        const res = await dispatchCommand(cmdId, params, { executionMode: "foreground" });
+        if (!res.success) {
+            showMessage(ht(`命令执行失败：${res.detail || "未知错误"}`, `Command failed: ${res.detail || "Unknown"}`), 3000, "error");
+        }
     }
 
     async function runShortcut(sc: HomeShortcut): Promise<void> {
         if (sc.kind === "cmd") {
-            const res = await dispatchCommand(sc.target, sc.cmdParams, { executionMode: "foreground" });
-            if (!res.success) {
-                showMessage(ht(`命令执行失败：${res.detail || "未知错误"}`, `Command failed: ${res.detail || "Unknown"}`), 3000, "error");
-            }
+            await runCommandById(sc.target, sc.cmdParams);
             return;
         }
+        const { openInTab, splitRight } = resolveUrlOpenBehavior(sc.openMode, urlOpenMode);
         openShortcutTarget(app, sc.kind, sc.target, {
-            openInTab: resolveShortcutOpenInTab(sc),
+            openInTab,
             title: sc.label,
-            splitRight: true,
-            openInTabFn: (url, title, splitRight) => openInSiYuanWebTab(app, url, title, { splitRight })
+            splitRight,
+            openInTabFn: (url, title, split) => openInSiYuanWebTab(app, url, title, { splitRight: split })
         });
+    }
+
+    async function copyCalcResult(result: string): Promise<void> {
+        finishAndClose();
+        await navigator.clipboard.writeText(result);
+        showMessage(ht(`已复制计算结果：${result}`, `Copied result: ${result}`), 2200);
+    }
+
+    function toShortcutOption(sc: HomeShortcut): SearchOption {
+        return {
+            key: `sc:${sc.id}`,
+            kind: sc.kind === "cmd" ? "cmd" : "open",
+            badge: sc.kind === "cmd" ? ht("快捷命令", "Cmd") : sc.kind === "url" ? ht("快捷外链", "Link") : ht("快捷方式", "Shortcut"),
+            title: sc.label,
+            subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : ht("思源文档", "Document"),
+            icon: sc.icon || (sc.kind === "cmd" ? "⚡" : sc.kind === "url" ? "🌐" : "📄"),
+            iconIsImage: Boolean(sc.iconIsImage),
+            action: () => {
+                finishAndClose();
+                void runShortcut(sc);
+            }
+        };
+    }
+
+    function buildZeroQueryOptions(recents: WorkspaceDocSummary[]): SearchOption[] {
+        const options: SearchOption[] = [];
+        const seenDocIds = new Set<string>();
+        for (const sc of shortcuts) {
+            if (sc.kind === "doc") seenDocIds.add(sc.target);
+            options.push(toShortcutOption(sc));
+        }
+        for (const doc of recents) {
+            if (seenDocIds.has(doc.id)) continue;
+            options.push({
+                key: `recent:${doc.id}`,
+                kind: "open",
+                badge: doc.notebookName,
+                title: doc.title,
+                subtitle: doc.hpath || doc.notebookName,
+                icon: doc.iconText || "📄",
+                iconIsImage: doc.iconIsImage,
+                action: () => {
+                    openRootDocument(app, doc.id);
+                    finishAndClose();
+                }
+            });
+        }
+        return options;
     }
 
     function buildSearchOptions(
@@ -103,23 +157,44 @@
     ): { options: SearchOption[]; defaultIndex: number } {
         const lower = q.toLowerCase();
         const matches: SearchOption[] = [];
+        const intent = detectPunctuationIntent(q);
+
+        const mathEval = evaluateQuickMath(q);
+        if (mathEval) {
+            matches.push({
+                key: `calc:${mathEval.expression}`,
+                kind: "calc",
+                badge: ht("计算", "Calc"),
+                title: `= ${mathEval.result}`,
+                subtitle: `${mathEval.expression}  ·  ${ht("回车复制结果", "Enter to copy")}`,
+                icon: "＝",
+                iconIsImage: false,
+                action: () => { void copyCalcResult(mathEval.result); }
+            });
+        }
 
         if (looksLikeExternalUrl(q)) {
             const url = normalizeExternalUrl(q);
+            const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, urlOpenMode);
+            const urlBadge = !openInTab || !canUseInAppWebview
+                ? ht("外链", "URL")
+                : splitRight
+                    ? ht("右侧分屏", "Split")
+                    : ht("新页签", "Tab");
             matches.push({
                 key: `url:${url}`,
                 kind: "open",
-                badge: urlOpenMode === "tab" && canUseInAppWebview ? ht("页签打开", "Tab") : ht("外链", "URL"),
+                badge: urlBadge,
                 title: `${ht("打开", "Open")} ${extractDisplayHost(url)}`,
                 subtitle: url,
                 icon: "🌐",
                 iconIsImage: false,
                 action: () => {
                     openShortcutTarget(app, "url", url, {
-                        openInTab: urlOpenMode === "tab",
+                        openInTab,
                         title: extractDisplayHost(url),
-                        splitRight: true,
-                        openInTabFn: (u, title, splitRight) => openInSiYuanWebTab(app, u, title, { splitRight })
+                        splitRight,
+                        openInTabFn: (u, title, split) => openInSiYuanWebTab(app, u, title, { splitRight: split })
                     });
                     finishAndClose();
                 }
@@ -143,23 +218,42 @@
             });
         }
 
-        const seenDocIds = new Set<string>();
-        for (const sc of shortcuts) {
-            if (sc.label.toLowerCase().includes(lower) || sc.target.toLowerCase().includes(lower)) {
-                if (sc.kind === "doc") seenDocIds.add(sc.target);
+        const seenCmdIds = new Set<string>();
+        if (!intent && isDevInitSysEnabled()) {
+            const matchedCommands = commandRegistry
+                .getActiveCommands()
+                .filter(c => c.name && c.name.toLowerCase().includes(lower))
+                .sort((a, b) => {
+                    const an = a.name.toLowerCase();
+                    const bn = b.name.toLowerCase();
+                    const score = (n: string) => (n === lower ? 0 : n.startsWith(lower) ? 1 : 2);
+                    return score(an) - score(bn) || an.length - bn.length;
+                });
+
+            for (const cmd of matchedCommands.slice(0, 5)) {
+                seenCmdIds.add(cmd.id);
                 matches.push({
-                    key: `sc:${sc.id}`,
-                    kind: "open",
-                    badge: sc.kind === "cmd" ? ht("快捷命令", "Cmd") : sc.kind === "url" ? ht("快捷外链", "Link") : ht("快捷方式", "Shortcut"),
-                    title: sc.label,
-                    subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : ht("思源文档", "Document"),
-                    icon: sc.icon || (sc.kind === "cmd" ? "⚡" : sc.kind === "url" ? "🌐" : "📄"),
-                    iconIsImage: Boolean(sc.iconIsImage),
+                    key: `cmd:${cmd.id}`,
+                    kind: "cmd",
+                    badge: ht("命令", "Cmd"),
+                    title: cmd.name,
+                    subtitle: cmd.description || cmd.id,
+                    icon: "⚡",
+                    iconIsImage: false,
                     action: () => {
-                        void runShortcut(sc);
                         finishAndClose();
+                        void runCommandById(cmd.id);
                     }
                 });
+            }
+        }
+
+        const seenDocIds = new Set<string>();
+        for (const sc of shortcuts) {
+            if (sc.kind === "cmd" && seenCmdIds.has(sc.target)) continue;
+            if (sc.label.toLowerCase().includes(lower) || sc.target.toLowerCase().includes(lower)) {
+                if (sc.kind === "doc") seenDocIds.add(sc.target);
+                matches.push(toShortcutOption(sc));
             }
         }
 
@@ -214,7 +308,6 @@
             action: () => { void triggerAgentWithQuery(q); }
         };
 
-        const intent = detectPunctuationIntent(q);
         if (intent === "daily") {
             return { options: [dailyOption, agentOption, ...matches.slice(0, 6), globalSearchOption], defaultIndex: 0 };
         }
@@ -226,7 +319,7 @@
         }
         return {
             options: [globalSearchOption, dailyOption, agentOption],
-            defaultIndex: enterAction === "search" ? 0 : -1
+            defaultIndex: 0
         };
     }
 
@@ -237,10 +330,10 @@
         if (!trimmed) {
             docSearchResults = [];
             searchLoading = false;
-            activeResultIndex = -1;
+            activeResultIndex = floating && (shortcuts.length > 0 || recentDocs.length > 0) ? 0 : -1;
             return;
         }
-        if (detectPunctuationIntent(trimmed)) {
+        if (detectPunctuationIntent(trimmed) || evaluateQuickMath(trimmed)) {
             docSearchResults = [];
             searchLoading = false;
             activeResultIndex = 0;
@@ -265,11 +358,17 @@
 
     $: searchState = (() => {
         const q = searchQuery.trim();
-        if (!q) return { options: [] as SearchOption[], defaultIndex: -1 };
+        if (!q) {
+            if (!floating) return { options: [] as SearchOption[], defaultIndex: -1 };
+            const zq = buildZeroQueryOptions(recentDocs);
+            return { options: zq, defaultIndex: zq.length > 0 ? 0 : -1 };
+        }
         return buildSearchOptions(q, docSearchResults);
     })();
 
     $: searchOptions = searchState.options;
+    $: isZeroQueryMode = floating && !searchQuery.trim() && searchOptions.length > 0;
+    $: showDropdown = (searchFocused || floating) && (Boolean(searchQuery.trim()) || isZeroQueryMode);
     $: activeOption = activeResultIndex >= 0 ? searchOptions[activeResultIndex] : undefined;
     $: primaryEnterLabel =
         activeOption?.kind === "daily"
@@ -278,7 +377,11 @@
                 ? ht("问 Agent", "Ask Agent")
                 : activeOption?.kind === "search"
                     ? ht("全文搜索", "Full-Text")
-                    : ht("打开", "Open");
+                    : activeOption?.kind === "cmd"
+                        ? ht("执行", "Run")
+                        : activeOption?.kind === "calc"
+                            ? ht("复制", "Copy")
+                            : ht("打开", "Open");
 
     function scrollActiveOptionIntoView(): void {
         if (!omniListEl || activeResultIndex < 0) return;
@@ -288,7 +391,9 @@
 
     function cycleActionZone(delta: 1 | -1): void {
         if (searchOptions.length === 0) return;
-        const firstPrimaryIdx = searchOptions.findIndex(o => o.kind === "open" || o.kind === "search");
+        const firstPrimaryIdx = searchOptions.findIndex(
+            o => o.kind === "open" || o.kind === "cmd" || o.kind === "calc" || o.kind === "search"
+        );
         const dailyIdx = searchOptions.findIndex(o => o.kind === "daily");
         const agentIdx = searchOptions.findIndex(o => o.kind === "agent");
         const stops = [firstPrimaryIdx, dailyIdx, agentIdx].filter(i => i >= 0);
@@ -397,9 +502,19 @@
         if (ev.key === "Enter") {
             ev.preventDefault();
             const q = searchQuery.trim();
-            if (!q) return;
+            if (!q) {
+                if (activeResultIndex >= 0 && searchOptions[activeResultIndex]) {
+                    searchOptions[activeResultIndex].action();
+                }
+                return;
+            }
 
             if (searchLoading) {
+                const instant = buildSearchOptions(q, docSearchResults);
+                if (instant.options[0]?.kind === "cmd" || instant.options[0]?.kind === "calc") {
+                    instant.options[0].action();
+                    return;
+                }
                 if (searchDebounce) {
                     clearTimeout(searchDebounce);
                     searchDebounce = null;
@@ -426,6 +541,14 @@
         if (autoFocus) {
             requestAnimationFrame(() => searchInputEl?.focus());
         }
+        if (floating) {
+            void fetchRecentDocuments(5).then((list) => {
+                recentDocs = list;
+                if (!searchQuery.trim() && activeResultIndex < 0 && (shortcuts.length > 0 || list.length > 0)) {
+                    activeResultIndex = 0;
+                }
+            });
+        }
     });
 
     onDestroy(() => {
@@ -442,7 +565,7 @@
             type="search"
             class="omni-input indexos-home-omni-input"
             autocomplete="off"
-            placeholder={ht("搜文档、句号记日记，或问号问 Agent…", "Search docs, end with . for Daily Note or ? for Agent…")}
+            placeholder={ht("搜索文档、快捷方式，或直接输入…", "Search docs, shortcuts, or type anything…")}
             bind:value={searchQuery}
             on:focus={() => { searchFocused = true; }}
             on:blur={handleSearchBlur}
@@ -480,7 +603,7 @@
         {/if}
     </div>
 
-    {#if (searchFocused || floating) && searchQuery.trim()}
+    {#if showDropdown}
         <div class="omni-dropdown" role="listbox">
             <div class="omni-list" bind:this={omniListEl}>
                 {#if searchLoading && searchOptions.length === 0}
@@ -493,6 +616,7 @@
                             type="button"
                             class="omni-item"
                             class:active={idx === activeResultIndex}
+                            class:calc={opt.kind === "calc"}
                             on:mousedown|preventDefault={opt.action}
                         >
                             <span class="omni-item-icon">
@@ -519,17 +643,34 @@
 
             <div class="omni-action-bar">
                 {#if activeOption}
-                    <span class="omni-bar-hint">
+                    <button
+                        type="button"
+                        class="omni-bar-btn"
+                        on:mousedown|preventDefault={activeOption.action}
+                    >
                         <kbd class="omni-kbd">↵</kbd>
                         <span>{primaryEnterLabel}</span>
-                    </span>
+                    </button>
                 {:else}
                     <span class="omni-bar-hint">
                         <kbd class="omni-kbd">↑↓</kbd>
                         <span>{ht("选择", "Select")}</span>
                     </span>
                 {/if}
-                <div class="omni-bar-actions">
+                {#if isZeroQueryMode}
+                    <span class="omni-bar-hint">
+                        <kbd class="omni-kbd">↑↓</kbd>
+                        <span>{ht("切换", "Navigate")}</span>
+                    </span>
+                    <button
+                        type="button"
+                        class="omni-bar-btn"
+                        on:mousedown|preventDefault={finishAndClose}
+                    >
+                        <kbd class="omni-kbd">Esc</kbd>
+                        <span>{ht("关闭", "Close")}</span>
+                    </button>
+                {:else}
                     <button
                         type="button"
                         class="omni-bar-btn"
@@ -548,7 +689,7 @@
                         <kbd class="omni-kbd">{agentShortcutLabel}</kbd>
                         <span>Agent</span>
                     </button>
-                </div>
+                {/if}
             </div>
         </div>
     {/if}
@@ -558,7 +699,7 @@
     .omni-wrap {
         position: relative;
         width: min(580px, 100%);
-        z-index: 20;
+        z-index: 4;
         font-family: var(--b3-font-family);
     }
 
@@ -584,7 +725,11 @@
     .omni-wrap.floating .omni-pill {
         height: 50px;
         background: var(--home-search-focus-bg);
-        box-shadow: var(--home-glass-specular), 0 22px 54px rgba(11, 20, 38, 0.24), 0 0 0 1px var(--home-glass-border-strong);
+        box-shadow: var(--home-glass-specular), 0 18px 46px rgba(11, 20, 38, 0.18), 0 4px 14px rgba(11, 20, 38, 0.08);
+    }
+
+    .omni-wrap.floating .omni-dropdown {
+        box-shadow: var(--home-glass-specular), 0 24px 56px rgba(11, 20, 38, 0.20), 0 6px 18px rgba(11, 20, 38, 0.08);
     }
 
     .omni-pill:hover {
@@ -723,6 +868,13 @@
         background: var(--indexos-accent-badge-bg);
     }
 
+    .omni-item.calc .omni-item-title {
+        font-size: 16px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: var(--indexos-accent-primary);
+    }
+
     .omni-item-icon {
         width: 22px;
         height: 22px;
@@ -789,11 +941,11 @@
     }
 
     .omni-action-bar {
-        display: flex;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 6px 12px;
+        gap: 4px;
+        padding: 5px 6px;
         border-top: 1px solid var(--home-glass-divider);
         background: var(--home-glass-soft);
         font-size: 11px;
@@ -801,23 +953,25 @@
     }
 
     .omni-bar-hint,
-    .omni-bar-actions {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-    }
-
     .omni-bar-btn {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 2px 7px;
+        justify-content: center;
+        gap: 5px;
+        width: 100%;
+        min-width: 0;
+        padding: 4px 8px;
         border: 1px solid transparent;
-        border-radius: 7px;
+        border-radius: 8px;
         background: transparent;
         color: var(--home-text-sub);
         font-size: 11px;
         font-weight: 500;
+        white-space: nowrap;
+        box-sizing: border-box;
+    }
+
+    .omni-bar-btn {
         cursor: pointer;
         transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
     }

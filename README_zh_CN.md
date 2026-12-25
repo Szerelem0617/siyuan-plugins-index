@@ -19,6 +19,7 @@
     <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
     <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">目录插件 &amp; IndexOS</div>
     <div style="font-size: 13px; color: #5A7A95;">一键生成文档目录与大纲，批量管理页面图标、题头图与模板；内置 Supertag、命令编排与原生 Agent 联动。</div>
+    <div style="font-size: 12px; color: #28517F; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(161, 196, 230, 0.75);">🏠 v1.12.1 版本后会在顶栏左侧注册主页功能按钮，可在「设置 → 测试功能」中关闭。</div>
   </div>
   <!-- 核心功能 -->
   <div style="margin-bottom: 18px;">
@@ -73,7 +74,7 @@
       </div>
     </div>
     <div style="margin-top: 8px; font-size: 11px; color: #5A7A95;">
-      ⚠️ 实验性功能在 v2.0.0 稳定版前仍可能调整，<strong>请在测试工作空间内进行测试</strong>，避免直接用于重要生产数据。
+      ⚠️ <strong>开发者模式功能仅建议在测试工作空间中开启</strong>；「测试功能」下的两项实验功能（主页与开发者模式）在 v2.0.0 稳定版前均不保证向后兼容。
     </div>
   </div>
   <!-- 支持与致谢 -->

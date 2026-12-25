@@ -10,7 +10,13 @@
 
 import { Dialog, fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
-import { ht, parseHeroSearchConfigFromKramdown, setLiveHeroSearchConfig } from "./home-ui";
+import {
+    ht,
+    parseHeroSearchConfigFromKramdown,
+    setLiveHeroSearchConfig,
+    setLiveHomeThemeStyle,
+    type HomeThemeStyle
+} from "./home-ui";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 
 export const HOME_HERO_WIDGET_ID = "home-hero";
@@ -26,9 +32,10 @@ const HOME_CONFIG_STORAGE = "indexos-home.json";
 const HOME_COVER_ASSET_NAME = "indexos-home-cover.webp";
 const HOME_ATTR = "data-indexos-home";
 const HOME_LOCKED_ATTR = "data-indexos-home-locked";
-const HOME_TAB_ATTR = "data-indexos-home-tab";
+const HOME_THEME_ATTR = "data-indexos-home-theme";
 const HOME_NAV_STYLE_ID = "indexos-home-nav-style";
-const LOCK_BTN_CLASS = "indexos-home-lock-btn";
+const CORNER_BAR_CLASS = "indexos-home-corner-bar";
+const BREADCRUMB_THEME_BTN_CLASS = "indexos-home-breadcrumb-theme-btn";
 const HOME_COMMAND_KEYS = new Set([
     "openIndexOSHome",
     "openIndexOSOmniSearch",
@@ -44,6 +51,8 @@ const INDEXOS_HOME_ICON_SVG = `<symbol id="${INDEXOS_HOME_ICON_ID}" viewBox="0 0
 </symbol>`;
 
 const LOCKED_SVG = `<svg><use xlink:href="#iconLock"></use></svg>`;
+const CRYSTAL_THEME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8C9.2 7 6 10.6 6 14.3a6 6 0 1 0 12 0C18 10.6 14.8 7 12 2.8Z"/><path d="M9.5 14.8a2.6 2.6 0 0 0 2.5 2.5"/></svg>`;
+const NATIVE_THEME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8v16.4"/><path d="M12 7.5l5.4 5.4"/><path d="M12 12.2l4.3 4.3"/></svg>`;
 
 interface HomeSnapshot {
     kramdown: string;
@@ -53,6 +62,7 @@ interface HomeSnapshot {
 
 interface HomeConfig {
     homeDocId: string;
+    themeStyle?: HomeThemeStyle;
     snapshot?: HomeSnapshot;
 }
 
@@ -199,19 +209,67 @@ export class NativeHomeController {
         return nativeUse?.getAttribute("xlink:href") === "#iconLock";
     }
 
+    private getThemeStyle(): HomeThemeStyle {
+        return this.config.themeStyle === "native" ? "native" : "crystal";
+    }
+
+    private syncThemeButtonAppearance(themeBtn: HTMLButtonElement | null): void {
+        if (!themeBtn) return;
+        const isNative = this.getThemeStyle() === "native";
+        themeBtn.innerHTML = isNative ? NATIVE_THEME_SVG : CRYSTAL_THEME_SVG;
+        const tip = isNative
+            ? ht("当前：跟随思源主题（点击切换为水滴清透风格）", "Style: Native SiYuan Theme (click for Crystal Dew)")
+            : ht("当前：水滴清透风格（点击切换为跟随思源主题）", "Style: Crystal Dew (click for Native SiYuan Theme)");
+        themeBtn.setAttribute("aria-label", tip);
+        if (!themeBtn.classList.contains("ariaLabel")) {
+            themeBtn.title = tip;
+        }
+    }
+
+    private toggleHomeThemeStyle(): void {
+        const next: HomeThemeStyle = this.getThemeStyle() === "native" ? "crystal" : "native";
+        this.config.themeStyle = next;
+        setLiveHomeThemeStyle(next);
+        void this.saveConfig();
+        this.syncHomeThemeMark();
+        showMessage(
+            next === "native"
+                ? ht("主页风格已切换：跟随思源主题", "Homepage style: Native SiYuan Theme")
+                : ht("主页风格已切换：水滴清透", "Homepage style: Crystal Dew"),
+            1800
+        );
+    }
+
     /**
-     * 仅在锁定隐藏面包屑时渲染右上角悬浮水滴锁；点击直接透传给思源原生 readonly 按钮完成解锁。
+     * 渲染主页风格切换与解锁入口（独立于任何自定义块）：
+     * - 锁定态：右上角悬浮迷你胶囊（[风格切换 | 解锁]）；
+     * - 解锁态：风格切换按钮直接嵌入面包屑栏原生锁按钮左侧，零遮挡。
      */
-    private ensureFloatingUnlockButton(protyleEl: HTMLElement): void {
-        let btn = protyleEl.querySelector<HTMLButtonElement>(`:scope > .${LOCK_BTN_CLASS}`);
-        if (!btn) {
-            btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = LOCK_BTN_CLASS;
-            btn.innerHTML = LOCKED_SVG;
-            btn.title = "主页已只读锁定（点击解锁以编辑布局、快捷方式与页签）";
-            btn.setAttribute("aria-label", "解锁主页编辑");
-            btn.addEventListener("click", (ev) => {
+    private ensureCornerControls(protyleEl: HTMLElement): void {
+        let bar = protyleEl.querySelector<HTMLElement>(`:scope > .${CORNER_BAR_CLASS}`);
+        if (!bar) {
+            bar = document.createElement("div");
+            bar.className = CORNER_BAR_CLASS;
+
+            const themeBtn = document.createElement("button");
+            themeBtn.type = "button";
+            themeBtn.className = "indexos-home-corner-btn indexos-home-theme-btn";
+            themeBtn.addEventListener("click", (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                this.toggleHomeThemeStyle();
+            });
+
+            const sep = document.createElement("span");
+            sep.className = "indexos-home-corner-sep";
+
+            const lockBtn = document.createElement("button");
+            lockBtn.type = "button";
+            lockBtn.className = "indexos-home-corner-btn indexos-home-lock-btn";
+            lockBtn.innerHTML = LOCKED_SVG;
+            lockBtn.title = ht("主页已只读锁定（点击解锁以编辑布局、快捷方式与页签）", "Homepage locked (click to unlock editing)");
+            lockBtn.setAttribute("aria-label", ht("解锁主页编辑", "Unlock homepage editing"));
+            lockBtn.addEventListener("click", (ev) => {
                 ev.preventDefault();
                 ev.stopPropagation();
                 const nativeBtn = protyleEl.querySelector<HTMLButtonElement>(':scope > .protyle-breadcrumb button[data-type="readonly"]');
@@ -224,7 +282,29 @@ export class NativeHomeController {
                     });
                 }
             });
-            protyleEl.appendChild(btn);
+
+            bar.append(themeBtn, sep, lockBtn);
+            protyleEl.appendChild(bar);
+        }
+        this.syncThemeButtonAppearance(bar.querySelector<HTMLButtonElement>(".indexos-home-theme-btn"));
+
+        const readonlyBtn = protyleEl.querySelector<HTMLButtonElement>(':scope > .protyle-breadcrumb button[data-type="readonly"]');
+        if (readonlyBtn) {
+            let bcThemeBtn = protyleEl.querySelector<HTMLButtonElement>(`:scope > .protyle-breadcrumb .${BREADCRUMB_THEME_BTN_CLASS}`);
+            if (!bcThemeBtn) {
+                bcThemeBtn = document.createElement("button");
+                bcThemeBtn.type = "button";
+                bcThemeBtn.className = `block__icon fn__flex-center ariaLabel ${BREADCRUMB_THEME_BTN_CLASS}`;
+                bcThemeBtn.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    this.toggleHomeThemeStyle();
+                });
+            }
+            if (bcThemeBtn.nextElementSibling !== readonlyBtn) {
+                readonlyBtn.before(bcThemeBtn);
+            }
+            this.syncThemeButtonAppearance(bcThemeBtn);
         }
     }
 
@@ -308,7 +388,9 @@ export class NativeHomeController {
     private cleanupHomeDecorations(protyleEl: HTMLElement): void {
         if (protyleEl.hasAttribute(HOME_ATTR)) protyleEl.removeAttribute(HOME_ATTR);
         if (protyleEl.hasAttribute(HOME_LOCKED_ATTR)) protyleEl.removeAttribute(HOME_LOCKED_ATTR);
-        protyleEl.querySelector(`:scope > .${LOCK_BTN_CLASS}`)?.remove();
+        if (protyleEl.hasAttribute(HOME_THEME_ATTR)) protyleEl.removeAttribute(HOME_THEME_ATTR);
+        protyleEl.querySelector(`:scope > .${CORNER_BAR_CLASS}`)?.remove();
+        protyleEl.querySelector(`:scope > .protyle-breadcrumb .${BREADCRUMB_THEME_BTN_CLASS}`)?.remove();
         this.detachReadonlyObserver(protyleEl);
         this.detachSlashHoistObserver(protyleEl);
     }
@@ -348,7 +430,7 @@ export class NativeHomeController {
         if (typeof document === "undefined") return;
         this.pruneDisconnectedObservers();
         const homeId = this.active ? this.config.homeDocId : "";
-        const homeTabIds = new Set<string>();
+        const themeStyle = this.getThemeStyle();
         const protyles = document.querySelectorAll<HTMLElement>(".protyle.fn__flex-1");
         protyles.forEach((protyleEl) => {
             const docId = protyleEl.querySelector<HTMLElement>(".protyle-background, .protyle-title")?.getAttribute("data-node-id") || "";
@@ -356,37 +438,12 @@ export class NativeHomeController {
                 const locked = this.isNativeProtyleLocked(protyleEl);
                 protyleEl.setAttribute(HOME_ATTR, "true");
                 protyleEl.setAttribute(HOME_LOCKED_ATTR, locked ? "true" : "false");
-                this.ensureFloatingUnlockButton(protyleEl);
+                protyleEl.setAttribute(HOME_THEME_ATTR, themeStyle);
+                this.ensureCornerControls(protyleEl);
                 this.attachReadonlyObserver(protyleEl);
                 this.attachSlashHoistObserver(protyleEl);
-                const tabId = protyleEl.closest<HTMLElement>(".layout-tab-container > [data-id]")?.getAttribute("data-id");
-                if (tabId) homeTabIds.add(tabId);
             } else {
                 this.cleanupHomeDecorations(protyleEl);
-            }
-        });
-
-        document.querySelectorAll<HTMLElement>('.layout-tab-bar li[data-type="tab-header"]').forEach((tabEl) => {
-            const tabId = tabEl.getAttribute("data-id") || "";
-            let isHomeTab = Boolean(homeId && homeTabIds.has(tabId));
-            // 思源首次加载时未激活页签采用懒加载，尚未渲染 .protyle，其文档 rootId 保存在 data-initdata 中
-            if (!isHomeTab && homeId) {
-                const initRaw = tabEl.getAttribute("data-initdata");
-                if (initRaw && initRaw.includes(homeId)) {
-                    try {
-                        const initData = JSON.parse(initRaw);
-                        if (initData?.instance === "Editor" && initData?.rootId === homeId) {
-                            isHomeTab = true;
-                        }
-                    } catch {
-                        // ignore invalid JSON
-                    }
-                }
-            }
-            if (isHomeTab) {
-                tabEl.setAttribute(HOME_TAB_ATTR, "true");
-            } else if (tabEl.hasAttribute(HOME_TAB_ATTR)) {
-                tabEl.removeAttribute(HOME_TAB_ATTR);
             }
         });
 
@@ -440,6 +497,8 @@ export class NativeHomeController {
         if (saved && typeof saved.homeDocId === "string") {
             this.config.homeDocId = saved.homeDocId;
         }
+        this.config.themeStyle = saved?.themeStyle === "native" ? "native" : "crystal";
+        setLiveHomeThemeStyle(this.config.themeStyle);
         if (saved?.snapshot && typeof saved.snapshot.kramdown === "string" && saved.snapshot.kramdown.trim()) {
             this.config.snapshot = {
                 kramdown: saved.snapshot.kramdown,
@@ -518,6 +577,7 @@ export class NativeHomeController {
 
     public destroy(): void {
         this.active = false;
+        setLiveHomeThemeStyle("crystal");
         this.closeFloatingOmniSearch();
         this.onHomeActiveChange?.(false);
         if (this.snapshotTimer) {
@@ -535,7 +595,6 @@ export class NativeHomeController {
         this.readonlyObservers.clear();
         if (typeof document !== "undefined") {
             document.querySelectorAll<HTMLElement>(`[${HOME_ATTR}]`).forEach(el => this.cleanupHomeDecorations(el));
-            document.querySelectorAll<HTMLElement>(`[${HOME_TAB_ATTR}]`).forEach(el => el.removeAttribute(HOME_TAB_ATTR));
             document.getElementById(HOME_NAV_STYLE_ID)?.remove();
         }
         if (this.topBarObserver) {

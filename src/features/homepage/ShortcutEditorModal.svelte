@@ -319,7 +319,7 @@
         {#if formKind === "url" && canUseInAppWebview}
             <div class="indexos-home-field">
                 <span class="indexos-home-label">{ht("打开方式（覆盖页头默认）", "Open Mode Override")}</span>
-                <div class="indexos-seg-tabs tri">
+                <div class="indexos-seg-tabs quad">
                     <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "inherit"} on:click={() => { formOpenMode = "inherit"; }}>
                         {ht("跟随默认", "Default")}
                     </button>
@@ -327,7 +327,10 @@
                         {ht("外部浏览器", "Browser")}
                     </button>
                     <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "tab"} on:click={() => { formOpenMode = "tab"; }}>
-                        {ht("思源页签", "SiYuan Tab")}
+                        {ht("新页签", "New Tab")}
+                    </button>
+                    <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "split"} on:click={() => { formOpenMode = "split"; }}>
+                        {ht("右侧分屏", "Split")}
                     </button>
                 </div>
             </div>

@@ -19,6 +19,7 @@
     <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
     <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">Index Plugin &amp; IndexOS</div>
     <div style="font-size: 13px; color: #5A7A95;">One-click index &amp; outline insertion, batch-manage page icons, cover images &amp; templates; paired with Supertags, composite commands, and SiYuan Native Agent integration.</div>
+    <div style="font-size: 12px; color: #28517F; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(161, 196, 230, 0.75);">🏠 Since v1.12.1, a Homepage button is registered on the left side of the top bar and can be disabled in Settings → Test Features.</div>
   </div>
   <!-- Core Features -->
   <div style="margin-bottom: 18px;">
@@ -73,7 +74,7 @@
       </div>
     </div>
     <div style="margin-top: 8px; font-size: 11px; color: #5A7A95;">
-      ⚠️ Experimental features may change before v2.0.0 stable. <strong>Please test in a test workspace</strong> instead of important production data. Full English localization is planned for the <strong>v2.0.0</strong> stable release.
+      ⚠️ <strong>Developer Mode features should only be enabled in a test workspace.</strong> Backward compatibility is not guaranteed for either experimental feature under Test Features (Homepage &amp; Developer Mode) before v2.0.0 stable. Full English localization is planned for the <strong>v2.0.0</strong> stable release.
     </div>
   </div>
   <!-- Support & Acknowledgments -->
