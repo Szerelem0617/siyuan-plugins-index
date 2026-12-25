@@ -1,37 +1,32 @@
 /**
  * water-canvas.ts
  *
- * IndexOS 主页「天光云影」实时镜湖映天水面控制器（纯 WebGL1，零外部依赖）：
- * 模块化拆分至 `./water/`：
+ * IndexOS 主页「天光云影」3D 镜湖映天水面控制器（纯 WebGL1，零 CPU 模拟网格、零纹理上传、零外部依赖）：
+ * 模块化架构位于 `./water/`：
  * - `water/noise-atlas.ts`：256×256 无缝 Perlin-Worley 噪声图集预烘焙
  * - `water/tree-atlas.ts`：512×512 过程化左上角临水四季悬枝树影图集预烘焙
  * - `water/sky-model.ts`：24 小时昼夜、四季连续演化与无跳变连续日/月轨道
- * - `water/wave-sim.ts`：8 邻域二维波动 PDE 与圆角卡片 Robin 阻尼反射边界
- * - `water/shaders.ts`：物理统一波面反射、6 层多态体积云与四季树影着色器
+ * - `water/drop-pool.ts`：3D 湖平面点击波包环形缓冲（与着色器同源反投影）
+ * - `water/shaders.ts`：统一斜视 3D 波面反射、6 层多态体积云与四季树影着色器
  * - `water/sky-bar.ts`：左下角 24 小时昼夜 + 四季预览悬浮胶囊
  */
 
+import { LakeDropPool } from "./water/drop-pool";
 import { NOISE_ATLAS_SIZE, getOrBuildCloudAtlas } from "./water/noise-atlas";
 import { FRAG_SRC, VERT_SRC } from "./water/shaders";
 import { SKY_BAR_CLASS, SkyPreviewBar } from "./water/sky-bar";
 import { evaluateSkyUniforms, getLocalDayHour, getLocalDayOfYear } from "./water/sky-model";
 import { TREE_ATLAS_SIZE, getOrBuildTreeAtlas } from "./water/tree-atlas";
-import { type ObstacleBox, SLEEP_PEAK_AMPLITUDE, WaveSimulation } from "./water/wave-sim";
 
-const FIXED_DT = 1 / 60;
-// 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，稳定流畅 ~30fps
+// 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，平静态稳定流畅 ~30fps；波纹活跃态以 60fps 全速渲染
 const CALM_FRAME_MS = 29;
-const SCROLL_REBUILD_DEBOUNCE_MS = 120;
-
-// 仅主页专属毛玻璃实体卡片（.indexos-glass-panel）与搜索胶囊（.omni-pill）纳入水波反弹边界；
-// 思源原生块不参与反弹，避免无明确边界时出现突兀的“空气墙”。
-const SOLID_OBSTACLE_SELECTOR = ".protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill";
+const CLICK_IGNORE_SELECTOR = `.${SKY_BAR_CLASS}, .indexos-home-corner-bar, .protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
 
 interface ShaderUniforms {
     resolution: WebGLUniformLocation | null;
-    texel: WebGLUniformLocation | null;
     dark: WebGLUniformLocation | null;
-    waveActive: WebGLUniformLocation | null;
+    dropActive: WebGLUniformLocation | null;
+    drops: WebGLUniformLocation | null;
     seed: WebGLUniformLocation | null;
     horizon: WebGLUniformLocation | null;
     midSky: WebGLUniformLocation | null;
@@ -72,7 +67,7 @@ export class HomeWaterSurface {
     private readonly host: HTMLElement;
     private readonly canvas: HTMLCanvasElement;
     private readonly gl: WebGLRenderingContext | null;
-    private readonly sim = new WaveSimulation();
+    private readonly drops = new LakeDropPool();
     private readonly seed: [number, number, number, number];
     private readonly ambientOriginMs = performance.now();
     private readonly ambientPhaseSec = Math.random() * 120;
@@ -80,31 +75,22 @@ export class HomeWaterSurface {
 
     private program: WebGLProgram | null = null;
     private uniforms: ShaderUniforms | null = null;
-    private waveTex: WebGLTexture | null = null;
     private noiseTex: WebGLTexture | null = null;
     private treeTex: WebGLTexture | null = null;
     private quadBuf: WebGLBuffer | null = null;
-    private waveTexAllocatedW = 0;
-    private waveTexAllocatedH = 0;
     private contextLost = false;
 
     private skyBar: SkyPreviewBar | null = null;
-    private obstaclesDirty = true;
     private width = 0;
     private height = 0;
     private dpr = 1;
     private rafId: number | null = null;
-    private waveActive = false;
-    private lastFrameMs = 0;
+    private dropsActive = false;
     private lastPaintMs = 0;
-    private simAccum = 0;
 
-    private pendingRebounds: ReturnType<typeof setTimeout>[] = [];
-    private scrollDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     private activeGlassCard: HTMLElement | null = null;
     private glassMoveRaf: number | null = null;
     private pendingGlassEvt: { card: HTMLElement; clientX: number; clientY: number } | null = null;
-    private scrollEl: HTMLElement | null = null;
 
     private reducedMotion = false;
     private destroyed = false;
@@ -150,8 +136,6 @@ export class HomeWaterSurface {
         this.host.addEventListener("pointerdown", this.handlePointerDown, { capture: true, passive: true });
         this.host.addEventListener("pointermove", this.handlePointerMove, { capture: true, passive: true });
         this.host.addEventListener("pointerleave", this.handlePointerLeave, { passive: true });
-        this.scrollEl = this.host.querySelector<HTMLElement>(":scope > .protyle-content");
-        this.scrollEl?.addEventListener("scroll", this.handleContentScroll, { passive: true });
         document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
         this.resizeObserver = new ResizeObserver(() => {
@@ -206,21 +190,9 @@ export class HomeWaterSurface {
         gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
         this.quadBuf = buf;
 
-        // 纹理单元 0：实时二维波动方程法线与高度场
-        const waveTex = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, waveTex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        this.waveTex = waveTex;
-        this.waveTexAllocatedW = 0;
-        this.waveTexAllocatedH = 0;
-
-        // 纹理单元 1：256×256 无缝 Perlin-Worley 噪声图集
+        // 纹理单元 0：256×256 无缝 Perlin-Worley 噪声图集
         const noiseTex = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE1);
+        gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, noiseTex);
         gl.texImage2D(
             gl.TEXTURE_2D,
@@ -239,9 +211,9 @@ export class HomeWaterSurface {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         this.noiseTex = noiseTex;
 
-        // 纹理单元 2：512×512（2 的幂次）过程化临水四季悬枝树影图集（支持 Mipmap 抗锯齿，0KB 磁盘体积）
+        // 纹理单元 1：512×512 过程化临水四季悬枝树影图集（支持 Mipmap 抗锯齿，0KB 磁盘体积）
         const treeTex = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE2);
+        gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, treeTex);
         gl.texImage2D(
             gl.TEXTURE_2D,
@@ -263,9 +235,9 @@ export class HomeWaterSurface {
 
         this.uniforms = {
             resolution: gl.getUniformLocation(prog, "u_resolution"),
-            texel: gl.getUniformLocation(prog, "u_texel"),
             dark: gl.getUniformLocation(prog, "u_dark"),
-            waveActive: gl.getUniformLocation(prog, "u_waveActive"),
+            dropActive: gl.getUniformLocation(prog, "u_dropActive"),
+            drops: gl.getUniformLocation(prog, "u_drops[0]"),
             seed: gl.getUniformLocation(prog, "u_seed"),
             horizon: gl.getUniformLocation(prog, "u_horizon"),
             midSky: gl.getUniformLocation(prog, "u_midSky"),
@@ -284,9 +256,8 @@ export class HomeWaterSurface {
             breezeTime: gl.getUniformLocation(prog, "u_breezeTime"),
             seasonFx: gl.getUniformLocation(prog, "u_seasonFx")
         };
-        gl.uniform1i(gl.getUniformLocation(prog, "u_waveTex"), 0);
-        gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 1);
-        gl.uniform1i(gl.getUniformLocation(prog, "u_treeTex"), 2);
+        gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 0);
+        gl.uniform1i(gl.getUniformLocation(prog, "u_treeTex"), 1);
         return true;
     }
 
@@ -297,15 +268,14 @@ export class HomeWaterSurface {
         this.canvas.style.display = visible ? "" : "none";
         this.skyBar?.setVisible(visible);
         if (!next) {
-            this.clearPendingRebounds();
             this.stopLoop();
             if (this.glassMoveRaf !== null) {
                 cancelAnimationFrame(this.glassMoveRaf);
                 this.glassMoveRaf = null;
             }
             this.pendingGlassEvt = null;
-            this.waveActive = false;
-            this.sim.clear();
+            this.dropsActive = false;
+            this.drops.clear();
             this.clearGlassCard();
         } else if (this.isVisibleActive()) {
             this.updateSize();
@@ -327,12 +297,7 @@ export class HomeWaterSurface {
     public destroy(): void {
         if (this.destroyed) return;
         this.destroyed = true;
-        this.clearPendingRebounds();
         this.stopLoop();
-        if (this.scrollDebounceTimer !== null) {
-            clearTimeout(this.scrollDebounceTimer);
-            this.scrollDebounceTimer = null;
-        }
         if (this.glassMoveRaf !== null) {
             cancelAnimationFrame(this.glassMoveRaf);
             this.glassMoveRaf = null;
@@ -345,8 +310,6 @@ export class HomeWaterSurface {
         this.host.removeEventListener("pointerdown", this.handlePointerDown, { capture: true });
         this.host.removeEventListener("pointermove", this.handlePointerMove, { capture: true });
         this.host.removeEventListener("pointerleave", this.handlePointerLeave);
-        this.scrollEl?.removeEventListener("scroll", this.handleContentScroll);
-        this.scrollEl = null;
         document.removeEventListener("visibilitychange", this.handleVisibilityChange);
         this.resizeObserver?.disconnect();
         this.resizeObserver = null;
@@ -356,13 +319,11 @@ export class HomeWaterSurface {
         this.skyBar = null;
 
         if (this.gl && !this.contextLost) {
-            if (this.waveTex) this.gl.deleteTexture(this.waveTex);
             if (this.noiseTex) this.gl.deleteTexture(this.noiseTex);
             if (this.treeTex) this.gl.deleteTexture(this.treeTex);
             if (this.quadBuf) this.gl.deleteBuffer(this.quadBuf);
             if (this.program) this.gl.deleteProgram(this.program);
         }
-        this.waveTex = null;
         this.noiseTex = null;
         this.treeTex = null;
         this.quadBuf = null;
@@ -376,10 +337,9 @@ export class HomeWaterSurface {
     private handleReducedMotionChange = (ev: MediaQueryListEvent): void => {
         this.reducedMotion = ev.matches;
         if (this.reducedMotion) {
-            this.clearPendingRebounds();
             this.stopLoop();
-            this.waveActive = false;
-            this.sim.clear();
+            this.dropsActive = false;
+            this.drops.clear();
             this.clearGlassCard();
             if (this.isVisibleActive()) this.renderOnce();
         } else {
@@ -390,23 +350,18 @@ export class HomeWaterSurface {
     private handleContextLost = (ev: Event): void => {
         ev.preventDefault();
         this.contextLost = true;
-        this.clearPendingRebounds();
         this.stopLoop();
         this.program = null;
         this.uniforms = null;
-        this.waveTex = null;
         this.noiseTex = null;
         this.treeTex = null;
         this.quadBuf = null;
-        this.waveTexAllocatedW = 0;
-        this.waveTexAllocatedH = 0;
     };
 
     private handleContextRestored = (): void => {
         this.contextLost = false;
         if (this.destroyed || !this.gl) return;
         if (!this.initWebGL(this.gl)) return;
-        this.sim.textureDirty = true;
         this.syncRunState();
     };
 
@@ -417,19 +372,6 @@ export class HomeWaterSurface {
             this.syncRunState();
         }
     };
-
-    private handleContentScroll = (): void => {
-        if (this.scrollDebounceTimer !== null) clearTimeout(this.scrollDebounceTimer);
-        this.scrollDebounceTimer = setTimeout(() => {
-            this.scrollDebounceTimer = null;
-            this.obstaclesDirty = true;
-        }, SCROLL_REBUILD_DEBOUNCE_MS);
-    };
-
-    private clearPendingRebounds(): void {
-        for (const t of this.pendingRebounds) clearTimeout(t);
-        this.pendingRebounds = [];
-    }
 
     private stopLoop(): void {
         if (this.rafId !== null) {
@@ -452,9 +394,7 @@ export class HomeWaterSurface {
 
     private ensureLoop(): void {
         if (!this.isVisibleActive() || this.reducedMotion || this.rafId !== null) return;
-        this.lastFrameMs = performance.now();
         this.lastPaintMs = 0;
-        this.simAccum = 0;
         this.rafId = requestAnimationFrame(this.tick);
     }
 
@@ -465,38 +405,13 @@ export class HomeWaterSurface {
         const h = Math.round(rect.height);
         // 锁定 1.0 DPR 渲染柔和光学云水（大幅削减 Retina GPU 填充率，视觉依旧丝滑）
         const dpr = Math.min(window.devicePixelRatio, 1.0);
-        if (w === this.width && h === this.height && dpr === this.dpr && this.sim.width > 0) return;
+        if (w === this.width && h === this.height && dpr === this.dpr) return;
 
         this.width = w;
         this.height = h;
         this.dpr = dpr;
         this.canvas.width = Math.max(1, Math.round(w * dpr));
         this.canvas.height = Math.max(1, Math.round(h * dpr));
-        this.sim.resize(w, h);
-        this.obstaclesDirty = true;
-    }
-
-    private refreshObstacleMask(): void {
-        this.obstaclesDirty = false;
-        const hostRect = this.host.getBoundingClientRect();
-        if (hostRect.width <= 0 || hostRect.height <= 0) return;
-
-        const targets = this.host.querySelectorAll<HTMLElement>(SOLID_OBSTACLE_SELECTOR);
-        const boxes: ObstacleBox[] = [];
-        for (const el of targets) {
-            const r = el.getBoundingClientRect();
-            if (r.width < 32 || r.height < 24) continue;
-            if (r.bottom <= hostRect.top || r.top >= hostRect.bottom || r.right <= hostRect.left || r.left >= hostRect.right) continue;
-            const rawRadius = parseFloat(window.getComputedStyle(el).borderTopLeftRadius);
-            boxes.push({
-                left: r.left - hostRect.left,
-                top: r.top - hostRect.top,
-                width: r.width,
-                height: r.height,
-                radius: Number.isFinite(rawRadius) ? rawRadius : 0
-            });
-        }
-        this.sim.rasterizeObstacles(hostRect.width, hostRect.height, boxes);
     }
 
     private clearGlassCard(): void {
@@ -540,7 +455,7 @@ export class HomeWaterSurface {
     private handlePointerDown = (ev: PointerEvent): void => {
         if (!this.isVisibleActive() || ev.button !== 0 || this.reducedMotion) return;
         const target = ev.target as HTMLElement | null;
-        if (target?.closest(`.${SKY_BAR_CLASS}, .indexos-home-corner-bar, ${SOLID_OBSTACLE_SELECTOR}, .protyle-wysiwyg .av`)) return;
+        if (target?.closest(CLICK_IGNORE_SELECTOR)) return;
 
         const rect = this.host.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
@@ -548,60 +463,31 @@ export class HomeWaterSurface {
         const ny = (ev.clientY - rect.top) / rect.height;
         if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return;
 
-        if (this.obstaclesDirty) this.refreshObstacleMask();
-
-        const gx = nx * (this.sim.width - 1);
-        const gy = ny * (this.sim.height - 1);
-        if (this.sim.isObstacleAtGrid(gx, gy)) return;
-
-        const mainStr = -(0.52 + Math.random() * 0.16);
-        const mainRad = 4.4 + Math.random() * 0.7;
-
-        this.sim.dropImpulse(gx, gy, mainStr, mainRad);
-        this.waveActive = true;
+        const aspect = rect.width / rect.height;
+        this.drops.spawn(nx, ny, aspect, performance.now());
+        this.dropsActive = true;
         this.ensureLoop();
-
-        const timer = setTimeout(() => {
-            this.pendingRebounds = this.pendingRebounds.filter(t => t !== timer);
-            if (!this.isVisibleActive() || this.reducedMotion) return;
-            this.sim.dropImpulse(gx, gy, mainStr * 0.32, mainRad * 0.62);
-            this.waveActive = true;
-            this.ensureLoop();
-        }, 88);
-        this.pendingRebounds.push(timer);
     };
 
-    private renderOnce(): void {
+    private renderOnce(nowMs = performance.now()): void {
         const gl = this.gl;
         const u = this.uniforms;
-        if (!gl || !u || this.contextLost || !this.program || !this.waveTex || !this.noiseTex || this.sim.width <= 0 || this.sim.height <= 0) return;
+        if (!gl || !u || this.contextLost || !this.program || !this.noiseTex || !this.treeTex || this.canvas.width <= 0 || this.canvas.height <= 0) return;
+
+        this.dropsActive = this.drops.sync(nowMs);
 
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         gl.useProgram(this.program);
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, this.waveTex);
-        if (this.sim.textureDirty) {
-            if (this.waveTexAllocatedW !== this.sim.width || this.waveTexAllocatedH !== this.sim.height) {
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.sim.width, this.sim.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.sim.pixels);
-                this.waveTexAllocatedW = this.sim.width;
-                this.waveTexAllocatedH = this.sim.height;
-            } else {
-                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.sim.width, this.sim.height, gl.RGBA, gl.UNSIGNED_BYTE, this.sim.pixels);
-            }
-            this.sim.textureDirty = false;
-        }
-        gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.noiseTex);
-        if (this.treeTex) {
-            gl.activeTexture(gl.TEXTURE2);
-            gl.bindTexture(gl.TEXTURE_2D, this.treeTex);
-        }
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.treeTex);
 
         const dayHour = this.skyBar?.previewHour ?? getLocalDayHour();
         const dayOfYear = this.skyBar?.previewDayOfYear ?? getLocalDayOfYear();
         const dark = isDarkTheme();
         const sky = evaluateSkyUniforms(dayHour, dayOfYear, dark, Date.now());
-        const t = this.ambientPhaseSec + (performance.now() - this.ambientOriginMs) / 1000;
+        const t = this.ambientPhaseSec + (nowMs - this.ambientOriginMs) / 1000;
 
         // 精确整周期包裹漂移与相位（零跳变且永无浮点精度漂移）
         const cloudDriftX = ((t * 0.011 + this.seed[0] * 2.3) % 20 + 20) % 20;
@@ -614,9 +500,11 @@ export class HomeWaterSurface {
         const loopTime = t % 3600;
 
         gl.uniform2f(u.resolution, this.canvas.width, this.canvas.height);
-        gl.uniform2f(u.texel, 1 / this.sim.width, 1 / this.sim.height);
         gl.uniform1f(u.dark, dark ? 1.0 : 0.0);
-        gl.uniform1f(u.waveActive, this.waveActive ? 1.0 : 0.0);
+        gl.uniform1f(u.dropActive, this.dropsActive ? 1.0 : 0.0);
+        if (this.dropsActive) {
+            gl.uniform4fv(u.drops, this.drops.uniformData);
+        }
         gl.uniform4f(u.seed, this.seed[0], this.seed[1], this.seed[2], this.seed[3]);
 
         gl.uniform3f(u.horizon, sky.horizon[0], sky.horizon[1], sky.horizon[2]);
@@ -647,36 +535,9 @@ export class HomeWaterSurface {
         this.rafId = null;
         if (!this.isVisibleActive() || this.reducedMotion) return;
 
-        if (this.waveActive) {
-            if (this.obstaclesDirty) this.refreshObstacleMask();
-            const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameMs) / 1000));
-            this.lastFrameMs = now;
-            this.simAccum += dt;
-
-            let maxAmp = 1;
-            let steps = 0;
-            while (this.simAccum >= FIXED_DT - 0.001 && steps < 2) {
-                maxAmp = this.sim.step();
-                this.simAccum = Math.max(0, this.simAccum - FIXED_DT);
-                steps++;
-            }
-
-            if (steps > 0) {
-                if (maxAmp < SLEEP_PEAK_AMPLITUDE && this.pendingRebounds.length === 0) {
-                    this.waveActive = false;
-                    this.sim.clear();
-                } else {
-                    this.sim.packNormals();
-                }
-                this.renderOnce();
-                this.lastPaintMs = now;
-            }
-        } else {
-            this.lastFrameMs = now;
-            if (now - this.lastPaintMs >= CALM_FRAME_MS) {
-                this.renderOnce();
-                this.lastPaintMs = now;
-            }
+        if (this.dropsActive || now - this.lastPaintMs >= CALM_FRAME_MS) {
+            this.renderOnce(now);
+            this.lastPaintMs = now;
         }
 
         this.rafId = requestAnimationFrame(this.tick);

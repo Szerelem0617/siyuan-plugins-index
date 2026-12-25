@@ -1,11 +1,10 @@
 /**
  * water/shaders.ts
  *
- * WebGL1（ESSL 1.0）物理统一镜湖映天着色器：
- * - 单一物理波面法线 N 统一驱动一切光学：静水呈柔和镜面、猫爪阵风区掀起可见的各向异性横向细浪（菲涅尔波谷暗影 +
- *   倒影真实弯折），所有月光与夕阳波光 100% 由同一法线 N 反射 R = reflect(I, N) 物理产生，绝无“平水凭空发光”；
- * - 6 层高度剖面雕塑体积云（晴空积云 / 腹底仰照火烧云 / 蓝调双层霞云 / 月夜银边流云）+ 云遮日/月华光；
- * - 左上角四季临水悬枝树影（春樱嫩绿 / 夏苍翠浓荫 / 秋红枫鎏金 / 冬疏枝微霜），完全融入水面反射并随微风摇曳、随水波折断。
+ * WebGL1（ESSL 1.0）物理统一 3D 镜湖映天着色器（方案 B2：全 GPU 3D 湖平面解析波包）：
+ * - 点击涟漪与自然猫爪阵风共享同一条斜视透视相机射线 I 与 y = 0 湖平面投影，彻底消除俯视正圆与斜视湖面的视角分裂；
+ * - 点击波包采用纯解析 3D 色散毛细-重力波群（外圈主波 + 延迟回弹次波 + 远小近大斜视椭圆 + 浮点连续消融），零网格锯齿、零 CPU PDE、零纹理上传；
+ * - 单一三维法线 N 统一驱动天空/6 层多态体积云/柔和日月亮影/左上角四季悬枝树影反射、菲涅尔波谷暗影与浪尖月光/夕阳高光。
  */
 
 export const VERT_SRC = `
@@ -26,13 +25,12 @@ precision mediump float;
 #endif
 
 varying vec2 v_uv;
-uniform sampler2D u_waveTex;
 uniform sampler2D u_noiseTex;
 uniform sampler2D u_treeTex;
 uniform vec2 u_resolution;
-uniform vec2 u_texel;
 uniform float u_dark;
-uniform float u_waveActive;
+uniform float u_dropActive;
+uniform vec4 u_drops[8];
 uniform vec4 u_seed;
 
 // CPU 预计算并周期包裹的天空与光照 Uniform（零每像素调色开销、长时运行零浮点漂移）
@@ -60,11 +58,6 @@ uniform vec4 u_breezeTime;
 uniform vec4 u_seasonFx;
 
 const float PI = 3.14159265;
-
-vec2 decodeWaveSlope(vec2 enc) {
-    vec2 s = (enc * 255.0 - 128.0) / 127.0;
-    return (0.65 * s) / max(vec2(0.05), 1.65 - abs(s));
-}
 
 vec2 hash22(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -177,48 +170,116 @@ float sampleCumulusShadow(vec2 skyXZ, float hFrac, float coverage) {
 }
 
 /**
+ * 方案 B2：纯 GPU 3D 世界湖平面解析点击涟漪波包（严格对齐斜视相机射线 I）：
+ * - 在真实 y = 0 湖面坐标 lakePos = (wx, wz) 上叠加最多 8 组同心色散毛细-重力波群；
+ * - 远景点击自动呈精致扁平的远湖小椭圆、近景点击自动呈舒展饱满的近湖大椭圆，清晰度达原生像素级；
+ * - 内置主波前 + 0.13s 延迟回弹次波 + 自然水波色散（外长波快、内细波密）+ 浮点连续消融（彻底零收尾跳变）。
+ */
+void evalClickWavePackets(vec2 lakePos, out vec2 dropGrad, out float dropHeight, out float dropEnergy) {
+    dropGrad = vec2(0.0);
+    dropHeight = 0.0;
+    dropEnergy = 0.0;
+    if (u_dropActive < 0.5) return;
+
+    // 极轻的水流噪声微扰半径，赋予真实液态微颤，避免生硬机械同心圆
+    float flowJit = (texture2D(u_noiseTex, lakePos * 0.42 - u_breezeTime.xy * 0.25).a - 0.5) * 0.014;
+
+    for (int i = 0; i < 8; i++) {
+        vec4 d = u_drops[i];
+        float age = d.z;
+        if (age < 0.0 || age > 3.8) continue;
+
+        vec2 delta = lakePos - d.xy;
+        // 温和透视尺度补偿：远景仍明显更小更扁平，同时保证靠近画面上方点击时依然清晰优雅
+        float perspScale = pow(clamp(d.y * 0.48, 0.55, 2.2), 0.28);
+        float invScale = 1.0 / perspScale;
+
+        float rRaw = length(delta);
+        float r = rRaw * invScale;
+        float maxReach = 0.16 + age * 0.56;
+        if (r > maxReach) continue;
+
+        vec2 dir = delta / max(rRaw, 0.0005);
+        float rW = max(0.0, r + flowJit * smoothstep(0.0, 0.10, r));
+
+        // 1. 主波包：细腻舒展的真实水滴扩散速率与色散波群
+        float r0 = age * 0.36;
+        float dr = rW - r0;
+        float sigma = 0.036 + age * 0.036;
+        float env = exp(-(dr * dr) / (2.0 * sigma * sigma));
+
+        // 2. 0.12s 延迟回弹次波（还原水滴入水中心液柱回落激起的第二道精细波纹）
+        float age2 = max(0.0, age - 0.12);
+        float r2 = age2 * 0.28;
+        float dr2 = rW - r2;
+        float sigma2 = 0.026 + age2 * 0.026;
+        float env2 = exp(-(dr2 * dr2) / (2.0 * sigma2 * sigma2)) * smoothstep(0.0, 0.055, age - 0.10) * 0.44;
+
+        if (env + env2 < 0.0015) continue;
+
+        // 物理衰减：平滑淡入 + 自然快速粘滞耗散 + 柱面波几何扩散 + 3.8s 前零阶梯归零
+        float lifeEnv = smoothstep(0.0, 0.055, age) * exp(-age * 1.15) * smoothstep(3.8, 2.6, age);
+        float geomSpread = 1.0 / sqrt(1.0 + r * 4.8);
+        float amp = 0.23 * d.w * lifeEnv * geomSpread;
+
+        // 解析高度与精确径向导数 dh/dr（带温和色散频率啁啾）
+        float k1 = 44.0;
+        float phase1 = k1 * (rW - age * 0.44) - dr * dr * 72.0;
+        float s1 = sin(phase1);
+        float c1 = cos(phase1);
+        float h1 = env * c1;
+        float kEff1 = k1 - dr * 144.0;
+        float dh1 = env * (-kEff1 * s1 - (dr / (sigma * sigma)) * c1) / k1;
+
+        float k2 = 58.0;
+        float phase2 = k2 * (rW - age2 * 0.34);
+        float h2 = env2 * cos(phase2);
+        float dh2 = env2 * (-sin(phase2) - (dr2 / (sigma2 * sigma2 * k2)) * cos(phase2));
+
+        float hTot = (h1 + h2) * amp;
+        float slopeR = (dh1 + dh2) * amp * 1.32;
+
+        // 严格 3D 表面法线符号映射：N = normalize(nTotal.x, 1, -nTotal.y) = normalize(-dh/dwx, 1, -dh/dwz)
+        dropGrad += vec2(-slopeR * dir.x, slopeR * dir.y);
+        dropHeight += hTot;
+        dropEnergy += abs(slopeR) * 1.75 + abs(hTot) * 1.3;
+    }
+
+    dropEnergy = clamp(dropEnergy, 0.0, 1.0);
+}
+
+/**
  * 物理统一的真实湖面微风波浪场（猫爪阵风区 + 极柔和湖面微呼吸）：
- * - 返回真实 3D 表面坡度 windGrad = (∂h/∂x, ∂h/∂y)，直接进入水面法线 N = normalize(nTotal.x, 1, -nTotal.y)；
- * - 阵风区（gust 高）掀起清晰可见的各向异性横向细浪（纵向坡度 ~3°..7°），不仅在波谷透出深水暗纹让波纹本身肉眼可见，
- *   更直接通过 R = reflect(I, N) 把天穹月光/夕阳光物理折入观察者视线，杜绝“平水无波却莫名发光”。
+ * 返回真实 3D 表面坡度 windGrad，直接与点击波包 dropGrad 线性叠加为唯一法线 N。
  */
 void evalLakeWindWaves(vec2 uv, float aspect, out vec2 windGrad, out float gust, out float rippleSlopeMag) {
     vec2 wp = vec2(uv.x * aspect, uv.y);
 
-    // 1. 缓慢漂移的“猫爪阵风”斑块（既有宁静澄澈的镜湖区，也有微风拂过漾起细浪的阵风区）
     vec2 gustUv = wp * 0.32 - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 0.25) + u_seed.xy * 1.9;
     float gustWarp = texture2D(u_noiseTex, gustUv * 0.55 + u_breezeTime.xy * 0.25).a;
     float gustRaw = texture2D(u_noiseTex, gustUv + vec2(gustWarp * 0.26, -gustWarp * 0.14)).a;
-    // 透视前景自然更易察觉湖面微漪，远景天际线柔和收束
     float perspFade = smoothstep(0.04, 0.28, uv.y);
     gust = smoothstep(0.38, 0.78, gustRaw) * perspFade;
 
-    // 2. 域扭曲的多频各向异性横向水波（短碎有机波峰，绝非呆板无限平行条纹）
-    // 所有漂移乘数均与 u_breezeTime.xy 的周期 4 构成精确整数倍，杜绝任何周期跳变
     vec2 domUv = vec2(wp.x * 1.35 - u_breezeTime.x * 0.25, wp.y * 3.2 - u_breezeTime.y * 0.5) + u_seed.zw;
     vec4 domN = texture2D(u_noiseTex, domUv);
     float phWarp = (domN.a - 0.5) * 4.2 + (domN.g - 0.5) * 2.0;
 
-    // 3. 透视频率调制：远景（uv.y 小）波纹更细密，近景（uv.y 大）波纹更舒展自然
     float py = pow(max(uv.y, 0.02), 0.76);
     float ph = u_breezeTime.z;
 
-    // 极轻静水长波微呼吸（即使无风处也有细腻液态生机，令静水月影柔和失焦）
     float swell1 = cos(wp.x * 7.5 + py * 26.0 + phWarp * 0.6 - ph * 1.0);
     float swell2 = cos(-wp.x * 6.0 + py * 34.0 - phWarp * 0.5 + ph * 1.0);
     vec2 baseSwell = (vec2(0.18, 1.0) * swell1 + vec2(-0.16, 1.0) * swell2) * 0.0065 * perspFade;
 
-    // 阵风微漪 + 细密毛细波（偏向清丽细碎的湖面横纹，避免过大幅度把云影折成厚重油斑）
     float w1 = cos(wp.x * 11.0 + py * 74.0 + phWarp * 1.15 - ph * 1.0 + u_seed.x * 6.28);
     float w2 = cos(-wp.x * 15.0 + py * 108.0 - phWarp * 0.95 - ph * 2.0 + u_seed.y * 6.28);
     float w3 = cos(wp.x * 22.0 + py * 164.0 + phWarp * 1.45 - ph * 2.0 + u_seed.z * 6.28);
     float w4 = cos(-wp.x * 19.0 + py * 228.0 - phWarp * 1.25 - ph * 3.0 + u_seed.w * 6.28);
 
-    // 高频短波碎浪包络：利用无周期噪声把长波峰自然打碎为鳞次栉比的短水纹
     vec2 chopUv = vec2(wp.x * 2.8 + u_breezeTime.x * 0.5, py * 16.0 - u_breezeTime.y * 1.0);
     float chop = 0.45 + 0.55 * texture2D(u_noiseTex, chopUv).b;
 
-    // 阵风区呈优雅细腻的 3.5° 微浪倾角（波纹本身清晰可见并自然反射月光/夕阳，同时保持湖面清透宁静）
     float windAmp = (0.010 + 0.056 * gust) * u_seasonFx.z * perspFade * chop;
     vec2 gustGrad = vec2(
         (w1 * 0.20 - w2 * 0.24 + w3 * 0.22 - w4 * 0.18) * 0.30,
@@ -247,7 +308,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     vec3 dir = normalize(vec3(R.x, max(R.y, 0.040), R.z));
     float elev = clamp(dir.y, 0.0, 1.0);
 
-    // 1. 清澈瑞利大气纵深渐变
     vec3 sky = mix(u_horizon, u_midSky, smoothstep(0.04, 0.38, elev));
     sky = mix(sky, u_zenith, smoothstep(0.28, 0.88, elev));
 
@@ -262,7 +322,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     float sunCos = max(dot(dir, u_sunDir), 0.0);
     float moonCos = max(dot(dir, u_moonDir), 0.0);
 
-    // 太阳大气散射 + 柔润太阳核心辐射（完全位于 R 反射空间：平水映出柔和日轮，波浪折入时自然在浪尖碎裂出流金波光）
     if (dayVis > 0.001) {
         float sc2 = sunCos * sunCos;
         float sc4 = sc2 * sc2;
@@ -291,7 +350,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
         }
     }
 
-    // 2. 高空丝状卷云 + 晚霞/蓝调高空彩带
     vec2 cirrusXZ = dir.xz / (dir.y + 0.16);
     vec2 cirrusUv = cirrusXZ * vec2(0.16, 0.46) + u_windDrift.zw + u_seed.zw * 2.9;
     float cWarp = texture2D(u_noiseTex, cirrusUv * 0.55).a;
@@ -319,7 +377,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     float cirrusGain = u_seasonFx.x * (1.0 + cirrusFire * 0.42) * mix(1.0, 0.58, nightCloudDepth * (1.0 - blueAfterglow));
     float cirrusAlpha = clamp(cirrusMask * cirrusGain * (u_dark > 0.5 ? 0.30 : 0.40), 0.0, 0.78);
 
-    // 3. 3D 6层雕塑感多态体积云
     float domCos = mix(moonCos, sunCos, smoothstep(0.15, 0.85, dayVis));
     float phaseFwd = hgPhase(domCos, 0.70);
     float phaseBack = hgPhase(domCos, -0.24);
@@ -411,7 +468,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
         }
     }
 
-    // 4. 星空倒影、冬夜北极光与物理柔和月亮辐射（严格位于 3D 积云层之后：平水映出失焦朦胧光球，波纹折入时自动碎成液态波光）
     if (nightVis > 0.02) {
         vec2 starProj = dir.xz / (dir.y + 0.36);
         vec2 s1 = starLayer(starProj, 16.5, 0.918);
@@ -434,11 +490,9 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
 
         sky = mix(sky, cirrusCol, cirrusAlpha * 0.72);
 
-        // 真实柔和月亮光源（非高清环形山、无硬圆盘：平水映射成柔和微光球，水波掠过时 R 射线直接将它折碎、拉成波光）
         if (moonDist < 0.38) {
             float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
             float haloEdgeFade = smoothstep(0.38, 0.10, moonDist);
-            // 柔和失焦光核 + 轻盈月晕（直接参与 R = reflect(I, N) 光学折射！）
             float softOrb = smoothstep(0.036, 0.006, moonDist) * (0.58 + 0.42 * exp(-moonDist * 45.0));
             float innerGlow = exp(-moonDist * 19.0) * (u_dark > 0.5 ? 0.22 : 0.11);
             float outerHalo = exp(-moonDist * 7.2) * (u_dark > 0.5 ? 0.06 : 0.026) * haloEdgeFade;
@@ -452,7 +506,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
         sky = mix(sky, cirrusCol, cirrusAlpha);
     }
 
-    // 5. 物理合成云层遮蔽 + 薄云穿光华光（云遮月华 / 云遮日金芒）
     vec3 combined = sky * transmittance + cloudAccum;
     float thinVeil = 4.0 * transmittance * (1.0 - transmittance);
 
@@ -485,24 +538,18 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
 }
 
 /**
- * 左上角四季临水悬枝树影（完全位于湖面反射光学内）：
- * - 共享统一水波法线 nTotal 偏折采样坐标，故微风涟漪与点击水波会真实折断树枝与枫叶倒影；
- * - 随 u_seasonWeights = [春, 夏, 秋, 冬] 365 天平滑切换：
- *   春：樱粉花簇 + 嫩芽青绿；夏：苍翠浓荫；秋：京都绯红枫叶 + 银杏鎏金；冬：枯枝书法剪影 + 枝头薄雪微霜。
+ * 左上角四季临水悬枝树影（共享统一波面法线 nTotal 物理折断与微风摇曳）。
  */
 vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal, float waveEnergy) {
-    // 宽高比无关构图锚定于左上角（绝不在超宽屏拉伸，严格避开中央 Index 主标与 Bento 卡片）
     vec2 baseUv = vec2(uv.x * aspect / 0.62, uv.y / 0.58);
     if (baseUv.x > 1.08 || baseUv.y > 1.08) return baseWater;
 
-    // 外梢随湖风轻柔摇曳（近岸主干稳固，远梢轻摆）
     float tipReach = clamp(length(baseUv), 0.0, 1.35);
     vec2 sway = vec2(
         sin(u_breezeTime.w * 0.66 + baseUv.y * 2.6 + u_seed.x * 6.28),
         cos(u_breezeTime.w * 0.52 + baseUv.x * 2.2 + u_seed.y * 6.28)
     ) * (0.0055 * tipReach * tipReach * u_seasonFx.z);
 
-    // 真实水面反射折射：水波梯度直接扭曲、切碎倒影中的枝条与叶片
     vec2 treeUv = baseUv + sway + vec2(nTotal.x * 0.24, -nTotal.y * 0.30);
     if (treeUv.x <= 0.002 || treeUv.y <= 0.002 || treeUv.x >= 0.996 || treeUv.y >= 0.996) {
         return baseWater;
@@ -525,11 +572,9 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
     float nightVis = u_skyParams.w;
     float fireWeight = u_cloudMood.x;
 
-    // 季节丰满度：夏浓荫 1.02 → 秋红枫 0.93 → 春樱烂漫 0.88 → 冬落尽露出疏枝 0.0
     float fullness = sp * 0.88 + su * 1.02 + au * 0.93;
     float leafA = leafRaw * smoothstep(dropThresh - 0.14, dropThresh + 0.06, fullness) * (1.0 - smoothstep(0.55, 0.96, wi));
 
-    // 1. 树干/枯枝水墨质感 + 寒冬枝头微雪薄霜（通过向上偏置 1-tap 精确检测水平枝条上缘）
     vec3 barkDay = mix(u_dark > 0.5 ? vec3(0.11, 0.09, 0.11) : vec3(0.24, 0.20, 0.19), vec3(0.19, 0.23, 0.30), wi);
     vec3 barkNight = u_dark > 0.5 ? vec3(0.035, 0.050, 0.088) : vec3(0.15, 0.20, 0.31);
     vec3 barkCol = mix(barkDay, barkNight, nightVis);
@@ -540,16 +585,12 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
         barkCol = mix(barkCol, snowCol, frostTop * 0.90);
     }
 
-    // 2. 四季叶片诗意配色（基于逐叶簇 leafHue 呈现丰富自然过渡）
-    // 春：柔樱绯粉 ↔ 透白花瓣 ↔ 枝间嫩芽青绿
     vec3 springCol = mix(vec3(0.42, 0.70, 0.48), vec3(0.94, 0.64, 0.76), smoothstep(0.12, 0.52, leafHue));
     springCol = mix(springCol, vec3(0.99, 0.89, 0.93), smoothstep(0.68, 0.96, leafHue));
 
-    // 夏：深邃翠荫 ↔ 蓬勃叶绿 ↔ 透光青金叶梢
     vec3 summerCol = mix(vec3(0.13, 0.36, 0.26), vec3(0.28, 0.60, 0.36), smoothstep(0.15, 0.62, leafHue));
     summerCol = mix(summerCol, vec3(0.54, 0.78, 0.44), smoothstep(0.64, 0.96, leafHue));
 
-    // 秋：京都深绯枫红 → 炽烈朱丹 → 温暖琥珀银杏鎏金（红黄交织）
     vec3 autumnCol = mix(vec3(0.60, 0.11, 0.14), vec3(0.86, 0.26, 0.15), smoothstep(0.12, 0.48, leafHue));
     autumnCol = mix(autumnCol, vec3(0.95, 0.56, 0.18), smoothstep(0.46, 0.74, leafHue));
     autumnCol = mix(autumnCol, vec3(0.97, 0.77, 0.24), smoothstep(0.72, 0.96, leafHue));
@@ -558,31 +599,25 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
 
     vec3 leafCol = springCol * sp + summerCol * su + autumnCol * au + winterStub * wi;
 
-    // 3. 24 小时真实天光响应（火烧云逆光染金、夜间沉入静谧月色剪影、绝不在暗夜里刺眼荧光）
     if (fireWeight > 0.01) {
         vec3 sunsetLeaf = mix(leafCol * vec3(0.92, 0.72, 0.68), vec3(1.00, 0.64, 0.26), 0.36 * leafHue);
         leafCol = mix(leafCol, sunsetLeaf, fireWeight * 0.75);
     }
     if (nightVis > 0.01) {
-        // 夜间树影保留极淡本色记忆，整体沉入深蓝夜色剪影，外梢受微弱月光轻抚
         vec3 nightTint = u_dark > 0.5 ? vec3(0.06, 0.10, 0.19) : vec3(0.20, 0.28, 0.44);
         vec3 nocturnalLeaf = mix(nightTint, leafCol * (u_dark > 0.5 ? 0.24 : 0.46) + nightTint * 0.65, 0.45 + 0.35 * leafHue);
         leafCol = mix(leafCol, nocturnalLeaf, smoothstep(0.05, 0.85, nightVis));
     }
     if (u_dark > 0.5 && dayVis > 0.01) {
-        // 深色模式白昼略微收敛明度，保证主页暗色玻璃层次克制优雅
         leafCol *= mix(0.68, 0.82, fireWeight);
     }
 
-    // 4. 枝叶前后层次合成（叶片轻覆于枝干前，但保留枝条穿插可见）
     float coverA = clamp(woodA + leafA * (1.0 - woodA * 0.25), 0.0, 1.0);
     float leafFront = leafA / max(0.001, leafA + woodA * 0.65);
     vec3 treeCol = mix(barkCol, leafCol, leafFront);
 
-    // 5. 镜湖水面倒影融合（融入轻微水面反射透射与波纹柔和虚化，而非贴纸硬盖）
     float edgeFade = smoothstep(0.99, 0.82, max(treeUv.x, treeUv.y));
     float reflOpacity = mix(0.80, 0.65, clamp(waveEnergy * 0.9, 0.0, 1.0)) * (u_dark > 0.5 ? 0.88 : 0.80);
-    // 树影与湖水微融（带一点深湖水底色，极具临水照影通透感）
     vec3 reflectedTree = mix(treeCol, mix(baseWater, u_deepWater, 0.35), 0.16);
     return mix(baseWater, reflectedTree, coverA * edgeFade * reflOpacity);
 }
@@ -596,74 +631,49 @@ void main() {
     float fireWeight = u_cloudMood.x;
     float moonPower = 0.34 + 0.66 * u_cloudMood.w;
 
-    // 1. 交互式点击二维波动法线（仅波纹活跃时采样）
-    vec2 nWave = vec2(0.0);
-    float hC = 0.0;
-    float waveEnergy = 0.0;
+    // 1. 统一 3D 斜视观察射线 I 与 y = 0 水平湖面交点 lakePos（天穹反射、湖风微浪、3D 点击涟漪全部同源！）
+    float camY = mix(-0.24, -0.82, pow(max(v_uv.y, 0.0001), 0.95));
+    vec3 rawI = vec3((v_uv.x - 0.5) * aspect * 0.68, camY, 1.0);
+    vec3 I = normalize(rawI);
+    vec3 V = -I;
+    vec2 lakePos = rawI.xz / max(0.05, -camY);
 
-    if (u_waveActive > 0.5) {
-        vec2 tx = vec2(u_texel.x, 0.0);
-        vec2 ty = vec2(0.0, u_texel.y);
-        vec4 sC = texture2D(u_waveTex, v_uv);
-        nWave = (
-            decodeWaveSlope(sC.rg) * 0.26 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv - tx).rg) * 0.125 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv + tx).rg) * 0.125 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv - ty).rg) * 0.125 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv + ty).rg) * 0.125 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv - tx - ty).rg) * 0.06 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv + tx - ty).rg) * 0.06 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv - tx + ty).rg) * 0.06 +
-            decodeWaveSlope(texture2D(u_waveTex, v_uv + tx + ty).rg) * 0.06
-        );
-        hC = (sC.b * 255.0 - 128.0) / 127.0;
-        waveEnergy = clamp(length(nWave) * 3.0 + abs(hC) * 1.1, 0.0, 1.0);
-    }
+    // 2. 纯 GPU 3D 湖平面解析点击波包 + 自然猫爪湖风微浪，直接线性叠加为唯一三维法线 N
+    vec2 dropGrad;
+    float hC;
+    float waveEnergy;
+    evalClickWavePackets(lakePos, dropGrad, hC, waveEnergy);
 
-    // 2. 物理统一的自然湖风微浪场（猫爪阵风区真实倾斜水面法线，既是可见水波也是反光来源）
     vec2 windGrad;
     float gust;
     float windSlopeMag;
     evalLakeWindWaves(v_uv, aspect, windGrad, gust, windSlopeMag);
 
-    vec2 capRipple = vec2(0.0);
-    if (waveEnergy > 0.03) {
-        vec2 capUv = vec2(v_uv.x * aspect, v_uv.y) * 2.0 - u_breezeTime.xy;
-        float c1 = texture2D(u_noiseTex, capUv).a - 0.5;
-        float c2 = texture2D(u_noiseTex, capUv * 1.7 + vec2(0.31, 0.17)).a - 0.5;
-        capRipple = vec2(c1, c2) * 0.022 * waveEnergy;
-    }
-
-    // 唯一统一的物理水面梯度与三维法线 N
-    vec2 nTotal = nWave + windGrad + capRipple;
+    vec2 nTotal = dropGrad + windGrad;
     float totalSlope = length(nTotal);
 
-    float camY = mix(-0.24, -0.82, pow(max(v_uv.y, 0.0001), 0.95));
-    vec3 I = normalize(vec3((v_uv.x - 0.5) * aspect * 0.68, camY, 1.0));
-    vec3 V = -I;
     vec3 N0 = vec3(0.0, 1.0, 0.0);
     vec3 N = normalize(vec3(nTotal.x * 0.96, 1.0, -nTotal.y * 0.96));
 
-    // 3. 物理镜面反射定律 R = reflect(I, N)：天穹、体积云、柔光月轮/日轮全部经由同一真实水面法线反射！
+    // 3. 物理镜面反射 R = reflect(I, N)
     vec3 R = reflect(I, N);
     float topScreenMist = smoothstep(0.11, 0.0, v_uv.y) * 0.45;
     vec3 reflected = traceSkyDome(R, topScreenMist);
 
-    // 4. 左上角四季临水悬枝树影（同样受统一法线 nTotal 物理折断与荡漾）
+    // 4. 左上角四季临水悬枝树影
     reflected = compositeTreeReflection(reflected, v_uv, aspect, nTotal, clamp(waveEnergy + gust * 0.35, 0.0, 1.0));
 
-    // 5. 物理菲涅尔波面明暗（让阵风微浪与点击水波的每一道小波谷/波峰肉眼真实可见，绝不“无波却有光”）
+    // 5. 物理菲涅尔波面明暗（迎视波谷透深湖水、背视波峰掠射微亮）
     float cosCalm = clamp(dot(V, N0), 0.0, 1.0);
     float cosWave = clamp(dot(V, N), 0.0, 1.0);
     float slopeDelta = cosWave - cosCalm;
 
-    // 迎视波面（slopeDelta > 0）透出深湖水色；背视波面（slopeDelta < 0）掠射天空略亮，清晰勾勒出细密水波立体感
-    float waterReveal = clamp(slopeDelta * 2.10 + max(0.0, -hC) * 0.14, 0.0, 0.44) * clamp(waveEnergy + gust * 0.72 + windSlopeMag * 3.5, 0.0, 1.0);
+    float waterReveal = clamp(slopeDelta * 2.10 + max(0.0, -hC) * 0.16, 0.0, 0.44) * clamp(waveEnergy + gust * 0.72 + windSlopeMag * 3.5, 0.0, 1.0);
     vec3 col = mix(reflected, u_deepWater, waterReveal * (u_dark > 0.5 ? 0.68 : 0.40));
     float crestLift = clamp(-slopeDelta * 1.15, 0.0, 0.14) * clamp(waveEnergy + gust * 0.65, 0.0, 1.0);
     col += mix(u_midSky, u_horizon, 0.55) * crestLift * (u_dark > 0.5 ? 0.55 : 0.32);
 
-    // 6. 严格与波面法线 N 物理耦合的镜面波光高光（仅在真实存在水波倾角的浪尖上触发！平水区严格为 0，并做柔光压缩防过曝）
+    // 6. 与法线 N 严格耦合的月光/夕阳波峰镜面高光（平水处严格归零）
     float rippleActive = smoothstep(0.010, 0.044, totalSlope);
     if (rippleActive > 0.004) {
         if (nightVis > 0.01) {

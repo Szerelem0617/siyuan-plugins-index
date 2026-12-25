@@ -41,7 +41,7 @@
 - **统一顶栏（Header）**：所有 Bento 卡片必须具备独立顶栏（`min-height: var(--home-bento-header-height)` `46px`，`padding: 7px var(--home-bento-px)` `7px 16px`，`box-sizing: border-box`，`border-bottom: 1px solid var(--home-glass-divider)`）。标题统一 `font-size: 13px; font-weight: 700; color: var(--home-text-hero)`；顶栏操作按钮与页签统一 `height: 26px`。
 - **统一内容区（Body）**：内边距统一 `padding: var(--home-bento-body-pad)`（`14px 16px 16px`），多列卡片网格间距统一 `gap: 9px`，并在 `@container (max-width: 480px)` 下自动收敛为单列。
 - **克制动效**：页签切换仅使用 `120ms` 轻淡入位移（`translateY(3px) → 0`），并在 `prefers-reduced-motion: reduce` 下关闭；视觉主次强调（如最近编辑第 1 项近期更新高亮）保持低饱和冰蓝克制表达。
-- **水面反弹契约**：主页实体卡片（`.indexos-glass-panel`）与搜索框（`.omni-pill`）由 `water-canvas.ts` 按实际圆角轮廓纳入 Robin 阻尼反射边界；新增主页卡片类组件时务必复用 `.indexos-glass-panel` 类名，避免遗漏反弹边界。
+- **水面玻璃契约**：主页实体卡片（`.indexos-glass-panel`）与搜索框（`.omni-pill`）由 `water-canvas.ts` 提供悬停玻璃高光追踪并屏蔽内部点击涟漪，卡片浮于 3D 镜湖之上；新增主页卡片类组件时务必复用 `.indexos-glass-panel` 类名。
 
 ## 工程命令
 
