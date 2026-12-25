@@ -283,7 +283,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        padding: 11px 16px;
+        min-height: var(--home-bento-header-height);
+        padding: 7px var(--home-bento-px);
+        box-sizing: border-box;
         border-bottom: 1px solid var(--home-glass-divider);
     }
 
@@ -298,7 +300,7 @@
     }
 
     .cd-title {
-        font-size: 13.5px;
+        font-size: 13px;
         font-weight: 700;
         color: var(--home-text-hero);
     }
@@ -316,7 +318,7 @@
     .cd-add-btn {
         height: 26px;
         padding: 0 10px;
-        border-radius: 4px;
+        border-radius: var(--home-bento-radius-control);
         border: 1px dashed var(--home-glass-border-strong);
         background: var(--home-glass-soft);
         color: var(--indexos-accent-primary);
@@ -333,7 +335,7 @@
     }
 
     .cd-body {
-        padding: 13px 16px 15px;
+        padding: var(--home-bento-body-pad);
     }
 
     .cd-grid {

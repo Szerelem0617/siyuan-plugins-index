@@ -108,7 +108,9 @@
     </div>
 
     <div class="sr-body">
-        {#if activeTab === "random"}
+        {#key activeTab}
+            <div class="sr-tab-pane">
+                {#if activeTab === "random"}
             {#if loading && randomDocs.length === 0}
                 <div class="sr-empty">正在漫游知识库…</div>
             {:else if randomDocs.length === 0}
@@ -165,6 +167,8 @@
                 </div>
             {/if}
         {/if}
+            </div>
+        {/key}
     </div>
 </div>
 
@@ -182,7 +186,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        padding: 11px 16px;
+        min-height: var(--home-bento-header-height);
+        padding: 7px var(--home-bento-px);
+        box-sizing: border-box;
         border-bottom: 1px solid var(--home-glass-divider);
     }
 
@@ -199,7 +205,7 @@
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        height: 25px;
+        height: 26px;
         padding: 0 10px;
         border: 1px solid transparent;
         border-radius: 6px;
@@ -229,7 +235,7 @@
     .sr-refresh {
         height: 26px;
         padding: 0 10px;
-        border-radius: 4px;
+        border-radius: var(--home-bento-radius-control);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
@@ -245,7 +251,28 @@
     }
 
     .sr-body {
-        padding: 13px 16px 15px;
+        padding: var(--home-bento-body-pad);
+    }
+
+    .sr-tab-pane {
+        animation: srTabIn 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes srTabIn {
+        from {
+            opacity: 0;
+            transform: translateY(3px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .sr-tab-pane {
+            animation: none;
+        }
     }
 
     .sr-grid {

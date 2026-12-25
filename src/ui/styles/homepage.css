@@ -40,6 +40,12 @@ html[data-theme-mode="light"],
     --home-topbar-stroke: #4A90D9;
     --home-topbar-fill: rgba(122, 184, 245, 0.24);
     --home-topbar-door-bg: rgba(255, 255, 255, 0.72);
+    --home-bento-header-height: 46px;
+    --home-bento-px: 16px;
+    --home-bento-body-pad: 14px 16px 16px;
+    --home-bento-radius-panel: 14px;
+    --home-bento-radius-card: 9px;
+    --home-bento-radius-control: 7px;
 }
 
 html[data-theme-mode="dark"],
@@ -339,6 +345,114 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     height: 14px;
     background: var(--home-glass-divider);
     margin: 0 1px;
+}
+
+/* 测试期左下角 24 小时天色预览滑块（仅 crystal 风格展示，低存在感毛玻璃胶囊） */
+.protyle[data-indexos-home="true"] > .indexos-home-sky-bar {
+    position: absolute;
+    left: 18px;
+    bottom: 14px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--home-glass-border);
+    background: var(--home-glass-strong);
+    backdrop-filter: blur(16px) saturate(1.5);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    box-shadow: var(--home-glass-specular), 0 4px 14px rgba(15, 36, 59, 0.10);
+    font-family: var(--b3-font-family);
+    opacity: 0.68;
+    user-select: none;
+    transition: opacity 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.protyle[data-indexos-home="true"] > .indexos-home-sky-bar:hover,
+.protyle[data-indexos-home="true"] > .indexos-home-sky-bar:focus-within {
+    opacity: 1;
+    border-color: var(--home-glass-border-strong);
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="native"] > .indexos-home-sky-bar {
+    display: none !important;
+}
+
+.indexos-home-sky-bar__label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--home-text-hero);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    min-width: 82px;
+}
+
+.indexos-home-sky-bar__range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 118px;
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(
+        90deg,
+        #4F6FA8 0%,
+        #F5B98A 24%,
+        #79BCEF 42%,
+        #5AA3E0 56%,
+        #F5A462 74%,
+        #7385BE 86%,
+        #4F6FA8 100%
+    );
+    outline: none;
+    cursor: pointer;
+}
+
+.indexos-home-sky-bar__range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1.5px solid var(--indexos-accent-primary);
+    box-shadow: 0 1px 4px rgba(15, 36, 59, 0.25);
+    cursor: grab;
+    transition: transform 0.12s ease;
+}
+
+.indexos-home-sky-bar__range::-webkit-slider-thumb:active {
+    cursor: grabbing;
+    transform: scale(1.16);
+}
+
+.indexos-home-sky-bar__reset {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--home-text-sub);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: default;
+    opacity: 0.55;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.indexos-home-sky-bar__reset.is-override {
+    opacity: 1;
+    cursor: pointer;
+    color: var(--indexos-accent-primary);
+    background: var(--home-chip-active-bg);
+    border-color: var(--home-glass-border-strong);
+}
+
+.indexos-home-sky-bar__reset.is-override:hover {
+    background: var(--indexos-accent-primary);
+    color: var(--indexos-btn-primary-text);
+    border-color: var(--indexos-accent-primary);
 }
 
 /* 解锁态：面包屑栏原生锁按钮左侧的风格切换图标 */

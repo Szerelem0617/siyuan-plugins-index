@@ -244,10 +244,10 @@
 
 <style>
     .tp-panel {
-        padding: 13px 16px 15px;
         display: flex;
         flex-direction: column;
-        gap: 11px;
+        width: 100%;
+        overflow: hidden;
         user-select: none;
         font-family: var(--b3-font-family);
     }
@@ -256,31 +256,42 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 10px;
+        min-height: var(--home-bento-header-height);
+        padding: 7px var(--home-bento-px);
+        box-sizing: border-box;
+        border-bottom: 1px solid var(--home-glass-divider);
     }
 
     .tp-title {
         font-size: 13px;
-        font-weight: 600;
+        font-weight: 700;
         color: var(--home-text-hero);
     }
 
     .tp-edit-btn {
-        width: 24px;
-        height: 24px;
-        border-radius: 999px;
+        width: 26px;
+        height: 26px;
+        border-radius: var(--home-bento-radius-control);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
         font-size: 11.5px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
     }
 
     .tp-edit-btn:hover {
         border-color: var(--indexos-accent-primary);
+        background: var(--home-glass-strong);
         color: var(--indexos-accent-primary);
     }
 
     .tp-list {
+        padding: var(--home-bento-body-pad);
         display: flex;
         flex-direction: column;
         gap: 10px;

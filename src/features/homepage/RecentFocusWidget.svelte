@@ -84,6 +84,21 @@
     let bookmarkOptions: WorkspaceNamedCount[] = [];
     let tagPickerOptions: WorkspaceNamedCount[] = [];
 
+    function isFreshlyEdited(ts: string): boolean {
+        if (!ts || ts.length < 14) return false;
+        const parsed = new Date(
+            Number(ts.slice(0, 4)),
+            Number(ts.slice(4, 6)) - 1,
+            Number(ts.slice(6, 8)),
+            Number(ts.slice(8, 10)),
+            Number(ts.slice(10, 12)),
+            Number(ts.slice(12, 14))
+        ).getTime();
+        if (!Number.isFinite(parsed)) return false;
+        const diffMs = Date.now() - parsed;
+        return diffMs >= 0 && diffMs <= 30 * 60 * 1000;
+    }
+
     function normalizeTabEntry(raw: FocusTabItem | string): FocusTabItem | null {
         if (typeof raw === "string") {
             if (raw === "recent") return { ...DEFAULT_RECENT_TAB };
@@ -521,38 +536,47 @@
     {/if}
 
     <div class="focus-body">
-        {#if activeTabObj?.kind === "recent"}
-            {#if loading && recentItems.length === 0}
-                <div class="focus-empty">正在读取…</div>
-            {:else if recentItems.length === 0}
-                <div class="focus-empty">暂无最近编辑文档</div>
-            {:else}
-                <div class="focus-grid">
-                    {#each recentItems as doc (doc.id)}
-                        <button
-                            type="button"
-                            class="focus-item"
-                            on:click={() => openRootDocument(app, doc.id)}
-                            title={`${doc.notebookName}${doc.hpath}`}
-                        >
-                            <span class="focus-icon">
-                                {#if doc.iconIsImage}
-                                    <img src={`/emojis/${doc.iconText}`} alt="" />
-                                {:else}
-                                    {doc.iconText || "📄"}
-                                {/if}
-                            </span>
-                            <span class="focus-main">
-                                <span class="focus-title">{doc.title}</span>
-                                <span class="focus-meta">{doc.notebookName}</span>
-                            </span>
-                            {#if doc.updated}
-                                <span class="focus-time">{formatRelativeSiYuanTime(doc.updated)}</span>
-                            {/if}
-                        </button>
-                    {/each}
-                </div>
-            {/if}
+        {#key activeTabId}
+            <div class="focus-tab-pane">
+                {#if activeTabObj?.kind === "recent"}
+                    {#if loading && recentItems.length === 0}
+                        <div class="focus-empty">正在读取…</div>
+                    {:else if recentItems.length === 0}
+                        <div class="focus-empty">暂无最近编辑文档</div>
+                    {:else}
+                        <div class="focus-grid">
+                            {#each recentItems as doc, idx (doc.id)}
+                                {@const isFresh = idx === 0 && isFreshlyEdited(doc.updated)}
+                                <button
+                                    type="button"
+                                    class="focus-item"
+                                    class:is-fresh={isFresh}
+                                    on:click={() => openRootDocument(app, doc.id)}
+                                    title={`${doc.notebookName}${doc.hpath}`}
+                                >
+                                    <span class="focus-icon">
+                                        {#if doc.iconIsImage}
+                                            <img src={`/emojis/${doc.iconText}`} alt="" />
+                                        {:else}
+                                            {doc.iconText || "📄"}
+                                        {/if}
+                                    </span>
+                                    <span class="focus-main">
+                                        <span class="focus-title">{doc.title}</span>
+                                        <span class="focus-meta">{doc.notebookName}</span>
+                                    </span>
+                                    {#if doc.updated}
+                                        <span class="focus-time" class:is-fresh={isFresh}>
+                                            {#if isFresh}
+                                                <span class="fresh-dot" aria-hidden="true"></span>
+                                            {/if}
+                                            {formatRelativeSiYuanTime(doc.updated)}
+                                        </span>
+                                    {/if}
+                                </button>
+                            {/each}
+                        </div>
+                    {/if}
         {:else if activeTabObj?.kind === "todos"}
             {#if loading && todoItems.length === 0}
                 <div class="focus-empty">正在扫描未完成待办…</div>
@@ -673,6 +697,8 @@
                 </div>
             {/if}
         {/if}
+            </div>
+        {/key}
     </div>
 </div>
 
@@ -827,7 +853,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        padding: 11px 16px;
+        min-height: var(--home-bento-header-height);
+        padding: 7px var(--home-bento-px);
+        box-sizing: border-box;
         border-bottom: 1px solid var(--home-glass-divider);
     }
 
@@ -968,9 +996,9 @@
     }
 
     .refresh-btn {
-        width: 27px;
-        height: 27px;
-        border-radius: 7px;
+        width: 26px;
+        height: 26px;
+        border-radius: var(--home-bento-radius-control);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
@@ -1032,7 +1060,22 @@
     }
 
     .focus-body {
-        padding: 13px 16px 15px;
+        padding: var(--home-bento-body-pad);
+    }
+
+    .focus-tab-pane {
+        animation: focusTabIn 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes focusTabIn {
+        from {
+            opacity: 0;
+            transform: translateY(3px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
     }
 
     .focus-grid {
@@ -1055,7 +1098,7 @@
         min-width: 0;
         box-sizing: border-box;
         padding: 9px 11px;
-        border-radius: 9px;
+        border-radius: var(--home-bento-radius-card);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
@@ -1063,6 +1106,11 @@
         text-align: left;
         cursor: pointer;
         transition: border-color 0.15s ease, background 0.15s ease, transform 0.14s ease, box-shadow 0.18s ease;
+    }
+
+    .focus-item.is-fresh {
+        border-color: var(--home-glass-border-strong);
+        box-shadow: var(--home-glass-specular), 0 2px 10px -2px rgba(74, 144, 217, 0.14);
     }
 
     .focus-item:hover {
@@ -1211,9 +1259,45 @@
 
     .focus-time {
         flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
         font-size: 10.5px;
         color: var(--home-text-sub);
         opacity: 0.82;
+    }
+
+    .focus-time.is-fresh {
+        color: var(--indexos-accent-primary);
+        font-weight: 600;
+        opacity: 1;
+    }
+
+    .fresh-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #4A90D9;
+        box-shadow: 0 0 0 2px rgba(74, 144, 217, 0.22);
+        animation: freshPulse 2.6s ease-in-out infinite;
+    }
+
+    @keyframes freshPulse {
+        0%, 100% {
+            opacity: 0.95;
+            box-shadow: 0 0 0 2px rgba(74, 144, 217, 0.22);
+        }
+        50% {
+            opacity: 0.52;
+            box-shadow: 0 0 0 4px rgba(74, 144, 217, 0.08);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .focus-tab-pane,
+        .fresh-dot {
+            animation: none;
+        }
     }
 
     .focus-empty {

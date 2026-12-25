@@ -33,6 +33,16 @@
   - Dialog 样式：`app/src/assets/scss/component/_dialog.scss`
 - 插件视觉规范见 [info/visual-guide.md](info/visual-guide.md)，CSS 设计令牌（`--indexos-*`）定义在 `src/ui/styles/tokens.css`，弹窗类样式在 `src/ui/styles/utilities.css`。
 
+## 主页 Bento 视觉规范（必须遵守）
+
+所有主页卡片类 Widget（`src/features/homepage/*Widget.svelte`，挂载 `.indexos-glass-panel`）必须统一以下视觉标尺，保证多栏超级块左右并排时顶栏分割线与内容基线严格对齐：
+
+- **容器与圆角阶梯**：外层卡片使用 `.indexos-glass-panel`（`border-radius: var(--home-bento-radius-panel)` `14px`，`overflow: hidden`，`display: flex; flex-direction: column`）；内层子卡片圆角 `var(--home-bento-radius-card)`（`9px`）；顶栏图标/操作按钮圆角 `var(--home-bento-radius-control)`（`7px`）。
+- **统一顶栏（Header）**：所有 Bento 卡片必须具备独立顶栏（`min-height: var(--home-bento-header-height)` `46px`，`padding: 7px var(--home-bento-px)` `7px 16px`，`box-sizing: border-box`，`border-bottom: 1px solid var(--home-glass-divider)`）。标题统一 `font-size: 13px; font-weight: 700; color: var(--home-text-hero)`；顶栏操作按钮与页签统一 `height: 26px`。
+- **统一内容区（Body）**：内边距统一 `padding: var(--home-bento-body-pad)`（`14px 16px 16px`），多列卡片网格间距统一 `gap: 9px`，并在 `@container (max-width: 480px)` 下自动收敛为单列。
+- **克制动效**：页签切换仅使用 `120ms` 轻淡入位移（`translateY(3px) → 0`），并在 `prefers-reduced-motion: reduce` 下关闭；视觉主次强调（如最近编辑第 1 项近期更新高亮）保持低饱和冰蓝克制表达。
+- **水面反弹契约**：主页实体卡片（`.indexos-glass-panel`）与搜索框（`.omni-pill`）由 `water-canvas.ts` 按实际圆角轮廓纳入 Robin 阻尼反射边界；新增主页卡片类组件时务必复用 `.indexos-glass-panel` 类名，避免遗漏反弹边界。
+
 ## 工程命令
 
 - 不需要进行任何 npm 或者 git 或者npx 相关的命令，用户会自己处理。

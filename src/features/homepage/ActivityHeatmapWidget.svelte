@@ -249,7 +249,9 @@
         justify-content: space-between;
         gap: 10px;
         flex-wrap: wrap;
-        padding: 12px 16px;
+        min-height: var(--home-bento-header-height);
+        padding: 7px var(--home-bento-px);
+        box-sizing: border-box;
         border-bottom: 1px solid var(--home-glass-divider);
     }
 
@@ -266,7 +268,7 @@
     }
 
     .title-text {
-        font-size: 13.5px;
+        font-size: 13px;
         font-weight: 700;
         color: var(--home-text-hero);
     }
@@ -346,7 +348,7 @@
     .refresh-btn {
         width: 26px;
         height: 26px;
-        border-radius: 7px;
+        border-radius: var(--home-bento-radius-control);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
