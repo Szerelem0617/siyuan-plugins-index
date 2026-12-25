@@ -2,15 +2,19 @@
  * water-canvas.ts
  *
  * IndexOS 主页 3A 级实时镜湖映天水面引擎（纯 WebGL1 + 预烘焙无缝 Perlin-Worley 噪声图集 + 8 邻域波动 PDE，零外部依赖）：
- * - 3A 雕塑感体积云：模块级一次性预烘焙 256×256 无缝 RGBA Perlin-Worley 噪声图集（0KB 磁盘体积，~6ms 内存构建），
- *   片元着色器基于 3D 镜面反射射线对云层厚板进行 4 层体积步进 + Perlin 气流扭曲 + 细绒边缘侵蚀 + 单步太阳自阴影 +
- *   Beer-Powder 褶皱立体感 + Henyey-Greenstein 银/金亮边，呈现独立蓬松的积云群落与高空丝状卷云；
+ * - 3A 雕塑感多态体积云：模块级一次性预烘焙 256×256 无缝 RGBA Perlin-Worley 噪声图集（0KB 磁盘体积，~6ms 内存构建），
+ *   片元着色器基于 3D 镜面反射射线对云层厚板进行 6 层体积步进 + 高度剖面塑形 + Perlin 气流扭曲 + 细绒边缘侵蚀 + 单步自阴影 +
+ *   Beer-Powder 褶皱立体感 + Henyey-Greenstein 银/金亮边，随 24 小时平滑演绎晴空积云、腹底仰照火烧云、蓝调双层霞云与月夜银边流云；
+ * - 真实月面贴图、真实天文月相与云层遮蔽光学：内联 8.97KB 256×256 真实月面反照率 WebP + 朔望月天文月相（Lommel-Seeliger 月壤散射 +
+ *   新月抱旧月地照 + 月盘遮星），厚云实体剪影遮蔽日/月，薄云纱激发穿云金芒与云间月华（thinVeil 前向米氏散射）；
  * - 真实 3D 光学水波扰动：以反射定律 R = reflect(I, N) 直接偏折倒影射线投影至 3D 云穹，
  *   叠加波面倾角驱动的物理菲涅尔透射（波谷透出深湖水色、波峰澄澈镜面）与日/月液面碎光；
  * - 极致低功耗架构：全部像素不变的天空调色/天体轨道/风速相位均在 CPU 计算为 Uniform（杜绝长时运行浮点漂移），
  *   平静态跳过全部 9 次水波纹理采样并降频至 ~30fps，波纹态以 texSubImage2D 零分配热更，完整支持 webglcontextlost 恢复；
  * - 左下角 24 小时时间滑块：支持 00:00–24:00 实时拖拽预览与一键恢复系统实时时间。
  */
+
+import { MOON_ALBEDO_DATA_URL } from "./moon-albedo";
 
 const VERT_SRC = `
 attribute vec2 a_pos;
@@ -32,6 +36,7 @@ precision mediump float;
 varying vec2 v_uv;
 uniform sampler2D u_waveTex;
 uniform sampler2D u_noiseTex;
+uniform sampler2D u_moonTex;
 uniform vec2 u_resolution;
 uniform vec2 u_texel;
 uniform float u_dark;
@@ -51,9 +56,13 @@ uniform vec4 u_skyParams;
 uniform vec3 u_sunDir;
 uniform vec3 u_moonDir;
 uniform vec3 u_domLightDir;
+// xyz = 月球球面太阳光方向（+x右, +y上, +z向观察者），w = 真实月相照明比例 (0=新月 .. 1=满月)
+uniform vec4 u_moonPhase;
+// 多态真实云境权重：x = 火烧云权重, y = 蓝调余晖高空云权重, z = 月夜深云权重, w = 高空霞丝权重
+uniform vec4 u_cloudMood;
 // xy = 云层平滑漂移（已 fract 包裹）, zw = 高空卷云漂移（已 fract 包裹）
 uniform vec4 u_windDrift;
-// xy = 阵风团偏移（已 fract 包裹）, z = 阵风波相位（0..2PI）, w = 星光闪烁时间（已周期包裹）
+// xy = 阵风团偏移（已 fract 包裹）, z = 阵风波相位（0..2PI）, w = 星光时间（已周期包裹）
 uniform vec4 u_breezeTime;
 // 四季动态系数：x = 高空卷云浓度增益, y = 夜间星辉亮度增益, z = 湖面微风强度增益, w = 寒冬微霜边缘强度
 uniform vec4 u_seasonFx;
@@ -148,42 +157,46 @@ vec3 evalWinterAurora(vec3 dir, float elev, float auroraVis) {
     return accum * auroraVis * horizonMask * sideBalance;
 }
 
-// 3D 雕塑感积云场（Perlin 气流领域扭曲 + 平滑 Worley 菜花蓬松团块 + 羽状细绒侵蚀）
+// 3D 雕塑感积云场（Perlin 气流领域扭曲 + 高度剖面塑形 + 平滑 Worley 菜花蓬松团块 + 羽状细绒侵蚀）
 // 返回 x = 清晰云体密度, y = 内部蓬松立体起伏
 vec2 sampleCumulusField(vec2 skyXZ, float hFrac, float coverage) {
     vec2 wind = u_windDrift.xy;
 
-    // 1. 宏观连续 Perlin 云区 + 柔和气流扭曲（彻底打碎任何周期性细胞感，呈现自然散落的独立云团）
-    vec2 macroUv = skyXZ * 0.27 + wind + vec2(hFrac * 0.014, 0.0);
+    // 1. 宏观连续 Perlin 云区 + 柔和气流扭曲（彻底打碎周期细胞感，呈现自然散落的独立云团与层次）
+    vec2 macroUv = skyXZ * 0.26 + wind + vec2(hFrac * 0.018, -hFrac * 0.008);
     vec4 nMacro = texture2D(u_noiseTex, macroUv);
-    vec2 flowWarp = vec2(nMacro.a - 0.5, nMacro.r - 0.5) * 0.30;
+    vec2 flowWarp = vec2(nMacro.a - 0.5, nMacro.r - 0.5) * 0.32;
 
     // 2. 经气流扭曲的平滑 Worley 蓬松云朵主体
-    vec2 billowUv = (skyXZ + flowWarp) * 0.62 + wind * 1.35 + vec2(hFrac * 0.026, -hFrac * 0.014);
+    vec2 billowUv = (skyXZ + flowWarp) * 0.62 + wind * 1.35 + vec2(hFrac * 0.030, -hFrac * 0.016);
     vec4 nBillow = texture2D(u_noiseTex, billowUv);
 
-    float island = nMacro.a * 0.54 + nMacro.r * 0.24 + nBillow.g * 0.22;
-    float baseCut = 1.0 - coverage + hFrac * 0.14;
-    float baseShape = remap01(island, baseCut - 0.06, baseCut + 0.23);
+    float island = nMacro.a * 0.52 + nMacro.r * 0.25 + nBillow.g * 0.23;
+    // 云底舒展平坦、中段饱满隆起、云顶略微收尖成塔状积云轮廓
+    float baseCut = 1.0 - coverage + hFrac * 0.16;
+    float baseShape = remap01(island, baseCut - 0.06, baseCut + 0.24);
     if (baseShape <= 0.002) return vec2(0.0);
 
-    // 3. 高频细绒侵蚀云朵边缘（雕出蓬松棉花绒边，清晰利落）
-    vec2 erodeUv = (skyXZ + flowWarp * 0.65) * 1.62 + wind * 1.90 + vec2(-hFrac * 0.035, hFrac * 0.025);
+    // 3. 高频细绒侵蚀云朵边缘（雕出蓬松棉花绒边，并在近顶/近景保持清晰云团细节，保留轻薄透光云纱呈现云遮日/月华光）
+    vec2 erodeUv = (skyXZ + flowWarp * 0.68) * 1.72 + wind * 1.90 + vec2(-hFrac * 0.036, hFrac * 0.026);
     vec4 nErode = texture2D(u_noiseTex, erodeUv);
-    float finePuff = nErode.b * 0.55 + nErode.a * 0.45;
+    float finePuff = nErode.b * 0.56 + nErode.a * 0.44;
+    // 复用已有采样的 r/g 通道雕刻云团内部次级凹凸（零额外纹理读取，显著提升头顶与火烧云腹部的真实立体肌理）
+    float microBillow = nBillow.r * 0.52 + nErode.g * 0.48;
 
-    float edgeErode = (1.0 - finePuff) * mix(0.40, 0.20, hFrac) * (1.0 - baseShape * 0.62);
-    float sculpted = remap01(baseShape - edgeErode, 0.05, 0.52);
-    float relief = clamp(nBillow.g * 0.45 + nBillow.a * 0.25 + finePuff * 0.30, 0.0, 1.0);
+    float heightEnv = smoothstep(0.0, 0.20, hFrac) * smoothstep(1.06, 0.58, hFrac);
+    float edgeErode = (1.0 - finePuff) * mix(0.45, 0.24, hFrac) * (1.0 - baseShape * 0.58);
+    float sculpted = remap01(baseShape - edgeErode, 0.04, 0.52) * heightEnv;
+    float relief = clamp(nBillow.g * 0.36 + microBillow * 0.36 + finePuff * 0.28, 0.0, 1.0);
     return vec2(sculpted, relief);
 }
 
-// 1-tap 粗粒度太阳方向云体自阴影（比完整 3-tap 省 8 次纹理读取，且云影过渡更柔和自然）
+// 1-tap 粗粒度主光源方向云体自阴影（用于积云体积明暗、火烧云腹底受光与云边透射）
 float sampleCumulusShadow(vec2 skyXZ, float hFrac, float coverage) {
-    vec2 macroUv = skyXZ * 0.27 + u_windDrift.xy + vec2(hFrac * 0.014, 0.0);
+    vec2 macroUv = skyXZ * 0.26 + u_windDrift.xy + vec2(hFrac * 0.018, -hFrac * 0.008);
     vec4 nMacro = texture2D(u_noiseTex, macroUv);
     float island = nMacro.a * 0.62 + nMacro.r * 0.38;
-    float baseCut = 1.0 - coverage + hFrac * 0.14;
+    float baseCut = 1.0 - coverage + hFrac * 0.16;
     return remap01(island, baseCut - 0.04, baseCut + 0.26);
 }
 
@@ -211,12 +224,19 @@ void evalCatPawBreeze(vec2 uv, float aspect, out vec2 breezeGrad, out float gust
     ) * amp;
 }
 
-// 给定 3D 反射射线 R，渲染完整 3D 天穹 + 精致克制天体 + 云隙星河 + 高空卷云 + 4 层雕塑积云
+// 给定 3D 反射射线 R，渲染完整 3D 天穹 + 真实贴图与真实月相明月 + 日/月云层真实遮蔽光学 + 多态真实云境（晴空积云/火烧云/蓝调霞云/月夜流云）
 vec3 traceSkyDome(vec3 R, float topScreenMist) {
     float sunGlow = u_skyParams.x;
     float cloudCover = u_skyParams.y;
     float dayVis = u_skyParams.z;
     float nightVis = u_skyParams.w;
+
+    float fireWeight = u_cloudMood.x;
+    float blueAfterglow = u_cloudMood.y;
+    float nightCloudDepth = u_cloudMood.z;
+    float cirrusFire = u_cloudMood.w;
+    float moonIllum = u_moonPhase.w;
+    float moonPower = 0.20 + 0.80 * moonIllum;
 
     float belowHorizon = smoothstep(0.05, -0.08, R.y);
     vec3 dir = normalize(vec3(R.x, max(R.y, 0.040), R.z));
@@ -226,159 +246,302 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     vec3 sky = mix(u_horizon, u_midSky, smoothstep(0.04, 0.38, elev));
     sky = mix(sky, u_zenith, smoothstep(0.28, 0.88, elev));
 
-    // 精致克制的太阳大气散射（夜间月亮改为直接水中明月倒影 + 紧致月华微晕，绝不把夜空照得比蓝调还亮）
+    // 切平面天体坐标（水平/垂直角速度比 0.68 / 0.585 ≈ 1.162，任意宽屏/分屏均保证日/月呈绝对正圆）
+    vec2 rTan = dir.xy / max(0.05, dir.z);
+    vec2 sTan = u_sunDir.xy / max(0.05, u_sunDir.z);
+    vec2 mTan = u_moonDir.xy / max(0.05, u_moonDir.z);
+    vec2 sPlane = vec2(rTan.x - sTan.x, (rTan.y - sTan.y) * 1.162);
+    vec2 mPlane = vec2(rTan.x - mTan.x, (rTan.y - mTan.y) * 1.162);
+    float sunDist = length(sPlane);
+    float moonDist = length(mPlane);
+
     float sunCos = max(dot(dir, u_sunDir), 0.0);
     float moonCos = max(dot(dir, u_moonDir), 0.0);
 
+    // 太阳大气米氏散射 + 柔润太阳核心（位于积云层之后，可被厚云真实遮挡并在薄云处激发出穿云金芒）
     if (dayVis > 0.001) {
         float sc2 = sunCos * sunCos;
         float sc4 = sc2 * sc2;
-        float sunScatter = (sc4 * sunCos * 0.44 + pow(max(sunCos, 0.0001), 24.0) * 0.28) * dayVis;
+        float sunScatter = (sc4 * sunCos * 0.42 + pow(max(sunCos, 0.0001), 22.0) * 0.26) * dayVis;
         if (u_dark > 0.5) {
-            sky += u_sunTint * sunScatter * (0.32 + 0.44 * sunGlow);
+            sky += u_sunTint * sunScatter * (0.34 + 0.48 * sunGlow);
         } else {
             sky = mix(sky, u_sunTint, clamp(sunScatter * sunGlow * 0.78, 0.0, 0.56));
         }
+
+        // 自然大气指数太阳辉光（零生硬圆盘边界：炽白金核自然熔入柔润大气光晕，被厚云遮挡时形成鲜明剪影并点亮云边金芒）
+        float sunElevVis = dayVis * smoothstep(0.06, 0.16, elev);
+        if (sunDist < 0.42 && sunElevVis > 0.002) {
+            float sunEdgeFade = smoothstep(0.42, 0.10, sunDist);
+            float sunCore = exp(-sunDist * mix(56.0, 40.0, fireWeight));
+            float sunInner = exp(-sunDist * mix(19.0, 14.5, fireWeight));
+            float sunOuter = exp(-sunDist * 6.2) * sunEdgeFade;
+            vec3 sunCoreCol = mix(vec3(1.00, 0.995, 0.97), vec3(1.00, 0.94, 0.76), fireWeight);
+            vec3 sunGlowCol = mix(u_sunTint, vec3(1.00, 0.72, 0.34), fireWeight * 0.72);
+            if (u_dark > 0.5) {
+                sky += sunGlowCol * (sunInner * mix(0.32, 0.54, fireWeight) + sunOuter * mix(0.12, 0.26, fireWeight)) * sunElevVis;
+                sky += sunCoreCol * sunCore * sunElevVis * mix(0.62, 0.95, fireWeight);
+            } else {
+                sky += sunGlowCol * (sunInner * mix(0.16, 0.34, fireWeight) + sunOuter * mix(0.06, 0.16, fireWeight)) * sunElevVis;
+                sky = mix(sky, sunCoreCol, clamp(sunCore * sunElevVis * mix(0.36, 0.74, fireWeight), 0.0, 0.78));
+            }
+        }
     }
 
-    // 2. 高空丝状卷云（精致拉长云丝，风速稍快，丰富高空层次）
+    // 2. 高空丝状卷云 + 晚霞/蓝调高空彩带（高空冰晶云最早迎曦、最晚留霞，在火烧云与蓝调时刻绽放玫金/桃红余晖）
     vec2 cirrusXZ = dir.xz / (dir.y + 0.16);
     vec2 cirrusUv = cirrusXZ * vec2(0.16, 0.46) + u_windDrift.zw + u_seed.zw * 2.9;
     float cWarp = texture2D(u_noiseTex, cirrusUv * 0.55).a;
     float cirrusRaw = texture2D(u_noiseTex, cirrusUv + vec2(cWarp * 0.22, -cWarp * 0.07)).a;
     float cirrusFine = texture2D(u_noiseTex, cirrusUv * 2.5 + vec2(0.4, -0.2)).b;
-    float cirrusMask = smoothstep(0.60, 0.84, cirrusRaw * 0.70 + cirrusFine * 0.30) * smoothstep(0.06, 0.24, elev);
-    sky = mix(sky, mix(u_cloudLit, u_sunTint, 0.24 * sunGlow), clamp(cirrusMask * u_seasonFx.x * (u_dark > 0.5 ? 0.24 : 0.34), 0.0, 0.72));
+    float cirrusMask = smoothstep(0.56, 0.84, cirrusRaw * 0.68 + cirrusFine * 0.32) * smoothstep(0.06, 0.24, elev);
 
-    // 3. 3D 雕塑感立体积云（4 层紧密步进 + 循环不变量外提）
+    vec3 cirrusDayCol = mix(u_cloudLit, u_sunTint, 0.24 * sunGlow);
+    // 火烧云高空卷云：面向落日流淌熔金杏色，远日侧过渡为绛红瑰霞
+    vec3 cirrusSunsetCol = mix(
+        u_dark > 0.5 ? vec3(0.84, 0.32, 0.38) : vec3(0.98, 0.60, 0.54),
+        u_dark > 0.5 ? vec3(1.00, 0.68, 0.32) : vec3(1.00, 0.84, 0.56),
+        clamp(pow(max(sunCos, 0.0001), 2.5) * 0.85 + 0.15, 0.0, 1.0)
+    );
+    // 蓝调时刻高空余晖：低云已入暮蓝，高空云丝仍留存一抹丁香粉与落日玫瑰金
+    vec3 cirrusBlueCol = u_dark > 0.5 ? vec3(0.66, 0.36, 0.58) : vec3(0.95, 0.72, 0.82);
+    // 月夜高空薄卷云：静谧暗青银丝，近月处染上淡雅冷银
+    vec3 cirrusNightCol = mix(
+        u_dark > 0.5 ? vec3(0.10, 0.16, 0.28) : vec3(0.54, 0.64, 0.80),
+        u_dark > 0.5 ? vec3(0.48, 0.58, 0.74) : vec3(0.84, 0.89, 0.96),
+        exp(-moonDist * 4.0) * moonPower
+    );
+
+    vec3 cirrusCol = mix(cirrusDayCol, cirrusNightCol, nightCloudDepth);
+    cirrusCol = mix(cirrusCol, cirrusBlueCol, blueAfterglow * 0.82);
+    cirrusCol = mix(cirrusCol, cirrusSunsetCol, fireWeight * 0.90);
+
+    float cirrusGain = u_seasonFx.x * (1.0 + cirrusFire * 0.42) * mix(1.0, 0.58, nightCloudDepth * (1.0 - blueAfterglow));
+    float cirrusAlpha = clamp(cirrusMask * cirrusGain * (u_dark > 0.5 ? 0.30 : 0.40), 0.0, 0.78);
+
+    // 3. 3D 6层雕塑感多态体积云（晴空积云 / 腹底仰照火烧云 / 蓝调剪影 / 月夜银边流云）
     float domCos = dayVis >= 0.5 ? sunCos : moonCos;
-    float phaseFwd = hgPhase(domCos, 0.62);
-    float phaseBack = hgPhase(domCos, -0.22);
-    float phaseTerm = clamp(mix(phaseBack, phaseFwd, 0.78) * 1.40, 0.20, 2.0);
-    float phaseMul = 0.72 + 0.28 * phaseTerm;
+    float phaseFwd = hgPhase(domCos, 0.70);
+    float phaseBack = hgPhase(domCos, -0.24);
+    float phaseTerm = clamp(mix(phaseBack, phaseFwd, 0.78) * 1.45, 0.18, 2.4);
+    float phaseMul = 0.70 + 0.30 * phaseTerm;
 
-    vec3 shadeCol = mix(u_cloudShadow, u_midSky, 0.14);
-    vec3 brightCol = mix(u_cloudLit, u_sunTint, clamp(sunGlow * 0.36, 0.0, 0.45));
-    vec3 rimCol = mix(u_sunTint, vec3(1.0), 0.42);
-    float dc2 = domCos * domCos;
-    float dc7 = dc2 * dc2 * dc2 * domCos;
-    float sunEdgeGain = dc7 * (0.48 + 0.62 * sunGlow) * (u_dark > 0.5 ? 0.80 : 0.52);
+    // 各大气状态专属配色锚点（循环外预计算，零循环内冗余）
+    vec3 dayShadeCol = mix(u_cloudShadow * (u_dark > 0.5 ? 1.0 : 0.93), u_midSky, 0.22);
+    vec3 dayBrightCol = mix(u_cloudLit, u_sunTint, clamp(sunGlow * 0.26, 0.0, 0.32));
+
+    // 火烧云三阶色谱：暮紫冷影云背 → 炽焰珊瑚绯红云腹 → 熔金琥珀受光前沿
+    vec3 fireCoolShadow = u_dark > 0.5 ? vec3(0.10, 0.09, 0.21) : vec3(0.42, 0.40, 0.60);
+    vec3 fireCrimson    = u_dark > 0.5 ? vec3(0.84, 0.25, 0.22) : vec3(0.95, 0.46, 0.38);
+    vec3 fireGold       = u_dark > 0.5 ? vec3(1.00, 0.65, 0.26) : vec3(1.00, 0.80, 0.46);
+
+    // 蓝调时刻低空积云：深绒靛蓝主体 + 极淡地平玫瑰边光
+    vec3 blueLowShadow  = u_dark > 0.5 ? vec3(0.045, 0.068, 0.155) : vec3(0.32, 0.40, 0.62);
+    vec3 blueLowLit     = u_dark > 0.5 ? vec3(0.24, 0.22, 0.40) : vec3(0.74, 0.67, 0.83);
+    vec3 blueLowFringe  = u_dark > 0.5 ? vec3(0.58, 0.32, 0.46) : vec3(0.92, 0.68, 0.74);
+
+    // 月夜流云：远离月亮处为深邃天鹅绒暗靛剪影（可遮挡星辰），近月处随真实月相绽放清冷银边
+    vec3 nightCoreCol   = u_dark > 0.5 ? mix(u_zenith * 0.65, u_midSky * 0.48, 0.45) : mix(u_cloudShadow * 0.82, u_midSky * 0.90, 0.35);
+    vec3 nightMoonLit   = u_dark > 0.5 ? vec3(0.30, 0.39, 0.56) : vec3(0.68, 0.76, 0.88);
+    vec3 nightSilverRim = u_dark > 0.5 ? vec3(0.80, 0.88, 0.98) : vec3(0.92, 0.96, 1.00);
+
+    // 面向太阳/月亮的前向米氏散射银边/金边增益（厚云背光变暗，薄边缘猛烈镶金镶银）
+    float sunRimTight = exp(-sunDist * 6.5) * 0.85 + pow(max(sunCos, 0.0001), 10.0) * 0.55;
+    float sunEdgeGain = sunRimTight * dayVis * mix(0.65, 1.25, fireWeight) * (u_dark > 0.5 ? 0.95 : 0.62);
+    vec3 sunRimCol = mix(vec3(1.00, 0.99, 0.96), vec3(1.00, 0.74, 0.34), clamp(fireWeight * 0.90 + sunGlow * 0.35, 0.0, 1.0));
+
+    float moonNearField = exp(-moonDist * 4.6);
+    float moonRimTight = exp(-moonDist * 8.2) * 0.92 + pow(max(moonCos, 0.0001), 12.0) * 0.42;
+    float moonEdgeGain = moonRimTight * nightVis * moonPower * (u_dark > 0.5 ? 0.86 : 0.46);
 
     float invRy = 1.0 / (dir.y + 0.14);
-    vec2 pBot = dir.xz * invRy * 1.00;
-    vec2 pTop = dir.xz * invRy * 1.18;
-    vec2 sunStepXZ = normalize(u_domLightDir.xz + vec2(0.0001, 0.0001)) * 0.14;
+    vec2 pBot = dir.xz * invRy * 0.98;
+    vec2 pTop = dir.xz * invRy * 1.22;
+    vec2 sunStepXZ = normalize(u_domLightDir.xz + vec2(0.0001, 0.0001)) * 0.15;
 
     float transmittance = 1.0;
     vec3 cloudAccum = vec3(0.0);
-    float distFade = smoothstep(0.04, 0.22, elev);
+    float distFade = smoothstep(0.04, 0.20, elev);
 
     if (distFade > 0.005) {
-        const int STEPS = 4;
+        const int STEPS = 6;
         for (int i = 0; i < STEPS; i++) {
             float fi = (float(i) + 0.5) / float(STEPS);
             vec2 sliceXZ = mix(pBot, pTop, fi);
             vec2 cVal = sampleCumulusField(sliceXZ, fi, cloudCover);
             float dens = cVal.x;
-            if (dens > 0.005) {
+            if (dens > 0.004) {
                 float relief = cVal.y;
-                float sunDens = sampleCumulusShadow(sliceXZ + sunStepXZ, min(0.95, fi + 0.24), cloudCover);
-                float directShadow = exp(-sunDens * 2.25);
-                float selfDiff = clamp((dens - sunDens) * 1.55 + 0.50, 0.0, 1.0);
-                float powder = 1.0 - exp(-dens * 4.2);
-                float lit = clamp((directShadow * 0.58 + selfDiff * 0.42) * mix(0.68, 1.20, powder) * phaseMul * (0.48 + 0.62 * fi), 0.0, 1.0);
+                float sunDens = sampleCumulusShadow(sliceXZ + sunStepXZ, clamp(fi + mix(0.22, -0.18, fireWeight), 0.05, 0.95), cloudCover);
+                float directShadow = exp(-sunDens * 2.35);
+                float selfDiff = clamp((dens - sunDens) * 1.50 + 0.50, 0.0, 1.0);
+                float powder = 1.0 - exp(-dens * 4.5);
 
-                vec3 stepCol = mix(shadeCol, brightCol, smoothstep(0.08, 0.86, lit * 0.80 + relief * 0.28));
+                // 白天顶部受光 (fi->1)；火烧云低日从下方仰射，云腹 (fi->0) 烈焰燃金、云顶 (fi->1) 沉入暮紫冷影
+                float vertLit = mix(mix(0.40, 1.12, fi), mix(1.24, 0.30, fi), fireWeight);
+                float lit = clamp((directShadow * 0.60 + selfDiff * 0.40) * mix(0.66, 1.22, powder) * phaseMul * vertLit, 0.0, 1.0);
 
-                float thinEdge = smoothstep(0.02, 0.32, dens) * (1.0 - smoothstep(0.32, 0.78, dens));
-                stepCol += rimCol * (sunEdgeGain * thinEdge);
+                // (a) 晴空雕塑积云基准色
+                vec3 stepCol = mix(dayShadeCol, dayBrightCol, smoothstep(0.06, 0.88, lit * 0.78 + relief * 0.28));
 
-                float stepAlpha = (1.0 - exp(-dens * 1.80)) * distFade;
+                // (b) 蓝调时刻深靛低云 + 微弱地平玫瑰低边
+                if (blueAfterglow > 0.01) {
+                    vec3 blueCol = mix(blueLowShadow, blueLowLit, smoothstep(0.10, 0.88, lit * 0.65 + relief * 0.30));
+                    float lowEdge = (1.0 - fi) * smoothstep(0.05, 0.48, dens) * (1.0 - smoothstep(0.48, 0.86, dens));
+                    blueCol = mix(blueCol, blueLowFringe, lowEdge * 0.52);
+                    stepCol = mix(stepCol, blueCol, blueAfterglow * 0.78);
+                }
+
+                // (c) 火烧云三阶绚丽渐变（冷暮紫云背 → 珊瑚绯红云腹 → 熔金亮沿）
+                if (fireWeight > 0.01) {
+                    float underLit = clamp(lit * 0.78 + (1.0 - fi) * (0.28 + 0.34 * directShadow) + relief * 0.16, 0.0, 1.0);
+                    vec3 fireCol = mix(fireCoolShadow, fireCrimson, smoothstep(0.06, 0.54, underLit));
+                    fireCol = mix(fireCol, fireGold, smoothstep(0.48, 0.96, underLit) * (0.55 + 0.45 * pow(max(sunCos, 0.0001), 1.6)));
+                    stepCol = mix(stepCol, fireCol, fireWeight * (u_dark > 0.5 ? 0.94 : 0.82));
+                }
+
+                // (d) 月夜深邃流云（远处呈暗靛剪影，近月面向月光处泛起清冷珍珠微辉）
+                if (nightCloudDepth > 0.01) {
+                    float moonFace = clamp((directShadow * 0.65 + relief * 0.35) * (0.14 + 0.86 * moonNearField) * moonPower, 0.0, 1.0);
+                    vec3 nightCol = mix(nightCoreCol, nightMoonLit, smoothstep(0.08, 0.82, moonFace));
+                    stepCol = mix(stepCol, nightCol, nightCloudDepth * (1.0 - blueAfterglow * 0.45));
+                }
+
+                // 穿云背光亮边：薄云边缘 (thinEdge) 剧烈前向散射，厚云腹心保持深沉立体剪影
+                float thinEdge = smoothstep(0.015, 0.28, dens) * (1.0 - smoothstep(0.30, 0.76, dens));
+                // 当太阳正被厚云遮挡时，云团中心略压暗增强戏剧背光对比，外沿猛烈鎏金/镶银
+                float backSilhouette = exp(-sunDist * 9.0) * smoothstep(0.34, 0.82, dens) * dayVis;
+                stepCol *= (1.0 - backSilhouette * (u_dark > 0.5 ? 0.28 : 0.16));
+                stepCol += sunRimCol * (sunEdgeGain * thinEdge);
+                stepCol += nightSilverRim * (moonEdgeGain * thinEdge * (0.45 + 0.55 * directShadow));
+
+                float stepAlpha = (1.0 - exp(-dens * 1.48)) * distFade;
                 cloudAccum += transmittance * stepCol * stepAlpha;
                 transmittance *= (1.0 - stepAlpha);
-                if (transmittance < 0.03) break;
+                if (transmittance < 0.025) break;
             }
         }
     }
 
-    // 4. 冬夜高空北极光与夜间星河倒影（严格位于 3D 云层之后，流云按 transmittance 真实遮挡极光与星辉）
+    // 4. 星空倒影、冬夜北极光与真实贴图月相明月（全部严格位于 3D 积云层之后，厚云按 transmittance 真实遮蔽）
+    float moonDiskMask = 0.0;
     if (nightVis > 0.02) {
+        float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
+        float moonR = 0.032;
+        if (moonDist < 0.38 && moonVis > 0.001) {
+            moonDiskMask = smoothstep(moonR + 0.0020, moonR - 0.0016, moonDist) * moonVis;
+        }
+
+        // 真实静止星空（既被流云按 transmittance 遮挡，也被月亮包括暗面在内的实体球盘完全遮挡！）
         vec2 starProj = dir.xz / (dir.y + 0.36);
         vec2 s1 = starLayer(starProj, 16.5, 0.918);
         vec2 s2 = starLayer(starProj + vec2(3.7, 1.9), 28.5, 0.922);
-        float starCore = (s1.x * 0.96 + s2.x * 0.62) * nightVis * transmittance * smoothstep(0.08, 0.30, elev);
-        float starBloom = (s1.y * 0.55 + s2.y * 0.25) * nightVis * transmittance * smoothstep(0.10, 0.32, elev);
+        float starOcc = transmittance * (1.0 - moonDiskMask) * (1.0 - cirrusAlpha * 0.65);
+        float starCore = (s1.x * 0.96 + s2.x * 0.62) * nightVis * starOcc * smoothstep(0.08, 0.30, elev);
+        float starBloom = (s1.y * 0.55 + s2.y * 0.25) * nightVis * starOcc * smoothstep(0.10, 0.32, elev);
         vec3 starTint = mix(vec3(0.84, 0.92, 1.00), vec3(1.00, 0.94, 0.80), s2.x);
         sky += starTint * (starCore + starBloom * 0.16) * u_seasonFx.y * (u_dark > 0.5 ? 0.96 : 0.48);
 
-        // 冬季夜晚极光（经由 R = reflect(I, N) 自然映入湖面并随水波折碎）
+        // 冬季夜晚极光（物理上极光位于地球约 100km 高空电离层、在月球前方：故被云层遮蔽，而不会在月亮暗面挖出暗洞）
         float auroraVis = u_seasonFx.w * smoothstep(0.05, 0.48, nightVis);
         if (auroraVis > 0.004) {
             vec3 aurora = evalWinterAurora(dir, elev, auroraVis);
             if (u_dark > 0.5) {
                 sky += aurora * transmittance * 0.92;
             } else {
-                // 浅色冬夜模式：柔和叠加冰翠与星紫极光帷幕，保持视觉清晰又不压暗中央墨蓝主标
                 sky = mix(sky, mix(sky, aurora * 1.45 + vec3(0.10, 0.42, 0.52), 0.44), clamp(length(aurora) * transmittance * 1.15, 0.0, 0.46));
             }
         }
 
-        // 水中皎洁明月倒影（在切平面 dir.xy/dir.z 精确校正纵横比 → 任意宽屏/分屏均呈绝对正圆；
-        // 洁白盈亮月面 + 经典不对称月海暗纹（静海/雨海/风暴洋层次）+ 柔和月晕，流云可轻掩，点击水波真实折碎月影）
-        vec2 rTan = dir.xy / max(0.05, dir.z);
-        vec2 mTan = u_moonDir.xy / max(0.05, u_moonDir.z);
-        // 水平与垂直投影角速度比精确为 0.68 / 0.585 ≈ 1.162，与屏幕宽高比无关，保证绝对无倾斜正圆
-        vec2 mPlane = vec2(rTan.x - mTan.x, (rTan.y - mTan.y) * 1.162);
-        float moonDist = length(mPlane);
-        float moonR = 0.029;
-        if (moonDist < 0.36) {
-            float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
-            // 平滑归零包络，彻底杜绝 moonDist = 0.36 处出现任何硬截断圆环
-            float haloEdgeFade = smoothstep(0.36, 0.12, moonDist);
+        // 先将高空卷云柔和混合到背景天穹（薄卷云位于星空/极光之上、积云之下，且对明月产生轻微高空冰晶薄纱感）
+        sky = mix(sky, cirrusCol, cirrusAlpha * 0.72);
 
-            // 柔润克制的月华：低饱和清冷微光，绝不刺眼抢戏
-            float tightGlow = exp(-max(0.0, moonDist - moonR) * 32.0) * (u_dark > 0.5 ? 0.16 : 0.09);
-            float softHalo = (exp(-moonDist * 13.0) * (u_dark > 0.5 ? 0.10 : 0.05) + exp(-moonDist * 6.0) * (u_dark > 0.5 ? 0.03 : 0.015)) * haloEdgeFade;
+        // 真实月面贴图 + 真实天文月相（Lommel-Seeliger 月壤散射 + 暗面微弱地照 Earthshine）
+        if (moonDist < 0.38 && moonVis > 0.001) {
+            float haloEdgeFade = smoothstep(0.38, 0.12, moonDist);
+            // 晴空紧致月晕（随真实月相强弱缩放，且受云层 transmittance 衰减）
+            float clearGlow = (exp(-max(0.0, moonDist - moonR) * 34.0) * (u_dark > 0.5 ? 0.13 : 0.07)
+                + exp(-moonDist * 13.0) * (u_dark > 0.5 ? 0.075 : 0.038) * haloEdgeFade) * moonPower;
             vec3 haloCol = u_dark > 0.5 ? vec3(0.76, 0.85, 0.96) : vec3(0.88, 0.93, 0.98);
-            sky += haloCol * (tightGlow + softHalo) * moonVis * mix(transmittance, 1.0, 0.16);
+            sky += haloCol * clearGlow * moonVis;
 
-            float moonDisk = smoothstep(moonR + 0.0020, moonR - 0.0016, moonDist);
-            if (moonDisk > 0.001) {
+            if (moonDiskMask > 0.001) {
                 vec2 u = mPlane / moonR;
                 float r2 = dot(u, u);
                 float nz = sqrt(clamp(1.0 - r2, 0.0, 1.0));
+                // 3D 月球法线（+x 右，+y 屏幕上方，+z 朝向观察者）
+                vec3 moonN = vec3(u.x, -u.y, nz);
+                vec2 moonUv = vec2(0.5 + u.x * 0.492, 0.5 + u.y * 0.492);
+                vec3 texAlbedo = texture2D(u_moonTex, moonUv).rgb;
 
-                // 经典可辨识的月球月海分布（左上雨海/风暴洋 + 右中静海/澄海 + 底部高亮高地）+ 平滑 Perlin 细部起伏
-                float mareNW = exp(-dot(u - vec2(-0.30, 0.22), u - vec2(-0.30, 0.22)) * 4.8) * 0.62;
-                float mareNE = exp(-dot(u - vec2(0.28, 0.14), u - vec2(0.28, 0.14)) * 6.2) * 0.58;
-                float mareE  = exp(-dot(u - vec2(0.40, -0.16), u - vec2(0.40, -0.16)) * 9.5) * 0.44;
-                float mareW  = exp(-dot(u - vec2(-0.44, -0.12), u - vec2(-0.44, -0.12)) * 7.8) * 0.40;
-                float fbmA = texture2D(u_noiseTex, u * 0.28 + vec2(0.31, 0.57)).a;
-                float fbmB = texture2D(u_noiseTex, u * 0.64 + vec2(0.73, 0.19)).a;
-                float mareNoise = smoothstep(0.28, 0.74, fbmA * 0.62 + fbmB * 0.38);
-                float mariaDepth = clamp((mareNW + mareNE + mareE + mareW) * (0.65 + 0.60 * mareNoise), 0.0, 0.80);
+                // 真实天文月相晨昏线（Lommel-Seeliger 真实月壤反照率定律：满月临边自然平整，弦月/蛾眉月明暗界线立体清晰）
+                float ndotl = dot(moonN, u_moonPhase.xyz);
+                float ndotv = max(nz, 0.06);
+                float ls = clamp(2.0 * max(ndotl, 0.0) / max(0.08, max(ndotl, 0.0) + ndotv), 0.0, 1.0);
+                float limbSoft = pow(ndotv, 0.22);
+                float phaseLit = ls * mix(0.84, 1.0, limbSoft);
+                float terminator = smoothstep(-0.045, 0.095, ndotl);
 
-                // 温润柔亮的象牙银月（水中倒影应比直视夜空略柔和克制，不刺眼）
-                vec3 highland = u_dark > 0.5 ? vec3(0.90, 0.89, 0.85) : vec3(0.92, 0.93, 0.94);
-                vec3 mariaCol = u_dark > 0.5 ? vec3(0.58, 0.64, 0.72) : vec3(0.68, 0.75, 0.84);
-                vec3 moonSurf = mix(highland, mariaCol, mariaDepth * 0.76);
-                float sphereShade = 0.88 + 0.12 * clamp(dot(vec3(u.x, u.y, nz), normalize(vec3(0.30, 0.25, 0.92))), 0.0, 1.0);
-                vec3 moonCol = clamp(moonSurf * sphereShade, 0.0, 1.0);
+                // 温润清冽摄影级银月反照率：适度收敛原始素材暖褐偏色，呈现真实高空皎洁银白月面（保留全部月海与环形山细节）
+                float albedoLuma = dot(texAlbedo, vec3(0.299, 0.587, 0.114));
+                vec3 lunarAlbedo = mix(vec3(albedoLuma), texAlbedo, 0.24);
+                vec3 moonTint = u_dark > 0.5 ? vec3(0.90, 0.93, 0.97) : vec3(0.92, 0.95, 0.99);
+                // 娥眉月/残月微提亮银弯边缘，满月保持温润克制摄影明暗
+                float crescentCrisp = mix(1.18, 1.0, moonIllum);
+                vec3 litFace = lunarAlbedo * moonTint * (0.12 + 0.88 * phaseLit) * crescentCrisp;
 
-                // 水中倒影带轻微环境水色融合（90% 映月 + 10% 天光底色），更贴合真实镜湖反射感
-                sky = mix(sky, moonCol, moonDisk * moonVis * (u_dark > 0.5 ? 0.92 : 0.86));
+                // 薄云遮月时的光学散射柔化：当云层 (1-transmittance) 扫过月面时，月海明暗对比自然变得朦胧柔润，绝不生硬锐利
+                float veilSoften = (1.0 - smoothstep(0.22, 0.96, transmittance)) * 0.52;
+                litFace = mix(litFace, vec3(albedoLuma * 0.72 + 0.24) * moonTint * (0.18 + 0.82 * phaseLit), veilSoften);
+
+                // 真实“新月抱旧月”极克制地照（Earthshine）+ 标量防偏色大气前景叠加（杜绝分通道 max 导致的浅色蓝天紫粉偏色）
+                vec3 earthshine = lunarAlbedo * (u_dark > 0.5 ? vec3(0.018, 0.026, 0.042) : vec3(0.014, 0.022, 0.036)) * (1.0 - moonIllum * 0.65);
+                vec3 unlitFace = sky + earthshine;
+                float skyLum = dot(sky, vec3(0.299, 0.587, 0.114));
+                vec3 litInSky = mix(litFace, vec3(0.95, 0.97, 1.00), skyLum * 0.16) * (1.0 - skyLum * 0.34) + sky * (u_dark > 0.5 ? 0.16 : 0.42);
+                vec3 moonCol = mix(unlitFace, litInSky, terminator);
+
+                // 高空薄卷云轻微掠过月面时的柔化融合
+                moonCol = mix(moonCol, mix(moonCol, cirrusCol + vec3(0.18, 0.21, 0.26) * moonPower, 0.35), cirrusAlpha * 0.45);
+
+                sky = mix(sky, moonCol, moonDiskMask * (u_dark > 0.5 ? 0.96 : 0.90));
             }
         }
+    } else {
+        sky = mix(sky, cirrusCol, cirrusAlpha);
     }
 
+    // 5. 物理合成云层遮蔽 + 薄云穿光华光（云遮月华 / 云遮日金芒）
+    // 厚云芯 (transmittance -> 0) 彻底挡住日/月形成剪影；薄云纱 (thinVeil 峰值在 transmittance=0.5) 前向米氏散射出绝美云间华光！
     vec3 combined = sky * transmittance + cloudAccum;
-    float horizonMist = smoothstep(0.14, 0.04, elev) * 0.36;
+    float thinVeil = 4.0 * transmittance * (1.0 - transmittance);
+
+    if (nightVis > 0.02 && moonDist < 0.44) {
+        float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
+        float aureoleEdge = smoothstep(0.44, 0.12, moonDist);
+        float cloudVeil = clamp(thinVeil + cirrusAlpha * transmittance * 0.55, 0.0, 1.0);
+        // 内圈柔和珍珠月华 + 外圈极淡冷青散射晕（仅在薄云掠过月亮时真实点亮！）
+        float innerAureole = exp(-moonDist * 9.5) * 0.42 + exp(-moonDist * 4.2) * 0.14 * aureoleEdge;
+        vec3 aureoleTint = mix(vec3(0.84, 0.91, 0.99), vec3(0.95, 0.93, 0.88), exp(-moonDist * 16.0));
+        combined += aureoleTint * innerAureole * cloudVeil * moonVis * moonPower * (u_dark > 0.5 ? 0.92 : 0.52);
+    }
+    if (dayVis > 0.01 && sunDist < 0.44) {
+        float sunElevVis = dayVis * smoothstep(0.06, 0.18, elev);
+        float sunAurEdge = smoothstep(0.44, 0.12, sunDist);
+        float sunVeil = clamp(thinVeil + cirrusAlpha * transmittance * 0.45, 0.0, 1.0);
+        float solarAureole = exp(-sunDist * 7.8) * 0.48 + exp(-sunDist * 3.6) * 0.16 * sunAurEdge;
+        vec3 solarAurCol = mix(vec3(1.00, 0.98, 0.93), vec3(1.00, 0.72, 0.34), clamp(fireWeight * 0.85 + sunGlow * 0.30, 0.0, 1.0));
+        combined += solarAurCol * solarAureole * sunVeil * sunElevVis * (u_dark > 0.5 ? 0.86 : 0.46);
+    }
+
+    float horizonMist = smoothstep(0.14, 0.04, elev) * 0.34;
     combined = mix(combined, u_horizon, horizonMist);
     combined = mix(combined, u_deepWater, belowHorizon * 0.42);
 
     if (u_dark < 0.5) {
-        // 夜间大幅收敛顶部泛白薄雾，确保月宵始终比蓝调更沉静深邃
-        combined = mix(combined, mix(u_horizon, vec3(0.985, 0.992, 1.0), 0.62), topScreenMist * (1.0 - nightVis * 0.72));
+        // 夜间与火烧云时段收敛顶部泛白薄雾，保留天空丰富色域与深邃层次
+        float mistAtten = 1.0 - max(nightVis * 0.74, fireWeight * 0.42);
+        combined = mix(combined, mix(u_horizon, vec3(0.985, 0.992, 1.0), 0.62), topScreenMist * mistAtten);
     }
     return combined;
 }
@@ -493,15 +656,16 @@ void main() {
         col += brightGold * goldPin * (0.30 + 0.70 * goldenStrength) * (u_dark > 0.5 ? 0.92 : 0.68);
     }
     if (nightVis > 0.001) {
-        // 月夜“静影沉璧”：宽柔自然银辉随风斑隐现于月下近景水面，绝无生硬笔直光带
+        // 月夜“静影沉璧”：宽柔自然银辉随真实月相强弱与风斑隐现于月下近景水面，绝无生硬笔直光带
+        float moonScale = 0.20 + 0.80 * u_moonPhase.w;
         float moonForeground = smoothstep(0.30, 0.58, v_uv.y);
         vec3 moonShimmerDir = normalize(vec3(u_moonDir.x, max(u_moonDir.y * 1.15, 0.42), u_moonDir.z));
         vec3 Hmoon = normalize(moonShimmerDir + V);
         float moonExp = mix(14.0, 7.0, v_uv.y);
         float moonBreak = 0.42 + 0.58 * texture2D(u_noiseTex, vec2(v_uv.x * aspect * 0.55 - u_breezeTime.x * 0.25, v_uv.y * 1.4 + u_breezeTime.y * 0.25)).a;
-        float moonCorridor = pow(max(dot(N, Hmoon), 0.0001), moonExp) * moonForeground * moonBreak * nightVis;
-        float moonSpark = pow(max(dot(Nspark, Hmoon), 0.0001), 110.0) * moonForeground * nightVis * (0.18 + 0.82 * disturbed);
-        float moonPin = pow(max(dot(Nspark, Hmoon), 0.0001), 300.0) * moonForeground * nightVis * (0.16 + 0.84 * disturbed);
+        float moonCorridor = pow(max(dot(N, Hmoon), 0.0001), moonExp) * moonForeground * moonBreak * nightVis * moonScale;
+        float moonSpark = pow(max(dot(Nspark, Hmoon), 0.0001), 110.0) * moonForeground * nightVis * moonScale * (0.18 + 0.82 * disturbed);
+        float moonPin = pow(max(dot(Nspark, Hmoon), 0.0001), 300.0) * moonForeground * nightVis * moonScale * (0.16 + 0.84 * disturbed);
 
         vec2 mFleckUv = vec2(v_uv.x * aspect * 3.4, v_uv.y * 11.5) + nTotal * 1.8 - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 1.0);
         float mFleckNoise = texture2D(u_noiseTex, mFleckUv).b * 0.6 + texture2D(u_noiseTex, mFleckUv * 1.35 + vec2(0.25, -0.5) * u_breezeTime.xy).g * 0.4;
@@ -838,7 +1002,25 @@ function evaluateSeason(dayOfYear: number) {
     };
 }
 
-function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean) {
+const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+const SYNODIC_MONTH_MS = 29.53058867 * 86400000;
+
+/**
+ * 基于真实朔望月周期（29.53058867 天）计算当下精准天文月相：
+ * - cycle: 0=新月(朔), 0.25=上弦月(右亮), 0.5=满月(望), 0.75=下弦月(左亮)
+ * - dir: 月球球面太阳光方向（+x右, +y上, +z向观察者），附带自然黄道倾角
+ * - illum: 被照亮比例 [0..1]
+ */
+function computeLunarPhase(nowMs: number): { dir: [number, number, number]; illum: number; cycle: number } {
+    const cycle = (((nowMs - REF_NEW_MOON_MS) / SYNODIC_MONTH_MS) % 1 + 1) % 1;
+    const phi = cycle * Math.PI * 2;
+    const illum = 0.5 * (1 - Math.cos(phi));
+    const sx = Math.sin(phi);
+    const dir = norm3(sx, 0.18 * sx, -Math.cos(phi));
+    return { dir, illum, cycle };
+}
+
+function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean, nowMs: number) {
     const h = ((hour % 24) + 24) % 24;
     const keys = dark ? DARK_SKY_KEYS : LIGHT_SKY_KEYS;
     let idx = keys.length - 1;
@@ -858,11 +1040,12 @@ function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean) {
         * (1 - smoothstep(season.sunsetHour - 0.4, season.sunsetHour + 1.2, h));
     const nightVis = 1 - dayVis;
 
+    // 太阳柔和横向轨迹（±0.42 保证破晓与日落火烧云时段太阳稳落于开阔视野内，可被流云真实遮蔽并迸发金芒）
     const daySpan = Math.max(8, season.sunsetHour - season.sunriseHour + 1.0);
     const sunPhase = Math.max(0, Math.min(1, (h - (season.sunriseHour - 0.4)) / daySpan));
     const sunArc = Math.sin(sunPhase * Math.PI);
-    const sunElev = Math.max(0.08, 0.11 + (0.31 + season.sunElevBias) * sunArc);
-    const sunDir = norm3(-0.82 + 1.64 * sunPhase, sunElev, 1.0);
+    const sunElev = Math.max(0.26, 0.27 + (0.22 + season.sunElevBias * 0.6) * sunArc);
+    const sunDir = norm3(-0.42 + 0.84 * sunPhase, sunElev, 1.0);
 
     const nightStart = season.sunsetHour + 0.6;
     const nightSpan = Math.max(8, 24 - daySpan + 1.0);
@@ -870,6 +1053,26 @@ function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean) {
     const moonArc = Math.sin(nightPhase * Math.PI);
     // 月亮稳稳映在右上角澄澈开阔镜湖区（自然避开中央 Index 主标、搜索栏与 Bento 卡片）
     const moonDir = norm3(0.36 - 0.11 * nightPhase, 0.29 + 0.10 * moonArc, 1.0);
+
+    // 多态真实云境平滑权重（晨曦火烧云 / 暮色火烧云 / 蓝调高空余晖 / 深夜银边流云）
+    const dawnCenter = (season.sunriseHour + 5.75) * 0.5 + 0.05;
+    const sunsetCenter = (season.sunsetHour + 17.75) * 0.5;
+    const dawnDist = h - dawnCenter;
+    const sunsetDist = h - sunsetCenter;
+    const dawnFire = Math.exp(-(dawnDist * dawnDist) / (1.05 * 1.05));
+    const sunsetFire = Math.exp(-(sunsetDist * sunsetDist) / (1.28 * 1.28));
+    const fireWeight = clamp01(Math.max(dawnFire * 0.82, sunsetFire));
+
+    const eveBlueDist = h - (sunsetCenter + 1.65);
+    const mornBlueDist = h - (dawnCenter - 0.95);
+    const blueAfterglow = clamp01(Math.max(
+        Math.exp(-(eveBlueDist * eveBlueDist) / (1.12 * 1.12)),
+        Math.exp(-(mornBlueDist * mornBlueDist) / (0.85 * 0.85)) * 0.62
+    ));
+    const nightCloudDepth = smoothstep(0.18, 0.88, nightVis);
+    const cirrusFire = clamp01(fireWeight + blueAfterglow * 0.82);
+
+    const moonPhase = computeLunarPhase(nowMs);
 
     // 深色模式下色温偏移略收敛（0.55x），保持暗夜高级感与文字对比度
     const colorScale = dark ? 0.55 : 1.0;
@@ -889,6 +1092,8 @@ function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean) {
         sunDir,
         moonDir,
         domLightDir: dayVis >= 0.5 ? sunDir : moonDir,
+        moonPhase,
+        cloudMood: [fireWeight, blueAfterglow, nightCloudDepth, cirrusFire] as const,
         cirrusGain: season.cirrusGain,
         starGain: season.starGain,
         breezeGain: season.breezeGain,
@@ -897,6 +1102,30 @@ function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean) {
 }
 
 let cachedCloudAtlas: Uint8Array | null = null;
+let cachedMoonImage: HTMLImageElement | null = null;
+let moonImagePromise: Promise<HTMLImageElement> | null = null;
+
+function getMoonAlbedoImage(): Promise<HTMLImageElement> {
+    if (cachedMoonImage && cachedMoonImage.complete && cachedMoonImage.naturalWidth > 0) {
+        return Promise.resolve(cachedMoonImage);
+    }
+    if (!moonImagePromise) {
+        moonImagePromise = new Promise((resolve, reject) => {
+            const img = new Image();
+            img.decoding = "async";
+            img.onload = () => {
+                cachedMoonImage = img;
+                resolve(img);
+            };
+            img.onerror = (err) => {
+                moonImagePromise = null;
+                reject(err);
+            };
+            img.src = MOON_ALBEDO_DATA_URL;
+        });
+    }
+    return moonImagePromise;
+}
 
 function hash2Int(x: number, y: number, seed: number): number {
     let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1442695041);
@@ -1099,6 +1328,7 @@ export class HomeWaterSurface {
     private program: WebGLProgram | null = null;
     private waveTex: WebGLTexture | null = null;
     private noiseTex: WebGLTexture | null = null;
+    private moonTex: WebGLTexture | null = null;
     private quadBuf: WebGLBuffer | null = null;
     private waveTexAllocatedW = 0;
     private waveTexAllocatedH = 0;
@@ -1120,6 +1350,8 @@ export class HomeWaterSurface {
     private uSunDir: WebGLUniformLocation | null = null;
     private uMoonDir: WebGLUniformLocation | null = null;
     private uDomLightDir: WebGLUniformLocation | null = null;
+    private uMoonPhase: WebGLUniformLocation | null = null;
+    private uCloudMood: WebGLUniformLocation | null = null;
     private uWindDrift: WebGLUniformLocation | null = null;
     private uBreezeTime: WebGLUniformLocation | null = null;
     private uSeasonFx: WebGLUniformLocation | null = null;
@@ -1256,6 +1488,7 @@ export class HomeWaterSurface {
         this.program = null;
         this.waveTex = null;
         this.noiseTex = null;
+        this.moonTex = null;
         this.quadBuf = null;
         this.waveTexAllocatedW = 0;
         this.waveTexAllocatedH = 0;
@@ -1428,6 +1661,35 @@ export class HomeWaterSurface {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         this.noiseTex = noiseTex;
 
+        // 纹理单元 2：256×256 真实月面反照率贴图（8.56KB 内联 WebP，先同步上传 1×1 占位避免未就绪黑帧，解码后立即生成 Mipmap）
+        const moonTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, moonTex);
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            1,
+            1,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            new Uint8Array([214, 212, 206, 255])
+        );
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        this.moonTex = moonTex;
+
+        if (cachedMoonImage && cachedMoonImage.complete && cachedMoonImage.naturalWidth > 0) {
+            this.uploadMoonTexture(cachedMoonImage);
+        } else {
+            getMoonAlbedoImage()
+                .then((img) => this.uploadMoonTexture(img))
+                .catch((err) => console.error("[Homepage Water] Moon albedo load failed:", err));
+        }
+
         this.uResolution = gl.getUniformLocation(prog, "u_resolution");
         this.uTexel = gl.getUniformLocation(prog, "u_texel");
         this.uDark = gl.getUniformLocation(prog, "u_dark");
@@ -1444,12 +1706,31 @@ export class HomeWaterSurface {
         this.uSunDir = gl.getUniformLocation(prog, "u_sunDir");
         this.uMoonDir = gl.getUniformLocation(prog, "u_moonDir");
         this.uDomLightDir = gl.getUniformLocation(prog, "u_domLightDir");
+        this.uMoonPhase = gl.getUniformLocation(prog, "u_moonPhase");
+        this.uCloudMood = gl.getUniformLocation(prog, "u_cloudMood");
         this.uWindDrift = gl.getUniformLocation(prog, "u_windDrift");
         this.uBreezeTime = gl.getUniformLocation(prog, "u_breezeTime");
         this.uSeasonFx = gl.getUniformLocation(prog, "u_seasonFx");
         gl.uniform1i(gl.getUniformLocation(prog, "u_waveTex"), 0);
         gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 1);
+        gl.uniform1i(gl.getUniformLocation(prog, "u_moonTex"), 2);
         return true;
+    }
+
+    private uploadMoonTexture(img: HTMLImageElement): void {
+        const gl = this.gl;
+        if (this.destroyed || this.contextLost || !gl || !this.moonTex) return;
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, this.moonTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (this.isVisibleActive()) {
+            this.renderOnce();
+        }
     }
 
     public setEnabled(next: boolean): void {
@@ -1526,11 +1807,13 @@ export class HomeWaterSurface {
         if (this.gl && !this.contextLost) {
             if (this.waveTex) this.gl.deleteTexture(this.waveTex);
             if (this.noiseTex) this.gl.deleteTexture(this.noiseTex);
+            if (this.moonTex) this.gl.deleteTexture(this.moonTex);
             if (this.quadBuf) this.gl.deleteBuffer(this.quadBuf);
             if (this.program) this.gl.deleteProgram(this.program);
         }
         this.waveTex = null;
         this.noiseTex = null;
+        this.moonTex = null;
         this.quadBuf = null;
         this.program = null;
         this.canvas.width = 0;
@@ -2008,11 +2291,15 @@ export class HomeWaterSurface {
         }
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.noiseTex);
+        if (this.moonTex) {
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, this.moonTex);
+        }
 
         const dayHour = this.previewHour ?? getLocalDayHour();
         const dayOfYear = this.previewDayOfYear ?? getLocalDayOfYear();
         const dark = isDarkTheme();
-        const sky = evaluateSkyUniforms(dayHour, dayOfYear, dark);
+        const sky = evaluateSkyUniforms(dayHour, dayOfYear, dark, Date.now());
         const t = this.ambientPhaseSec + (performance.now() - this.ambientOriginMs) / 1000;
 
         // 精确整周期包裹漂移与相位（20*1.0=20, 20*1.35=27, 20*1.90=38 与 4*0.25=1 均为精确整数，零跳变且永无浮点精度漂移）
@@ -2042,6 +2329,8 @@ export class HomeWaterSurface {
         gl.uniform3f(this.uSunDir, sky.sunDir[0], sky.sunDir[1], sky.sunDir[2]);
         gl.uniform3f(this.uMoonDir, sky.moonDir[0], sky.moonDir[1], sky.moonDir[2]);
         gl.uniform3f(this.uDomLightDir, sky.domLightDir[0], sky.domLightDir[1], sky.domLightDir[2]);
+        gl.uniform4f(this.uMoonPhase, sky.moonPhase.dir[0], sky.moonPhase.dir[1], sky.moonPhase.dir[2], sky.moonPhase.illum);
+        gl.uniform4f(this.uCloudMood, sky.cloudMood[0], sky.cloudMood[1], sky.cloudMood[2], sky.cloudMood[3]);
         gl.uniform4f(this.uWindDrift, cloudDriftX, cloudDriftY, cirrusDriftX, cirrusDriftY);
         gl.uniform4f(this.uBreezeTime, gustX, gustY, breezePhase, twinkleTime);
         gl.uniform4f(this.uSeasonFx, sky.cirrusGain, sky.starGain, sky.breezeGain, sky.winterFrost);
