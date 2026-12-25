@@ -37,7 +37,10 @@ const HOME_COMMAND_KEYS = new Set([
 ]);
 
 const INDEXOS_HOME_ICON_SVG = `<symbol id="${INDEXOS_HOME_ICON_ID}" viewBox="0 0 24 24">
-    <path fill="currentColor" d="M3 4.5A1.5 1.5 0 0 1 4.5 3h5A1.5 1.5 0 0 1 11 4.5v5A1.5 1.5 0 0 1 9.5 11h-5A1.5 1.5 0 0 1 3 9.5v-5Zm10 0A1.5 1.5 0 0 1 14.5 3h5A1.5 1.5 0 0 1 21 4.5v5a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 13 9.5v-5Zm-10 10A1.5 1.5 0 0 1 4.5 13h5a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 9.5 21h-5A1.5 1.5 0 0 1 3 19.5v-5Zm10 0a1.5 1.5 0 0 1 1.5-1.5h5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-5ZM5 5v4h4V5H5Zm10 0v4h4V5h-4ZM5 15v4h4v-4H5Zm10 0v4h4v-4h-4Z"/>
+    <path fill="var(--home-topbar-fill, rgba(122, 184, 245, 0.24))" d="M5.4 9.5 L12 3.9 L18.6 9.5 V18.4 A1.8 1.8 0 0 1 16.8 20.2 H7.2 A1.8 1.8 0 0 1 5.4 18.4 Z"/>
+    <path fill="var(--home-topbar-door-bg, rgba(255, 255, 255, 0.72))" stroke="var(--home-topbar-stroke, #4A90D9)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M9.75 20.2 V15.4 A2.25 2.25 0 0 1 14.25 15.4 V20.2"/>
+    <path fill="none" stroke="var(--home-topbar-stroke, #4A90D9)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M5.4 10 V18.4 A1.8 1.8 0 0 0 7.2 20.2 H16.8 A1.8 1.8 0 0 0 18.6 18.4 V10"/>
+    <path fill="none" stroke="var(--home-topbar-stroke, #4A90D9)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M3 10.6 L11.15 3.65 A1.3 1.3 0 0 1 12.85 3.65 L21 10.6"/>
 </symbol>`;
 
 const LOCKED_SVG = `<svg><use xlink:href="#iconLock"></use></svg>`;
@@ -139,6 +142,8 @@ export class NativeHomeController {
     private hintObservers = new Map<HTMLElement, MutationObserver>();
     private readonlyObservers = new Map<HTMLElement, MutationObserver>();
     private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+    private topBarObserver: MutationObserver | null = null;
+    private topBarSyncHandler: (() => void) | null = null;
     private floatingSearchMount: { instance: FloatingOmniSearch; host: HTMLElement } | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
@@ -386,10 +391,45 @@ export class NativeHomeController {
         });
 
         this.syncFileTreeHighlight(homeId);
+        this.pinTopBarLeftmost();
 
         const activeDoc = getActiveDocInfo();
         const isHomeActive = Boolean(homeId && activeDoc?.id === homeId);
+        if (this.topBarEl) {
+            this.topBarEl.setAttribute("data-indexos-home-active", isHomeActive ? "true" : "false");
+        }
         this.onHomeActiveChange?.(isHomeActive);
+    }
+
+    /**
+     * 将主页图标固定在左上栏最左侧（紧挨工作空间主菜单 #barMainMenu 右侧）。
+     */
+    private pinTopBarLeftmost(): void {
+        const el = this.topBarEl;
+        if (!el || typeof document === "undefined") return;
+        const toolbar = document.getElementById("toolbar");
+        const mainMenuBtn = document.getElementById("barMainMenu");
+        if (!toolbar || !mainMenuBtn || !toolbar.contains(el)) return;
+        if (mainMenuBtn.nextElementSibling !== el) {
+            mainMenuBtn.after(el);
+        }
+    }
+
+    private attachTopBarObserver(): void {
+        if (this.topBarObserver || typeof document === "undefined") return;
+        const toolbar = document.getElementById("toolbar");
+        if (!toolbar) return;
+        let pinning = false;
+        this.topBarObserver = new MutationObserver(() => {
+            if (pinning || !this.active) return;
+            pinning = true;
+            try {
+                this.pinTopBarLeftmost();
+            } finally {
+                pinning = false;
+            }
+        });
+        this.topBarObserver.observe(toolbar, { childList: true });
     }
 
     public async init(): Promise<void> {
@@ -425,6 +465,14 @@ export class NativeHomeController {
                     void this.handleHomeAction();
                 }
             });
+            this.topBarEl.classList.add("indexos-home-topbar-btn");
+            this.pinTopBarLeftmost();
+        }
+        this.attachTopBarObserver();
+        if (!this.topBarSyncHandler && typeof window !== "undefined") {
+            this.topBarSyncHandler = () => queueMicrotask(() => this.pinTopBarLeftmost());
+            window.addEventListener("siyuan-entry-visibility", this.topBarSyncHandler);
+            window.addEventListener("siyuan-topbar-change", this.topBarSyncHandler);
         }
 
         this.removeRegisteredCommands();
@@ -489,6 +537,15 @@ export class NativeHomeController {
             document.querySelectorAll<HTMLElement>(`[${HOME_ATTR}]`).forEach(el => this.cleanupHomeDecorations(el));
             document.querySelectorAll<HTMLElement>(`[${HOME_TAB_ATTR}]`).forEach(el => el.removeAttribute(HOME_TAB_ATTR));
             document.getElementById(HOME_NAV_STYLE_ID)?.remove();
+        }
+        if (this.topBarObserver) {
+            this.topBarObserver.disconnect();
+            this.topBarObserver = null;
+        }
+        if (this.topBarSyncHandler && typeof window !== "undefined") {
+            window.removeEventListener("siyuan-entry-visibility", this.topBarSyncHandler);
+            window.removeEventListener("siyuan-topbar-change", this.topBarSyncHandler);
+            this.topBarSyncHandler = null;
         }
         if (this.topBarEl) {
             if (Array.isArray(this.plugin.topBarIcons)) {
