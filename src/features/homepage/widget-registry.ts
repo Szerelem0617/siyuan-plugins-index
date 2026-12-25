@@ -74,8 +74,12 @@ export class HomepageWidgetManager {
                             id: blockId,
                             dataType: "markdown",
                             data: this.buildWidgetMarkdown(def.id, next)
-                        }).then(() => {
-                            this.onHomeContentPersisted?.();
+                        }).then((res) => {
+                            if (res?.code === 0) {
+                                this.onHomeContentPersisted?.();
+                            } else {
+                                showMessage(`保存主页组件失败：${res?.msg || "当前工作区可能为只读"}`, 3000, "error");
+                            }
                         });
                         return true;
                     };

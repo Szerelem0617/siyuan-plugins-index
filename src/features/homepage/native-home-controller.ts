@@ -690,6 +690,7 @@ export class NativeHomeController {
     }
 
     private focusHomepageSearchInput(attempt = 0): void {
+        if (!this.active) return;
         const input = document.querySelector<HTMLInputElement>(
             `.protyle[${HOME_ATTR}="true"]:not(.fn__none) .indexos-home-omni-input`
         );
@@ -711,6 +712,7 @@ export class NativeHomeController {
                     doc: { id: this.config.homeDocId }
                 });
                 setTimeout(() => {
+                    if (!this.active) return;
                     this.syncHomeThemeMark();
                     this.focusHomepageSearchInput();
                 }, 120);

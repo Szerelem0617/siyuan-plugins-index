@@ -127,6 +127,8 @@ async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string, resto
 
 export async function initHomepage(plugin: Plugin): Promise<void> {
     if (widgetManager) return;
+    // 主页基于思源 v3.9+ 原生 NodeCustomBlock；低版本思源直接跳过初始化，避免产生无效入口或半残绑定
+    if (!("customBlockRenders" in (plugin as any))) return;
     activePlugin = plugin;
     registerHomepageWebTab(plugin);
 

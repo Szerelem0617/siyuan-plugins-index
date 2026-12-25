@@ -105,8 +105,15 @@
 
     async function copyCalcResult(result: string): Promise<void> {
         finishAndClose();
-        await navigator.clipboard.writeText(result);
-        showMessage(ht(`已复制计算结果：${result}`, `Copied result: ${result}`), 2200);
+        try {
+            if (!navigator.clipboard?.writeText) {
+                throw new Error("clipboard unavailable");
+            }
+            await navigator.clipboard.writeText(result);
+            showMessage(ht(`已复制计算结果：${result}`, `Copied result: ${result}`), 2200);
+        } catch {
+            showMessage(ht(`当前环境无法写入剪贴板，结果：${result}`, `Clipboard unavailable. Result: ${result}`), 3000, "info");
+        }
     }
 
     function toShortcutOption(sc: HomeShortcut): SearchOption {

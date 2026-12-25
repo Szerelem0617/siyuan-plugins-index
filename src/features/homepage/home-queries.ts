@@ -225,12 +225,20 @@ export async function fetchRootDocuments(): Promise<RootDocItem[]> {
     return items;
 }
 
+function escapeSqlLike(raw: string): string {
+    return raw
+        .replace(/\\/g, "\\\\")
+        .replace(/'/g, "''")
+        .replace(/%/g, "\\%")
+        .replace(/_/g, "\\_");
+}
+
 export async function searchWorkspaceDocuments(query: string, limit = 10): Promise<WorkspaceDocSummary[]> {
     const trimmed = query.trim();
     const safeLimit = Math.max(1, Math.min(limit, 30));
-    const escaped = trimmed.replace(/'/g, "''");
+    const escaped = escapeSqlLike(trimmed);
     const whereClause = trimmed
-        ? `type = 'd' AND (content LIKE '%${escaped}%' OR hpath LIKE '%${escaped}%')`
+        ? `type = 'd' AND (content LIKE '%${escaped}%' ESCAPE '\\' OR hpath LIKE '%${escaped}%' ESCAPE '\\')`
         : `type = 'd'`;
 
     const [sqlRes, notebookMap] = await Promise.all([
@@ -329,12 +337,12 @@ export async function fetchWorkspaceSiYuanTags(): Promise<WorkspaceNamedCount[]>
 export async function fetchBlocksBySiYuanTag(tagName: string, limit = 24): Promise<BlockJumpItem[]> {
     const clean = tagName.trim().replace(/^#+|#+$/g, "");
     if (!clean) return [];
-    const escaped = clean.replace(/'/g, "''");
+    const escaped = escapeSqlLike(clean);
     const [sqlRes, notebookMap] = await Promise.all([
         fetchSyncPost("/api/query/sql", {
             stmt: `SELECT id, root_id, box, type, hpath, content, updated, ial
                    FROM blocks
-                   WHERE tag LIKE '%#${escaped}#%'
+                   WHERE tag LIKE '%#${escaped}#%' ESCAPE '\\'
                    ORDER BY updated DESC
                    LIMIT ${Math.max(1, Math.min(limit, 50))}`
         }),

@@ -21,8 +21,14 @@ export function parseSiYuanBlockId(rawTarget: string): string | null {
 export function normalizeExternalUrl(rawUrl: string): string {
     const trimmed = String(rawUrl || "").trim();
     if (!trimmed) return "";
-    if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
+    const candidate = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+        return parsed.href;
+    } catch {
+        return "";
+    }
 }
 
 export function extractDisplayHost(rawUrl: string): string {
@@ -106,13 +112,15 @@ export async function appendToTodayDailyNote(
     return { ok: true, docId: dailyDocId, notebookName: targetNb.name };
 }
 
+const TASK_UNCHECKED_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[ \]/m;
+
 export async function completeTodoBlock(blockId: string): Promise<boolean> {
     if (!blockId) return false;
     const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: blockId });
     const kramdown = String(kramRes?.data?.kramdown || "");
-    if (!kramdown || !kramdown.includes("[ ]")) return false;
+    if (!kramdown || !TASK_UNCHECKED_RE.test(kramdown)) return false;
 
-    const updated = kramdown.replace("[ ]", "[x]");
+    const updated = kramdown.replace(TASK_UNCHECKED_RE, "$1[x]");
     const res = await fetchSyncPost("/api/block/updateBlock", {
         dataType: "markdown",
         data: updated,
