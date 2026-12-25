@@ -30,7 +30,6 @@ export const HABIT_STRIP_WIDGET_ID = "habit-strip";
 export const INDEXOS_HOME_ICON_ID = "iconIndexOSHome";
 
 const HOME_CONFIG_STORAGE = "indexos-home.json";
-const HOME_COVER_ASSET_NAME = "indexos-home-cover.webp";
 const HOME_ATTR = "data-indexos-home";
 const HOME_LOCKED_ATTR = "data-indexos-home-locked";
 const HOME_THEME_ATTR = "data-indexos-home-theme";
@@ -226,8 +225,8 @@ export class NativeHomeController {
         const isNative = this.getThemeStyle() === "native";
         themeBtn.innerHTML = isNative ? NATIVE_THEME_SVG : CRYSTAL_THEME_SVG;
         const tip = isNative
-            ? ht("当前：跟随思源主题（点击切换为水滴清透风格）", "Style: Native SiYuan Theme (click for Crystal Dew)")
-            : ht("当前：水滴清透风格（点击切换为跟随思源主题）", "Style: Crystal Dew (click for Native SiYuan Theme)");
+            ? ht("当前：跟随思源主题（点击切换为天光云影风格）", "Style: Native SiYuan Theme (click for Sky & Cloud)")
+            : ht("当前：天光云影风格（点击切换为跟随思源主题）", "Style: Sky & Cloud (click for Native SiYuan Theme)");
         themeBtn.setAttribute("aria-label", tip);
         if (!themeBtn.classList.contains("ariaLabel")) {
             themeBtn.title = tip;
@@ -243,7 +242,7 @@ export class NativeHomeController {
         showMessage(
             next === "native"
                 ? ht("主页风格已切换：跟随思源主题", "Homepage style: Native SiYuan Theme")
-                : ht("主页风格已切换：水滴清透", "Homepage style: Crystal Dew"),
+                : ht("主页风格已切换：天光云影", "Homepage style: Sky & Cloud"),
             1800
         );
     }
@@ -859,29 +858,6 @@ export class NativeHomeController {
         showMessage("已解除主页绑定并保存配置快照", 2500);
     }
 
-    /**
-     * 将插件内置题头图写入思源原生工作区 assets/ 目录（与思源内置题头图同机制）：
-     * - 跨端同步（手机/网页/多电脑）100% 稳定，不依赖插件安装目录或是否卸载插件；
-     * - 固定文件名覆盖写入，重复绑定不产生垃圾副本。
-     */
-    private async ensureHomeCoverAsset(): Promise<string> {
-        const pluginAssetUrl = `/plugins/${this.plugin.name}/assets/home-cover.webp`;
-        const resp = await fetch(pluginAssetUrl);
-        if (!resp.ok) {
-            throw new Error(`无法读取插件内置题头图 (${pluginAssetUrl}, HTTP ${resp.status})`);
-        }
-        const blob = await resp.blob();
-        const formData = new FormData();
-        formData.append("path", `/data/assets/${HOME_COVER_ASSET_NAME}`);
-        formData.append("isDir", "false");
-        formData.append("file", blob, HOME_COVER_ASSET_NAME);
-        const putRes = await fetchSyncPost("/api/file/putFile", formData);
-        if (putRes?.code !== 0) {
-            throw new Error(putRes?.msg || "写入思源 assets 目录失败");
-        }
-        return `assets/${HOME_COVER_ASSET_NAME}`;
-    }
-
     private async bindEmptyDocAsHome(doc: ActiveDocInfo, emptyBlockId?: string, useSnapshot = false): Promise<void> {
         if (!(await docExists(doc.id))) {
             showMessage("绑定失败：当前文档不存在或无法访问", 3000, "error");
@@ -900,14 +876,6 @@ export class NativeHomeController {
         const attrs: Record<string, string> = { "custom-sy-readonly": "true" };
         if (restoreCoverStyle) {
             attrs["title-img"] = restoreCoverStyle;
-        } else {
-            try {
-                const coverRelPath = await this.ensureHomeCoverAsset();
-                attrs["title-img"] = `background-image:url("${coverRelPath}");`;
-            } catch (err: any) {
-                console.error("[Homepage] 默认题头图写入失败:", err);
-                showMessage(`主页已绑定，但默认题头图写入失败：${err?.message || err}`, 4000, "error");
-            }
         }
 
         await fetchSyncPost("/api/attr/setBlockAttrs", {

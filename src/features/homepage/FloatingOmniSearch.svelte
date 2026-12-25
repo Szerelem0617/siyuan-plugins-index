@@ -30,6 +30,7 @@
         shortcuts={cfg.shortcuts}
         dailyNotebookId={cfg.dailyNotebookId}
         urlOpenMode={cfg.urlOpenMode}
+        searchEngine={cfg.searchEngine}
         autoFocus={true}
         floating={true}
         on:close={close}

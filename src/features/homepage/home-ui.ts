@@ -7,7 +7,9 @@ export type HomeThemeStyle = "crystal" | "native";
 export type UrlOpenMode = "external" | "tab" | "split";
 export type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
 export type ShortcutKind = "doc" | "url" | "cmd";
+export type HeroTitleMode = "brand" | "clock" | "custom";
 export type SubtitleMode = "greeting" | "quote" | "custom";
+export type OmniSearchEngine = "siyuan" | "baidu" | "google";
 
 export interface HomeShortcut {
     id: string;
@@ -24,6 +26,7 @@ export interface HeroSearchRuntimeConfig {
     shortcuts: HomeShortcut[];
     dailyNotebookId: string;
     urlOpenMode: UrlOpenMode;
+    searchEngine: OmniSearchEngine;
 }
 
 let liveHomeThemeStyle: HomeThemeStyle = "crystal";
@@ -31,7 +34,8 @@ let liveHomeThemeStyle: HomeThemeStyle = "crystal";
 let liveHeroSearchConfig: HeroSearchRuntimeConfig = {
     shortcuts: [],
     dailyNotebookId: "",
-    urlOpenMode: "external"
+    urlOpenMode: "external",
+    searchEngine: "siyuan"
 };
 
 export function setLiveHomeThemeStyle(style: HomeThemeStyle): void {
@@ -45,6 +49,11 @@ export function getLiveHomeThemeStyle(): HomeThemeStyle {
 export function parseUrlOpenMode(raw: unknown): UrlOpenMode {
     if (raw === "tab" || raw === "split") return raw;
     return "external";
+}
+
+export function parseSearchEngine(raw: unknown): OmniSearchEngine {
+    if (raw === "baidu" || raw === "google") return raw;
+    return "siyuan";
 }
 
 export function resolveUrlOpenBehavior(
@@ -79,7 +88,8 @@ export function parseHeroSearchConfigFromKramdown(kramdown?: string): HeroSearch
         return {
             shortcuts: Array.isArray(p.shortcuts) ? p.shortcuts.filter((s: any) => s && s.id && s.target && s.label) : [],
             dailyNotebookId: typeof p.dailyNotebookId === "string" ? p.dailyNotebookId : "",
-            urlOpenMode: parseUrlOpenMode(p.urlOpenMode)
+            urlOpenMode: parseUrlOpenMode(p.urlOpenMode),
+            searchEngine: parseSearchEngine(p.searchEngine)
         };
     } catch {
         return null;

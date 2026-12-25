@@ -41,10 +41,6 @@ export default defineConfig({
                     src: "./src/i18n/**",
                     dest: "./i18n/",
                 },
-                {
-                    src: "./src/assets/*",
-                    dest: "./assets/",
-                },
             ],
         }),
     ],
@@ -89,7 +85,6 @@ export default defineConfig({
                             async buildStart() {
                                 const files = await fg([
                                     'src/i18n/*.json',
-                                    'src/assets/**',
                                     './README*.md',
                                     './plugin.json'
                                 ]);

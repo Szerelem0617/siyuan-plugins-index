@@ -5,47 +5,58 @@
         ht,
         onModalEscape,
         portalToBody,
+        type HeroTitleMode,
+        type OmniSearchEngine,
         type SubtitleMode,
         type UrlOpenMode
     } from "./home-ui";
 
+    export let titleMode: HeroTitleMode = "brand";
     export let title = "";
     export let subtitle = "";
     export let subtitleMode: SubtitleMode = "greeting";
     export let dailyNotebookId = "";
     export let urlOpenMode: UrlOpenMode = "external";
+    export let searchEngine: OmniSearchEngine = "siyuan";
     export let notebooks: WorkspaceNotebook[] = [];
     export let canUseInAppWebview = false;
 
     const dispatch = createEventDispatcher<{
         close: void;
         save: {
+            titleMode: HeroTitleMode;
             title: string;
             subtitle: string;
             subtitleMode: SubtitleMode;
             dailyNotebookId: string;
             urlOpenMode: UrlOpenMode;
+            searchEngine: OmniSearchEngine;
         };
     }>();
 
+    let draftTitleMode: HeroTitleMode = titleMode;
     let draftTitle = title;
     let draftSubtitle = subtitle;
     let draftSubtitleMode: SubtitleMode = subtitleMode;
     let draftDailyNotebookId = dailyNotebookId;
     let draftUrlOpenMode: UrlOpenMode = urlOpenMode;
+    let draftSearchEngine: OmniSearchEngine = searchEngine;
 
     function close(): void {
         dispatch("close");
     }
 
     function save(): void {
+        const cleanTitle = draftTitle.trim();
         const cleanSub = draftSubtitle.trim();
         dispatch("save", {
-            title: draftTitle.trim(),
+            titleMode: draftTitleMode === "custom" && !cleanTitle ? "brand" : draftTitleMode,
+            title: cleanTitle,
             subtitle: cleanSub,
             subtitleMode: draftSubtitleMode === "custom" && !cleanSub ? "greeting" : draftSubtitleMode,
             dailyNotebookId: draftDailyNotebookId,
-            urlOpenMode: draftUrlOpenMode
+            urlOpenMode: draftUrlOpenMode,
+            searchEngine: draftSearchEngine
         });
     }
 </script>
@@ -67,14 +78,27 @@
         </div>
 
         <div class="indexos-home-field">
-            <label class="indexos-home-label" for="home-hero-title">{ht("自定义主标题", "Custom Title")}</label>
-            <input
-                id="home-hero-title"
-                type="text"
-                class="indexos-glass-input"
-                placeholder={ht("留空显示实时时钟", "Leave empty to show live clock")}
-                bind:value={draftTitle}
-            />
+            <span class="indexos-home-label">{ht("主标题显示内容", "Hero Title Mode")}</span>
+            <div class="indexos-seg-tabs tri">
+                <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "brand"} on:click={() => { draftTitleMode = "brand"; }}>
+                    {ht("Index 标识", "Index Brand")}
+                </button>
+                <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "clock"} on:click={() => { draftTitleMode = "clock"; }}>
+                    {ht("实时时钟", "Live Clock")}
+                </button>
+                <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "custom"} on:click={() => { draftTitleMode = "custom"; }}>
+                    {ht("自定义", "Custom")}
+                </button>
+            </div>
+            {#if draftTitleMode === "custom"}
+                <input
+                    id="home-hero-title"
+                    type="text"
+                    class="indexos-glass-input"
+                    placeholder={ht("输入自定义主标题…", "Enter custom title…")}
+                    bind:value={draftTitle}
+                />
+            {/if}
         </div>
 
         <div class="indexos-home-field">
@@ -99,6 +123,21 @@
                     bind:value={draftSubtitle}
                 />
             {/if}
+        </div>
+
+        <div class="indexos-home-field">
+            <span class="indexos-home-label">{ht("搜索栏默认回车搜索", "Default Enter Search")}</span>
+            <div class="indexos-seg-tabs tri">
+                <button type="button" class="indexos-seg-tab" class:active={draftSearchEngine === "siyuan"} on:click={() => { draftSearchEngine = "siyuan"; }}>
+                    {ht("思源搜索", "SiYuan")}
+                </button>
+                <button type="button" class="indexos-seg-tab" class:active={draftSearchEngine === "baidu"} on:click={() => { draftSearchEngine = "baidu"; }}>
+                    {ht("百度搜索", "Baidu")}
+                </button>
+                <button type="button" class="indexos-seg-tab" class:active={draftSearchEngine === "google"} on:click={() => { draftSearchEngine = "google"; }}>
+                    {ht("谷歌搜索", "Google")}
+                </button>
+            </div>
         </div>
 
         {#if notebooks.length > 0}

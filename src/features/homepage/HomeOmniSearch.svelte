@@ -21,8 +21,10 @@
     } from "./home-actions";
     import {
         ht,
+        isZhLocale,
         resolveUrlOpenBehavior,
         type HomeShortcut,
+        type OmniSearchEngine,
         type UrlOpenMode
     } from "./home-ui";
     import { evaluateQuickMath } from "./omni-calc";
@@ -43,6 +45,7 @@
     export let shortcuts: HomeShortcut[] = [];
     export let dailyNotebookId = "";
     export let urlOpenMode: UrlOpenMode = "external";
+    export let searchEngine: OmniSearchEngine = "siyuan";
     export let autoFocus = false;
     export let floating = false;
 
@@ -50,20 +53,29 @@
 
     const canUseInAppWebview = supportsInAppWebview();
     const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
+    const isWinPlatform = typeof navigator !== "undefined" && /win/i.test(navigator.platform || navigator.userAgent || "");
     const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
     const omniHotkeyLabel = isMacPlatform ? "⌥⇧Space" : "Alt+Shift+Space";
+    const dictationTooltip = isMacPlatform
+        ? ht("系统听写（点击或双击 Fn）", "System Dictation (Click or double-tap Fn)")
+        : isWinPlatform
+            ? ht("系统听写（聚焦后按 Win + H）", "Voice Typing (Focus & press Win + H)")
+            : ht("语音听写", "Voice Dictation");
 
     let searchInputEl: HTMLInputElement | null = null;
     let omniListEl: HTMLElement | null = null;
     let searchQuery = "";
     let searchFocused = false;
     let searchLoading = false;
+    let voiceListening = false;
+    let activeRecognition: { stop: () => void; abort: () => void } | null = null;
     let docSearchResults: WorkspaceDocSummary[] = [];
     let recentDocs: WorkspaceDocSummary[] = [];
     let activeResultIndex = -1;
     let keyboardNavActive = false;
     let searchDebounce: ReturnType<typeof setTimeout> | null = null;
     let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    let dictationTimer: ReturnType<typeof setTimeout> | null = null;
     let searchSeq = 0;
 
     export function focus(): void {
@@ -282,19 +294,65 @@
             });
         }
 
-        const globalSearchOption: SearchOption = {
-            key: `gsearch:${q}`,
-            kind: "search",
-            badge: ht("全文搜索", "Full-Text"),
-            title: `${ht("在思源全文搜索：", "Full-Text Search: ")}${q}`,
-            subtitle: ht("检索工作区全部正文块", "Search all blocks across workspace"),
-            icon: "⌕",
-            iconIsImage: false,
-            action: () => {
-                openSiYuanGlobalSearch(app, q);
-                finishAndClose();
+        const engineOption: SearchOption = (() => {
+            if (searchEngine === "baidu") {
+                const url = `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`;
+                const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, urlOpenMode);
+                return {
+                    key: `baidu:${q}`,
+                    kind: "search",
+                    badge: ht("百度搜索", "Baidu"),
+                    title: `${ht("百度搜索：", "Search Baidu: ")}${q}`,
+                    subtitle: "baidu.com",
+                    icon: "⌕",
+                    iconIsImage: false,
+                    action: () => {
+                        openShortcutTarget(app, "url", url, {
+                            openInTab,
+                            title: `${ht("百度", "Baidu")} · ${q}`,
+                            splitRight,
+                            openInTabFn: (u, title, split) => openInSiYuanWebTab(app, u, title, { splitRight: split })
+                        });
+                        finishAndClose();
+                    }
+                };
             }
-        };
+            if (searchEngine === "google") {
+                const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+                const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, urlOpenMode);
+                return {
+                    key: `google:${q}`,
+                    kind: "search",
+                    badge: ht("谷歌搜索", "Google"),
+                    title: `${ht("谷歌搜索：", "Search Google: ")}${q}`,
+                    subtitle: "google.com",
+                    icon: "⌕",
+                    iconIsImage: false,
+                    action: () => {
+                        openShortcutTarget(app, "url", url, {
+                            openInTab,
+                            title: `Google · ${q}`,
+                            splitRight,
+                            openInTabFn: (u, title, split) => openInSiYuanWebTab(app, u, title, { splitRight: split })
+                        });
+                        finishAndClose();
+                    }
+                };
+            }
+            return {
+                key: `gsearch:${q}`,
+                kind: "search",
+                badge: ht("全文搜索", "Full-Text"),
+                title: `${ht("在思源全文搜索：", "Full-Text Search: ")}${q}`,
+                subtitle: ht("检索工作区全部正文块", "Search all blocks across workspace"),
+                icon: "⌕",
+                iconIsImage: false,
+                action: () => {
+                    openSiYuanGlobalSearch(app, q);
+                    finishAndClose();
+                }
+            };
+        })();
         const dailyOption: SearchOption = {
             key: `daily:${q}`,
             kind: "daily",
@@ -317,16 +375,16 @@
         };
 
         if (intent === "daily") {
-            return { options: [dailyOption, agentOption, ...matches.slice(0, 6), globalSearchOption], defaultIndex: 0 };
+            return { options: [dailyOption, agentOption, ...matches.slice(0, 6), engineOption], defaultIndex: 0 };
         }
         if (intent === "agent") {
-            return { options: [agentOption, dailyOption, ...matches.slice(0, 6), globalSearchOption], defaultIndex: 0 };
+            return { options: [agentOption, dailyOption, ...matches.slice(0, 6), engineOption], defaultIndex: 0 };
         }
         if (matches.length > 0) {
-            return { options: [...matches.slice(0, 7), globalSearchOption, dailyOption, agentOption], defaultIndex: 0 };
+            return { options: [...matches.slice(0, 7), engineOption, dailyOption, agentOption], defaultIndex: 0 };
         }
         return {
-            options: [globalSearchOption, dailyOption, agentOption],
+            options: [engineOption, dailyOption, agentOption],
             defaultIndex: 0
         };
     }
@@ -384,7 +442,7 @@
             : activeOption?.kind === "agent"
                 ? ht("问 Agent", "Ask Agent")
                 : activeOption?.kind === "search"
-                    ? ht("全文搜索", "Full-Text")
+                    ? (searchEngine === "baidu" ? ht("百度搜索", "Baidu") : searchEngine === "google" ? ht("谷歌搜索", "Google") : ht("全文搜索", "Full-Text"))
                     : activeOption?.kind === "cmd"
                         ? ht("执行", "Run")
                         : activeOption?.kind === "calc"
@@ -448,7 +506,114 @@
         keyboardNavActive = false;
     }
 
+    function stopWebVoiceRecognition(): void {
+        if (dictationTimer) {
+            clearTimeout(dictationTimer);
+            dictationTimer = null;
+        }
+        if (activeRecognition) {
+            try { activeRecognition.stop(); } catch { /* ignore */ }
+            activeRecognition = null;
+        }
+        voiceListening = false;
+    }
+
+    /**
+     * 触发系统原生听写（启停由系统原生听写浮窗统一管理）：
+     * - macOS 思源桌面端：在 click（mouseup 完全结束后）延时 80ms 聚焦 webContents 与输入框，
+     *   再通过 @electron/remote Menu.sendActionToFirstResponder("startDictation:") 唤起原生听写浮窗；
+     * - Windows 思源桌面端：聚焦输入框并提示使用 Win + H 启动系统听写；
+     * - 浏览器网页端（Chrome/Edge/Safari）：直接使用浏览器原生 SpeechRecognition 流式听写。
+     */
+    function handleVoiceDictation(): void {
+        searchFocused = true;
+        searchInputEl?.focus();
+
+        if (voiceListening) {
+            stopWebVoiceRecognition();
+            return;
+        }
+
+        const nodeRequire = (window as unknown as { require?: (id: string) => unknown }).require;
+        if (typeof nodeRequire === "function") {
+            if (isMacPlatform) {
+                if (dictationTimer) clearTimeout(dictationTimer);
+                dictationTimer = setTimeout(() => {
+                    dictationTimer = null;
+                    searchFocused = true;
+                    searchInputEl?.focus();
+                    try {
+                        const remote = nodeRequire("@electron/remote") as {
+                            getCurrentWebContents?: () => { focus?: () => void };
+                            Menu?: { sendActionToFirstResponder?: (action: string) => void };
+                        };
+                        remote?.getCurrentWebContents?.()?.focus?.();
+                        searchInputEl?.focus();
+                        if (typeof remote?.Menu?.sendActionToFirstResponder === "function") {
+                            remote.Menu.sendActionToFirstResponder("startDictation:");
+                            return;
+                        }
+                    } catch {
+                        // remote unavailable
+                    }
+                    showMessage(ht("已聚焦输入框，请双击 Fn 或按听写键开始 macOS 听写", "Input focused — double-tap Fn to start macOS Dictation"), 2600, "info");
+                }, 80);
+                return;
+            }
+            if (isWinPlatform) {
+                showMessage(ht("已聚焦输入框，请按 Win + H 启动 Windows 语音听写", "Input focused — press Win + H for Windows Voice Typing"), 2600, "info");
+                return;
+            }
+        }
+
+        const win = window as unknown as {
+            SpeechRecognition?: new () => any;
+            webkitSpeechRecognition?: new () => any;
+        };
+        const RecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+        if (!RecognitionCtor) {
+            showMessage(ht("当前环境请使用系统听写快捷键（macOS 双击 Fn / Windows 按 Win+H）", "Use system dictation (macOS Fn×2 / Windows Win+H)"), 2600, "info");
+            return;
+        }
+
+        const rec = new RecognitionCtor();
+        rec.lang = isZhLocale() ? "zh-CN" : "en-US";
+        rec.interimResults = true;
+        rec.continuous = false;
+        const basePrefix = searchQuery.trim() ? `${searchQuery.trim()} ` : "";
+
+        rec.onstart = () => { voiceListening = true; };
+        rec.onresult = (ev: any) => {
+            let transcript = "";
+            for (let i = 0; i < ev.results.length; i++) {
+                transcript += ev.results[i][0].transcript;
+            }
+            searchQuery = `${basePrefix}${transcript}`;
+        };
+        rec.onerror = (ev: any) => {
+            voiceListening = false;
+            activeRecognition = null;
+            showMessage(
+                ht(`语音听写失败（${ev?.error || "未知错误"}），也可使用系统听写`, `Voice dictation error (${ev?.error || "unknown"})`),
+                2600,
+                "error"
+            );
+        };
+        rec.onend = () => {
+            voiceListening = false;
+            activeRecognition = null;
+        };
+
+        activeRecognition = rec;
+        try {
+            rec.start();
+        } catch {
+            stopWebVoiceRecognition();
+        }
+    }
+
     function finishAndClose(): void {
+        stopWebVoiceRecognition();
         clearSearch();
         searchFocused = false;
         if (floating) dispatch("close");
@@ -560,6 +725,7 @@
     });
 
     onDestroy(() => {
+        stopWebVoiceRecognition();
         if (searchDebounce) clearTimeout(searchDebounce);
         if (blurTimer) clearTimeout(blurTimer);
     });
@@ -579,6 +745,25 @@
             on:blur={handleSearchBlur}
             on:keydown={handleSearchKeydown}
         />
+        <button
+            type="button"
+            class="omni-mic-btn"
+            class:listening={voiceListening}
+            on:mousedown|preventDefault={() => {
+                searchFocused = true;
+                searchInputEl?.focus();
+            }}
+            on:click|stopPropagation={handleVoiceDictation}
+            title={voiceListening ? ht("点击停止听写", "Stop dictation") : dictationTooltip}
+            aria-label={dictationTooltip}
+        >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5.75" y="1.75" width="4.5" height="7.5" rx="2.25" />
+                <path d="M 3.25 7.5 A 4.75 4.75 0 0 0 12.75 7.5" />
+                <path d="M 8 12.25 L 8 14.5" />
+                <path d="M 5.75 14.5 L 10.25 14.5" />
+            </svg>
+        </button>
         {#if searchQuery.trim()}
             <div class="omni-quick-exits">
                 <button
@@ -758,6 +943,58 @@
         flex-shrink: 0;
         opacity: 0.72;
         font-size: 10px;
+    }
+
+    .omni-mic-btn {
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--home-text-sub);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        cursor: pointer;
+        opacity: 0.78;
+        transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+    }
+
+    .omni-mic-btn svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .omni-mic-btn:hover {
+        opacity: 1;
+        color: var(--indexos-accent-primary);
+        background: var(--home-glass-soft);
+        border-color: var(--home-glass-border);
+    }
+
+    .omni-mic-btn.listening {
+        opacity: 1;
+        color: #E04A5A;
+        background: rgba(224, 74, 90, 0.12);
+        border-color: rgba(224, 74, 90, 0.42);
+        animation: omni-mic-pulse 1.3s ease-in-out infinite;
+    }
+
+    @keyframes omni-mic-pulse {
+        0%, 100% {
+            box-shadow: 0 0 0 0 rgba(224, 74, 90, 0.28);
+        }
+        50% {
+            box-shadow: 0 0 0 5px rgba(224, 74, 90, 0);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .omni-mic-btn.listening {
+            animation: none;
+        }
     }
 
     .omni-icon {

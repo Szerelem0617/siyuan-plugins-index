@@ -1,11 +1,11 @@
 /* src/ui/styles/homepage.css
- * IndexOS Native Homepage — Crystal Dew / Liquid Glass Theme Takeover
+ * IndexOS Native Homepage — Sky & Cloud (天光云影) Theme Takeover
  *
  * 严格限定作用域：仅当主编辑器承载已绑定的主页文档（.protyle[data-indexos-home="true"]）时接管页面渲染，
  * 超越当前思源主题，同时保持其他所有普通文档 100% 原生无污染。
  */
 
-/* ─── 1. 水滴清透材质令牌（与 Index Blue 基因 1:1 镜面对称） ─── */
+/* ─── 1. 天光云影材质令牌（与 Index Blue 基因 1:1 镜面对称） ─── */
 :root,
 html[data-theme-mode="light"],
 .theme-light {
@@ -35,7 +35,15 @@ html[data-theme-mode="light"],
     --home-search-focus-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(248, 252, 255, 0.78) 100%);
     --home-dropdown-bg: rgba(250, 253, 255, 0.95);
     --home-text-hero: #0B2038;
-    --home-text-sub: #4F6F8E;
+    --home-text-sub: #3A5A7B;
+    --home-brand-ink-top: #091E36;
+    --home-brand-ink-mid: #1A4270;
+    --home-brand-ink-bot: #3A6B9F;
+    --home-brand-gold-hi: #E5BA58;
+    --home-brand-gold: #BD892C;
+    --home-brand-gold-lo: #8B5C10;
+    --home-brand-glow: drop-shadow(0 2px 14px rgba(255, 255, 255, 0.72)) drop-shadow(0 1px 2px rgba(11, 32, 56, 0.14));
+    --home-sub-shadow: 0 1px 10px rgba(255, 255, 255, 0.78);
     --home-chip-active-bg: rgba(220, 238, 250, 0.85);
     --home-topbar-stroke: #4A90D9;
     --home-topbar-fill: rgba(122, 184, 245, 0.24);
@@ -75,7 +83,15 @@ html[data-theme-mode="dark"],
     --home-search-focus-bg: linear-gradient(145deg, rgba(30, 50, 84, 0.84) 0%, rgba(18, 32, 56, 0.72) 100%);
     --home-dropdown-bg: rgba(15, 24, 42, 0.94);
     --home-text-hero: #F2F8FF;
-    --home-text-sub: #A1C4E6;
+    --home-text-sub: #B7D4F0;
+    --home-brand-ink-top: #FFFFFF;
+    --home-brand-ink-mid: #DCEEFF;
+    --home-brand-ink-bot: #8FC3EE;
+    --home-brand-gold-hi: #FBE4A4;
+    --home-brand-gold: #E5B960;
+    --home-brand-gold-lo: #BA872D;
+    --home-brand-glow: drop-shadow(0 2px 20px rgba(124, 196, 250, 0.34)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+    --home-sub-shadow: 0 1px 8px rgba(4, 10, 24, 0.58);
     --home-chip-active-bg: rgba(56, 189, 248, 0.18);
     --home-topbar-stroke: #7CC4FA;
     --home-topbar-fill: rgba(124, 196, 250, 0.20);
@@ -123,7 +139,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     box-shadow: inset 0 0 0 1.4px rgba(232, 186, 93, 0.92), 0 0 10px rgba(124, 196, 250, 0.36);
 }
 
-/* ─── 2. 主页主题接管（水滴清透 crystal vs 跟随思源主题 native） ─── */
+/* ─── 2. 主页主题接管（天光云影 crystal vs 跟随思源主题 native） ─── */
 .protyle[data-indexos-home="true"] {
     position: relative;
     isolation: isolate;
@@ -196,6 +212,11 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     --home-dropdown-bg: var(--b3-menu-background, var(--b3-theme-background));
     --home-text-hero: var(--b3-theme-on-background);
     --home-text-sub: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+    --home-brand-ink-top: var(--b3-theme-on-background);
+    --home-brand-ink-mid: var(--b3-theme-on-background);
+    --home-brand-ink-bot: var(--b3-theme-primary);
+    --home-brand-glow: none;
+    --home-sub-shadow: none;
     --home-chip-active-bg: var(--b3-theme-primary-lightest, var(--b3-list-hover));
 
     --indexos-text-main: var(--b3-theme-on-background);
@@ -273,6 +294,21 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     padding-top: 16px !important;
     padding-bottom: 28px !important;
     cursor: default;
+}
+
+/* 锁定态屏蔽列表项圆点/序号的悬停高亮与右键属性菜单，保持纯净浏览体验 */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .li > .protyle-action {
+    pointer-events: none !important;
+    cursor: default !important;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .li > .protyle-action::after {
+    display: none !important;
+}
+
+/* 默认无题头图时释放顶部呼吸留白，让 Index 主标与搜索胶囊自然居中于天空湖面之上 */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"]:has(.protyle-background__img.fn__none) .protyle-wysiwyg {
+    padding-top: clamp(46px, 8vh, 84px) !important;
 }
 
 /* 右上角悬浮迷你胶囊（仅锁定隐藏面包屑时显现；解锁态隐藏，由面包屑栏原生锁左侧按钮接管） */
@@ -378,6 +414,38 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 
 .protyle[data-indexos-home="true"][data-indexos-home-theme="native"] > .indexos-home-sky-bar {
     display: none !important;
+}
+
+.indexos-home-sky-bar__season {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--home-text-hero);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.indexos-home-sky-bar__season:hover {
+    background: var(--home-glass-soft);
+    border-color: var(--home-glass-border-strong);
+}
+
+.indexos-home-sky-bar__season.is-override {
+    background: var(--home-chip-active-bg);
+    border-color: var(--home-glass-border-strong);
+    color: var(--indexos-accent-primary);
+}
+
+.indexos-home-sky-bar__sep {
+    width: 1px;
+    height: 13px;
+    background: var(--home-glass-divider);
+    flex-shrink: 0;
 }
 
 .indexos-home-sky-bar__label {
@@ -527,6 +595,22 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
  * 在拖拽块标（.protyle-gutters--dragging）期间穿透内容层指针事件，让原生拖拽直接命中外层 NodeCustomBlock 触发左右分栏。 */
 .protyle[data-indexos-home="true"]:has(> .protyle-gutters.protyle-gutters--dragging) [data-type="NodeCustomBlock"] > .custom-block__content {
     pointer-events: none !important;
+}
+
+/* 思源原生 AV 数据库块在天光云影主题下作为一个整体实底圆角卡片，由思源完整自管内部表格/看板/画廊渲染，杜绝半透半白撕裂感 */
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] .protyle-wysiwyg .av {
+    background: var(--b3-theme-background) !important;
+    color: var(--b3-theme-on-background);
+    border: 1px solid var(--home-glass-border) !important;
+    border-radius: var(--home-bento-radius-panel) !important;
+    box-shadow: var(--home-glass-shadow) !important;
+    padding: 12px 14px !important;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .av {
+    margin: 0 !important;
 }
 
 /* 原生段落/引述/标注块在主页下融入清冷科技玻璃体系 */

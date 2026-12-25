@@ -7,10 +7,13 @@
     import {
         ht,
         isZhLocale,
+        parseSearchEngine,
         parseUrlOpenMode,
         resolveUrlOpenBehavior,
         setLiveHeroSearchConfig,
+        type HeroTitleMode,
         type HomeShortcut,
+        type OmniSearchEngine,
         type SubtitleMode,
         type UrlOpenMode
     } from "./home-ui";
@@ -20,6 +23,7 @@
     import ShortcutEditorModal from "./ShortcutEditorModal.svelte";
 
     interface HeroPersistedConfig {
+        titleMode?: HeroTitleMode;
         title?: string;
         subtitle?: string;
         subtitleMode?: SubtitleMode;
@@ -27,6 +31,7 @@
         shortcuts?: HomeShortcut[];
         dailyNotebookId?: string;
         urlOpenMode?: UrlOpenMode;
+        searchEngine?: OmniSearchEngine;
     }
 
     export let app: App;
@@ -48,7 +53,9 @@
     ];
 
     const canUseInAppWebview = supportsInAppWebview();
+    const brandGradUid = `ix-brand-${Math.random().toString(36).slice(2, 8)}`;
 
+    let titleMode: HeroTitleMode = "brand";
     let customTitle = "";
     let customSubtitle = "";
     let subtitleMode: SubtitleMode = "greeting";
@@ -57,6 +64,7 @@
     let shortcuts: HomeShortcut[] = [];
     let dailyNotebookId = "";
     let urlOpenMode: UrlOpenMode = "external";
+    let searchEngine: OmniSearchEngine = "siyuan";
     let notebooks: WorkspaceNotebook[] = [];
 
     let clockStr = "";
@@ -69,7 +77,7 @@
     let editingShortcut: HomeShortcut | null = null;
 
     function syncLiveSearchConfig(): void {
-        setLiveHeroSearchConfig({ shortcuts, dailyNotebookId, urlOpenMode });
+        setLiveHeroSearchConfig({ shortcuts, dailyNotebookId, urlOpenMode, searchEngine });
     }
 
     function parseConfig(raw: string): void {
@@ -77,11 +85,20 @@
             const p = JSON.parse(raw || "{}") as HeroPersistedConfig;
             if (!p || typeof p !== "object") return;
             customTitle = typeof p.title === "string" ? p.title : "";
+            if (p.titleMode === "brand" || p.titleMode === "clock" || p.titleMode === "custom") {
+                titleMode = p.titleMode === "custom" && !customTitle.trim() ? "brand" : p.titleMode;
+            } else if (customTitle.trim()) {
+                titleMode = "custom";
+            } else {
+                titleMode = "brand";
+            }
             customSubtitle = typeof p.subtitle === "string" ? p.subtitle : "";
             if (p.subtitleMode === "greeting" || p.subtitleMode === "quote" || p.subtitleMode === "custom") {
                 subtitleMode = p.subtitleMode;
             } else if (customSubtitle) {
                 subtitleMode = "custom";
+            } else {
+                subtitleMode = "greeting";
             }
             shortcutsCollapsed = Boolean(p.shortcutsCollapsed);
             shortcuts = Array.isArray(p.shortcuts)
@@ -89,6 +106,7 @@
                 : [];
             if (typeof p.dailyNotebookId === "string") dailyNotebookId = p.dailyNotebookId;
             urlOpenMode = parseUrlOpenMode(p.urlOpenMode);
+            searchEngine = parseSearchEngine(p.searchEngine);
         } catch {
             // keep defaults on malformed JSON
         }
@@ -98,12 +116,14 @@
     function persistConfig(): void {
         syncLiveSearchConfig();
         const payload: HeroPersistedConfig = {
-            ...(customTitle.trim() ? { title: customTitle.trim() } : {}),
+            ...(titleMode !== "brand" ? { titleMode } : {}),
+            ...(titleMode === "custom" && customTitle.trim() ? { title: customTitle.trim() } : {}),
             ...(subtitleMode !== "greeting" ? { subtitleMode } : {}),
             ...(subtitleMode === "custom" && customSubtitle.trim() ? { subtitle: customSubtitle.trim() } : {}),
             ...(shortcutsCollapsed ? { shortcutsCollapsed: true } : {}),
             ...(dailyNotebookId ? { dailyNotebookId } : {}),
             ...(urlOpenMode !== "external" ? { urlOpenMode } : {}),
+            ...(searchEngine !== "siyuan" ? { searchEngine } : {}),
             shortcuts
         };
         setContent?.(JSON.stringify(payload));
@@ -170,18 +190,22 @@
     }
 
     function handleSaveSettings(ev: CustomEvent<{
+        titleMode: HeroTitleMode;
         title: string;
         subtitle: string;
         subtitleMode: SubtitleMode;
         dailyNotebookId: string;
         urlOpenMode: UrlOpenMode;
+        searchEngine: OmniSearchEngine;
     }>): void {
         const d = ev.detail;
+        titleMode = d.titleMode;
         customTitle = d.title;
         customSubtitle = d.subtitle;
         subtitleMode = d.subtitleMode;
         dailyNotebookId = d.dailyNotebookId;
         urlOpenMode = d.urlOpenMode;
+        searchEngine = d.searchEngine;
         settingsModalOpen = false;
         persistConfig();
     }
@@ -246,10 +270,65 @@
 </script>
 
 <div class="hero-stage">
-    <!-- 1. 极简清透时钟与副标题胶囊 -->
+    <!-- 1. Index 专属视觉主标（默认）/ 实时时钟 / 自定义标题 + 问候与日期副标 -->
     <div class="hero-identity">
         <div class="hero-title-row">
-            <h1 class="hero-clock">{customTitle || clockStr}</h1>
+            {#if titleMode === "brand"}
+                <h1 class="hero-brand" aria-label="Index">
+                    <svg
+                        class="hero-brand-svg"
+                        viewBox="0 0 320 84"
+                        role="img"
+                        aria-label="Index"
+                    >
+                        <defs>
+                            <linearGradient id={`${brandGradUid}-ink`} x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stop-color="var(--home-brand-ink-top)" />
+                                <stop offset="56%" stop-color="var(--home-brand-ink-mid)" />
+                                <stop offset="100%" stop-color="var(--home-brand-ink-bot)" />
+                            </linearGradient>
+                            <linearGradient id={`${brandGradUid}-gold`} gradientUnits="userSpaceOnUse" x1="120" y1="2" x2="200" y2="26">
+                                <stop offset="0%" stop-color="var(--home-brand-gold-hi)" />
+                                <stop offset="52%" stop-color="var(--home-brand-gold)" />
+                                <stop offset="100%" stop-color="var(--home-brand-gold-lo)" />
+                            </linearGradient>
+                        </defs>
+
+                        <!-- 顶部禁书目录徽记：展开魔道书 + 移动教会尖顶十字饰 + 两侧金丝卷草 -->
+                        <g class="brand-crest" fill="none" stroke={`url(#${brandGradUid}-gold)`} stroke-linecap="round" stroke-linejoin="round">
+                            <!-- 移动教会纤细哥特十字尖顶 -->
+                            <g class="brand-cross-glow">
+                                <path d="M 160 2.2 L 160 12.2" stroke-width="1.35" />
+                                <path d="M 155.2 6.0 L 164.8 6.0" stroke-width="1.3" />
+                                <path d="M 160 4.5 L 161.5 6.0 L 160 7.5 L 158.5 6.0 Z" fill={`url(#${brandGradUid}-gold)`} stroke="none" />
+                            </g>
+
+                            <!-- 展开的禁书目录典籍 -->
+                            <path d="M 160 23.0 C 154.6 19.8 148.6 19.6 143 21.0 L 143 13.6 C 148.6 12.2 154.6 12.6 160 15.8" stroke-width="1.35" />
+                            <path d="M 160 23.0 C 165.4 19.8 171.4 19.6 177 21.0 L 177 13.6 C 171.4 12.2 165.4 12.6 160 15.8" stroke-width="1.35" />
+                            <path d="M 160 15.8 L 160 23.0" stroke-width="1.25" />
+                            <path d="M 140.8 22.3 C 147.2 21.0 154.0 21.3 160 24.3 C 166.0 21.3 172.8 21.0 179.2 22.3" stroke-width="1.0" opacity="0.74" />
+
+                            <!-- 修道服金纹卷草耳饰 -->
+                            <path d="M 135.5 18.4 C 131.6 18.4 130.0 15.6 126.0 16.2 C 123.8 16.6 123.2 18.2 124.9 19.0" stroke-width="1.05" opacity="0.78" />
+                            <path d="M 184.5 18.4 C 188.4 18.4 190.0 15.6 194.0 16.2 C 196.2 16.6 196.8 18.2 195.1 19.0" stroke-width="1.05" opacity="0.78" />
+                        </g>
+
+                        <!-- 典雅高对比衬线字标：Index -->
+                        <text
+                            x="160"
+                            y="76"
+                            text-anchor="middle"
+                            fill={`url(#${brandGradUid}-ink)`}
+                            class="brand-wordmark-text"
+                        >Index</text>
+                    </svg>
+                </h1>
+            {:else if titleMode === "custom" && customTitle}
+                <h1 class="hero-clock hero-custom-title">{customTitle}</h1>
+            {:else}
+                <h1 class="hero-clock">{clockStr}</h1>
+            {/if}
             <button
                 type="button"
                 class="ghost-edit-btn indexos-home-edit-only"
@@ -277,6 +356,10 @@
                 <span>{greetingStr}</span>
                 <span class="sub-dot">·</span>
                 <span>{dateStr}</span>
+                {#if titleMode !== "clock" && clockStr}
+                    <span class="sub-dot">·</span>
+                    <span class="sub-clock">{clockStr}</span>
+                {/if}
             </div>
         {/if}
     </div>
@@ -287,6 +370,7 @@
         {shortcuts}
         {dailyNotebookId}
         {urlOpenMode}
+        {searchEngine}
     />
 
     <!-- 3. 浏览器水滴圆泡快捷方式（保留经典单字/图标圆泡形态，升级晶莹玻璃质感） -->
@@ -368,11 +452,13 @@
 
 {#if settingsModalOpen}
     <HeroSettingsModal
+        {titleMode}
         title={customTitle}
         subtitle={customSubtitle}
         {subtitleMode}
         {dailyNotebookId}
         {urlOpenMode}
+        {searchEngine}
         {notebooks}
         {canUseInAppWebview}
         on:close={() => { settingsModalOpen = false; }}
@@ -420,6 +506,63 @@
         gap: 8px;
     }
 
+    .hero-brand {
+        margin: 0;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .hero-brand-svg {
+        width: clamp(232px, 28vw, 296px);
+        height: auto;
+        overflow: visible;
+        filter: var(--home-brand-glow);
+    }
+
+    .brand-wordmark-text {
+        font-family: "Didot", "Bodoni 72", "Iowan Old Style", "Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+        font-size: 62px;
+        font-weight: 400;
+        letter-spacing: 0.055em;
+    }
+
+    .brand-crest {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: ix-crest-float 6.8s ease-in-out infinite;
+    }
+
+    .brand-cross-glow {
+        animation: ix-cross-breathe 5.2s ease-in-out infinite;
+    }
+
+    @keyframes ix-crest-float {
+        0%, 100% {
+            transform: translateY(0px);
+        }
+        50% {
+            transform: translateY(-1.6px);
+        }
+    }
+
+    @keyframes ix-cross-breathe {
+        0%, 100% {
+            opacity: 0.76;
+        }
+        50% {
+            opacity: 1;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .brand-crest,
+        .brand-cross-glow {
+            animation: none;
+        }
+    }
+
     .hero-clock {
         margin: 0;
         font-size: clamp(40px, 5vw, 54px);
@@ -429,6 +572,11 @@
         font-variant-numeric: tabular-nums;
         color: var(--home-text-hero);
         text-shadow: 0 2px 16px rgba(161, 196, 230, 0.30);
+    }
+
+    .hero-custom-title {
+        font-weight: 500;
+        letter-spacing: 0.01em;
     }
 
     .ghost-edit-btn {
@@ -470,8 +618,16 @@
         font-size: 12.5px;
         font-weight: 500;
         color: var(--home-text-sub);
-        letter-spacing: 0.02em;
-        opacity: 0.9;
+        text-shadow: var(--home-sub-shadow);
+        letter-spacing: 0.03em;
+        opacity: 0.94;
+    }
+
+    .sub-clock {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        color: var(--home-text-hero);
+        opacity: 0.84;
     }
 
     .hero-sub.quote-pill {

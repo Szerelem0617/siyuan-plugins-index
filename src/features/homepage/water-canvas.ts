@@ -55,11 +55,14 @@ uniform vec3 u_domLightDir;
 uniform vec4 u_windDrift;
 // xy = 阵风团偏移（已 fract 包裹）, z = 阵风波相位（0..2PI）, w = 星光闪烁时间（已周期包裹）
 uniform vec4 u_breezeTime;
+// 四季动态系数：x = 高空卷云浓度增益, y = 夜间星辉亮度增益, z = 湖面微风强度增益, w = 寒冬微霜边缘强度
+uniform vec4 u_seasonFx;
 
 const float PI = 3.14159265;
 
 vec2 decodeWaveSlope(vec2 enc) {
-    vec2 s = enc * 2.0 - 1.0;
+    // 精确以 128/255 为零点解码（杜绝 128/255*2-1 = +0.00392 全局残余偏移导致的收尾瞬跳）
+    vec2 s = (enc * 255.0 - 128.0) / 127.0;
     return (0.65 * s) / max(vec2(0.05), 1.65 - abs(s));
 }
 
@@ -80,18 +83,69 @@ float hgPhase(float cosTheta, float g) {
     return (1.0 - g2) / (4.0 * PI * denom * sqrt(denom));
 }
 
-// 稀疏清晰的夜间星河倒影（位于 3D 云层之后，随波纹折断并被流云真实遮挡）
-float starLayer(vec2 dir, float scale, float cut, float t) {
+// 真实静止星空倒影（大小星等分层、针尖锐利不闪烁，位于 3D 云层之后，随波纹折断并被流云真实遮挡）
+vec2 starLayer(vec2 dir, float scale, float cut) {
     vec2 gv = dir * scale;
     vec2 id = floor(gv);
     vec2 f = fract(gv) - 0.5;
     vec2 rnd = hash22(id + u_seed.xy * 19.0);
     float exist = step(cut, rnd.x);
-    vec2 pos = (rnd - 0.5) * 0.68;
+    vec2 pos = (rnd - 0.5) * 0.72;
     float dist = length(f - pos);
-    float core = smoothstep(0.085, 0.010, dist);
-    float twinkle = 0.60 + 0.40 * sin(t * (1.4 + rnd.y * 2.6) + rnd.x * 47.0);
-    return exist * core * twinkle;
+    // 真实星等分布：极少数 1 等亮星略大，绝大多数为清细针尖微星，绝不闪烁、绝非大白斑
+    float mag = pow(rnd.y, 2.2);
+    float rCore = mix(0.018, 0.036, mag);
+    float core = smoothstep(rCore, 0.004, dist) * mix(0.45, 1.0, mag);
+    float halo = smoothstep(0.095, 0.010, dist) * smoothstep(0.72, 0.98, rnd.y);
+    return vec2(exist * core, exist * halo);
+}
+
+// 冬夜高空体积北极光（4 层电离层垂幔步进 + 磁力射线细纹 + 翠绿→冰青→星紫光谱渐变，位于云层之后并随水波真实折碎）
+vec3 evalWinterAurora(vec3 dir, float elev, float auroraVis) {
+    if (auroraVis <= 0.004) return vec3(0.0);
+    float horizonMask = smoothstep(0.08, 0.24, elev) * (1.0 - smoothstep(0.76, 0.96, elev));
+    if (horizonMask <= 0.004) return vec3(0.0);
+
+    // 精确整周期包裹相位（u_windDrift.z 周期 20 → 20 * 0.05 * 2PI = 2PI，零跳变）
+    float phase = u_windDrift.z * (PI * 0.10);
+    vec3 accum = vec3(0.0);
+
+    const int AURORA_LAYERS = 4;
+    for (int k = 0; k < AURORA_LAYERS; k++) {
+        float fk = float(k) / float(AURORA_LAYERS - 1);
+        vec2 p = dir.xz / (dir.y + 0.15 + fk * 0.13);
+
+        // 缓慢涌动的磁层绸带扭曲（u_windDrift.z * 0.15 与 w * 0.10 均为周期 20 的精确整数倍）
+        vec2 warpUv = vec2(p.x * 0.15 + u_windDrift.z * 0.15, p.y * 0.10 - u_windDrift.w * 0.10);
+        float nWarp = texture2D(u_noiseTex, warpUv).a - 0.5;
+
+        float fold1 = sin(p.x * 1.38 + phase + u_seed.x * 6.28) * 0.34 + cos(p.x * 2.45 - phase + u_seed.z * 6.28) * 0.11;
+        float fold2 = -sin(p.x * 1.12 - phase + u_seed.y * 6.28) * 0.28 + nWarp * 0.36;
+
+        float d1 = p.y - (1.92 + fold1 + nWarp * 0.48);
+        float d2 = p.y - (1.40 + fold2);
+
+        // 下缘清锐、上缘羽化拉升的真实极光垂幔轮廓
+        float b1 = exp(-abs(d1) * (d1 < 0.0 ? 8.8 : 3.9));
+        float b2 = exp(-abs(d2) * (d2 < 0.0 ? 7.2 : 3.6)) * 0.64;
+
+        // 竖向磁力线丝状光幕纹理
+        vec2 rayUv = vec2(p.x * 0.78 + nWarp * 0.32 + u_windDrift.z * 0.10, p.y * 0.08 + fk * 0.07);
+        float rayNoise = texture2D(u_noiseTex, rayUv).g;
+        float rays = 0.42 + 0.58 * smoothstep(0.22, 0.84, rayNoise);
+
+        float sheet = (b1 + b2) * rays * (1.0 - fk * 0.46);
+
+        // 氧/氮电离真实光谱：底缘冰翠绿 → 中段极地天青 → 顶缘星穹紫罗兰
+        vec3 col = mix(vec3(0.14, 0.90, 0.68), vec3(0.22, 0.72, 0.98), smoothstep(0.0, 0.52, fk));
+        col = mix(col, vec3(0.56, 0.36, 0.92), smoothstep(0.42, 1.0, fk));
+
+        accum += col * sheet * 0.25;
+    }
+
+    // 柔和控制水平两侧淡出，保持中央视野舒展通透
+    float sideBalance = 0.72 + 0.28 * smoothstep(0.0, 0.35, abs(dir.x));
+    return accum * auroraVis * horizonMask * sideBalance;
 }
 
 // 3D 雕塑感积云场（Perlin 气流领域扭曲 + 平滑 Worley 菜花蓬松团块 + 羽状细绒侵蚀）
@@ -148,7 +202,7 @@ void evalCatPawBreeze(vec2 uv, float aspect, out vec2 breezeGrad, out float gust
     float w3 = sin(dot(wp, vec2(28.0, 62.0)) - ph * 2.0 + u_seed.z * 6.28);
     float w4 = sin(dot(wp, vec2(-22.0, -34.0)) - ph * 1.0 + u_seed.w * 6.28);
 
-    float amp = 0.00125 * (0.04 + 0.96 * gust);
+    float amp = 0.00125 * u_seasonFx.z * (0.04 + 0.96 * gust);
     breezeGrad = (
         vec2(16.0, 38.0) * w1 * 0.36 +
         vec2(-12.0, 48.0) * w2 * 0.30 +
@@ -172,7 +226,7 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     vec3 sky = mix(u_horizon, u_midSky, smoothstep(0.04, 0.38, elev));
     sky = mix(sky, u_zenith, smoothstep(0.28, 0.88, elev));
 
-    // 精致克制的太阳/月亮大气散射与微小日/月轮（Uniform 门控，绝无大白斑与 pow(0) NaN 风险）
+    // 精致克制的太阳大气散射（夜间月亮改为直接水中明月倒影 + 紧致月华微晕，绝不把夜空照得比蓝调还亮）
     float sunCos = max(dot(dir, u_sunDir), 0.0);
     float moonCos = max(dot(dir, u_moonDir), 0.0);
 
@@ -186,17 +240,6 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
             sky = mix(sky, u_sunTint, clamp(sunScatter * sunGlow * 0.78, 0.0, 0.56));
         }
     }
-    if (nightVis > 0.001) {
-        float mc2 = moonCos * moonCos;
-        float mc4 = mc2 * mc2;
-        float mc8 = mc4 * mc4;
-        float moonScatter = (mc8 * 0.30 + pow(max(moonCos, 0.0001), 44.0) * 0.24) * nightVis;
-        if (u_dark > 0.5) {
-            sky += u_sunTint * moonScatter * (0.30 + 0.36 * sunGlow);
-        } else {
-            sky = mix(sky, u_sunTint, clamp(moonScatter * sunGlow * 0.52, 0.0, 0.38));
-        }
-    }
 
     // 2. 高空丝状卷云（精致拉长云丝，风速稍快，丰富高空层次）
     vec2 cirrusXZ = dir.xz / (dir.y + 0.16);
@@ -205,7 +248,7 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     float cirrusRaw = texture2D(u_noiseTex, cirrusUv + vec2(cWarp * 0.22, -cWarp * 0.07)).a;
     float cirrusFine = texture2D(u_noiseTex, cirrusUv * 2.5 + vec2(0.4, -0.2)).b;
     float cirrusMask = smoothstep(0.60, 0.84, cirrusRaw * 0.70 + cirrusFine * 0.30) * smoothstep(0.06, 0.24, elev);
-    sky = mix(sky, mix(u_cloudLit, u_sunTint, 0.20 * sunGlow), cirrusMask * (u_dark > 0.5 ? 0.24 : 0.34));
+    sky = mix(sky, mix(u_cloudLit, u_sunTint, 0.24 * sunGlow), clamp(cirrusMask * u_seasonFx.x * (u_dark > 0.5 ? 0.24 : 0.34), 0.0, 0.72));
 
     // 3. 3D 雕塑感立体积云（4 层紧密步进 + 循环不变量外提）
     float domCos = dayVis >= 0.5 ? sunCos : moonCos;
@@ -258,14 +301,74 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
         }
     }
 
-    // 4. 夜间星河倒影（严格位于云层之后，飘过的云按 transmittance 真实遮挡星光）
+    // 4. 冬夜高空北极光与夜间星河倒影（严格位于 3D 云层之后，流云按 transmittance 真实遮挡极光与星辉）
     if (nightVis > 0.02) {
         vec2 starProj = dir.xz / (dir.y + 0.36);
-        float s1 = starLayer(starProj, 11.5, 0.908, u_breezeTime.w);
-        float s2 = starLayer(starProj + vec2(3.7, 1.9), 22.0, 0.938, u_breezeTime.w * 1.25);
-        float starVal = (s1 * 0.95 + s2 * 0.55) * nightVis * transmittance * smoothstep(0.08, 0.32, elev);
-        vec3 starTint = mix(vec3(0.80, 0.90, 1.00), vec3(1.00, 0.92, 0.76), s2);
-        sky += starTint * starVal * (u_dark > 0.5 ? 0.92 : 0.42);
+        vec2 s1 = starLayer(starProj, 16.5, 0.918);
+        vec2 s2 = starLayer(starProj + vec2(3.7, 1.9), 28.5, 0.922);
+        float starCore = (s1.x * 0.96 + s2.x * 0.62) * nightVis * transmittance * smoothstep(0.08, 0.30, elev);
+        float starBloom = (s1.y * 0.55 + s2.y * 0.25) * nightVis * transmittance * smoothstep(0.10, 0.32, elev);
+        vec3 starTint = mix(vec3(0.84, 0.92, 1.00), vec3(1.00, 0.94, 0.80), s2.x);
+        sky += starTint * (starCore + starBloom * 0.16) * u_seasonFx.y * (u_dark > 0.5 ? 0.96 : 0.48);
+
+        // 冬季夜晚极光（经由 R = reflect(I, N) 自然映入湖面并随水波折碎）
+        float auroraVis = u_seasonFx.w * smoothstep(0.05, 0.48, nightVis);
+        if (auroraVis > 0.004) {
+            vec3 aurora = evalWinterAurora(dir, elev, auroraVis);
+            if (u_dark > 0.5) {
+                sky += aurora * transmittance * 0.92;
+            } else {
+                // 浅色冬夜模式：柔和叠加冰翠与星紫极光帷幕，保持视觉清晰又不压暗中央墨蓝主标
+                sky = mix(sky, mix(sky, aurora * 1.45 + vec3(0.10, 0.42, 0.52), 0.44), clamp(length(aurora) * transmittance * 1.15, 0.0, 0.46));
+            }
+        }
+
+        // 水中皎洁明月倒影（在切平面 dir.xy/dir.z 精确校正纵横比 → 任意宽屏/分屏均呈绝对正圆；
+        // 洁白盈亮月面 + 经典不对称月海暗纹（静海/雨海/风暴洋层次）+ 柔和月晕，流云可轻掩，点击水波真实折碎月影）
+        vec2 rTan = dir.xy / max(0.05, dir.z);
+        vec2 mTan = u_moonDir.xy / max(0.05, u_moonDir.z);
+        // 水平与垂直投影角速度比精确为 0.68 / 0.585 ≈ 1.162，与屏幕宽高比无关，保证绝对无倾斜正圆
+        vec2 mPlane = vec2(rTan.x - mTan.x, (rTan.y - mTan.y) * 1.162);
+        float moonDist = length(mPlane);
+        float moonR = 0.029;
+        if (moonDist < 0.36) {
+            float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
+            // 平滑归零包络，彻底杜绝 moonDist = 0.36 处出现任何硬截断圆环
+            float haloEdgeFade = smoothstep(0.36, 0.12, moonDist);
+
+            // 柔润克制的月华：低饱和清冷微光，绝不刺眼抢戏
+            float tightGlow = exp(-max(0.0, moonDist - moonR) * 32.0) * (u_dark > 0.5 ? 0.16 : 0.09);
+            float softHalo = (exp(-moonDist * 13.0) * (u_dark > 0.5 ? 0.10 : 0.05) + exp(-moonDist * 6.0) * (u_dark > 0.5 ? 0.03 : 0.015)) * haloEdgeFade;
+            vec3 haloCol = u_dark > 0.5 ? vec3(0.76, 0.85, 0.96) : vec3(0.88, 0.93, 0.98);
+            sky += haloCol * (tightGlow + softHalo) * moonVis * mix(transmittance, 1.0, 0.16);
+
+            float moonDisk = smoothstep(moonR + 0.0020, moonR - 0.0016, moonDist);
+            if (moonDisk > 0.001) {
+                vec2 u = mPlane / moonR;
+                float r2 = dot(u, u);
+                float nz = sqrt(clamp(1.0 - r2, 0.0, 1.0));
+
+                // 经典可辨识的月球月海分布（左上雨海/风暴洋 + 右中静海/澄海 + 底部高亮高地）+ 平滑 Perlin 细部起伏
+                float mareNW = exp(-dot(u - vec2(-0.30, 0.22), u - vec2(-0.30, 0.22)) * 4.8) * 0.62;
+                float mareNE = exp(-dot(u - vec2(0.28, 0.14), u - vec2(0.28, 0.14)) * 6.2) * 0.58;
+                float mareE  = exp(-dot(u - vec2(0.40, -0.16), u - vec2(0.40, -0.16)) * 9.5) * 0.44;
+                float mareW  = exp(-dot(u - vec2(-0.44, -0.12), u - vec2(-0.44, -0.12)) * 7.8) * 0.40;
+                float fbmA = texture2D(u_noiseTex, u * 0.28 + vec2(0.31, 0.57)).a;
+                float fbmB = texture2D(u_noiseTex, u * 0.64 + vec2(0.73, 0.19)).a;
+                float mareNoise = smoothstep(0.28, 0.74, fbmA * 0.62 + fbmB * 0.38);
+                float mariaDepth = clamp((mareNW + mareNE + mareE + mareW) * (0.65 + 0.60 * mareNoise), 0.0, 0.80);
+
+                // 温润柔亮的象牙银月（水中倒影应比直视夜空略柔和克制，不刺眼）
+                vec3 highland = u_dark > 0.5 ? vec3(0.90, 0.89, 0.85) : vec3(0.92, 0.93, 0.94);
+                vec3 mariaCol = u_dark > 0.5 ? vec3(0.58, 0.64, 0.72) : vec3(0.68, 0.75, 0.84);
+                vec3 moonSurf = mix(highland, mariaCol, mariaDepth * 0.76);
+                float sphereShade = 0.88 + 0.12 * clamp(dot(vec3(u.x, u.y, nz), normalize(vec3(0.30, 0.25, 0.92))), 0.0, 1.0);
+                vec3 moonCol = clamp(moonSurf * sphereShade, 0.0, 1.0);
+
+                // 水中倒影带轻微环境水色融合（90% 映月 + 10% 天光底色），更贴合真实镜湖反射感
+                sky = mix(sky, moonCol, moonDisk * moonVis * (u_dark > 0.5 ? 0.92 : 0.86));
+            }
+        }
     }
 
     vec3 combined = sky * transmittance + cloudAccum;
@@ -274,7 +377,8 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     combined = mix(combined, u_deepWater, belowHorizon * 0.42);
 
     if (u_dark < 0.5) {
-        combined = mix(combined, mix(u_horizon, vec3(0.985, 0.992, 1.0), 0.62), topScreenMist);
+        // 夜间大幅收敛顶部泛白薄雾，确保月宵始终比蓝调更沉静深邃
+        combined = mix(combined, mix(u_horizon, vec3(0.985, 0.992, 1.0), 0.62), topScreenMist * (1.0 - nightVis * 0.72));
     }
     return combined;
 }
@@ -304,7 +408,7 @@ void main() {
             decodeWaveSlope(texture2D(u_waveTex, v_uv - tx + ty).rg) * 0.06 +
             decodeWaveSlope(texture2D(u_waveTex, v_uv + tx + ty).rg) * 0.06
         );
-        hC = sC.b * 2.0 - 1.0;
+        hC = (sC.b * 255.0 - 128.0) / 127.0;
         waveEnergy = clamp(length(nWave) * 3.0 + abs(hC) * 1.1, 0.0, 1.0);
     }
 
@@ -342,21 +446,72 @@ void main() {
     float waterReveal = clamp(slopeDelta * 1.55 + max(0.0, -hC) * 0.14, 0.0, 0.40) * clamp(waveEnergy + gust * 0.25, 0.0, 1.0);
     vec3 col = mix(reflected, u_deepWater, waterReveal * (u_dark > 0.5 ? 0.65 : 0.42));
 
-    // 3. 太阳/月亮液面碎光（仅在波纹或猫爪阵风扰动处炸裂出晶莹水光）
+    // 3. 浮光跃金（破晓/暮金液面流金碎光）与 静影沉璧（月夜银辉波光）
+    // 采用各向异性 Cox-Munk 微小波面法线（横向拉长），让低角度日/月光在微风与涟漪上碎裂出跃动金银微芒
     vec3 V = -I;
-    float disturbed = clamp(waveEnergy * 1.4 + gust * 0.72, 0.0, 1.0);
-    if (disturbed > 0.01) {
-        if (dayVis > 0.001) {
-            vec3 Hsun = normalize(u_sunDir + V);
-            float sunGlint = pow(max(dot(N, Hsun), 0.0001), 240.0) * dayVis * disturbed;
-            vec3 sunGlintCol = mix(u_sunTint, vec3(1.0, 0.99, 0.95), 0.62);
-            col += sunGlintCol * sunGlint * (u_dark > 0.5 ? 1.05 : 0.76);
-        }
-        if (nightVis > 0.001) {
-            vec3 Hmoon = normalize(u_moonDir + V);
-            float moonGlint = pow(max(dot(N, Hmoon), 0.0001), 260.0) * nightVis * disturbed;
-            col += vec3(0.90, 0.95, 1.00) * moonGlint * (u_dark > 0.5 ? 1.00 : 0.68);
-        }
+    float sunGlow = u_skyParams.x;
+    float disturbed = clamp(waveEnergy * 1.45 + gust * 0.78, 0.0, 1.0);
+    // 透视前景权重：越靠近湖面近景，跃金碎光越灵动清晰；顶部天际线保持柔和不刺眼
+    float lakeShimmerMask = smoothstep(0.16, 0.58, v_uv.y);
+    // 有机风斑门控：让碎光自然聚散在微风掠过或水波涟漪处，无风处保留澄澈镜面质感
+    float windPatch = clamp(0.32 + 0.68 * gust + 0.55 * waveEnergy, 0.0, 1.0);
+
+    // 双频交叉微漪法线（u_breezeTime.xy 周期 4 → 4*0.5=2, 4*1.0=4, 4*0.25=1, 4*0.75=3 均为精确整数，零跳变）
+    vec2 glUv1 = vec2(v_uv.x * aspect * 2.1, v_uv.y * 5.6) - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 1.0);
+    vec2 glUv2 = vec2(v_uv.x * aspect * 3.5, v_uv.y * 8.8) + vec2(u_breezeTime.x * 0.25, -u_breezeTime.y * 0.75);
+    vec2 m1 = texture2D(u_noiseTex, glUv1).ga - 0.5;
+    vec2 m2 = texture2D(u_noiseTex, glUv2).ba - 0.5;
+    vec2 microSlope = (m1 * 0.55 + m2 * 0.45) * (0.042 + 0.072 * gust + 0.115 * waveEnergy);
+    vec3 Nspark = normalize(vec3((nTotal.x + microSlope.x) * 0.96, 1.0, -(nTotal.y + microSlope.y) * 0.96));
+
+    if (dayVis > 0.001) {
+        // 破晓与暮金“浮光跃金”：宽柔自然、随近景透视舒展并被微风打散为有机金波光斑（摒弃生硬笔直窄光柱）
+        vec3 sunShimmerDir = normalize(vec3(u_sunDir.x * 0.62, max(u_sunDir.y, 0.12), u_sunDir.z));
+        vec3 Hsun = normalize(sunShimmerDir + V);
+        float goldenStrength = clamp((sunGlow - 0.18) * 1.40, 0.0, 1.0) * dayVis;
+
+        // 透视渐宽与波浪打散：前景水域角度更开阔，结合猫爪阵风自然铺开，避免笔直单条光柱
+        float wideExp = mix(11.0, 5.5, v_uv.y);
+        float sunSpread = pow(max(dot(N, Hsun), 0.0001), wideExp) * lakeShimmerMask;
+        float orgBreak = 0.45 + 0.55 * texture2D(u_noiseTex, vec2(v_uv.x * aspect * 0.55 - u_breezeTime.x * 0.25, v_uv.y * 1.35 + u_breezeTime.y * 0.25)).a;
+        float sunSheet = sunSpread * orgBreak;
+
+        float goldSpark = pow(max(dot(Nspark, Hsun), 0.0001), 72.0) * lakeShimmerMask * (0.28 + 0.72 * disturbed);
+        float goldPin = pow(max(dot(Nspark, Hsun), 0.0001), 240.0) * (0.28 + 0.72 * disturbed);
+
+        // 细碎横向跃金水鳞（仅在柔和宽光区与风斑波峰上散落跃动）
+        vec2 fleckUv = vec2(v_uv.x * aspect * 3.4, v_uv.y * 12.0) + nTotal * 2.0 - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 1.0);
+        float fleckA = texture2D(u_noiseTex, fleckUv).b;
+        float fleckB = texture2D(u_noiseTex, fleckUv * vec2(1.4, 1.2) + vec2(u_breezeTime.x * 0.25, -u_breezeTime.y * 0.5)).g;
+        float goldFleck = smoothstep(0.70, 0.94, fleckA * 0.58 + fleckB * 0.42) * sunSheet * goldenStrength * windPatch * (0.62 + 0.38 * sin(u_breezeTime.z * 2.0 + fleckA * 12.0));
+
+        vec3 warmGold = mix(u_sunTint, vec3(1.0, 0.85, 0.50), 0.58);
+        vec3 brightGold = mix(u_sunTint, vec3(1.0, 0.97, 0.82), 0.76);
+        col += warmGold * sunSheet * goldenStrength * (u_dark > 0.5 ? 0.16 : 0.12);
+        col += brightGold * goldFleck * (u_dark > 0.5 ? 0.78 : 0.60);
+        col += warmGold * goldSpark * (0.16 + 0.84 * goldenStrength) * (u_dark > 0.5 ? 0.58 : 0.42);
+        col += brightGold * goldPin * (0.30 + 0.70 * goldenStrength) * (u_dark > 0.5 ? 0.92 : 0.68);
+    }
+    if (nightVis > 0.001) {
+        // 月夜“静影沉璧”：宽柔自然银辉随风斑隐现于月下近景水面，绝无生硬笔直光带
+        float moonForeground = smoothstep(0.30, 0.58, v_uv.y);
+        vec3 moonShimmerDir = normalize(vec3(u_moonDir.x, max(u_moonDir.y * 1.15, 0.42), u_moonDir.z));
+        vec3 Hmoon = normalize(moonShimmerDir + V);
+        float moonExp = mix(14.0, 7.0, v_uv.y);
+        float moonBreak = 0.42 + 0.58 * texture2D(u_noiseTex, vec2(v_uv.x * aspect * 0.55 - u_breezeTime.x * 0.25, v_uv.y * 1.4 + u_breezeTime.y * 0.25)).a;
+        float moonCorridor = pow(max(dot(N, Hmoon), 0.0001), moonExp) * moonForeground * moonBreak * nightVis;
+        float moonSpark = pow(max(dot(Nspark, Hmoon), 0.0001), 110.0) * moonForeground * nightVis * (0.18 + 0.82 * disturbed);
+        float moonPin = pow(max(dot(Nspark, Hmoon), 0.0001), 300.0) * moonForeground * nightVis * (0.16 + 0.84 * disturbed);
+
+        vec2 mFleckUv = vec2(v_uv.x * aspect * 3.4, v_uv.y * 11.5) + nTotal * 1.8 - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 1.0);
+        float mFleckNoise = texture2D(u_noiseTex, mFleckUv).b * 0.6 + texture2D(u_noiseTex, mFleckUv * 1.35 + vec2(0.25, -0.5) * u_breezeTime.xy).g * 0.4;
+        float mFleck = smoothstep(0.76, 0.96, mFleckNoise) * moonCorridor * clamp(0.18 + 0.82 * gust + 0.65 * waveEnergy, 0.0, 1.0) * (0.65 + 0.35 * sin(u_breezeTime.z * 2.0 + v_uv.x * 16.0));
+
+        vec3 silverBlue = vec3(0.82, 0.90, 0.98);
+        col += silverBlue * moonCorridor * (u_dark > 0.5 ? 0.11 : 0.07);
+        col += vec3(0.94, 0.97, 1.00) * mFleck * (u_dark > 0.5 ? 0.38 : 0.20);
+        col += silverBlue * moonSpark * (u_dark > 0.5 ? 0.54 : 0.32);
+        col += vec3(0.95, 0.98, 1.00) * moonPin * (u_dark > 0.5 ? 0.78 : 0.46);
     }
 
     // 4. 极克制的清透液脊高光（只勾勒最陡波锋边缘，让扭曲的云影唱绝对主角）
@@ -366,6 +521,14 @@ void main() {
         float troughLift = clamp(max(0.0, -slopeDelta) * 0.22, 0.0, 0.14) * waveEnergy;
         col += vec3(1.0, 0.996, 0.99) * ridgeSpec * (u_dark > 0.5 ? 0.34 : 0.24);
         col += mix(u_cloudLit, vec3(1.0), 0.30) * troughLift;
+    }
+
+    // 5. 寒冬四角极轻霜镜晕（仅在冬季柔和浮现，完全避开中央文字与卡片区）
+    if (u_seasonFx.w > 0.01) {
+        vec2 edgeD = (v_uv - 0.5) * vec2(1.9, 1.9);
+        float cornerFrost = smoothstep(0.62, 1.28, length(edgeD)) * u_seasonFx.w;
+        vec3 frostCol = u_dark > 0.5 ? vec3(0.46, 0.70, 0.96) : vec3(0.95, 0.985, 1.00);
+        col = mix(col, frostCol, cornerFrost * (u_dark > 0.5 ? 0.14 : 0.24));
     }
 
     gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -379,7 +542,11 @@ const WAVE_DAMPING = 0.974;
 const WALL_REFLECT = 0.76;
 const BOUNDARY_DAMPING = 0.85;
 const FIXED_DT = 1 / 60;
-const SLEEP_ENERGY_THRESHOLD = 0.00032;
+// 局部微弱波纹自然粘滞衰减阈值：低于该值的单个网格位置会就地平滑消融至 0，不影响屏幕其他位置的波纹
+const LOCAL_VISCOUS_KNEE = 0.015;
+const LOCAL_CELL_EPS = 0.00022;
+// 仅当全屏所有网格均已就地耗散至肉眼绝对不可见（且已打包为全 128 零场）后才切回平静低功耗态
+const SLEEP_PEAK_AMPLITUDE = 0.00038;
 // 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，稳定流畅 ~30fps
 const CALM_FRAME_MS = 29;
 const SCROLL_REBUILD_DEBOUNCE_MS = 120;
@@ -401,13 +568,13 @@ interface SkyKey {
     cloudCover: number;
 }
 
-// 6 锚点 24 小时浅色通透镜湖调色盘（0:00 月宵 → 5:45 破晓 → 9:00 清晨 → 13:00 晴空 → 17:45 暮金 → 20:15 蓝调）
+// 6 锚点 24 小时浅色通透镜湖调色盘（0:00 月宵最沉静深邃 → 5:45 破晓 → 9:00 清晨 → 13:00 晴空 → 17:45 暮金 → 20:15 蓝调）
 const LIGHT_SKY_KEYS: readonly SkyKey[] = [
     {
         hour: 0.0,
-        horizon: [0.845, 0.900, 0.972], midSky: [0.585, 0.718, 0.896], zenith: [0.300, 0.460, 0.735],
-        sunTint: [0.910, 0.945, 1.000], cloudLit: [0.970, 0.984, 1.000], cloudShadow: [0.495, 0.618, 0.810],
-        deepWater: [0.145, 0.255, 0.475], sunGlow: 0.24, cloudCover: 0.41
+        horizon: [0.645, 0.715, 0.848], midSky: [0.395, 0.510, 0.720], zenith: [0.180, 0.292, 0.525],
+        sunTint: [0.850, 0.905, 0.985], cloudLit: [0.768, 0.825, 0.912], cloudShadow: [0.305, 0.405, 0.598],
+        deepWater: [0.082, 0.155, 0.318], sunGlow: 0.14, cloudCover: 0.40
     },
     {
         hour: 5.75,
@@ -435,9 +602,9 @@ const LIGHT_SKY_KEYS: readonly SkyKey[] = [
     },
     {
         hour: 20.25,
-        horizon: [0.835, 0.855, 0.954], midSky: [0.545, 0.662, 0.874], zenith: [0.265, 0.422, 0.722],
-        sunTint: [0.925, 0.705, 0.835], cloudLit: [0.950, 0.875, 0.935], cloudShadow: [0.455, 0.535, 0.752],
-        deepWater: [0.125, 0.225, 0.455], sunGlow: 0.30, cloudCover: 0.42
+        horizon: [0.785, 0.808, 0.918], midSky: [0.515, 0.622, 0.838], zenith: [0.245, 0.390, 0.682],
+        sunTint: [0.905, 0.700, 0.828], cloudLit: [0.912, 0.850, 0.912], cloudShadow: [0.435, 0.515, 0.728],
+        deepWater: [0.118, 0.212, 0.432], sunGlow: 0.26, cloudCover: 0.42
     }
 ];
 
@@ -445,9 +612,9 @@ const LIGHT_SKY_KEYS: readonly SkyKey[] = [
 const DARK_SKY_KEYS: readonly SkyKey[] = [
     {
         hour: 0.0,
-        horizon: [0.025, 0.048, 0.112], midSky: [0.042, 0.088, 0.195], zenith: [0.014, 0.032, 0.082],
-        sunTint: [0.480, 0.620, 0.880], cloudLit: [0.360, 0.505, 0.730], cloudShadow: [0.056, 0.106, 0.215],
-        deepWater: [0.008, 0.022, 0.056], sunGlow: 0.34, cloudCover: 0.41
+        horizon: [0.020, 0.042, 0.098], midSky: [0.036, 0.076, 0.172], zenith: [0.012, 0.028, 0.072],
+        sunTint: [0.440, 0.585, 0.840], cloudLit: [0.315, 0.455, 0.670], cloudShadow: [0.048, 0.092, 0.190],
+        deepWater: [0.007, 0.018, 0.048], sunGlow: 0.20, cloudCover: 0.40
     },
     {
         hour: 5.75,
@@ -481,13 +648,131 @@ const DARK_SKY_KEYS: readonly SkyKey[] = [
     }
 ];
 
+interface SeasonKey {
+    dayOfYear: number;
+    horizonShift: Vec3;
+    midShift: Vec3;
+    zenithShift: Vec3;
+    sunShift: Vec3;
+    cloudLitShift: Vec3;
+    cloudShadowShift: Vec3;
+    waterShift: Vec3;
+    cloudCoverDelta: number;
+    sunGlowDelta: number;
+    sunriseHour: number;
+    sunsetHour: number;
+    sunElevBias: number;
+    cirrusGain: number;
+    starGain: number;
+    breezeGain: number;
+}
+
+// 4 季节连续年度演化锚点（冬 1/15 → 春 4/15 → 夏 7/15 → 秋 10/15，365 天平滑闭合）
+const SEASON_KEYS: readonly SeasonKey[] = [
+    // 冬（冰蓝澄澈、低斜冷日、早暮星辉、静谧镜湖）
+    {
+        dayOfYear: 15,
+        horizonShift: [-0.015, 0.004, 0.018],
+        midShift: [-0.018, -0.008, 0.022],
+        zenithShift: [-0.020, -0.014, 0.015],
+        sunShift: [-0.030, -0.006, 0.028],
+        cloudLitShift: [-0.010, -0.002, 0.012],
+        cloudShadowShift: [-0.022, -0.010, 0.016],
+        waterShift: [-0.018, 0.006, 0.022],
+        cloudCoverDelta: -0.035,
+        sunGlowDelta: -0.03,
+        sunriseHour: 6.3,
+        sunsetHour: 17.4,
+        sunElevBias: -0.06,
+        cirrusGain: 1.05,
+        starGain: 1.32,
+        breezeGain: 0.78
+    },
+    // 春（柔和粉晴暖雾、轻盈薄云、碧青晴水、和煦微风）
+    {
+        dayOfYear: 105,
+        horizonShift: [0.032, 0.016, 0.006],
+        midShift: [0.026, 0.034, 0.016],
+        zenithShift: [0.016, 0.044, 0.026],
+        sunShift: [0.028, 0.018, -0.010],
+        cloudLitShift: [0.014, 0.008, 0.002],
+        cloudShadowShift: [0.026, 0.024, 0.012],
+        waterShift: [0.006, 0.042, 0.024],
+        cloudCoverDelta: 0.018,
+        sunGlowDelta: 0.03,
+        sunriseHour: 5.5,
+        sunsetHour: 18.5,
+        sunElevBias: 0.01,
+        cirrusGain: 1.15,
+        starGain: 0.96,
+        breezeGain: 1.04
+    },
+    // 夏（新海诚式饱和湛蓝高空、高悬艳阳、饱满耸立纯白积云、灵动夏风）
+    {
+        dayOfYear: 196,
+        horizonShift: [-0.018, 0.012, 0.024],
+        midShift: [-0.048, 0.010, 0.042],
+        zenithShift: [-0.052, -0.010, 0.046],
+        sunShift: [-0.008, 0.008, 0.014],
+        cloudLitShift: [0.012, 0.012, 0.012],
+        cloudShadowShift: [-0.028, 0.006, 0.034],
+        waterShift: [-0.022, 0.026, 0.048],
+        cloudCoverDelta: 0.055,
+        sunGlowDelta: 0.02,
+        sunriseHour: 4.9,
+        sunsetHour: 19.3,
+        sunElevBias: 0.08,
+        cirrusGain: 0.85,
+        starGain: 1.06,
+        breezeGain: 1.24
+    },
+    // 秋（秋高气爽、高空漫卷云丝、琥珀香槟暖阳、清澈湛蓝天顶）
+    {
+        dayOfYear: 288,
+        horizonShift: [0.048, 0.008, -0.048],
+        midShift: [0.028, -0.008, -0.036],
+        zenithShift: [-0.010, -0.006, 0.012],
+        sunShift: [0.058, 0.006, -0.068],
+        cloudLitShift: [0.028, 0.004, -0.032],
+        cloudShadowShift: [0.020, -0.004, -0.016],
+        waterShift: [0.022, 0.006, -0.018],
+        cloudCoverDelta: -0.032,
+        sunGlowDelta: 0.08,
+        sunriseHour: 5.9,
+        sunsetHour: 17.9,
+        sunElevBias: -0.02,
+        cirrusGain: 1.62,
+        starGain: 1.18,
+        breezeGain: 0.96
+    }
+];
+
+const SEASON_PRESETS: readonly { dayOfYear: number; icon: string; name: string }[] = [
+    { dayOfYear: 105, icon: "🌸", name: "春" },
+    { dayOfYear: 196, icon: "☀️", name: "夏" },
+    { dayOfYear: 288, icon: "🍁", name: "秋" },
+    { dayOfYear: 15, icon: "❄️", name: "冬" }
+];
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
     const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
     return t * t * (3 - 2 * t);
 }
 
+function clamp01(v: number): number {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
 function mix3(a: Vec3, b: Vec3, k: number): [number, number, number] {
     return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+function add3Clamped(base: Vec3, delta: Vec3, scale: number): [number, number, number] {
+    return [
+        clamp01(base[0] + delta[0] * scale),
+        clamp01(base[1] + delta[1] * scale),
+        clamp01(base[2] + delta[2] * scale)
+    ];
 }
 
 function norm3(x: number, y: number, z: number): [number, number, number] {
@@ -495,7 +780,65 @@ function norm3(x: number, y: number, z: number): [number, number, number] {
     return [x * inv, y * inv, z * inv];
 }
 
-function evaluateSkyUniforms(hour: number, dark: boolean) {
+function getLocalDayOfYear(): number {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), 0, 1);
+    return (now.getTime() - start.getTime()) / 86400000;
+}
+
+function describeSeason(dayOfYear: number): { index: number; icon: string; name: string } {
+    const d = ((dayOfYear % 365) + 365) % 365;
+    if (d >= 60 && d < 151) return { index: 0, icon: "🌸", name: "春" };
+    if (d >= 151 && d < 243) return { index: 1, icon: "☀️", name: "夏" };
+    if (d >= 243 && d < 334) return { index: 2, icon: "🍁", name: "秋" };
+    return { index: 3, icon: "❄️", name: "冬" };
+}
+
+function getWinterWeight(dayOfYear: number): number {
+    const d = ((dayOfYear % 365) + 365) % 365;
+    // 以 1 月 15 日为冬日峰值，11 月中旬柔和淡入、3 月初柔和淡出
+    const dist = Math.min(Math.abs(d - 15), 365 - Math.abs(d - 15));
+    return 1 - smoothstep(18, 62, dist);
+}
+
+function evaluateSeason(dayOfYear: number) {
+    const d = ((dayOfYear % 365) + 365) % 365;
+    let idx = SEASON_KEYS.length - 1;
+    for (let i = 0; i < SEASON_KEYS.length; i++) {
+        const nextIdx = (i + 1) % SEASON_KEYS.length;
+        const start = SEASON_KEYS[i].dayOfYear;
+        const end = SEASON_KEYS[nextIdx].dayOfYear;
+        if (start < end ? (d >= start && d < end) : (d >= start || d < end)) {
+            idx = i;
+            break;
+        }
+    }
+    const a = SEASON_KEYS[idx];
+    const b = SEASON_KEYS[(idx + 1) % SEASON_KEYS.length];
+    const span = b.dayOfYear > a.dayOfYear ? b.dayOfYear - a.dayOfYear : 365 - a.dayOfYear + b.dayOfYear;
+    const dist = d >= a.dayOfYear ? d - a.dayOfYear : 365 - a.dayOfYear + d;
+    const k = smoothstep(0, 1, dist / span);
+
+    return {
+        horizonShift: mix3(a.horizonShift, b.horizonShift, k),
+        midShift: mix3(a.midShift, b.midShift, k),
+        zenithShift: mix3(a.zenithShift, b.zenithShift, k),
+        sunShift: mix3(a.sunShift, b.sunShift, k),
+        cloudLitShift: mix3(a.cloudLitShift, b.cloudLitShift, k),
+        cloudShadowShift: mix3(a.cloudShadowShift, b.cloudShadowShift, k),
+        waterShift: mix3(a.waterShift, b.waterShift, k),
+        cloudCoverDelta: a.cloudCoverDelta + (b.cloudCoverDelta - a.cloudCoverDelta) * k,
+        sunGlowDelta: a.sunGlowDelta + (b.sunGlowDelta - a.sunGlowDelta) * k,
+        sunriseHour: a.sunriseHour + (b.sunriseHour - a.sunriseHour) * k,
+        sunsetHour: a.sunsetHour + (b.sunsetHour - a.sunsetHour) * k,
+        sunElevBias: a.sunElevBias + (b.sunElevBias - a.sunElevBias) * k,
+        cirrusGain: a.cirrusGain + (b.cirrusGain - a.cirrusGain) * k,
+        starGain: a.starGain + (b.starGain - a.starGain) * k,
+        breezeGain: a.breezeGain + (b.breezeGain - a.breezeGain) * k
+    };
+}
+
+function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boolean) {
     const h = ((hour % 24) + 24) % 24;
     const keys = dark ? DARK_SKY_KEYS : LIGHT_SKY_KEYS;
     let idx = keys.length - 1;
@@ -510,32 +853,46 @@ function evaluateSkyUniforms(hour: number, dark: boolean) {
     const span = idx === keys.length - 1 ? 24 - a.hour : b.hour - a.hour;
     const k = smoothstep(0, 1, (h - a.hour) / span);
 
-    const dayVis = smoothstep(5.2, 6.8, h) * (1 - smoothstep(18.0, 19.6, h));
+    const season = evaluateSeason(dayOfYear);
+    const dayVis = smoothstep(season.sunriseHour - 0.5, season.sunriseHour + 1.1, h)
+        * (1 - smoothstep(season.sunsetHour - 0.4, season.sunsetHour + 1.2, h));
     const nightVis = 1 - dayVis;
 
-    const sunPhase = Math.max(0, Math.min(1, (h - 5.4) / 13.6));
+    const daySpan = Math.max(8, season.sunsetHour - season.sunriseHour + 1.0);
+    const sunPhase = Math.max(0, Math.min(1, (h - (season.sunriseHour - 0.4)) / daySpan));
     const sunArc = Math.sin(sunPhase * Math.PI);
-    const sunDir = norm3(-0.82 + 1.64 * sunPhase, 0.11 + 0.31 * sunArc, 1.0);
+    const sunElev = Math.max(0.08, 0.11 + (0.31 + season.sunElevBias) * sunArc);
+    const sunDir = norm3(-0.82 + 1.64 * sunPhase, sunElev, 1.0);
 
-    const nightPhase = Math.max(0, Math.min(1, (((h - 19.0) % 24) + 24) % 24 / 11.0));
+    const nightStart = season.sunsetHour + 0.6;
+    const nightSpan = Math.max(8, 24 - daySpan + 1.0);
+    const nightPhase = Math.max(0, Math.min(1, (((h - nightStart) % 24) + 24) % 24 / nightSpan));
     const moonArc = Math.sin(nightPhase * Math.PI);
-    const moonDir = norm3(-0.74 + 1.48 * nightPhase, 0.14 + 0.26 * moonArc, 1.0);
+    // 月亮稳稳映在右上角澄澈开阔镜湖区（自然避开中央 Index 主标、搜索栏与 Bento 卡片）
+    const moonDir = norm3(0.36 - 0.11 * nightPhase, 0.29 + 0.10 * moonArc, 1.0);
+
+    // 深色模式下色温偏移略收敛（0.55x），保持暗夜高级感与文字对比度
+    const colorScale = dark ? 0.55 : 1.0;
 
     return {
-        horizon: mix3(a.horizon, b.horizon, k),
-        midSky: mix3(a.midSky, b.midSky, k),
-        zenith: mix3(a.zenith, b.zenith, k),
-        sunTint: mix3(a.sunTint, b.sunTint, k),
-        cloudLit: mix3(a.cloudLit, b.cloudLit, k),
-        cloudShadow: mix3(a.cloudShadow, b.cloudShadow, k),
-        deepWater: mix3(a.deepWater, b.deepWater, k),
-        sunGlow: a.sunGlow + (b.sunGlow - a.sunGlow) * k,
-        cloudCover: a.cloudCover + (b.cloudCover - a.cloudCover) * k,
+        horizon: add3Clamped(mix3(a.horizon, b.horizon, k), season.horizonShift, colorScale),
+        midSky: add3Clamped(mix3(a.midSky, b.midSky, k), season.midShift, colorScale),
+        zenith: add3Clamped(mix3(a.zenith, b.zenith, k), season.zenithShift, colorScale),
+        sunTint: add3Clamped(mix3(a.sunTint, b.sunTint, k), season.sunShift, colorScale),
+        cloudLit: add3Clamped(mix3(a.cloudLit, b.cloudLit, k), season.cloudLitShift, colorScale),
+        cloudShadow: add3Clamped(mix3(a.cloudShadow, b.cloudShadow, k), season.cloudShadowShift, colorScale),
+        deepWater: add3Clamped(mix3(a.deepWater, b.deepWater, k), season.waterShift, colorScale),
+        sunGlow: clamp01(a.sunGlow + (b.sunGlow - a.sunGlow) * k + season.sunGlowDelta),
+        cloudCover: Math.max(0.28, Math.min(0.54, a.cloudCover + (b.cloudCover - a.cloudCover) * k + season.cloudCoverDelta)),
         dayVis,
         nightVis,
         sunDir,
         moonDir,
-        domLightDir: dayVis >= 0.5 ? sunDir : moonDir
+        domLightDir: dayVis >= 0.5 ? sunDir : moonDir,
+        cirrusGain: season.cirrusGain,
+        starGain: season.starGain,
+        breezeGain: season.breezeGain,
+        winterFrost: getWinterWeight(dayOfYear)
     };
 }
 
@@ -692,26 +1049,7 @@ function isDarkTheme(): boolean {
 function encodeWaveSlopeByte(val: number): number {
     const c = Math.max(-1, Math.min(1, val));
     const s = (1.65 * c) / (0.65 + Math.abs(c));
-    return Math.round((s * 0.5 + 0.5) * 255);
-}
-
-/**
- * 兼容 CSS Color 3 逗号写法与 CSS Color 4 空格/斜杠写法（rgb / oklch / color(srgb ...)）。
- */
-function isBgStyleOpaque(bg: string): boolean {
-    if (!bg || bg === "transparent") return false;
-    const slashAlpha = bg.match(/\/\s*([\d.]+)(%?)\s*\)$/);
-    if (slashAlpha) {
-        const raw = Number(slashAlpha[1]);
-        const alpha = slashAlpha[2] === "%" ? raw / 100 : raw;
-        return Number.isFinite(alpha) && alpha >= 0.92;
-    }
-    const commaRgba = bg.match(/^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/);
-    if (commaRgba) {
-        const alpha = Number(commaRgba[1]);
-        return Number.isFinite(alpha) && alpha >= 0.92;
-    }
-    return bg.startsWith("rgb(") || bg.startsWith("oklch(") || bg.startsWith("color(");
+    return 128 + Math.round(s * 127);
 }
 
 function getLocalDayHour(): number {
@@ -737,18 +1075,9 @@ function describeSkyPhase(hour: number): { icon: string; name: string } {
     return { icon: "🌙", name: "月宵" };
 }
 
-const SOLID_OBSTACLE_SELECTOR = [
-    ".protyle-wysiwyg .indexos-glass-panel",
-    ".protyle-wysiwyg .omni-pill",
-    ".protyle-wysiwyg .av",
-    ".protyle-wysiwyg .iframe",
-    ".protyle-wysiwyg .code-block",
-    ".protyle-wysiwyg .table",
-    ".protyle-wysiwyg .bq",
-    ".protyle-wysiwyg .callout",
-    '.protyle-wysiwyg [data-type="NodeBlockQueryEmbed"]',
-    '.protyle-wysiwyg [data-type="NodeHTMLBlock"]'
-].join(", ");
+// 仅主页专属毛玻璃实体卡片（.indexos-glass-panel）与搜索胶囊（.omni-pill）纳入水波反弹边界；
+// 思源原生块不再参与水波反弹，避免无明确边界时出现突兀的“空气墙”。
+const SOLID_OBSTACLE_SELECTOR = ".protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill";
 
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
     const sh = gl.createShader(type);
@@ -793,13 +1122,16 @@ export class HomeWaterSurface {
     private uDomLightDir: WebGLUniformLocation | null = null;
     private uWindDrift: WebGLUniformLocation | null = null;
     private uBreezeTime: WebGLUniformLocation | null = null;
+    private uSeasonFx: WebGLUniformLocation | null = null;
 
-    // 左下角 24 小时昼夜时间滑块 DOM
+    // 左下角 24 小时昼夜 + 四季预览胶囊 DOM
     private skyBar: HTMLDivElement | null = null;
+    private skySeasonBtn: HTMLButtonElement | null = null;
     private skyLabelEl: HTMLSpanElement | null = null;
     private skyRangeEl: HTMLInputElement | null = null;
     private skyResetBtn: HTMLButtonElement | null = null;
     private previewHour: number | null = null;
+    private previewDayOfYear: number | null = null;
     private lastSkyLabelMin = -1;
 
     private readonly seed: [number, number, number, number];
@@ -823,7 +1155,6 @@ export class HomeWaterSurface {
     private lastPaintMs = 0;
     private simAccum = 0;
     private pendingRebounds: ReturnType<typeof setTimeout>[] = [];
-    private breezeTimer: ReturnType<typeof setTimeout> | null = null;
     private scrollDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     private activeGlassCard: HTMLElement | null = null;
     private glassMoveRaf: number | null = null;
@@ -875,7 +1206,6 @@ export class HomeWaterSurface {
         this.updateSize();
         this.renderOnce();
         this.ensureLoop();
-        this.scheduleAmbientBreeze();
 
         this.host.addEventListener("pointerdown", this.handlePointerDown, { capture: true, passive: true });
         this.host.addEventListener("pointermove", this.handlePointerMove, { capture: true, passive: true });
@@ -906,7 +1236,6 @@ export class HomeWaterSurface {
         this.reducedMotion = ev.matches;
         if (this.reducedMotion) {
             this.clearPendingRebounds();
-            this.stopAmbientBreeze();
             this.stopLoop();
             this.waveActive = false;
             this.h1.fill(0);
@@ -923,7 +1252,6 @@ export class HomeWaterSurface {
         ev.preventDefault();
         this.contextLost = true;
         this.clearPendingRebounds();
-        this.stopAmbientBreeze();
         this.stopLoop();
         this.program = null;
         this.waveTex = null;
@@ -947,7 +1275,25 @@ export class HomeWaterSurface {
         const bar = document.createElement("div");
         bar.className = SKY_BAR_CLASS;
         bar.setAttribute("role", "group");
-        bar.setAttribute("aria-label", "昼夜天色实时预览");
+        bar.setAttribute("aria-label", "昼夜与四季天色实时预览");
+
+        const seasonBtn = document.createElement("button");
+        seasonBtn.type = "button";
+        seasonBtn.className = "indexos-home-sky-bar__season";
+        seasonBtn.title = "点击切换预览四季（春 / 夏 / 秋 / 冬）";
+        seasonBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            const curDay = this.previewDayOfYear ?? getLocalDayOfYear();
+            const curSeason = describeSeason(curDay);
+            const nextPreset = SEASON_PRESETS[(curSeason.index + 1) % SEASON_PRESETS.length];
+            this.previewDayOfYear = nextPreset.dayOfYear;
+            this.syncSkyBarReadout(true);
+            this.renderOnce();
+        });
+
+        const sep = document.createElement("span");
+        sep.className = "indexos-home-sky-bar__sep";
+        sep.setAttribute("aria-hidden", "true");
 
         const label = document.createElement("span");
         label.className = "indexos-home-sky-bar__label";
@@ -971,18 +1317,20 @@ export class HomeWaterSurface {
         resetBtn.type = "button";
         resetBtn.className = "indexos-home-sky-bar__reset";
         resetBtn.textContent = "实时";
-        resetBtn.title = "恢复跟随当前系统时间";
+        resetBtn.title = "恢复跟随当前系统日期与时间";
         resetBtn.addEventListener("click", (ev) => {
             ev.stopPropagation();
             this.previewHour = null;
+            this.previewDayOfYear = null;
             this.syncSkyBarReadout(true);
             this.renderOnce();
         });
 
-        bar.append(label, range, resetBtn);
+        bar.append(seasonBtn, sep, label, range, resetBtn);
         this.host.appendChild(bar);
 
         this.skyBar = bar;
+        this.skySeasonBtn = seasonBtn;
         this.skyLabelEl = label;
         this.skyRangeEl = range;
         this.skyResetBtn = resetBtn;
@@ -990,22 +1338,25 @@ export class HomeWaterSurface {
     }
 
     private syncSkyBarReadout(force = false): void {
-        if (!this.skyBar || !this.skyLabelEl || !this.skyRangeEl || !this.skyResetBtn) return;
+        if (!this.skyBar || !this.skySeasonBtn || !this.skyLabelEl || !this.skyRangeEl || !this.skyResetBtn) return;
         const h = this.previewHour ?? getLocalDayHour();
+        const d = this.previewDayOfYear ?? getLocalDayOfYear();
         const minuteBucket = Math.floor(h * 60);
         if (!force && minuteBucket === this.lastSkyLabelMin) return;
         this.lastSkyLabelMin = minuteBucket;
+
+        const season = describeSeason(d);
+        this.skySeasonBtn.textContent = `${season.icon} ${season.name}`;
+        this.skySeasonBtn.classList.toggle("is-override", this.previewDayOfYear !== null);
 
         const phase = describeSkyPhase(h);
         this.skyLabelEl.textContent = `${phase.icon} ${formatHourClock(h)} ${phase.name}`;
         if (this.previewHour === null) {
             this.skyRangeEl.value = h.toFixed(2);
-            this.skyResetBtn.classList.remove("is-override");
-            this.skyResetBtn.disabled = true;
-        } else {
-            this.skyResetBtn.classList.add("is-override");
-            this.skyResetBtn.disabled = false;
         }
+        const isOverridden = this.previewHour !== null || this.previewDayOfYear !== null;
+        this.skyResetBtn.classList.toggle("is-override", isOverridden);
+        this.skyResetBtn.disabled = !isOverridden;
     }
 
     private initWebGL(gl: WebGLRenderingContext): boolean {
@@ -1095,6 +1446,7 @@ export class HomeWaterSurface {
         this.uDomLightDir = gl.getUniformLocation(prog, "u_domLightDir");
         this.uWindDrift = gl.getUniformLocation(prog, "u_windDrift");
         this.uBreezeTime = gl.getUniformLocation(prog, "u_breezeTime");
+        this.uSeasonFx = gl.getUniformLocation(prog, "u_seasonFx");
         gl.uniform1i(gl.getUniformLocation(prog, "u_waveTex"), 0);
         gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 1);
         return true;
@@ -1108,7 +1460,6 @@ export class HomeWaterSurface {
         if (this.skyBar) this.skyBar.style.display = visible ? "" : "none";
         if (!next) {
             this.clearPendingRebounds();
-            this.stopAmbientBreeze();
             this.stopLoop();
             if (this.glassMoveRaf !== null) {
                 cancelAnimationFrame(this.glassMoveRaf);
@@ -1124,27 +1475,23 @@ export class HomeWaterSurface {
             this.updateSize();
             this.renderOnce();
             this.ensureLoop();
-            this.scheduleAmbientBreeze();
         }
     }
 
     public syncRunState(): void {
         if (!this.isVisibleActive()) {
             this.stopLoop();
-            this.stopAmbientBreeze();
             return;
         }
         this.updateSize();
         this.renderOnce();
         this.ensureLoop();
-        this.scheduleAmbientBreeze();
     }
 
     public destroy(): void {
         if (this.destroyed) return;
         this.destroyed = true;
         this.clearPendingRebounds();
-        this.stopAmbientBreeze();
         this.stopLoop();
         if (this.scrollDebounceTimer !== null) {
             clearTimeout(this.scrollDebounceTimer);
@@ -1171,6 +1518,7 @@ export class HomeWaterSurface {
         this.themeObserver = null;
         this.skyBar?.remove();
         this.skyBar = null;
+        this.skySeasonBtn = null;
         this.skyLabelEl = null;
         this.skyRangeEl = null;
         this.skyResetBtn = null;
@@ -1202,13 +1550,6 @@ export class HomeWaterSurface {
         }
     }
 
-    private stopAmbientBreeze(): void {
-        if (this.breezeTimer !== null) {
-            clearTimeout(this.breezeTimer);
-            this.breezeTimer = null;
-        }
-    }
-
     private isVisibleActive(): boolean {
         return (
             !this.destroyed &&
@@ -1228,35 +1569,6 @@ export class HomeWaterSurface {
         this.lastPaintMs = 0;
         this.simAccum = 0;
         this.rafId = requestAnimationFrame(this.tick);
-    }
-
-    private scheduleAmbientBreeze(): void {
-        if (!this.isVisibleActive() || this.reducedMotion || this.breezeTimer !== null) return;
-        const delayMs = 7600 + Math.random() * 5400;
-        this.breezeTimer = setTimeout(() => {
-            this.breezeTimer = null;
-            if (!this.isVisibleActive() || this.reducedMotion) return;
-            if (!this.waveActive && this.simW > 12 && this.simH > 12) {
-                this.triggerGentleBreezeRipple();
-            }
-            this.scheduleAmbientBreeze();
-        }, delayMs);
-    }
-
-    private triggerGentleBreezeRipple(): void {
-        if (this.obstaclesDirty) this.refreshObstacleMask();
-        const sw = this.simW;
-        const sh = this.simH;
-        for (let attempt = 0; attempt < 8; attempt++) {
-            const gx = sw * (0.10 + Math.random() * 0.80);
-            const gy = sh * (0.20 + Math.random() * 0.72);
-            const ci = Math.round(gy) * sw + Math.round(gx);
-            if (this.obstacleMask[ci] === 1) continue;
-            this.dropImpulse(gx, gy, -(0.17 + Math.random() * 0.08), 3.6 + Math.random() * 0.8);
-            this.waveActive = true;
-            this.ensureLoop();
-            return;
-        }
     }
 
     private updateSize(): void {
@@ -1308,7 +1620,7 @@ export class HomeWaterSurface {
     };
 
     /**
-     * 扫描主页内实体组件，按真实圆角矩形轮廓栅格化到 obstacleMask，供波动方程做 Robin 阻尼反射。
+     * 扫描主页专属卡片与搜索框，按真实圆角矩形轮廓栅格化到 obstacleMask，供波动方程做 Robin 阻尼反射。
      */
     private refreshObstacleMask(): void {
         if (this.simW <= 0 || this.simH <= 0) return;
@@ -1319,18 +1631,7 @@ export class HomeWaterSurface {
         const hostRect = this.host.getBoundingClientRect();
         if (hostRect.width <= 0 || hostRect.height <= 0) return;
 
-        const targets = new Map<HTMLElement, CSSStyleDeclaration | null>();
-        this.host.querySelectorAll<HTMLElement>(SOLID_OBSTACLE_SELECTOR).forEach(el => targets.set(el, null));
-        this.host.querySelectorAll<HTMLElement>('.protyle-wysiwyg [data-type="NodeCustomBlock"] > .custom-block__content > *').forEach((el) => {
-            if (el.classList.contains("hero-stage") || targets.has(el)) return;
-            const cs = window.getComputedStyle(el);
-            if (isBgStyleOpaque(cs.backgroundColor)) targets.set(el, cs);
-        });
-        this.host.querySelectorAll<HTMLElement>(".protyle-wysiwyg > [data-node-id], .protyle-wysiwyg .sb > [data-node-id]").forEach((el) => {
-            if (el.getAttribute("data-type") === "NodeCustomBlock" || el.getAttribute("data-type") === "NodeSuperBlock") return;
-            const cs = window.getComputedStyle(el);
-            if (isBgStyleOpaque(cs.backgroundColor)) targets.set(el, cs);
-        });
+        const targets = this.host.querySelectorAll<HTMLElement>(SOLID_OBSTACLE_SELECTOR);
 
         const sw = this.simW;
         const sh = this.simH;
@@ -1339,12 +1640,12 @@ export class HomeWaterSurface {
         const invScaleX = hostRect.width / sw;
         const invScaleY = hostRect.height / sh;
 
-        for (const [el, cachedStyle] of targets) {
+        for (const el of targets) {
             const r = el.getBoundingClientRect();
             if (r.width < 32 || r.height < 24) continue;
             if (r.bottom <= hostRect.top || r.top >= hostRect.bottom || r.right <= hostRect.left || r.left >= hostRect.right) continue;
 
-            const cs = cachedStyle ?? window.getComputedStyle(el);
+            const cs = window.getComputedStyle(el);
             const rawRadius = parseFloat(cs.borderTopLeftRadius);
             const rad = Number.isFinite(rawRadius) ? Math.min(rawRadius, r.width * 0.5, r.height * 0.5) : 0;
             const rad2 = rad * rad;
@@ -1390,7 +1691,6 @@ export class HomeWaterSurface {
     private handleVisibilityChange = (): void => {
         if (document.hidden) {
             this.stopLoop();
-            this.stopAmbientBreeze();
         } else {
             this.syncRunState();
         }
@@ -1437,8 +1737,8 @@ export class HomeWaterSurface {
     private handlePointerDown = (ev: PointerEvent): void => {
         if (!this.isVisibleActive() || ev.button !== 0 || this.reducedMotion) return;
         const target = ev.target as HTMLElement | null;
-        // 点击落在主页实体卡片、搜索框、控制条内部时立即短路（零 DOM 扫描，保障极速 INP）
-        if (target?.closest(`.${SKY_BAR_CLASS}, .indexos-home-corner-bar, ${SOLID_OBSTACLE_SELECTOR}`)) return;
+        // 点击落在主页实体卡片、搜索框、AV 数据库或控制条内部时不触发水面点击涟漪
+        if (target?.closest(`.${SKY_BAR_CLASS}, .indexos-home-corner-bar, ${SOLID_OBSTACLE_SELECTOR}, .protyle-wysiwyg .av`)) return;
 
         const rect = this.host.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
@@ -1505,7 +1805,7 @@ export class HomeWaterSurface {
     }
 
     /**
-     * 8 邻域各向同性二维波动方程 + Robin 阻尼反射边界（内点零分支快路径）。
+     * 8 邻域各向同性二维波动方程 + Robin 阻尼反射边界（返回全屏最大局部振幅，避免提前截断）。
      */
     private stepWavePDE(): number {
         const sw = this.simW;
@@ -1513,7 +1813,7 @@ export class HomeWaterSurface {
         const h1 = this.h1;
         const h2 = this.h2;
         const mask = this.obstacleMask;
-        let energy = 0;
+        let maxAmp = 0;
 
         // 1. 内部区域快路径（占 98% 网格）
         for (let y = 1; y < sh - 1; y++) {
@@ -1535,13 +1835,12 @@ export class HomeWaterSurface {
                 const iDL = iD - 1;
                 const iDR = iD + 1;
 
+                let val: number;
                 if (
                     (mask[iL] | mask[iR] | mask[iU] | mask[iD] | mask[iUL] | mask[iUR] | mask[iDL] | mask[iDR]) === 0
                 ) {
                     const avg = 0.20 * (h1[iL] + h1[iR] + h1[iU] + h1[iD]) + 0.05 * (h1[iUL] + h1[iUR] + h1[iDL] + h1[iDR]);
-                    const val = (avg * 2.0 - h2[i]) * WAVE_DAMPING;
-                    h2[i] = val;
-                    energy += Math.abs(val);
+                    val = (avg * 2.0 - h2[i]) * WAVE_DAMPING;
                 } else {
                     const wallVal = h1[i] * WALL_REFLECT;
                     const avg =
@@ -1557,10 +1856,22 @@ export class HomeWaterSurface {
                             (mask[iDL] ? wallVal : h1[iDL]) +
                             (mask[iDR] ? wallVal : h1[iDR])
                         );
-                    const val = (avg * 2.0 - h2[i]) * BOUNDARY_DAMPING;
-                    h2[i] = val;
-                    energy += Math.abs(val);
+                    val = (avg * 2.0 - h2[i]) * BOUNDARY_DAMPING;
                 }
+                let a = val < 0 ? -val : val;
+                // 局部低幅粘滞收尾：强度低于阈值的位置就地加速平滑耗散归零，不搞全局一刀切
+                if (a < LOCAL_VISCOUS_KNEE) {
+                    const prevA = h1[i] < 0 ? -h1[i] : h1[i];
+                    if (a < LOCAL_CELL_EPS && prevA < LOCAL_CELL_EPS) {
+                        val = 0;
+                        a = 0;
+                    } else {
+                        val *= 0.935 + 0.065 * (a / LOCAL_VISCOUS_KNEE);
+                        a = val < 0 ? -val : val;
+                    }
+                }
+                h2[i] = val;
+                if (a > maxAmp) maxAmp = a;
             }
         }
 
@@ -1598,15 +1909,26 @@ export class HomeWaterSurface {
                         (x === 0 || y === sh - 1 || mask[rowDn + xL] === 1 ? wallVal : h1[rowDn + xL]) +
                         (x === sw - 1 || y === sh - 1 || mask[rowDn + xR] === 1 ? wallVal : h1[rowDn + xR])
                     );
-                const val = (avg * 2.0 - h2[i]) * BOUNDARY_DAMPING;
+                let val = (avg * 2.0 - h2[i]) * BOUNDARY_DAMPING;
+                let a = val < 0 ? -val : val;
+                if (a < LOCAL_VISCOUS_KNEE) {
+                    const prevA = h1[i] < 0 ? -h1[i] : h1[i];
+                    if (a < LOCAL_CELL_EPS && prevA < LOCAL_CELL_EPS) {
+                        val = 0;
+                        a = 0;
+                    } else {
+                        val *= 0.935 + 0.065 * (a / LOCAL_VISCOUS_KNEE);
+                        a = val < 0 ? -val : val;
+                    }
+                }
                 h2[i] = val;
-                energy += Math.abs(val);
+                if (a > maxAmp) maxAmp = a;
             }
         }
 
         this.h1 = h2;
         this.h2 = h1;
-        return energy / (sw * sh);
+        return maxAmp;
     }
 
     private packNormalsToTexture(): void {
@@ -1647,11 +1969,20 @@ export class HomeWaterSurface {
                 }
                 const nx = (hL - hR) * normalGain;
                 const ny = (hU - hD) * normalGain;
-                const hv = Math.max(-1, Math.min(1, hc));
+                const localMag = Math.max(Math.abs(hc), Math.abs(nx), Math.abs(ny));
+                // 逐位置柔膝淡出：某个位置的波纹强度降到微弱区时独立平滑归零（128），彻底无阶梯感与全局突停感
+                const fade = smoothstep(0.0012, 0.011, localMag);
+                if (fade <= 0) {
+                    px[off] = 128;
+                    px[off + 1] = 128;
+                    px[off + 2] = 128;
+                    continue;
+                }
+                const hv = Math.max(-1, Math.min(1, hc)) * fade;
 
-                px[off] = encodeWaveSlopeByte(nx);
-                px[off + 1] = encodeWaveSlopeByte(ny);
-                px[off + 2] = Math.round((hv * 0.5 + 0.5) * 255);
+                px[off] = encodeWaveSlopeByte(nx * fade);
+                px[off + 1] = encodeWaveSlopeByte(ny * fade);
+                px[off + 2] = 128 + Math.round(hv * 127);
             }
         }
         this.waveTexDirty = true;
@@ -1679,8 +2010,9 @@ export class HomeWaterSurface {
         gl.bindTexture(gl.TEXTURE_2D, this.noiseTex);
 
         const dayHour = this.previewHour ?? getLocalDayHour();
+        const dayOfYear = this.previewDayOfYear ?? getLocalDayOfYear();
         const dark = isDarkTheme();
-        const sky = evaluateSkyUniforms(dayHour, dark);
+        const sky = evaluateSkyUniforms(dayHour, dayOfYear, dark);
         const t = this.ambientPhaseSec + (performance.now() - this.ambientOriginMs) / 1000;
 
         // 精确整周期包裹漂移与相位（20*1.0=20, 20*1.35=27, 20*1.90=38 与 4*0.25=1 均为精确整数，零跳变且永无浮点精度漂移）
@@ -1712,9 +2044,11 @@ export class HomeWaterSurface {
         gl.uniform3f(this.uDomLightDir, sky.domLightDir[0], sky.domLightDir[1], sky.domLightDir[2]);
         gl.uniform4f(this.uWindDrift, cloudDriftX, cloudDriftY, cirrusDriftX, cirrusDriftY);
         gl.uniform4f(this.uBreezeTime, gustX, gustY, breezePhase, twinkleTime);
+        gl.uniform4f(this.uSeasonFx, sky.cirrusGain, sky.starGain, sky.breezeGain, sky.winterFrost);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        if (this.previewHour === null) {
+
+        if (this.previewHour === null && this.previewDayOfYear === null) {
             this.syncSkyBarReadout(false);
         }
     }
@@ -1731,16 +2065,16 @@ export class HomeWaterSurface {
             this.lastFrameMs = now;
             this.simAccum += dt;
 
-            let energy = 1;
+            let maxAmp = 1;
             let steps = 0;
             while (this.simAccum >= FIXED_DT - 0.001 && steps < 2) {
-                energy = this.stepWavePDE();
+                maxAmp = this.stepWavePDE();
                 this.simAccum = Math.max(0, this.simAccum - FIXED_DT);
                 steps++;
             }
 
             if (steps > 0) {
-                if (energy < SLEEP_ENERGY_THRESHOLD && this.pendingRebounds.length === 0) {
+                if (maxAmp < SLEEP_PEAK_AMPLITUDE && this.pendingRebounds.length === 0) {
                     this.waveActive = false;
                     this.h1.fill(0);
                     this.h2.fill(0);
