@@ -36,6 +36,15 @@ const HOME_THEME_ATTR = "data-indexos-home-theme";
 const HOME_NAV_STYLE_ID = "indexos-home-nav-style";
 const CORNER_BAR_CLASS = "indexos-home-corner-bar";
 const BREADCRUMB_THEME_BTN_CLASS = "indexos-home-breadcrumb-theme-btn";
+const WATER_RIPPLE_CLASS = "indexos-water-ripple";
+const MESH_CSS_VARS = [
+    "--home-bg-angle",
+    "--home-m1-x", "--home-m1-y",
+    "--home-m2-x", "--home-m2-y",
+    "--home-m3-x", "--home-m3-y",
+    "--home-m4-x", "--home-m4-y",
+    "--home-m5-x", "--home-m5-y"
+];
 const HOME_COMMAND_KEYS = new Set([
     "openIndexOSHome",
     "openIndexOSOmniSearch",
@@ -151,6 +160,7 @@ export class NativeHomeController {
     private active = false;
     private hintObservers = new Map<HTMLElement, MutationObserver>();
     private readonlyObservers = new Map<HTMLElement, MutationObserver>();
+    private rippleHandlers = new Map<HTMLElement, (ev: PointerEvent) => void>();
     private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
     private topBarObserver: MutationObserver | null = null;
     private topBarSyncHandler: (() => void) | null = null;
@@ -190,6 +200,12 @@ export class NativeHomeController {
             if (!el.isConnected) {
                 obs.disconnect();
                 this.readonlyObservers.delete(el);
+            }
+        }
+        for (const [el, handler] of this.rippleHandlers) {
+            if (!el.isConnected) {
+                el.removeEventListener("pointerdown", handler);
+                this.rippleHandlers.delete(el);
             }
         }
     }
@@ -385,14 +401,91 @@ export class NativeHomeController {
         }
     }
 
+    /**
+     * 为每个主页画布生成错落有致的随机光团坐标（打破机械上下渐变，每次打开主页都有微妙而和谐的空气流动感）。
+     */
+    private applyOrganicMeshSeeds(protyleEl: HTMLElement): void {
+        if (protyleEl.dataset.indexosMeshSeeded === "1") return;
+        const rand = (min: number, max: number) => Math.round(min + Math.random() * (max - min));
+        const flip = Math.random() < 0.5;
+        const m1x = flip ? rand(10, 34) : rand(66, 90);
+        const m2x = flip ? rand(64, 90) : rand(10, 36);
+        const m3x = flip ? rand(18, 46) : rand(54, 82);
+        const m4x = flip ? rand(62, 86) : rand(14, 38);
+
+        protyleEl.style.setProperty("--home-bg-angle", `${rand(136, 214)}deg`);
+        protyleEl.style.setProperty("--home-m1-x", `${m1x}%`);
+        protyleEl.style.setProperty("--home-m1-y", `${rand(14, 40)}%`);
+        protyleEl.style.setProperty("--home-m2-x", `${m2x}%`);
+        protyleEl.style.setProperty("--home-m2-y", `${rand(46, 76)}%`);
+        protyleEl.style.setProperty("--home-m3-x", `${m3x}%`);
+        protyleEl.style.setProperty("--home-m3-y", `${rand(76, 98)}%`);
+        protyleEl.style.setProperty("--home-m4-x", `${m4x}%`);
+        protyleEl.style.setProperty("--home-m4-y", `${rand(22, 66)}%`);
+        protyleEl.style.setProperty("--home-m5-x", `${rand(28, 72)}%`);
+        protyleEl.style.setProperty("--home-m5-y", `${rand(30, 62)}%`);
+        protyleEl.dataset.indexosMeshSeeded = "1";
+    }
+
+    /**
+     * 水滴清透态下的点击涟漪特效（双层折射水波 + 中心水珠高光，仅作用于 crystal 风格主页）。
+     */
+    private attachWaterRippleListener(protyleEl: HTMLElement): void {
+        if (this.rippleHandlers.has(protyleEl)) return;
+        const handler = (ev: PointerEvent) => {
+            if (!this.active || ev.button !== 0) return;
+            if (protyleEl.getAttribute(HOME_THEME_ATTR) !== "crystal") return;
+            if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+            const target = ev.target as HTMLElement | null;
+            if (target?.closest("input, textarea, select")) return;
+
+            const rect = protyleEl.getBoundingClientRect();
+            const x = ev.clientX - rect.left;
+            const y = ev.clientY - rect.top;
+            if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+
+            const activeRipples = protyleEl.querySelectorAll<HTMLElement>(`:scope > .${WATER_RIPPLE_CLASS}`);
+            if (activeRipples.length >= 8) {
+                activeRipples[0].remove();
+            }
+
+            const size = Math.round(78 + Math.random() * 30);
+            const ripple = document.createElement("span");
+            ripple.className = WATER_RIPPLE_CLASS;
+            ripple.style.left = `${x}px`;
+            ripple.style.top = `${y}px`;
+            ripple.style.setProperty("--ripple-size", `${size}px`);
+            ripple.style.setProperty("--ripple-rot", `${Math.round(Math.random() * 360)}deg`);
+            ripple.innerHTML = `<span class="indexos-water-core"></span><span class="indexos-water-ring outer"></span><span class="indexos-water-ring inner"></span>`;
+            protyleEl.appendChild(ripple);
+            setTimeout(() => ripple.remove(), 880);
+        };
+        protyleEl.addEventListener("pointerdown", handler, { passive: true });
+        this.rippleHandlers.set(protyleEl, handler);
+    }
+
+    private detachWaterRippleListener(protyleEl: HTMLElement): void {
+        const handler = this.rippleHandlers.get(protyleEl);
+        if (handler) {
+            protyleEl.removeEventListener("pointerdown", handler);
+            this.rippleHandlers.delete(protyleEl);
+        }
+        protyleEl.querySelectorAll(`:scope > .${WATER_RIPPLE_CLASS}`).forEach(el => el.remove());
+    }
+
     private cleanupHomeDecorations(protyleEl: HTMLElement): void {
         if (protyleEl.hasAttribute(HOME_ATTR)) protyleEl.removeAttribute(HOME_ATTR);
         if (protyleEl.hasAttribute(HOME_LOCKED_ATTR)) protyleEl.removeAttribute(HOME_LOCKED_ATTR);
         if (protyleEl.hasAttribute(HOME_THEME_ATTR)) protyleEl.removeAttribute(HOME_THEME_ATTR);
+        delete protyleEl.dataset.indexosMeshSeeded;
+        for (const prop of MESH_CSS_VARS) {
+            protyleEl.style.removeProperty(prop);
+        }
         protyleEl.querySelector(`:scope > .${CORNER_BAR_CLASS}`)?.remove();
         protyleEl.querySelector(`:scope > .protyle-breadcrumb .${BREADCRUMB_THEME_BTN_CLASS}`)?.remove();
         this.detachReadonlyObserver(protyleEl);
         this.detachSlashHoistObserver(protyleEl);
+        this.detachWaterRippleListener(protyleEl);
     }
 
     /**
@@ -439,9 +532,11 @@ export class NativeHomeController {
                 protyleEl.setAttribute(HOME_ATTR, "true");
                 protyleEl.setAttribute(HOME_LOCKED_ATTR, locked ? "true" : "false");
                 protyleEl.setAttribute(HOME_THEME_ATTR, themeStyle);
+                this.applyOrganicMeshSeeds(protyleEl);
                 this.ensureCornerControls(protyleEl);
                 this.attachReadonlyObserver(protyleEl);
                 this.attachSlashHoistObserver(protyleEl);
+                this.attachWaterRippleListener(protyleEl);
             } else {
                 this.cleanupHomeDecorations(protyleEl);
             }
@@ -593,6 +688,10 @@ export class NativeHomeController {
             obs.disconnect();
         }
         this.readonlyObservers.clear();
+        for (const [el, handler] of this.rippleHandlers) {
+            el.removeEventListener("pointerdown", handler);
+        }
+        this.rippleHandlers.clear();
         if (typeof document !== "undefined") {
             document.querySelectorAll<HTMLElement>(`[${HOME_ATTR}]`).forEach(el => this.cleanupHomeDecorations(el));
             document.getElementById(HOME_NAV_STYLE_ID)?.remove();

@@ -10,12 +10,26 @@
 html[data-theme-mode="light"],
 .theme-light {
     --home-canvas-bg:
-        radial-gradient(ellipse 78% 52% at 14% -6%, rgba(161, 196, 230, 0.38) 0%, transparent 62%),
-        radial-gradient(ellipse 68% 48% at 88% 6%, rgba(220, 238, 250, 0.72) 0%, transparent 58%),
-        radial-gradient(ellipse 62% 52% at 50% 106%, rgba(161, 196, 230, 0.26) 0%, transparent 62%),
-        linear-gradient(180deg, #F8FCFF 0%, #EEF6FD 54%, #E7F1FA 100%);
+        radial-gradient(ellipse 64% 52% at var(--home-m1-x, 82%) var(--home-m1-y, 24%), rgba(161, 196, 230, 0.50) 0%, rgba(220, 238, 250, 0.22) 44%, transparent 74%),
+        radial-gradient(ellipse 58% 50% at var(--home-m2-x, 18%) var(--home-m2-y, 62%), rgba(108, 180, 238, 0.30) 0%, rgba(161, 196, 230, 0.14) 46%, transparent 72%),
+        radial-gradient(ellipse 68% 46% at var(--home-m3-x, 34%) var(--home-m3-y, 92%), rgba(40, 81, 127, 0.22) 0%, rgba(122, 174, 224, 0.16) 44%, transparent 74%),
+        radial-gradient(ellipse 48% 42% at var(--home-m4-x, 76%) var(--home-m4-y, 44%), rgba(217, 167, 74, 0.15) 0%, rgba(217, 167, 74, 0.04) 48%, transparent 72%),
+        linear-gradient(var(--home-bg-angle, 162deg), #FAFDFE 0%, #EFF7FE 38%, #E1EFFB 72%, #D1E5F7 100%);
+    --home-aurora-bg:
+        radial-gradient(ellipse 56% 48% at var(--home-m2-x, 22%) var(--home-m1-y, 28%), rgba(161, 196, 230, 0.42) 0%, transparent 70%),
+        radial-gradient(ellipse 52% 44% at var(--home-m4-x, 74%) var(--home-m2-y, 68%), rgba(74, 144, 217, 0.24) 0%, transparent 68%),
+        radial-gradient(ellipse 46% 38% at var(--home-m5-x, 54%) var(--home-m5-y, 44%), rgba(255, 255, 255, 0.56) 0%, transparent 66%);
+    --home-vignette-bg:
+        radial-gradient(ellipse 50% 42% at var(--home-m1-x, 78%) var(--home-m3-y, 86%), rgba(40, 81, 127, 0.15) 0%, transparent 68%),
+        radial-gradient(ellipse 44% 36% at var(--home-m3-x, 26%) var(--home-m4-y, 36%), rgba(217, 167, 74, 0.11) 0%, transparent 64%),
+        linear-gradient(152deg, transparent 24%, rgba(255, 255, 255, 0.30) 48%, transparent 72%);
+    --home-ripple-core: radial-gradient(circle at 38% 35%, rgba(255, 255, 255, 0.96) 0%, rgba(161, 196, 230, 0.65) 55%, transparent 100%);
+    --home-ripple-outer-border: rgba(255, 255, 255, 0.90);
+    --home-ripple-outer-glow: 0 0 12px rgba(74, 144, 217, 0.42), inset 0 0 8px rgba(161, 196, 230, 0.45);
+    --home-ripple-inner-border: rgba(122, 184, 245, 0.78);
+    --home-ripple-inner-glow: 0 0 8px rgba(217, 167, 74, 0.24), inset 0 0 6px rgba(255, 255, 255, 0.68);
     --home-breadcrumb-bg: rgba(248, 252, 255, 0.64);
-    --home-glass-bg: rgba(255, 255, 255, 0.64);
+    --home-glass-bg: rgba(255, 255, 255, 0.62);
     --home-glass-strong: rgba(255, 255, 255, 0.84);
     --home-glass-soft: rgba(242, 248, 255, 0.56);
     --home-glass-hover: rgba(255, 255, 255, 0.88);
@@ -43,10 +57,24 @@ html[data-theme-mode="light"],
 html[data-theme-mode="dark"],
 .theme-dark {
     --home-canvas-bg:
-        radial-gradient(ellipse 75% 50% at 16% -8%, rgba(56, 189, 248, 0.16) 0%, transparent 60%),
-        radial-gradient(ellipse 64% 46% at 86% 8%, rgba(161, 196, 230, 0.11) 0%, transparent 56%),
-        radial-gradient(ellipse 62% 52% at 50% 106%, rgba(30, 64, 175, 0.18) 0%, transparent 62%),
-        linear-gradient(180deg, #070D19 0%, #0B1324 54%, #0E182B 100%);
+        radial-gradient(ellipse 64% 52% at var(--home-m1-x, 22%) var(--home-m1-y, 20%), rgba(56, 189, 248, 0.22) 0%, rgba(161, 196, 230, 0.08) 44%, transparent 72%),
+        radial-gradient(ellipse 60% 48% at var(--home-m2-x, 80%) var(--home-m2-y, 58%), rgba(40, 81, 127, 0.38) 0%, transparent 72%),
+        radial-gradient(ellipse 66% 48% at var(--home-m3-x, 38%) var(--home-m3-y, 92%), rgba(30, 64, 145, 0.30) 0%, transparent 72%),
+        radial-gradient(ellipse 46% 38% at var(--home-m4-x, 76%) var(--home-m4-y, 32%), rgba(217, 167, 74, 0.14) 0%, transparent 66%),
+        linear-gradient(var(--home-bg-angle, 162deg), #060B16 0%, #0A1324 44%, #0E1B34 78%, #122340 100%);
+    --home-aurora-bg:
+        radial-gradient(ellipse 56% 48% at var(--home-m2-x, 76%) var(--home-m1-y, 26%), rgba(56, 189, 248, 0.16) 0%, transparent 70%),
+        radial-gradient(ellipse 54% 44% at var(--home-m4-x, 24%) var(--home-m2-y, 70%), rgba(40, 81, 127, 0.30) 0%, transparent 70%),
+        radial-gradient(ellipse 44% 36% at var(--home-m5-x, 52%) var(--home-m5-y, 46%), rgba(161, 196, 230, 0.10) 0%, transparent 66%);
+    --home-vignette-bg:
+        radial-gradient(ellipse 50% 42% at var(--home-m1-x, 22%) var(--home-m3-y, 86%), rgba(56, 189, 248, 0.12) 0%, transparent 68%),
+        radial-gradient(ellipse 42% 34% at var(--home-m3-x, 74%) var(--home-m4-y, 38%), rgba(217, 167, 74, 0.11) 0%, transparent 64%),
+        linear-gradient(152deg, transparent 24%, rgba(161, 196, 230, 0.06) 48%, transparent 72%);
+    --home-ripple-core: radial-gradient(circle at 38% 35%, rgba(224, 242, 254, 0.92) 0%, rgba(56, 189, 248, 0.55) 55%, transparent 100%);
+    --home-ripple-outer-border: rgba(124, 196, 250, 0.84);
+    --home-ripple-outer-glow: 0 0 14px rgba(56, 189, 248, 0.48), inset 0 0 8px rgba(124, 196, 250, 0.36);
+    --home-ripple-inner-border: rgba(232, 186, 93, 0.55);
+    --home-ripple-inner-glow: 0 0 10px rgba(56, 189, 248, 0.28), inset 0 0 6px rgba(224, 242, 254, 0.32);
     --home-breadcrumb-bg: rgba(11, 19, 36, 0.58);
     --home-glass-bg: rgba(20, 32, 54, 0.56);
     --home-glass-strong: rgba(28, 43, 70, 0.76);
@@ -123,6 +151,145 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 .protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] {
     background: var(--home-canvas-bg) !important;
     color: var(--indexos-text-main) !important;
+    overflow: hidden;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::before,
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::before {
+    z-index: -2;
+    background: var(--home-aurora-bg);
+    will-change: transform, opacity;
+    animation: indexosHomeTideA 23s ease-in-out infinite alternate;
+}
+
+.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"]::after {
+    z-index: -1;
+    background: var(--home-vignette-bg);
+    will-change: transform, opacity;
+    animation: indexosHomeTideB 37s ease-in-out -11s infinite alternate;
+}
+
+@keyframes indexosHomeTideA {
+    0% {
+        opacity: 0.72;
+        transform: translate3d(-2.2%, -1.4%, 0) scale(1);
+    }
+    50% {
+        opacity: 0.96;
+        transform: translate3d(1.6%, -2.0%, 0) scale(1.06);
+    }
+    100% {
+        opacity: 0.84;
+        transform: translate3d(2.4%, 1.8%, 0) scale(1.03);
+    }
+}
+
+@keyframes indexosHomeTideB {
+    0% {
+        opacity: 0.68;
+        transform: translate3d(1.8%, 1.2%, 0) scale(1.04);
+    }
+    50% {
+        opacity: 0.95;
+        transform: translate3d(-1.8%, 2.0%, 0) scale(1);
+    }
+    100% {
+        opacity: 0.78;
+        transform: translate3d(-2.2%, -1.4%, 0) scale(1.05);
+    }
+}
+
+/* ─── 水滴点击涟漪特效（双层折射波纹 + 中心水珠高光，仅 crystal 模式生效） ─── */
+.protyle[data-indexos-home="true"] > .indexos-water-ripple {
+    position: absolute;
+    width: var(--ripple-size, 92px);
+    height: var(--ripple-size, 92px);
+    transform: translate(-50%, -50%) rotate(var(--ripple-rot, 0deg));
+    pointer-events: none;
+    z-index: 5;
+}
+
+.indexos-water-core {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--home-ripple-core);
+    transform: translate(-50%, -50%) scale(0.3);
+    animation: indexosDropCore 280ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.indexos-water-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-sizing: border-box;
+    opacity: 0;
+}
+
+.indexos-water-ring.outer {
+    border: 1.5px solid var(--home-ripple-outer-border);
+    box-shadow: var(--home-ripple-outer-glow);
+    animation: indexosDropRingOuter 720ms cubic-bezier(0.16, 0.84, 0.32, 1) forwards;
+}
+
+.indexos-water-ring.inner {
+    inset: 16%;
+    border: 1.2px solid var(--home-ripple-inner-border);
+    box-shadow: var(--home-ripple-inner-glow);
+    animation: indexosDropRingInner 720ms cubic-bezier(0.16, 0.84, 0.32, 1) 110ms forwards;
+}
+
+@keyframes indexosDropCore {
+    0% {
+        opacity: 0.95;
+        transform: translate(-50%, -50%) scale(0.35);
+    }
+    45% {
+        opacity: 0.85;
+        transform: translate(-50%, -50%) scale(1.15);
+    }
+    100% {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(1.7);
+    }
+}
+
+@keyframes indexosDropRingOuter {
+    0% {
+        opacity: 0.88;
+        transform: scale(0.12);
+    }
+    38% {
+        opacity: 0.62;
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1);
+    }
+}
+
+@keyframes indexosDropRingInner {
+    0% {
+        opacity: 0.78;
+        transform: scale(0.10);
+    }
+    42% {
+        opacity: 0.50;
+    }
+    100% {
+        opacity: 0;
+        transform: scale(0.92);
+    }
 }
 
 .protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-breadcrumb {
@@ -763,6 +930,8 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .protyle[data-indexos-home="true"]::before,
+    .protyle[data-indexos-home="true"]::after,
     .protyle[data-indexos-home="true"] *,
     .indexos-glass-panel,
     .indexos-glass-panel * {
