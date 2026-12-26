@@ -5,7 +5,7 @@
  */
 
 import { fetchSyncPost } from "siyuan";
-import { ht, type HomeThemeStyle } from "./home-ui";
+import { ht } from "./home-ui";
 
 export const INDEXOS_HOME_ICON_ID = "iconIndexOSHome";
 export const HOME_ATTR = "data-indexos-home";
@@ -25,8 +25,7 @@ export const INDEXOS_HOME_ICON_SVG = `<symbol id="${INDEXOS_HOME_ICON_ID}" viewB
 </symbol>`;
 
 const LOCKED_SVG = `<svg><use xlink:href="#iconLock"></use></svg>`;
-const CRYSTAL_THEME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8C9.2 7 6 10.6 6 14.3a6 6 0 1 0 12 0C18 10.6 14.8 7 12 2.8Z"/><path d="M9.5 14.8a2.6 2.6 0 0 0 2.5 2.5"/></svg>`;
-const NATIVE_THEME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8v16.4"/><path d="M12 7.5l5.4 5.4"/><path d="M12 12.2l4.3 4.3"/></svg>`;
+const SETTINGS_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`;
 const ADD_WIDGET_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.8v6.4M13.8 17h6.4"/></svg>`;
 
 export interface ActiveDocInfo {
@@ -58,45 +57,35 @@ export function isNativeProtyleLocked(protyleEl: HTMLElement): boolean {
     return nativeUse?.getAttribute("xlink:href") === "#iconLock";
 }
 
-function syncThemeButtonAppearance(themeBtn: HTMLButtonElement | null, themeStyle: HomeThemeStyle): void {
-    if (!themeBtn) return;
-    const isNative = themeStyle === "native";
-    themeBtn.innerHTML = isNative ? NATIVE_THEME_SVG : CRYSTAL_THEME_SVG;
-    const tip = isNative
-        ? ht("当前：跟随思源主题（点击切换为天光云影风格）", "Style: Native SiYuan Theme (click for Sky & Cloud)")
-        : ht("当前：天光云影风格（点击切换为跟随思源主题）", "Style: Sky & Cloud (click for Native SiYuan Theme)");
-    themeBtn.setAttribute("aria-label", tip);
-    if (!themeBtn.classList.contains("ariaLabel")) {
-        themeBtn.title = tip;
-    }
-}
-
 /**
- * 渲染主页风格切换与解锁入口（独立于任何自定义块）：
- * - 锁定态：右上角悬浮迷你胶囊（[风格切换 | 解锁]）；
- * - 解锁态：风格切换与添加组件按钮直接嵌入面包屑栏原生锁按钮左侧，零遮挡。
+ * 渲染主页设置与解锁入口（独立于任何自定义块）：
+ * - 锁定态：右上角悬浮迷你胶囊（[设置 | 解锁]）；
+ * - 解锁态：设置与添加组件按钮直接嵌入面包屑栏原生锁按钮左侧，零遮挡。
  */
 export function ensureCornerControls(
     protyleEl: HTMLElement,
     homeDocId: string,
-    themeStyle: HomeThemeStyle,
     callbacks: {
-        onToggleTheme: () => void;
+        onOpenSettings: () => void;
         onOpenWidgetPicker: (protyleEl: HTMLElement) => void;
     }
 ): void {
+    const settingsTip = ht("主页设置（启动自动打开、风格、外链方式、默认日记本）", "Homepage Settings");
     let bar = protyleEl.querySelector<HTMLElement>(`:scope > .${CORNER_BAR_CLASS}`);
     if (!bar) {
         bar = document.createElement("div");
         bar.className = CORNER_BAR_CLASS;
 
-        const themeBtn = document.createElement("button");
-        themeBtn.type = "button";
-        themeBtn.className = "indexos-home-corner-btn indexos-home-theme-btn";
-        themeBtn.addEventListener("click", (ev) => {
+        const settingsBtn = document.createElement("button");
+        settingsBtn.type = "button";
+        settingsBtn.className = "indexos-home-corner-btn indexos-home-theme-btn";
+        settingsBtn.innerHTML = SETTINGS_SVG;
+        settingsBtn.title = settingsTip;
+        settingsBtn.setAttribute("aria-label", settingsTip);
+        settingsBtn.addEventListener("click", (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            callbacks.onToggleTheme();
+            callbacks.onOpenSettings();
         });
 
         const sep = document.createElement("span");
@@ -122,29 +111,29 @@ export function ensureCornerControls(
             }
         });
 
-        bar.append(themeBtn, sep, lockBtn);
+        bar.append(settingsBtn, sep, lockBtn);
         protyleEl.appendChild(bar);
     }
-    syncThemeButtonAppearance(bar.querySelector<HTMLButtonElement>(".indexos-home-theme-btn"), themeStyle);
 
     const readonlyBtn = protyleEl.querySelector<HTMLButtonElement>(':scope > .protyle-breadcrumb button[data-type="readonly"]');
     if (!readonlyBtn) return;
 
-    let bcThemeBtn = protyleEl.querySelector<HTMLButtonElement>(`:scope > .protyle-breadcrumb .${BREADCRUMB_THEME_BTN_CLASS}`);
-    if (!bcThemeBtn) {
-        bcThemeBtn = document.createElement("button");
-        bcThemeBtn.type = "button";
-        bcThemeBtn.className = `block__icon fn__flex-center ariaLabel ${BREADCRUMB_THEME_BTN_CLASS}`;
-        bcThemeBtn.addEventListener("click", (ev) => {
+    let bcSettingsBtn = protyleEl.querySelector<HTMLButtonElement>(`:scope > .protyle-breadcrumb .${BREADCRUMB_THEME_BTN_CLASS}`);
+    if (!bcSettingsBtn) {
+        bcSettingsBtn = document.createElement("button");
+        bcSettingsBtn.type = "button";
+        bcSettingsBtn.className = `block__icon fn__flex-center ariaLabel ${BREADCRUMB_THEME_BTN_CLASS}`;
+        bcSettingsBtn.innerHTML = SETTINGS_SVG;
+        bcSettingsBtn.setAttribute("aria-label", settingsTip);
+        bcSettingsBtn.addEventListener("click", (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            callbacks.onToggleTheme();
+            callbacks.onOpenSettings();
         });
     }
-    if (bcThemeBtn.nextElementSibling !== readonlyBtn) {
-        readonlyBtn.before(bcThemeBtn);
+    if (bcSettingsBtn.nextElementSibling !== readonlyBtn) {
+        readonlyBtn.before(bcSettingsBtn);
     }
-    syncThemeButtonAppearance(bcThemeBtn, themeStyle);
 
     let bcAddBtn = protyleEl.querySelector<HTMLButtonElement>(`:scope > .protyle-breadcrumb .${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`);
     if (!bcAddBtn) {
@@ -159,8 +148,8 @@ export function ensureCornerControls(
             callbacks.onOpenWidgetPicker(protyleEl);
         });
     }
-    if (bcAddBtn.nextElementSibling !== bcThemeBtn) {
-        bcThemeBtn.before(bcAddBtn);
+    if (bcAddBtn.nextElementSibling !== bcSettingsBtn) {
+        bcSettingsBtn.before(bcAddBtn);
     }
 }
 

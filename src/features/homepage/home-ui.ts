@@ -1,6 +1,6 @@
 /**
  * home-ui.ts
- * 主页组件共享 UI 工具：Portal 挂载、弹窗 ESC 拦截与中英双语轻量助手。
+ * 主页组件共享 UI 工具：全局运行时配置、Portal 挂载、弹窗 ESC 拦截与中英双语轻量助手。
  */
 
 import { openEmoji } from "siyuan";
@@ -24,6 +24,12 @@ export interface HomeShortcut {
     cmdParams?: Record<string, unknown>;
 }
 
+export interface HomeGlobalSettings {
+    themeStyle: HomeThemeStyle;
+    urlOpenMode: UrlOpenMode;
+    dailyNotebookId: string;
+}
+
 export interface HeroSearchRuntimeConfig {
     shortcuts: HomeShortcut[];
     dailyNotebookId: string;
@@ -31,21 +37,37 @@ export interface HeroSearchRuntimeConfig {
     searchEngine: OmniSearchEngine;
 }
 
-let liveHomeThemeStyle: HomeThemeStyle = "crystal";
-
-let liveHeroSearchConfig: HeroSearchRuntimeConfig = {
-    shortcuts: [],
-    dailyNotebookId: "",
+let liveGlobalSettings: HomeGlobalSettings = {
+    themeStyle: "crystal",
     urlOpenMode: "external",
-    searchEngine: "siyuan"
+    dailyNotebookId: ""
 };
 
+let liveHeroShortcuts: HomeShortcut[] = [];
+let liveHeroSearchEngine: OmniSearchEngine = "siyuan";
+
+const globalListeners = new Set<(settings: HomeGlobalSettings) => void>();
+
 export function setLiveHomeThemeStyle(style: HomeThemeStyle): void {
-    liveHomeThemeStyle = style;
+    setLiveHomeGlobalSettings({ ...liveGlobalSettings, themeStyle: style });
 }
 
 export function getLiveHomeThemeStyle(): HomeThemeStyle {
-    return liveHomeThemeStyle;
+    return liveGlobalSettings.themeStyle;
+}
+
+export function setLiveHomeGlobalSettings(next: HomeGlobalSettings): void {
+    liveGlobalSettings = { ...next };
+    for (const fn of globalListeners) fn(liveGlobalSettings);
+}
+
+export function getLiveHomeGlobalSettings(): HomeGlobalSettings {
+    return liveGlobalSettings;
+}
+
+export function subscribeHomeGlobalSettings(fn: (settings: HomeGlobalSettings) => void): () => void {
+    globalListeners.add(fn);
+    return () => globalListeners.delete(fn);
 }
 
 export function parseUrlOpenMode(raw: unknown): UrlOpenMode {
@@ -72,15 +94,23 @@ export function resolveUrlOpenBehavior(
     };
 }
 
-export function setLiveHeroSearchConfig(next: HeroSearchRuntimeConfig): void {
-    liveHeroSearchConfig = { ...next, shortcuts: [...next.shortcuts] };
+export function setLiveHeroSearchConfig(next: { shortcuts: HomeShortcut[]; searchEngine: OmniSearchEngine }): void {
+    liveHeroShortcuts = [...next.shortcuts];
+    liveHeroSearchEngine = next.searchEngine;
 }
 
 export function getLiveHeroSearchConfig(): HeroSearchRuntimeConfig {
-    return liveHeroSearchConfig;
+    return {
+        shortcuts: liveHeroShortcuts,
+        searchEngine: liveHeroSearchEngine,
+        dailyNotebookId: liveGlobalSettings.dailyNotebookId,
+        urlOpenMode: liveGlobalSettings.urlOpenMode
+    };
 }
 
-export function parseHeroSearchConfigFromKramdown(kramdown?: string): HeroSearchRuntimeConfig | null {
+export function parseHeroSearchConfigFromKramdown(
+    kramdown?: string
+): { shortcuts: HomeShortcut[]; searchEngine: OmniSearchEngine } | null {
     if (!kramdown) return null;
     const match = kramdown.match(/;;;[^/\n]+\/home-hero\r?\n([\s\S]*?)\r?\n;;;/);
     if (!match?.[1]) return null;
@@ -89,8 +119,6 @@ export function parseHeroSearchConfigFromKramdown(kramdown?: string): HeroSearch
         if (!p || typeof p !== "object") return null;
         return {
             shortcuts: Array.isArray(p.shortcuts) ? p.shortcuts.filter((s: any) => s && s.id && s.target && s.label) : [],
-            dailyNotebookId: typeof p.dailyNotebookId === "string" ? p.dailyNotebookId : "",
-            urlOpenMode: parseUrlOpenMode(p.urlOpenMode),
             searchEngine: parseSearchEngine(p.searchEngine)
         };
     } catch {
@@ -108,7 +136,7 @@ export function ht(zh: string, en: string): string {
 }
 
 export function portalToBody(node: HTMLElement) {
-    node.setAttribute("data-indexos-home-theme", liveHomeThemeStyle);
+    node.setAttribute("data-indexos-home-theme", liveGlobalSettings.themeStyle);
     const siyuan = (window as any)?.siyuan;
     if (typeof siyuan?.zIndex === "number") {
         node.style.zIndex = String(++siyuan.zIndex);

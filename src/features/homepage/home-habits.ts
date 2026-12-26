@@ -9,6 +9,7 @@
 
 import { fetchSyncPost } from "siyuan";
 import { fetchOpenNotebooks } from "./home-queries";
+import { getLiveHomeGlobalSettings } from "./home-ui";
 
 export const HABIT_ATTR_NAME = "custom-ix-habits";
 
@@ -114,8 +115,10 @@ export async function ensureTodayDailyNoteId(existingTodayDocId?: string): Promi
 
     const notebooks = await fetchOpenNotebooks();
     if (notebooks.length === 0) return null;
+    const preferredNbId = getLiveHomeGlobalSettings().dailyNotebookId;
+    const targetNb = (preferredNbId && notebooks.find(n => n.id === preferredNbId)) || notebooks[0];
     const dailyRes = await fetchSyncPost("/api/filetree/createDailyNote", {
-        notebook: notebooks[0].id
+        notebook: targetNb.id
     });
     if (dailyRes?.code !== 0 || !dailyRes?.data?.id) return null;
     return String(dailyRes.data.id);

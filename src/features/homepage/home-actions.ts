@@ -5,7 +5,7 @@
 
 import { fetchSyncPost, getAllModels, openTab, type App } from "siyuan";
 import { fetchOpenNotebooks } from "./home-queries";
-import { ht } from "./home-ui";
+import { getLiveHomeGlobalSettings, ht } from "./home-ui";
 
 const SIYUAN_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
 const SIYUAN_URL_ID_RE = /^siyuan:\/\/blocks\/(\d{14}-[0-9a-z]{7})/i;
@@ -91,7 +91,8 @@ export async function appendToTodayDailyNote(
     if (notebooks.length === 0) {
         return { ok: false, error: ht("当前没有已打开的笔记本", "No open notebooks") };
     }
-    const targetNb = (notebookId && notebooks.find(n => n.id === notebookId)) || notebooks[0];
+    const preferredNbId = notebookId || getLiveHomeGlobalSettings().dailyNotebookId;
+    const targetNb = (preferredNbId && notebooks.find(n => n.id === preferredNbId)) || notebooks[0];
 
     const dailyRes = await fetchSyncPost("/api/filetree/createDailyNote", {
         notebook: targetNb.id

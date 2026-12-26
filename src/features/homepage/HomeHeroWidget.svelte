@@ -1,22 +1,22 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onDestroy } from "svelte";
     import { showMessage, type App } from "siyuan";
     import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
-    import { fetchOpenNotebooks, type WorkspaceNotebook } from "./home-queries";
     import { openShortcutTarget } from "./home-actions";
     import {
+        getLiveHomeGlobalSettings,
         ht,
         parseSearchEngine,
-        parseUrlOpenMode,
         resolveUrlOpenBehavior,
         setLiveHeroSearchConfig,
+        subscribeHomeGlobalSettings,
         type HeroTitleMode,
         type HomeShortcut,
         type OmniSearchEngine,
         type SubtitleMode,
         type UrlOpenMode
     } from "./home-ui";
-    import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
+    import { openInSiYuanWebTab } from "./web-tab";
     import HeroSkyControls from "./HeroSkyControls.svelte";
     import HomeOmniSearch from "./HomeOmniSearch.svelte";
     import HeroShortcutsDock from "./HeroShortcutsDock.svelte";
@@ -30,16 +30,12 @@
         subtitleMode?: SubtitleMode;
         shortcutsCollapsed?: boolean;
         shortcuts?: HomeShortcut[];
-        dailyNotebookId?: string;
-        urlOpenMode?: UrlOpenMode;
         searchEngine?: OmniSearchEngine;
     }
 
     export let app: App;
     export let content = "{}";
     export let setContent: ((next: string) => boolean) | undefined = undefined;
-
-    const canUseInAppWebview = supportsInAppWebview();
 
     let skyControlsRef: HeroSkyControls | null = null;
     let titleMode: HeroTitleMode = "clock";
@@ -48,17 +44,24 @@
     let subtitleMode: SubtitleMode = "greeting";
     let shortcutsCollapsed = false;
     let shortcuts: HomeShortcut[] = [];
-    let dailyNotebookId = "";
-    let urlOpenMode: UrlOpenMode = "external";
     let searchEngine: OmniSearchEngine = "siyuan";
-    let notebooks: WorkspaceNotebook[] = [];
+
+    const initialGlobal = getLiveHomeGlobalSettings();
+    let dailyNotebookId = initialGlobal.dailyNotebookId;
+    let urlOpenMode: UrlOpenMode = initialGlobal.urlOpenMode;
+
+    const unsubGlobal = subscribeHomeGlobalSettings((next) => {
+        dailyNotebookId = next.dailyNotebookId;
+        urlOpenMode = next.urlOpenMode;
+    });
+    onDestroy(() => unsubGlobal());
 
     let settingsModalOpen = false;
     let shortcutModalOpen = false;
     let editingShortcut: HomeShortcut | null = null;
 
     function syncLiveSearchConfig(): void {
-        setLiveHeroSearchConfig({ shortcuts, dailyNotebookId, urlOpenMode, searchEngine });
+        setLiveHeroSearchConfig({ shortcuts, searchEngine });
     }
 
     function parseConfig(raw: string): void {
@@ -81,8 +84,6 @@
             shortcuts = Array.isArray(p.shortcuts)
                 ? p.shortcuts.filter(s => s && s.id && s.target && s.label)
                 : [];
-            if (typeof p.dailyNotebookId === "string") dailyNotebookId = p.dailyNotebookId;
-            urlOpenMode = parseUrlOpenMode(p.urlOpenMode);
             searchEngine = parseSearchEngine(p.searchEngine);
         } catch {
             // malformed JSON keeps defaults
@@ -98,8 +99,6 @@
             ...(subtitleMode !== "greeting" ? { subtitleMode } : {}),
             ...(subtitleMode === "custom" && customSubtitle.trim() ? { subtitle: customSubtitle.trim() } : {}),
             ...(shortcutsCollapsed ? { shortcutsCollapsed: true } : {}),
-            ...(dailyNotebookId ? { dailyNotebookId } : {}),
-            ...(urlOpenMode !== "external" ? { urlOpenMode } : {}),
             ...(searchEngine !== "siyuan" ? { searchEngine } : {}),
             shortcuts
         };
@@ -125,9 +124,6 @@
 
     function openSettings(): void {
         settingsModalOpen = true;
-        if (notebooks.length === 0) {
-            void fetchOpenNotebooks().then(list => { notebooks = list; });
-        }
     }
 
     function handleSaveSettings(ev: CustomEvent<{
@@ -135,8 +131,6 @@
         title: string;
         subtitle: string;
         subtitleMode: SubtitleMode;
-        dailyNotebookId: string;
-        urlOpenMode: UrlOpenMode;
         searchEngine: OmniSearchEngine;
     }>): void {
         const d = ev.detail;
@@ -144,8 +138,6 @@
         customTitle = d.title;
         customSubtitle = d.subtitle;
         subtitleMode = d.subtitleMode;
-        dailyNotebookId = d.dailyNotebookId;
-        urlOpenMode = d.urlOpenMode;
         searchEngine = d.searchEngine;
         settingsModalOpen = false;
         persistConfig();
@@ -182,10 +174,6 @@
     }
 
     parseConfig(content);
-
-    onMount(() => {
-        void fetchOpenNotebooks().then(list => { notebooks = list; });
-    });
 </script>
 
 <div class="hero-stage">
@@ -222,11 +210,7 @@
         title={customTitle}
         subtitle={customSubtitle}
         {subtitleMode}
-        {dailyNotebookId}
-        {urlOpenMode}
         {searchEngine}
-        {notebooks}
-        {canUseInAppWebview}
         on:close={() => { settingsModalOpen = false; }}
         on:save={handleSaveSettings}
     />

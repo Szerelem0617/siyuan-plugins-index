@@ -1,25 +1,19 @@
 <script lang="ts">
     import { createEventDispatcher } from "svelte";
-    import type { WorkspaceNotebook } from "./home-queries";
     import {
         ht,
         onModalEscape,
         portalToBody,
         type HeroTitleMode,
         type OmniSearchEngine,
-        type SubtitleMode,
-        type UrlOpenMode
+        type SubtitleMode
     } from "./home-ui";
 
     export let titleMode: HeroTitleMode = "clock";
     export let title = "";
     export let subtitle = "";
     export let subtitleMode: SubtitleMode = "greeting";
-    export let dailyNotebookId = "";
-    export let urlOpenMode: UrlOpenMode = "external";
     export let searchEngine: OmniSearchEngine = "siyuan";
-    export let notebooks: WorkspaceNotebook[] = [];
-    export let canUseInAppWebview = false;
 
     const dispatch = createEventDispatcher<{
         close: void;
@@ -28,8 +22,6 @@
             title: string;
             subtitle: string;
             subtitleMode: SubtitleMode;
-            dailyNotebookId: string;
-            urlOpenMode: UrlOpenMode;
             searchEngine: OmniSearchEngine;
         };
     }>();
@@ -38,8 +30,6 @@
     let draftTitle = title;
     let draftSubtitle = subtitle;
     let draftSubtitleMode: SubtitleMode = subtitleMode;
-    let draftDailyNotebookId = dailyNotebookId;
-    let draftUrlOpenMode: UrlOpenMode = urlOpenMode;
     let draftSearchEngine: OmniSearchEngine = searchEngine;
 
     function close(): void {
@@ -54,8 +44,6 @@
             title: cleanTitle,
             subtitle: cleanSub,
             subtitleMode: draftSubtitleMode === "custom" && !cleanSub ? "greeting" : draftSubtitleMode,
-            dailyNotebookId: draftDailyNotebookId,
-            urlOpenMode: draftUrlOpenMode,
             searchEngine: draftSearchEngine
         });
     }
@@ -139,35 +127,6 @@
                 </button>
             </div>
         </div>
-
-        {#if notebooks.length > 0}
-            <div class="indexos-home-field">
-                <label class="indexos-home-label" for="home-hero-nb">{ht("日记目标笔记本", "Daily Note Notebook")}</label>
-                <select id="home-hero-nb" class="indexos-glass-input" bind:value={draftDailyNotebookId}>
-                    <option value="">{ht(`自动（${notebooks[0].name}）`, `Auto (${notebooks[0].name})`)}</option>
-                    {#each notebooks as nb (nb.id)}
-                        <option value={nb.id}>{nb.name}</option>
-                    {/each}
-                </select>
-            </div>
-        {/if}
-
-        {#if canUseInAppWebview}
-            <div class="indexos-home-field">
-                <span class="indexos-home-label">{ht("外部链接默认打开方式（仅桌面端）", "External Link Open Mode (Desktop)")}</span>
-                <div class="indexos-seg-tabs tri">
-                    <button type="button" class="indexos-seg-tab" class:active={draftUrlOpenMode === "external"} on:click={() => { draftUrlOpenMode = "external"; }}>
-                        🌐 {ht("外部浏览器", "Browser")}
-                    </button>
-                    <button type="button" class="indexos-seg-tab" class:active={draftUrlOpenMode === "tab"} on:click={() => { draftUrlOpenMode = "tab"; }}>
-                        🗔 {ht("思源新页签", "New Tab")}
-                    </button>
-                    <button type="button" class="indexos-seg-tab" class:active={draftUrlOpenMode === "split"} on:click={() => { draftUrlOpenMode = "split"; }}>
-                        ◫ {ht("右侧分屏", "Split Right")}
-                    </button>
-                </div>
-            </div>
-        {/if}
 
         <div class="indexos-home-modal-footer end">
             <button type="button" class="indexos-pill-btn" on:click={close}>{ht("取消", "Cancel")}</button>

@@ -11,11 +11,16 @@ import { fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
 import {
     ht,
     parseHeroSearchConfigFromKramdown,
+    parseUrlOpenMode,
     setLiveHeroSearchConfig,
-    setLiveHomeThemeStyle,
-    type HomeThemeStyle
+    setLiveHomeGlobalSettings,
+    type HomeThemeStyle,
+    type UrlOpenMode
 } from "./home-ui";
+import { fetchOpenNotebooks } from "./home-queries";
+import { supportsInAppWebview } from "./web-tab";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
+import HomePageSettingsModal from "./HomePageSettingsModal.svelte";
 import WidgetPickerModal, { type WidgetCatalogItem } from "./WidgetPickerModal.svelte";
 import { HomeWaterSurface } from "./water-canvas";
 import { type WeatherMode, isWeatherMode } from "./water/weather-model";
@@ -63,7 +68,10 @@ const HOME_COMMAND_KEYS = new Set([
 
 interface HomeConfig {
     homeDocId: string;
+    openOnStartup?: boolean;
     themeStyle?: HomeThemeStyle;
+    urlOpenMode?: UrlOpenMode;
+    dailyNotebookId?: string;
     weather?: WeatherMode;
     snapshot?: HomeSnapshot;
 }
@@ -77,10 +85,12 @@ export class NativeHomeController {
     private readonlyObservers = new Map<HTMLElement, MutationObserver>();
     private waterSurfaces = new Map<HTMLElement, HomeWaterSurface>();
     private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+    private startupTimer: ReturnType<typeof setTimeout> | null = null;
     private topBarObserver: MutationObserver | null = null;
     private topBarSyncHandler: (() => void) | null = null;
     private floatingSearchMount: { instance: FloatingOmniSearch; host: HTMLElement } | null = null;
     private widgetPickerMount: { instance: WidgetPickerModal; host: HTMLElement } | null = null;
+    private pageSettingsMount: { instance: HomePageSettingsModal; host: HTMLElement } | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
@@ -109,6 +119,14 @@ export class NativeHomeController {
         return this.config.themeStyle === "native" ? "native" : "crystal";
     }
 
+    private syncLiveGlobalSettings(): void {
+        setLiveHomeGlobalSettings({
+            themeStyle: this.getThemeStyle(),
+            urlOpenMode: parseUrlOpenMode(this.config.urlOpenMode),
+            dailyNotebookId: typeof this.config.dailyNotebookId === "string" ? this.config.dailyNotebookId : ""
+        });
+    }
+
     private getWeather(): WeatherMode {
         return isWeatherMode(this.config.weather) ? this.config.weather : "auto";
     }
@@ -122,18 +140,46 @@ export class NativeHomeController {
         void this.saveConfig();
     }
 
-    private toggleHomeThemeStyle(): void {
-        const next: HomeThemeStyle = this.getThemeStyle() === "native" ? "crystal" : "native";
-        this.config.themeStyle = next;
-        setLiveHomeThemeStyle(next);
-        void this.saveConfig();
-        this.syncHomeThemeMark();
-        showMessage(
-            next === "native"
-                ? ht("主页风格已切换：跟随思源主题", "Homepage style: Native SiYuan Theme")
-                : ht("主页风格已切换：天光云影", "Homepage style: Sky & Cloud"),
-            1800
-        );
+    private closePageSettings(): void {
+        if (!this.pageSettingsMount) return;
+        this.pageSettingsMount.instance.$destroy();
+        this.pageSettingsMount.host.remove();
+        this.pageSettingsMount = null;
+    }
+
+    private async openPageSettings(): Promise<void> {
+        if (this.pageSettingsMount) {
+            this.closePageSettings();
+            return;
+        }
+        const notebooks = await fetchOpenNotebooks();
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const instance = new HomePageSettingsModal({
+            target: host,
+            props: {
+                openOnStartup: Boolean(this.config.openOnStartup),
+                themeStyle: this.getThemeStyle(),
+                urlOpenMode: parseUrlOpenMode(this.config.urlOpenMode),
+                dailyNotebookId: this.config.dailyNotebookId || "",
+                notebooks,
+                canUseInAppWebview: supportsInAppWebview()
+            }
+        });
+        instance.$on("close", () => this.closePageSettings());
+        instance.$on("save", (ev) => {
+            const d = ev.detail;
+            this.config.openOnStartup = d.openOnStartup;
+            this.config.themeStyle = d.themeStyle;
+            this.config.urlOpenMode = d.urlOpenMode;
+            this.config.dailyNotebookId = d.dailyNotebookId;
+            this.syncLiveGlobalSettings();
+            void this.saveConfig();
+            this.syncHomeThemeMark();
+            this.closePageSettings();
+            showMessage(ht("主页设置已保存", "Homepage settings saved"), 1600);
+        });
+        this.pageSettingsMount = { instance, host };
     }
 
     private pruneDisconnectedObservers(): void {
@@ -190,8 +236,8 @@ export class NativeHomeController {
                 protyleEl.setAttribute(HOME_ATTR, "true");
                 protyleEl.setAttribute(HOME_LOCKED_ATTR, isNativeProtyleLocked(protyleEl) ? "true" : "false");
                 protyleEl.setAttribute(HOME_THEME_ATTR, themeStyle);
-                ensureCornerControls(protyleEl, homeId, themeStyle, {
-                    onToggleTheme: () => this.toggleHomeThemeStyle(),
+                ensureCornerControls(protyleEl, homeId, {
+                    onOpenSettings: () => void this.openPageSettings(),
                     onOpenWidgetPicker: (el) => void this.openWidgetPicker(el)
                 });
                 if (!this.readonlyObservers.has(protyleEl)) {
@@ -239,9 +285,12 @@ export class NativeHomeController {
         if (saved && typeof saved.homeDocId === "string") {
             this.config.homeDocId = saved.homeDocId;
         }
+        this.config.openOnStartup = Boolean(saved?.openOnStartup);
         this.config.themeStyle = saved?.themeStyle === "native" ? "native" : "crystal";
+        this.config.urlOpenMode = parseUrlOpenMode(saved?.urlOpenMode);
+        this.config.dailyNotebookId = typeof saved?.dailyNotebookId === "string" ? saved.dailyNotebookId : "";
         this.config.weather = isWeatherMode(saved?.weather) ? saved.weather : "auto";
-        setLiveHomeThemeStyle(this.config.themeStyle);
+        this.syncLiveGlobalSettings();
         if (saved?.snapshot && typeof saved.snapshot.kramdown === "string" && saved.snapshot.kramdown.trim()) {
             this.config.snapshot = {
                 kramdown: saved.snapshot.kramdown,
@@ -300,15 +349,33 @@ export class NativeHomeController {
         });
 
         this.syncHomeThemeMark();
+
+        if (this.config.openOnStartup && this.config.homeDocId) {
+            this.startupTimer = setTimeout(() => {
+                this.startupTimer = null;
+                if (!this.active || !this.config.homeDocId || this.isHomeCurrentlyActive()) return;
+                void docExists(this.config.homeDocId).then((exists) => {
+                    if (!exists || !this.active || this.isHomeCurrentlyActive()) return;
+                    openTab({ app: this.plugin.app, doc: { id: this.config.homeDocId } });
+                    setTimeout(() => {
+                        if (!this.active) return;
+                        this.syncHomeThemeMark();
+                        this.focusHomepageSearchInput();
+                    }, 160);
+                });
+            }, 450);
+        }
     }
 
     public destroy(): void {
         this.active = false;
-        setLiveHomeThemeStyle("crystal");
+        setLiveHomeGlobalSettings({ themeStyle: "crystal", urlOpenMode: "external", dailyNotebookId: "" });
         this.closeFloatingOmniSearch();
         this.closeWidgetPicker();
+        this.closePageSettings();
         this.onHomeActiveChange?.(false);
         if (this.snapshotTimer) { clearTimeout(this.snapshotTimer); this.snapshotTimer = null; }
+        if (this.startupTimer) { clearTimeout(this.startupTimer); this.startupTimer = null; }
         this.removeRegisteredCommands();
         for (const obs of this.hintObservers.values()) obs.disconnect();
         this.hintObservers.clear();
