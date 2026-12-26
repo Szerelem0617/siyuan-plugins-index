@@ -1,5 +1,5 @@
 <script context="module" lang="ts">
-    export type FocusTabKind = "recent" | "todos" | "bookmark" | "tag" | "spaces";
+    export type FocusTabKind = "recent" | "today-todos" | "todos" | "bookmarks" | "tags" | "bookmark" | "tag" | "spaces";
 
     export interface FocusTabItem {
         id: string;
@@ -11,6 +11,7 @@
     interface ActiveTabDrag {
         sourceBlockId: string;
         tab: FocusTabItem;
+        spawnOnly?: boolean;
         droppedInTarget: boolean;
         removeTabFromSource: () => Promise<void>;
     }
@@ -28,16 +29,24 @@
         fetchPendingTodos,
         fetchRecentDocuments,
         fetchRootDocuments,
+        fetchTodayTodos,
         fetchWorkspaceBookmarks,
         fetchWorkspaceSiYuanTags,
         formatRelativeSiYuanTime,
         type BlockJumpItem,
         type RootDocItem,
+        type TodayTodoItem,
         type WorkspaceDocSummary,
         type WorkspaceNamedCount
     } from "./home-queries";
-    import { completeTodoBlock, openJumpBlock, openRootDocument } from "./home-actions";
-    import { onModalEscape, portalToBody } from "./home-ui";
+    import {
+        appendToTodayDailyNote,
+        completeTodoBlock,
+        openJumpBlock,
+        openRootDocument,
+        toggleTodoBlock
+    } from "./home-actions";
+    import { getLiveHeroSearchConfig, onModalEscape, portalToBody } from "./home-ui";
 
     interface FocusPersistedConfig {
         tabs?: Array<FocusTabItem | string>;
@@ -48,7 +57,10 @@
     }
 
     const DEFAULT_RECENT_TAB: FocusTabItem = { id: "recent", kind: "recent", label: "最近编辑" };
+    const TODAY_TODOS_TAB: FocusTabItem = { id: "today-todos", kind: "today-todos", label: "今日任务" };
     const TODOS_TAB: FocusTabItem = { id: "todos", kind: "todos", label: "未完成待办" };
+    const BOOKMARKS_TAB: FocusTabItem = { id: "bookmarks", kind: "bookmarks", label: "书签" };
+    const TAGS_TAB: FocusTabItem = { id: "tags", kind: "tags", label: "标签" };
     const SPACES_TAB: FocusTabItem = { id: "spaces", kind: "spaces", label: "核心空间" };
 
     export let app: App;
@@ -63,7 +75,18 @@
     let limit = 8;
 
     let recentItems: WorkspaceDocSummary[] = [];
+    let todayDailyNoteIds: string[] = [];
+    let todayDailyTasks: TodayTodoItem[] = [];
+    let todayCreatedTasks: TodayTodoItem[] = [];
+    let quickTodoInput = "";
+    let addingTodayTodo = false;
     let todoItems: BlockJumpItem[] = [];
+    let allBookmarks: WorkspaceNamedCount[] = [];
+    let allTags: WorkspaceNamedCount[] = [];
+    let drillBookmark: string | null = null;
+    let drillTag: string | null = null;
+    let drillBlocks: Record<string, BlockJumpItem[]> = {};
+    let drillLoading = false;
     let rootItems: RootDocItem[] = [];
     let completingTodoIds = new Set<string>();
     let blockItemsByTabId: Record<string, BlockJumpItem[]> = {};
@@ -73,7 +96,9 @@
     // 拖拽状态
     let panelEl: HTMLElement | null = null;
     let draggingTabId: string | null = null;
+    let draggingOverviewKey: string | null = null;
     let dragOverTabId: string | null = null;
+    let tabBarDropHover = false;
     let mergeHover = false;
 
     // 添加页签弹窗状态（仅解锁编辑态可见）
@@ -102,12 +127,15 @@
     function normalizeTabEntry(raw: FocusTabItem | string): FocusTabItem | null {
         if (typeof raw === "string") {
             if (raw === "recent") return { ...DEFAULT_RECENT_TAB };
+            if (raw === "today-todos") return { ...TODAY_TODOS_TAB };
             if (raw === "todos") return { ...TODOS_TAB };
+            if (raw === "bookmarks") return { ...BOOKMARKS_TAB };
+            if (raw === "tags") return { ...TAGS_TAB };
             if (raw === "spaces") return { ...SPACES_TAB };
             return null;
         }
         if (!raw || typeof raw !== "object" || !raw.id || !raw.kind) return null;
-        if (!["recent", "todos", "bookmark", "tag", "spaces"].includes(raw.kind)) return null;
+        if (!["recent", "today-todos", "todos", "bookmarks", "tags", "bookmark", "tag", "spaces"].includes(raw.kind)) return null;
         return {
             id: String(raw.id),
             kind: raw.kind,
@@ -153,10 +181,20 @@
 
     function getTabIcon(tab: FocusTabItem): string {
         if (tab.kind === "recent") return "⏱";
+        if (tab.kind === "today-todos") return "📅";
         if (tab.kind === "todos") return "☑";
-        if (tab.kind === "bookmark") return "🔖";
-        if (tab.kind === "tag") return "🏷️";
+        if (tab.kind === "bookmarks" || tab.kind === "bookmark") return "🔖";
+        if (tab.kind === "tags" || tab.kind === "tag") return "🏷️";
         return "◈";
+    }
+
+    function makeSpecificTab(kind: "bookmark" | "tag", name: string): FocusTabItem {
+        return {
+            id: `${kind}:${name}`,
+            kind,
+            label: kind === "tag" ? `#${name}` : name,
+            value: name
+        };
     }
 
     function getBlockTypeGlyph(type: string): string {
@@ -183,8 +221,29 @@
     async function loadTabData(tab: FocusTabItem): Promise<void> {
         if (tab.kind === "recent") {
             recentItems = await fetchRecentDocuments(limit, getHomeDocId?.() || "");
+        } else if (tab.kind === "today-todos") {
+            const data = await fetchTodayTodos(40);
+            todayDailyNoteIds = data.dailyNoteIds;
+            todayDailyTasks = data.dailyNoteTasks;
+            todayCreatedTasks = data.createdTodayTasks;
         } else if (tab.kind === "todos") {
             todoItems = await fetchPendingTodos(24);
+        } else if (tab.kind === "bookmarks") {
+            allBookmarks = await fetchWorkspaceBookmarks();
+            if (drillBookmark && !allBookmarks.some(b => b.name === drillBookmark)) {
+                drillBookmark = null;
+            } else if (drillBookmark) {
+                const list = await fetchBlocksByBookmark(drillBookmark, 24);
+                drillBlocks = { ...drillBlocks, [`bookmark:${drillBookmark}`]: list };
+            }
+        } else if (tab.kind === "tags") {
+            allTags = await fetchWorkspaceSiYuanTags();
+            if (drillTag && !allTags.some(t => t.name === drillTag)) {
+                drillTag = null;
+            } else if (drillTag) {
+                const list = await fetchBlocksBySiYuanTag(drillTag, 24);
+                drillBlocks = { ...drillBlocks, [`tag:${drillTag}`]: list };
+            }
         } else if (tab.kind === "spaces") {
             rootItems = await fetchRootDocuments();
         } else if (tab.kind === "bookmark" && tab.value) {
@@ -196,6 +255,109 @@
         }
     }
 
+    async function openOverviewDrill(kind: "bookmark" | "tag", name: string): Promise<void> {
+        if (kind === "bookmark") {
+            drillBookmark = name;
+        } else {
+            drillTag = name;
+        }
+        const key = `${kind}:${name}`;
+        drillLoading = !drillBlocks[key];
+        try {
+            const list = kind === "bookmark"
+                ? await fetchBlocksByBookmark(name, 24)
+                : await fetchBlocksBySiYuanTag(name, 24);
+            drillBlocks = { ...drillBlocks, [key]: list };
+        } finally {
+            drillLoading = false;
+        }
+    }
+
+    function pinSpecificOverviewTab(kind: "bookmark" | "tag", name: string): void {
+        const item = makeSpecificTab(kind, name);
+        const cached = drillBlocks[item.id];
+        if (cached) {
+            blockItemsByTabId = { ...blockItemsByTabId, [item.id]: cached };
+        }
+        addTabAndActivate(item);
+    }
+
+    async function handleToggleTodayTodo(
+        todo: TodayTodoItem,
+        source: "daily" | "created",
+        ev: MouseEvent
+    ): Promise<void> {
+        ev.stopPropagation();
+        if (completingTodoIds.has(todo.id)) return;
+        const nextChecked = !todo.checked;
+        const applyChecked = (list: TodayTodoItem[], checked: boolean) =>
+            list
+                .map(t => (t.id === todo.id ? { ...t, checked } : t))
+                .sort((a, b) => Number(a.checked) - Number(b.checked));
+
+        completingTodoIds = new Set([...completingTodoIds, todo.id]);
+        if (source === "daily") {
+            todayDailyTasks = applyChecked(todayDailyTasks, nextChecked);
+        } else {
+            todayCreatedTasks = applyChecked(todayCreatedTasks, nextChecked);
+        }
+
+        try {
+            const ok = await toggleTodoBlock(todo.id, nextChecked);
+            if (!ok) {
+                if (source === "daily") {
+                    todayDailyTasks = applyChecked(todayDailyTasks, todo.checked);
+                } else {
+                    todayCreatedTasks = applyChecked(todayCreatedTasks, todo.checked);
+                }
+                showMessage("更新任务状态失败，请点击跳转原文操作", 2500, "error");
+            } else if (tabs.some(t => t.kind === "todos")) {
+                if (nextChecked) {
+                    todoItems = todoItems.filter(t => t.id !== todo.id);
+                } else {
+                    void loadTabData(TODOS_TAB);
+                }
+            }
+        } finally {
+            const next = new Set(completingTodoIds);
+            next.delete(todo.id);
+            completingTodoIds = next;
+        }
+    }
+
+    async function handleQuickAddTodayTodo(): Promise<void> {
+        const clean = quickTodoInput.trim();
+        if (!clean || addingTodayTodo) return;
+        addingTodayTodo = true;
+        try {
+            const nbId = getLiveHeroSearchConfig().dailyNotebookId;
+            const res = await appendToTodayDailyNote(`- [ ] ${clean}`, nbId);
+            if (!res.ok) {
+                showMessage(`创建今日任务失败：${res.error || "未知错误"}`, 3000, "error");
+                return;
+            }
+            quickTodoInput = "";
+            if (res.docId && !todayDailyNoteIds.includes(res.docId)) {
+                todayDailyNoteIds = [res.docId, ...todayDailyNoteIds];
+            }
+            showMessage(`已添加到今日日记（${res.notebookName}）`, 1800);
+            // 同步刷盘 SQLite 索引，确保新建任务立即在今日任务卡中可见
+            await fetchSyncPost("/api/sqlite/flushTransaction", {});
+            await loadTabData(TODAY_TODOS_TAB);
+            if (tabs.some(t => t.kind === "todos")) {
+                await loadTabData(TODOS_TAB);
+            }
+        } finally {
+            addingTodayTodo = false;
+        }
+    }
+
+    $: todayDailyDoneCount = todayDailyTasks.filter(t => t.checked).length;
+    $: todayCreatedDoneCount = todayCreatedTasks.filter(t => t.checked).length;
+    $: todayPendingCount =
+        (todayDailyTasks.length - todayDailyDoneCount) +
+        (todayCreatedTasks.length - todayCreatedDoneCount);
+
     async function handleCompleteTodo(todo: BlockJumpItem, ev: MouseEvent): Promise<void> {
         ev.stopPropagation();
         if (completingTodoIds.has(todo.id)) return;
@@ -204,6 +366,9 @@
             const ok = await completeTodoBlock(todo.id);
             if (ok) {
                 todoItems = todoItems.filter(t => t.id !== todo.id);
+                if (tabs.some(t => t.kind === "today-todos")) {
+                    void loadTabData(TODAY_TODOS_TAB);
+                }
                 showMessage(`已完成：${todo.title.slice(0, 24)}`, 2000);
             } else {
                 showMessage("勾选失败，请点击跳转原文操作", 2500, "error");
@@ -229,7 +394,12 @@
         activeTabId = id;
         persistConfig();
         const target = tabs.find(t => t.id === id);
-        if (target && (target.kind === "bookmark" || target.kind === "tag") && !blockItemsByTabId[id]) {
+        if (!target) return;
+        if ((target.kind === "bookmark" || target.kind === "tag") && !blockItemsByTabId[id]) {
+            void loadTabData(target);
+        } else if (target.kind === "bookmarks" && allBookmarks.length === 0) {
+            void loadTabData(target);
+        } else if (target.kind === "tags" && allTags.length === 0) {
             void loadTabData(target);
         }
     }
@@ -308,7 +478,17 @@
 
     function handleTabDragOver(targetTabId: string, ev: DragEvent): void {
         if (!activeTabDrag) return;
-        if (activeTabDrag.sourceBlockId === blockId && activeTabDrag.tab.id !== targetTabId) {
+        if (activeTabDrag.sourceBlockId !== blockId) return;
+        if (activeTabDrag.spawnOnly) {
+            if (!tabs.some(t => t.id === activeTabDrag!.tab.id)) {
+                ev.preventDefault();
+                if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+                dragOverTabId = targetTabId;
+                tabBarDropHover = true;
+            }
+            return;
+        }
+        if (activeTabDrag.tab.id !== targetTabId) {
             ev.preventDefault();
             if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
             dragOverTabId = targetTabId;
@@ -319,6 +499,26 @@
         if (!activeTabDrag || activeTabDrag.sourceBlockId !== blockId) return;
         ev.preventDefault();
         ev.stopPropagation();
+
+        if (activeTabDrag.spawnOnly) {
+            const spawned = activeTabDrag.tab;
+            if (!tabs.some(t => t.id === spawned.id)) {
+                const toIdx = tabs.findIndex(t => t.id === targetTabId);
+                const next = [...tabs];
+                next.splice(toIdx === -1 ? next.length : toIdx + 1, 0, spawned);
+                tabs = next;
+                activeTabId = spawned.id;
+                persistConfig();
+                if (drillBlocks[spawned.id]) {
+                    blockItemsByTabId = { ...blockItemsByTabId, [spawned.id]: drillBlocks[spawned.id] };
+                }
+                void loadTabData(spawned);
+            }
+            activeTabDrag.droppedInTarget = true;
+            dragOverTabId = null;
+            tabBarDropHover = false;
+            return;
+        }
 
         const fromIdx = tabs.findIndex(t => t.id === activeTabDrag!.tab.id);
         const toIdx = tabs.findIndex(t => t.id === targetTabId);
@@ -331,6 +531,95 @@
         }
         activeTabDrag.droppedInTarget = true;
         dragOverTabId = null;
+    }
+
+    function canAcceptTabBarSpawn(): boolean {
+        return Boolean(
+            activeTabDrag?.spawnOnly &&
+            activeTabDrag.sourceBlockId === blockId &&
+            !tabs.some(t => t.id === activeTabDrag!.tab.id)
+        );
+    }
+
+    function handleTabBarDragOver(ev: DragEvent): void {
+        if (!canAcceptTabBarSpawn()) return;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+        tabBarDropHover = true;
+    }
+
+    function handleTabBarDragLeave(ev: DragEvent): void {
+        if (!tabBarDropHover) return;
+        const container = ev.currentTarget as HTMLElement | null;
+        const related = ev.relatedTarget as Node | null;
+        if (!container || !related || !container.contains(related)) {
+            tabBarDropHover = false;
+        }
+    }
+
+    function handleTabBarDrop(ev: DragEvent): void {
+        tabBarDropHover = false;
+        dragOverTabId = null;
+        if (!activeTabDrag || !canAcceptTabBarSpawn()) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        const spawned = activeTabDrag.tab;
+        activeTabDrag.droppedInTarget = true;
+        tabs = [...tabs, spawned];
+        activeTabId = spawned.id;
+        persistConfig();
+        if (drillBlocks[spawned.id]) {
+            blockItemsByTabId = { ...blockItemsByTabId, [spawned.id]: drillBlocks[spawned.id] };
+        }
+        void loadTabData(spawned);
+    }
+
+    function handleOverviewDragStart(kind: "bookmark" | "tag", name: string, ev: DragEvent): void {
+        const tab = makeSpecificTab(kind, name);
+        draggingOverviewKey = tab.id;
+        activeTabDrag = {
+            sourceBlockId: blockId,
+            tab,
+            spawnOnly: true,
+            droppedInTarget: false,
+            removeTabFromSource: async () => {}
+        };
+        if (ev.dataTransfer) {
+            ev.dataTransfer.effectAllowed = "copyMove";
+            ev.dataTransfer.setData("text/x-indexos-home-tab", tab.id);
+        }
+    }
+
+    async function handleOverviewDragEnd(ev: DragEvent): Promise<void> {
+        const drag = activeTabDrag;
+        activeTabDrag = null;
+        draggingOverviewKey = null;
+        dragOverTabId = null;
+        tabBarDropHover = false;
+        mergeHover = false;
+
+        if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
+        if (!blockId || !panelEl) return;
+        if (ev.clientX === 0 && ev.clientY === 0) return;
+
+        const rect = panelEl.getBoundingClientRect();
+        const margin = 16;
+        const outside =
+            ev.clientX < rect.left - margin ||
+            ev.clientX > rect.right + margin ||
+            ev.clientY < rect.top - margin ||
+            ev.clientY > rect.bottom + margin;
+        if (!outside) return;
+
+        const payload = JSON.stringify({ tabs: [drag.tab], activeTabId: drag.tab.id, limit });
+        const md = `;;;${pluginName}/recent-focus\n${payload}\n;;;`;
+        const insertAbove = ev.clientY < rect.top;
+        await fetchSyncPost("/api/block/insertBlock", {
+            dataType: "markdown",
+            data: md,
+            ...(insertAbove ? { nextID: blockId } : { previousID: blockId })
+        });
     }
 
     function canAcceptExternalTab(): boolean {
@@ -423,6 +712,12 @@
         : rootItems.filter(item => item.primaryTag.toLowerCase() === selectedRootTag);
 
     $: activeBlockItems = activeTabObj ? (blockItemsByTabId[activeTabObj.id] || []) : [];
+    $: activeDrillKey = activeTabObj?.kind === "bookmarks" && drillBookmark
+        ? `bookmark:${drillBookmark}`
+        : activeTabObj?.kind === "tags" && drillTag
+            ? `tag:${drillTag}`
+            : "";
+    $: activeDrillItems = activeDrillKey ? (drillBlocks[activeDrillKey] || []) : [];
 
     parseConfig(content);
 
@@ -439,9 +734,14 @@
     on:dragleave={handlePanelDragLeave}
     on:drop={(ev) => void handlePanelDrop(ev)}
 >
-    <header class="focus-header">
+    <header
+        class="focus-header"
+        on:dragover={handleTabBarDragOver}
+        on:dragleave={handleTabBarDragLeave}
+        on:drop={handleTabBarDrop}
+    >
         <div class="tabs-bar-wrap">
-            <div class="focus-tabs" role="tablist">
+            <div class="focus-tabs" class:is-spawn-target={tabBarDropHover} role="tablist">
                 {#each tabs as tab (tab.id)}
                     <button
                         type="button"
@@ -464,8 +764,14 @@
                         <span>{getTabIcon(tab)} {tab.label}</span>
                         {#if tab.kind === "spaces" && rootItems.length > 0}
                             <span class="tab-count">{rootItems.length}</span>
+                        {:else if tab.kind === "today-todos" && todayPendingCount > 0}
+                            <span class="tab-count">{todayPendingCount}</span>
                         {:else if tab.kind === "todos" && todoItems.length > 0}
                             <span class="tab-count">{todoItems.length}</span>
+                        {:else if tab.kind === "bookmarks" && allBookmarks.length > 0}
+                            <span class="tab-count">{allBookmarks.length}</span>
+                        {:else if tab.kind === "tags" && allTags.length > 0}
+                            <span class="tab-count">{allTags.length}</span>
                         {:else if (tab.kind === "bookmark" || tab.kind === "tag") && (blockItemsByTabId[tab.id]?.length || 0) > 0}
                             <span class="tab-count">{blockItemsByTabId[tab.id].length}</span>
                         {/if}
@@ -496,7 +802,9 @@
         </div>
 
         <div class="header-right">
-            {#if mergeHover}
+            {#if tabBarDropHover}
+                <span class="merge-hint">+ 松开固定为页签</span>
+            {:else if mergeHover}
                 <span class="merge-hint">+ 松开合并为页签</span>
             {/if}
             <button
@@ -577,6 +885,141 @@
                             {/each}
                         </div>
                     {/if}
+        {:else if activeTabObj?.kind === "today-todos"}
+            <div class="today-todos-wrap">
+                <form class="today-quick-add" on:submit|preventDefault={() => void handleQuickAddTodayTodo()}>
+                    <span class="today-quick-plus" aria-hidden="true">+</span>
+                    <input
+                        type="text"
+                        class="today-quick-input"
+                        autocomplete="off"
+                        disabled={addingTodayTodo}
+                        placeholder="添加任务到今日日记，回车创建…"
+                        bind:value={quickTodoInput}
+                    />
+                    {#if quickTodoInput.trim()}
+                        <button
+                            type="submit"
+                            class="today-quick-submit"
+                            disabled={addingTodayTodo}
+                            title="回车添加到今日日记"
+                        >
+                            {addingTodayTodo ? "…" : "↵"}
+                        </button>
+                    {/if}
+                </form>
+
+                {#if loading && todayDailyTasks.length === 0 && todayCreatedTasks.length === 0}
+                    <div class="focus-empty">正在读取今日任务…</div>
+                {:else}
+                    <!-- 分组 1：今日 Daily Note 任务 -->
+                    <section class="today-group">
+                        <div class="today-group-head">
+                            <span class="today-group-title">
+                                <span>📅 今日日记</span>
+                                <span class="today-group-stat">
+                                    {todayDailyTasks.length > 0 ? `${todayDailyDoneCount}/${todayDailyTasks.length}` : "0"}
+                                </span>
+                            </span>
+                            {#if todayDailyNoteIds.length > 0}
+                                <button
+                                    type="button"
+                                    class="today-group-link"
+                                    on:click={() => openRootDocument(app, todayDailyNoteIds[0])}
+                                    title="打开今日日记"
+                                >
+                                    打开日记 ↗
+                                </button>
+                            {/if}
+                        </div>
+
+                        {#if todayDailyTasks.length === 0}
+                            <div class="today-group-empty">今日日记暂无待办任务</div>
+                        {:else}
+                            <div class="focus-grid">
+                                {#each todayDailyTasks as todo (todo.id)}
+                                    <div class="focus-item todo-item" class:is-checked={todo.checked}>
+                                        <button
+                                            type="button"
+                                            class="todo-check-btn"
+                                            class:is-checked={todo.checked}
+                                            disabled={completingTodoIds.has(todo.id)}
+                                            on:click={(ev) => void handleToggleTodayTodo(todo, "daily", ev)}
+                                            title={todo.checked ? "取消完成" : "标记为已完成"}
+                                            aria-label={todo.checked ? `取消完成 ${todo.title}` : `完成待办 ${todo.title}`}
+                                            aria-pressed={todo.checked}
+                                        >
+                                            {#if todo.checked}✓{/if}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="todo-jump-btn"
+                                            on:click={() => openJumpBlock(app, todo)}
+                                            title={`${todo.notebookName}${todo.hpath}`}
+                                        >
+                                            <span class="focus-main">
+                                                <span class="focus-title">{todo.title}</span>
+                                                {#if todayDailyNoteIds.length > 1}
+                                                    <span class="focus-meta">{todo.notebookName}</span>
+                                                {/if}
+                                            </span>
+                                        </button>
+                                    </div>
+                                {/each}
+                            </div>
+                        {/if}
+                    </section>
+
+                    <!-- 分组 2：创建时间是今天的任务（其他文档） -->
+                    <section class="today-group">
+                        <div class="today-group-head">
+                            <span class="today-group-title">
+                                <span>✦ 今日新建</span>
+                                <span class="today-group-stat">
+                                    {todayCreatedTasks.length > 0 ? `${todayCreatedDoneCount}/${todayCreatedTasks.length}` : "0"}
+                                </span>
+                            </span>
+                        </div>
+
+                        {#if todayCreatedTasks.length === 0}
+                            <div class="today-group-empty">其他文档暂无今日新建待办</div>
+                        {:else}
+                            <div class="focus-grid">
+                                {#each todayCreatedTasks as todo (todo.id)}
+                                    <div class="focus-item todo-item" class:is-checked={todo.checked}>
+                                        <button
+                                            type="button"
+                                            class="todo-check-btn"
+                                            class:is-checked={todo.checked}
+                                            disabled={completingTodoIds.has(todo.id)}
+                                            on:click={(ev) => void handleToggleTodayTodo(todo, "created", ev)}
+                                            title={todo.checked ? "取消完成" : "标记为已完成"}
+                                            aria-label={todo.checked ? `取消完成 ${todo.title}` : `完成待办 ${todo.title}`}
+                                            aria-pressed={todo.checked}
+                                        >
+                                            {#if todo.checked}✓{/if}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="todo-jump-btn"
+                                            on:click={() => openJumpBlock(app, todo)}
+                                            title={`${todo.notebookName}${todo.hpath}`}
+                                        >
+                                            <span class="focus-main">
+                                                <span class="focus-title">{todo.title}</span>
+                                                <span class="focus-meta">{todo.notebookName}{todo.hpath}</span>
+                                            </span>
+                                            {#if todo.created}
+                                                <span class="focus-time">{formatRelativeSiYuanTime(todo.created)}</span>
+                                            {/if}
+                                        </button>
+                                    </div>
+                                {/each}
+                            </div>
+                        {/if}
+                    </section>
+                {/if}
+            </div>
         {:else if activeTabObj?.kind === "todos"}
             {#if loading && todoItems.length === 0}
                 <div class="focus-empty">正在扫描未完成待办…</div>
@@ -656,6 +1099,107 @@
                             {#if item.updated}
                                 <span class="focus-time">{formatRelativeSiYuanTime(item.updated)}</span>
                             {/if}
+                        </button>
+                    {/each}
+                </div>
+            {/if}
+        {:else if activeTabObj && (activeTabObj.kind === "bookmarks" || activeTabObj.kind === "tags")}
+            {@const isTagsOverview = activeTabObj.kind === "tags"}
+            {@const itemKind = isTagsOverview ? "tag" : "bookmark"}
+            {@const overviewList = isTagsOverview ? allTags : allBookmarks}
+            {@const selectedName = isTagsOverview ? drillTag : drillBookmark}
+            {#if selectedName}
+                <div class="drill-wrap">
+                    <div class="drill-bar">
+                        <div class="drill-crumb">
+                            <button
+                                type="button"
+                                class="drill-back-btn"
+                                on:click={() => { if (isTagsOverview) drillTag = null; else drillBookmark = null; }}
+                            >
+                                ← {isTagsOverview ? "全部标签" : "全部书签"}
+                            </button>
+                            <span class="drill-sep">/</span>
+                            <span
+                                class="drill-current"
+                                draggable="true"
+                                title="拖到页签栏固定为页签，或拖出卡片外拆分为独立卡"
+                                on:dragstart={(ev) => handleOverviewDragStart(itemKind, selectedName, ev)}
+                                on:dragend={(ev) => void handleOverviewDragEnd(ev)}
+                            >
+                                {isTagsOverview ? `#${selectedName}` : `🔖 ${selectedName}`}
+                            </span>
+                        </div>
+                        {#if !tabs.some(t => t.id === `${itemKind}:${selectedName}`)}
+                            <button
+                                type="button"
+                                class="drill-pin-btn"
+                                on:click={() => pinSpecificOverviewTab(itemKind, selectedName)}
+                                title="将此项固定为独立页签"
+                            >
+                                + 固定为页签
+                            </button>
+                        {/if}
+                    </div>
+
+                    {#if drillLoading && activeDrillItems.length === 0}
+                        <div class="focus-empty">正在加载…</div>
+                    {:else if activeDrillItems.length === 0}
+                        <div class="focus-empty">
+                            暂无属于 {isTagsOverview ? `标签 #${selectedName}#` : `书签「${selectedName}」`} 的块
+                        </div>
+                    {:else}
+                        <div class="focus-grid">
+                            {#each activeDrillItems as blk (blk.id)}
+                                <button
+                                    type="button"
+                                    class="focus-item"
+                                    on:click={() => openJumpBlock(app, blk)}
+                                    title={`${blk.notebookName}${blk.hpath}`}
+                                >
+                                    <span class="focus-icon">
+                                        {#if blk.iconIsImage}
+                                            <img src={`/emojis/${blk.iconText}`} alt="" />
+                                        {:else if blk.iconText}
+                                            {blk.iconText}
+                                        {:else}
+                                            <span class="type-glyph">{getBlockTypeGlyph(blk.type)}</span>
+                                        {/if}
+                                    </span>
+                                    <span class="focus-main">
+                                        <span class="focus-title">{blk.title}</span>
+                                        <span class="focus-meta">{blk.notebookName}{blk.hpath}</span>
+                                    </span>
+                                    {#if blk.updated}
+                                        <span class="focus-time">{formatRelativeSiYuanTime(blk.updated)}</span>
+                                    {/if}
+                                </button>
+                            {/each}
+                        </div>
+                    {/if}
+                </div>
+            {:else if loading && overviewList.length === 0}
+                <div class="focus-empty">正在读取{isTagsOverview ? "工作区标签" : "工作区书签"}…</div>
+            {:else if overviewList.length === 0}
+                <div class="focus-empty">暂无{isTagsOverview ? "工作区标签" : "工作区书签"}</div>
+            {:else}
+                <div class="overview-chip-grid">
+                    {#each overviewList as entry (entry.name)}
+                        {@const dragKey = `${itemKind}:${entry.name}`}
+                        <button
+                            type="button"
+                            draggable="true"
+                            class="overview-chip"
+                            class:is-dragging={draggingOverviewKey === dragKey}
+                            title="点击查看内容；拖到页签栏或卡片外可拆分为专属页签"
+                            on:click={() => void openOverviewDrill(itemKind, entry.name)}
+                            on:dragstart={(ev) => handleOverviewDragStart(itemKind, entry.name, ev)}
+                            on:dragend={(ev) => void handleOverviewDragEnd(ev)}
+                        >
+                            <span class="overview-chip-grip" aria-hidden="true">⋮⋮</span>
+                            <span class="overview-chip-prefix">{isTagsOverview ? "#" : "🔖"}</span>
+                            <span class="overview-chip-name">{entry.name}</span>
+                            <span class="overview-chip-count">{entry.count}</span>
                         </button>
                     {/each}
                 </div>
@@ -759,6 +1303,18 @@
                     {#if pickerLoading}
                         <div class="picker-empty">正在读取…</div>
                     {:else if pickerMode === "bookmark"}
+                        {#if !pickerFilter.trim()}
+                            {@const allBmExists = tabs.some(t => t.id === "bookmarks")}
+                            <button
+                                type="button"
+                                class="picker-option picker-option--featured"
+                                disabled={allBmExists}
+                                on:click={() => addTabAndActivate({ ...BOOKMARKS_TAB })}
+                            >
+                                <span class="opt-label">🔖 全部书签（两步浏览）</span>
+                                <span class="opt-meta">{allBmExists ? "已添加" : "可点击钻取或拖拽拆分"}</span>
+                            </button>
+                        {/if}
                         {#if filteredBookmarks.length === 0}
                             <div class="picker-empty">未找到匹配的思源书签</div>
                         {:else}
@@ -777,6 +1333,18 @@
                             {/each}
                         {/if}
                     {:else}
+                        {#if !pickerFilter.trim()}
+                            {@const allTagExists = tabs.some(t => t.id === "tags")}
+                            <button
+                                type="button"
+                                class="picker-option picker-option--featured"
+                                disabled={allTagExists}
+                                on:click={() => addTabAndActivate({ ...TAGS_TAB })}
+                            >
+                                <span class="opt-label">🏷️ 全部标签（两步浏览）</span>
+                                <span class="opt-meta">{allTagExists ? "已添加" : "可点击钻取或拖拽拆分"}</span>
+                            </button>
+                        {/if}
                         {#if filteredTags.length === 0}
                             <div class="picker-empty">未找到匹配的思源标签</div>
                         {:else}
@@ -810,11 +1378,38 @@
                     <button
                         type="button"
                         class="picker-option"
+                        disabled={tabs.some(t => t.id === "today-todos")}
+                        on:click={() => addTabAndActivate({ ...TODAY_TODOS_TAB })}
+                    >
+                        <span class="opt-label">📅 今日任务</span>
+                        <span class="opt-meta">{tabs.some(t => t.id === "today-todos") ? "已添加" : "今日日记与今日新建分开聚合"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="picker-option"
                         disabled={tabs.some(t => t.id === "todos")}
                         on:click={() => addTabAndActivate({ ...TODOS_TAB })}
                     >
                         <span class="opt-label">☑ 未完成待办</span>
                         <span class="opt-meta">{tabs.some(t => t.id === "todos") ? "已添加" : "聚合全库未勾选任务"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="picker-option"
+                        disabled={tabs.some(t => t.id === "bookmarks")}
+                        on:click={() => addTabAndActivate({ ...BOOKMARKS_TAB })}
+                    >
+                        <span class="opt-label">🔖 全部书签</span>
+                        <span class="opt-meta">{tabs.some(t => t.id === "bookmarks") ? "已添加" : "两步钻取 · 支持拖拽拆分"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="picker-option"
+                        disabled={tabs.some(t => t.id === "tags")}
+                        on:click={() => addTabAndActivate({ ...TAGS_TAB })}
+                    >
+                        <span class="opt-label">🏷️ 全部标签</span>
+                        <span class="opt-meta">{tabs.some(t => t.id === "tags") ? "已添加" : "两步钻取 · 支持拖拽拆分"}</span>
                     </button>
                     {#if isDevInitSysEnabled()}
                         <button
@@ -875,6 +1470,12 @@
         border-radius: 8px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-divider);
+        transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .focus-tabs.is-spawn-target {
+        border-color: var(--indexos-accent-primary);
+        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
     }
 
     .focus-tab {
@@ -1151,12 +1752,29 @@
         cursor: default;
     }
 
+    .todo-item.is-checked {
+        opacity: 0.62;
+    }
+
+    .todo-item.is-checked .focus-title {
+        text-decoration: line-through;
+        color: var(--home-text-sub);
+    }
+
     .todo-check-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         width: 18px;
         height: 18px;
+        padding: 0;
         border-radius: 999px;
         border: 1.5px solid var(--home-glass-border-strong);
         background: var(--home-glass-soft);
+        color: #FFFFFF;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
         flex-shrink: 0;
         cursor: pointer;
         transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
@@ -1166,6 +1784,142 @@
         border-color: var(--indexos-status-success);
         background: rgba(5, 150, 105, 0.16);
         transform: scale(1.1);
+    }
+
+    .todo-check-btn.is-checked {
+        border-color: var(--indexos-status-success);
+        background: var(--indexos-status-success);
+    }
+
+    .todo-check-btn.is-checked:hover:not(:disabled) {
+        background: var(--indexos-status-success);
+        opacity: 0.86;
+    }
+
+    /* 今日任务分组与卡内快记条 */
+    .today-todos-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .today-quick-add {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 34px;
+        padding: 0 8px 0 11px;
+        border-radius: var(--home-bento-radius-card);
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        box-shadow: var(--home-glass-specular);
+        transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .today-quick-add:focus-within {
+        border-color: var(--indexos-accent-primary);
+        background: var(--home-glass-strong);
+    }
+
+    .today-quick-plus {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--indexos-accent-primary);
+        line-height: 1;
+        flex-shrink: 0;
+    }
+
+    .today-quick-input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        border: none;
+        background: transparent;
+        color: var(--home-text-hero);
+        font-family: inherit;
+        font-size: 12.5px;
+        outline: none;
+        user-select: text;
+    }
+
+    .today-quick-input::placeholder {
+        color: var(--home-text-sub);
+        opacity: 0.78;
+    }
+
+    .today-quick-submit {
+        height: 22px;
+        padding: 0 8px;
+        border: 1px solid var(--home-glass-border-strong);
+        border-radius: 6px;
+        background: var(--home-chip-active-bg);
+        color: var(--indexos-accent-primary);
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+
+    .today-group {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+    }
+
+    .today-group-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 2px;
+    }
+
+    .today-group-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--home-text-sub);
+        letter-spacing: 0.01em;
+    }
+
+    .today-group-stat {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-divider);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--home-text-sub);
+    }
+
+    .today-group-link {
+        padding: 2px 7px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--indexos-accent-primary);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .today-group-link:hover {
+        background: var(--home-glass-soft);
+        border-color: var(--home-glass-border);
+    }
+
+    .today-group-empty {
+        padding: 9px 11px;
+        border-radius: var(--home-bento-radius-card);
+        border: 1px dashed var(--home-glass-border);
+        background: transparent;
+        font-size: 11.5px;
+        color: var(--home-text-sub);
+        opacity: 0.78;
     }
 
     .todo-jump-btn {
@@ -1298,6 +2052,157 @@
         .fresh-dot {
             animation: none;
         }
+    }
+
+    /* 书签 / 标签两步浏览与拖拽拆分网格 */
+    .overview-chip-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .overview-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        padding: 7px 11px 7px 8px;
+        border-radius: var(--home-bento-radius-card);
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-strong);
+        box-shadow: var(--home-glass-specular);
+        color: var(--home-text-hero);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease, opacity 0.14s ease;
+    }
+
+    .overview-chip:hover {
+        background: var(--home-glass-hover);
+        border-color: var(--home-glass-border-hover);
+        transform: translateY(-1px);
+    }
+
+    .overview-chip.is-dragging {
+        opacity: 0.45;
+    }
+
+    .overview-chip-grip {
+        font-size: 9px;
+        letter-spacing: -1px;
+        color: var(--home-text-sub);
+        opacity: 0.34;
+        cursor: grab;
+        transition: opacity 0.14s ease;
+    }
+
+    .overview-chip:hover .overview-chip-grip {
+        opacity: 0.82;
+    }
+
+    .overview-chip-prefix {
+        font-size: 11.5px;
+        color: var(--indexos-accent-primary);
+        flex-shrink: 0;
+    }
+
+    .overview-chip-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .overview-chip-count {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--home-chip-active-bg);
+        color: var(--indexos-accent-badge-text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10.5px;
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+
+    .drill-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .drill-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--home-glass-divider);
+    }
+
+    .drill-crumb {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .drill-back-btn {
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--home-text-sub);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .drill-back-btn:hover {
+        background: var(--home-glass-strong);
+        border-color: var(--indexos-accent-primary);
+        color: var(--home-text-hero);
+    }
+
+    .drill-sep {
+        font-size: 11px;
+        color: var(--home-text-sub);
+        opacity: 0.55;
+    }
+
+    .drill-current {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--home-text-hero);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: grab;
+    }
+
+    .drill-pin-btn {
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 6px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-chip-active-bg);
+        color: var(--indexos-accent-primary);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: opacity 0.14s ease, border-color 0.14s ease;
+    }
+
+    .drill-pin-btn:hover {
+        border-color: var(--indexos-accent-primary);
+    }
+
+    .picker-option--featured {
+        border-color: var(--home-glass-border-strong);
+        background: var(--home-chip-active-bg);
     }
 
     .focus-empty {

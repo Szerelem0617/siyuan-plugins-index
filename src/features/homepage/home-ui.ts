@@ -107,6 +107,10 @@ export function ht(zh: string, en: string): string {
 
 export function portalToBody(node: HTMLElement) {
     node.setAttribute("data-indexos-home-theme", liveHomeThemeStyle);
+    const siyuan = (window as any)?.siyuan;
+    if (typeof siyuan?.zIndex === "number") {
+        node.style.zIndex = String(++siyuan.zIndex);
+    }
     document.body.appendChild(node);
     return {
         destroy() {

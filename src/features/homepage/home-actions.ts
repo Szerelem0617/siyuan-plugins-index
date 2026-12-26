@@ -83,7 +83,7 @@ export function openShortcutTarget(
 export async function appendToTodayDailyNote(
     text: string,
     notebookId?: string
-): Promise<{ ok: boolean; docId?: string; notebookName?: string; error?: string }> {
+): Promise<{ ok: boolean; docId?: string; blockId?: string; notebookName?: string; error?: string }> {
     const clean = text.trim();
     if (!clean) return { ok: false, error: ht("内容为空", "Empty content") };
 
@@ -109,24 +109,36 @@ export async function appendToTodayDailyNote(
     if (appendRes?.code !== 0) {
         return { ok: false, error: appendRes?.msg || ht("写入今日日记失败", "Failed to append to daily note") };
     }
-    return { ok: true, docId: dailyDocId, notebookName: targetNb.name };
+    const createdBlockId = appendRes?.data?.[0]?.doOperations?.[0]?.id;
+    return {
+        ok: true,
+        docId: dailyDocId,
+        ...(typeof createdBlockId === "string" && createdBlockId ? { blockId: createdBlockId } : {}),
+        notebookName: targetNb.name
+    };
 }
 
-const TASK_UNCHECKED_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[ \]/m;
+const TASK_UNCHECKED_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[ \]/;
+const TASK_CHECKED_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[[xX]\]/;
 
-export async function completeTodoBlock(blockId: string): Promise<boolean> {
+export async function toggleTodoBlock(blockId: string, checked: boolean): Promise<boolean> {
     if (!blockId) return false;
     const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: blockId });
     const kramdown = String(kramRes?.data?.kramdown || "");
-    if (!kramdown || !TASK_UNCHECKED_RE.test(kramdown)) return false;
+    const re = checked ? TASK_UNCHECKED_RE : TASK_CHECKED_RE;
+    if (!kramdown || !re.test(kramdown)) return false;
 
-    const updated = kramdown.replace(TASK_UNCHECKED_RE, "$1[x]");
+    const updated = kramdown.replace(re, checked ? "$1[x]" : "$1[ ]");
     const res = await fetchSyncPost("/api/block/updateBlock", {
         dataType: "markdown",
         data: updated,
         id: blockId
     });
     return res?.code === 0;
+}
+
+export async function completeTodoBlock(blockId: string): Promise<boolean> {
+    return toggleTodoBlock(blockId, true);
 }
 
 export function openSiYuanGlobalSearch(app: App, rawKeyword: string): void {

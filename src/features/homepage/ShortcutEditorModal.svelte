@@ -1,27 +1,29 @@
 <script lang="ts">
-    import { createEventDispatcher, onDestroy, onMount } from "svelte";
+    import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
+    import { openEmoji } from "siyuan";
     import { commandRegistry } from "../command/registry/command-registry";
     import { isDevInitSysEnabled } from "../command/registration";
-    import {
-        searchWorkspaceDocuments,
-        type WorkspaceDocSummary,
-        type WorkspaceNotebook
-    } from "./home-queries";
+    import { decodeDocIcon, searchWorkspaceDocuments, type WorkspaceDocSummary } from "./home-queries";
     import { extractDisplayHost, normalizeExternalUrl, parseSiYuanBlockId } from "./home-actions";
     import {
         ht,
         onModalEscape,
         portalToBody,
         type HomeShortcut,
-        type ShortcutKind,
-        type ShortcutUrlOpenMode
+        type ShortcutKind
     } from "./home-ui";
 
-    export let editingItem: HomeShortcut | null = null;
-    export let notebooks: WorkspaceNotebook[] = [];
-    export let canUseInAppWebview = false;
+    interface SearchCandidate {
+        key: string;
+        kind: "doc" | "cmd";
+        target: string;
+        title: string;
+        meta: string;
+        icon: string;
+        iconIsImage: boolean;
+    }
 
-    const QUICK_ICONS = ["🌐", "⚡", "📚", "🧠", "🎯", "🔖", "✨", "🛠️"];
+    export let editingItem: HomeShortcut | null = null;
 
     const dispatch = createEventDispatcher<{
         close: void;
@@ -30,80 +32,202 @@
         move: { id: string; delta: -1 | 1 };
     }>();
 
-    let formKind: ShortcutKind = editingItem?.kind || "doc";
+    let nameInputEl: HTMLInputElement | null = null;
+    let linkInputEl: HTMLInputElement | null = null;
+    let linkInput = editingItem?.kind === "url" ? editingItem.target : "";
+    let pickedTarget: { kind: "doc" | "cmd"; target: string; title: string; meta: string } | null =
+        editingItem && (editingItem.kind === "doc" || editingItem.kind === "cmd")
+            ? {
+                kind: editingItem.kind,
+                target: editingItem.target,
+                title: editingItem.label,
+                meta: editingItem.kind === "cmd" ? editingItem.target : ht("思源文档", "Document")
+            }
+            : null;
+
     let formLabel = editingItem?.label || "";
-    let formTarget = editingItem?.target || "";
+    let labelTouched = Boolean(editingItem?.label);
     let formIcon = editingItem?.icon || "";
     let formIconIsImage = Boolean(editingItem?.iconIsImage);
-    let formOpenMode: ShortcutUrlOpenMode = editingItem?.openMode || "inherit";
-    let formCmdNotebook = typeof editingItem?.cmdParams?.notebook === "string" ? editingItem.cmdParams.notebook : "";
-    let pickerQuery = "";
-    let pickerDocs: WorkspaceDocSummary[] = [];
-    let pickerLoading = false;
-    let pickerDebounce: ReturnType<typeof setTimeout> | null = null;
-    let cmdQuery = "";
-    let availableCommands: { id: string; name: string }[] = [];
-    let devModeEnabled = isDevInitSysEnabled();
+    let iconTouched = Boolean(editingItem?.icon);
+
+    let linkFocused = false;
+    let searchLoading = false;
+    let searchDocs: WorkspaceDocSummary[] = [];
+    let activeCandidateIdx = 0;
+    let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    let searchSeq = 0;
     let formError = "";
 
-    function refreshCommands(): void {
-        devModeEnabled = isDevInitSysEnabled();
-        if (!devModeEnabled) return;
-        availableCommands = commandRegistry.getAllCommands().map(c => ({
-            id: c.id,
-            name: c.name || c.id
-        }));
+    function looksLikeDirectLinkOrId(raw: string): boolean {
+        const trimmed = raw.trim();
+        if (!trimmed) return false;
+        if (parseSiYuanBlockId(trimmed)) return true;
+        if (/\s/.test(trimmed)) return false;
+        return /^https?:\/\//i.test(trimmed) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed);
     }
 
-    $: filteredCommands = (() => {
-        const q = cmdQuery.trim().toLowerCase();
-        if (!q) return availableCommands;
-        return availableCommands.filter(
-            c => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)
-        );
+    async function runSearch(q: string): Promise<void> {
+        const seq = ++searchSeq;
+        searchLoading = true;
+        try {
+            const docs = await searchWorkspaceDocuments(q, 6);
+            if (seq === searchSeq) {
+                searchDocs = docs;
+                activeCandidateIdx = 0;
+            }
+        } finally {
+            if (seq === searchSeq) searchLoading = false;
+        }
+    }
+
+    function scheduleSearch(q: string): void {
+        if (searchDebounce) clearTimeout(searchDebounce);
+        const trimmed = q.trim();
+        if (!trimmed || looksLikeDirectLinkOrId(trimmed)) {
+            searchSeq++;
+            searchDocs = [];
+            searchLoading = false;
+            return;
+        }
+        searchDebounce = setTimeout(() => {
+            void runSearch(trimmed);
+        }, 140);
+    }
+
+    $: trimmedLinkQuery = linkInput.trim();
+
+    $: candidates = ((): SearchCandidate[] => {
+        if (pickedTarget || !trimmedLinkQuery || looksLikeDirectLinkOrId(trimmedLinkQuery)) return [];
+        const items: SearchCandidate[] = searchDocs.map(doc => ({
+            key: `doc:${doc.id}`,
+            kind: "doc",
+            target: doc.id,
+            title: doc.title,
+            meta: doc.notebookName,
+            icon: doc.iconText || "📄",
+            iconIsImage: doc.iconIsImage
+        }));
+        const q = trimmedLinkQuery.toLowerCase();
+        if (isDevInitSysEnabled()) {
+            const cmds = commandRegistry
+                .getActiveCommands()
+                .filter(c => c.name && (c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)))
+                .slice(0, 3);
+            for (const cmd of cmds) {
+                items.push({
+                    key: `cmd:${cmd.id}`,
+                    kind: "cmd",
+                    target: cmd.id,
+                    title: cmd.name,
+                    meta: ht("命令", "Command"),
+                    icon: cmd.id === "index.openDailyNote" ? "📅" : "⚡",
+                    iconIsImage: false
+                });
+            }
+        }
+        return items;
     })();
 
-    async function loadPickerDocs(q: string): Promise<void> {
-        pickerLoading = true;
-        try {
-            pickerDocs = await searchWorkspaceDocuments(q, 8);
-        } finally {
-            pickerLoading = false;
+    $: showDropdown = !pickedTarget && linkFocused && Boolean(trimmedLinkQuery) && !looksLikeDirectLinkOrId(trimmedLinkQuery) && (searchLoading || candidates.length > 0);
+
+    $: autoPreviewIcon = (() => {
+        if (pickedTarget) return pickedTarget.kind === "cmd" ? (pickedTarget.target === "index.openDailyNote" ? "📅" : "⚡") : "📄";
+        if (parseSiYuanBlockId(linkInput)) return "📄";
+        return "🌐";
+    })();
+
+    function handleLinkInput(): void {
+        formError = "";
+        scheduleSearch(linkInput);
+    }
+
+    function handleLinkFocus(): void {
+        if (blurTimer) {
+            clearTimeout(blurTimer);
+            blurTimer = null;
+        }
+        linkFocused = true;
+    }
+
+    function handleLinkBlur(): void {
+        blurTimer = setTimeout(() => {
+            linkFocused = false;
+        }, 150);
+    }
+
+    function handleLinkKeydown(ev: KeyboardEvent): void {
+        if (showDropdown && candidates.length > 0) {
+            if (ev.key === "ArrowDown") {
+                ev.preventDefault();
+                activeCandidateIdx = (activeCandidateIdx + 1) % candidates.length;
+                return;
+            }
+            if (ev.key === "ArrowUp") {
+                ev.preventDefault();
+                activeCandidateIdx = (activeCandidateIdx - 1 + candidates.length) % candidates.length;
+                return;
+            }
+            if (ev.key === "Enter") {
+                ev.preventDefault();
+                const picked = candidates[activeCandidateIdx];
+                if (picked) selectCandidate(picked);
+                return;
+            }
+        } else if (ev.key === "Enter") {
+            ev.preventDefault();
+            save();
         }
     }
 
-    function handlePickerInput(): void {
-        if (pickerDebounce) clearTimeout(pickerDebounce);
-        pickerDebounce = setTimeout(() => {
-            void loadPickerDocs(pickerQuery);
-        }, 160);
-    }
-
-    function switchKind(next: ShortcutKind): void {
-        if (formKind === next) return;
-        formKind = next;
+    function selectCandidate(item: SearchCandidate): void {
+        pickedTarget = {
+            kind: item.kind,
+            target: item.target,
+            title: item.title,
+            meta: item.meta
+        };
+        linkInput = "";
+        searchDocs = [];
+        linkFocused = false;
         formError = "";
-        if (next === "doc" && pickerDocs.length === 0) {
-            void loadPickerDocs(pickerQuery);
-        } else if (next === "cmd") {
-            refreshCommands();
+        if (!labelTouched || !formLabel.trim()) {
+            formLabel = item.title;
+        }
+        if (!iconTouched) {
+            formIcon = item.iconIsImage || item.icon !== "📄" ? item.icon : "";
+            formIconIsImage = item.iconIsImage;
         }
     }
 
-    function selectDoc(doc: WorkspaceDocSummary): void {
-        formTarget = doc.id;
-        formLabel = doc.title;
-        formIcon = doc.iconText || "";
-        formIconIsImage = doc.iconIsImage;
+    async function clearPickedTarget(): Promise<void> {
+        pickedTarget = null;
+        searchDocs = [];
         formError = "";
+        await tick();
+        linkInputEl?.focus();
     }
 
-    function selectCmd(cmd: { id: string; name: string }): void {
-        formTarget = cmd.id;
-        if (!formLabel.trim()) formLabel = cmd.name;
-        if (!formIcon.trim()) formIcon = cmd.id === "index.openDailyNote" ? "📅" : "⚡";
-        formIconIsImage = false;
-        formError = "";
+    function openNativeIconPicker(ev: MouseEvent): void {
+        const trigger = ev.currentTarget as HTMLElement;
+        const rect = trigger.getBoundingClientRect();
+        openEmoji({
+            position: { x: rect.left, y: rect.bottom + 6 },
+            hideDynamicIcon: true,
+            selectedCB: (rawEmoji: string) => {
+                if (!rawEmoji) {
+                    formIcon = "";
+                    formIconIsImage = false;
+                    iconTouched = false;
+                    return;
+                }
+                const decoded = decodeDocIcon(rawEmoji);
+                formIcon = decoded.text;
+                formIconIsImage = decoded.isImage;
+                iconTouched = true;
+            }
+        });
     }
 
     function close(): void {
@@ -111,65 +235,65 @@
     }
 
     function save(): void {
-        const rawTarget = formTarget.trim();
-        if (!rawTarget) {
-            formError =
-                formKind === "doc"
-                    ? ht("请选择思源文档或输入文档 ID", "Select a document or enter its ID")
-                    : formKind === "cmd"
-                        ? ht("请选择要执行的命令", "Select a command")
-                        : ht("请输入目标网址", "Enter a URL");
-            return;
-        }
-
-        let finalTarget = rawTarget;
+        let finalKind: ShortcutKind;
+        let finalTarget: string;
         let finalLabel = formLabel.trim();
 
-        if (formKind === "doc") {
-            const parsedId = parseSiYuanBlockId(rawTarget);
-            if (!parsedId) {
-                formError = ht("文档 ID 格式不正确", "Invalid document or block ID");
+        if (pickedTarget) {
+            finalKind = pickedTarget.kind;
+            finalTarget = pickedTarget.target;
+            if (!finalLabel) finalLabel = pickedTarget.title;
+        } else {
+            const raw = linkInput.trim();
+            if (!raw) {
+                formError = ht("请输入网址，或搜索选择文档", "Enter a URL or pick a document");
                 return;
             }
-            finalTarget = parsedId;
-            if (!finalLabel) finalLabel = ht("未命名文档", "Untitled");
-        } else if (formKind === "cmd") {
-            if (!finalLabel) {
-                finalLabel = availableCommands.find(c => c.id === rawTarget)?.name || rawTarget;
+            const parsedId = parseSiYuanBlockId(raw);
+            if (parsedId) {
+                finalKind = "doc";
+                finalTarget = parsedId;
+                if (!finalLabel) finalLabel = ht("未命名文档", "Untitled");
+            } else {
+                const url = normalizeExternalUrl(raw);
+                if (!url) {
+                    formError = ht("请输入有效网址、块 ID，或从下拉结果中选择文档", "Enter a valid URL, block ID, or pick from results");
+                    return;
+                }
+                finalKind = "url";
+                finalTarget = url;
+                if (!finalLabel) finalLabel = extractDisplayHost(url) || ht("外部链接", "Web Link");
             }
-        } else {
-            finalTarget = normalizeExternalUrl(rawTarget);
-            if (!finalLabel) finalLabel = extractDisplayHost(finalTarget) || ht("外部链接", "Web Link");
         }
 
-        const cmdParams =
-            formKind === "cmd" && finalTarget === "index.openDailyNote" && formCmdNotebook
-                ? { notebook: formCmdNotebook }
-                : undefined;
+        const preservedOpenMode =
+            finalKind === "url" && editingItem?.kind === "url" && editingItem.openMode && editingItem.openMode !== "inherit"
+                ? { openMode: editingItem.openMode }
+                : {};
+        const preservedCmdParams =
+            finalKind === "cmd" && editingItem?.kind === "cmd" && editingItem.target === finalTarget && editingItem.cmdParams
+                ? { cmdParams: editingItem.cmdParams }
+                : {};
 
         dispatch("save", {
             id: editingItem?.id || `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-            kind: formKind,
+            kind: finalKind,
             label: finalLabel,
             target: finalTarget,
             ...(formIcon.trim() ? { icon: formIcon.trim(), iconIsImage: formIconIsImage } : {}),
-            ...(formKind === "url" && formOpenMode !== "inherit" ? { openMode: formOpenMode } : {}),
-            ...(cmdParams ? { cmdParams } : {})
+            ...preservedOpenMode,
+            ...preservedCmdParams
         });
     }
 
     onMount(() => {
-        refreshCommands();
-        if (formKind === "doc") {
-            void loadPickerDocs("");
-        }
+        void tick().then(() => (pickedTarget ? nameInputEl : linkInputEl)?.focus());
     });
 
     onDestroy(() => {
-        if (pickerDebounce) clearTimeout(pickerDebounce);
+        if (searchDebounce) clearTimeout(searchDebounce);
+        if (blurTimer) clearTimeout(blurTimer);
     });
-
-    $: cmdGatedForCreate = formKind === "cmd" && !devModeEnabled && !editingItem;
 </script>
 
 <div
@@ -182,7 +306,7 @@
     on:click|self={close}
     on:keydown={(ev) => onModalEscape(ev, close)}
 >
-    <div class="indexos-home-modal-card indexos-glass-panel">
+    <div class="sc-modal-card indexos-home-modal-card indexos-glass-panel">
         <div class="indexos-home-modal-header">
             <span class="indexos-home-modal-title">
                 {editingItem ? ht("编辑快捷方式", "Edit Shortcut") : ht("添加快捷方式", "Add Shortcut")}
@@ -190,190 +314,106 @@
             <button type="button" class="indexos-home-modal-close" on:click={close} aria-label={ht("关闭", "Close")}>×</button>
         </div>
 
-        <div class="indexos-seg-tabs tri">
-            <button type="button" class="indexos-seg-tab" class:active={formKind === "doc"} on:click={() => switchKind("doc")}>
-                📄 {ht("思源文档", "Document")}
-            </button>
-            <button type="button" class="indexos-seg-tab" class:active={formKind === "url"} on:click={() => switchKind("url")}>
-                🌐 {ht("外部链接", "URL")}
-            </button>
-            <button type="button" class="indexos-seg-tab" class:active={formKind === "cmd"} on:click={() => switchKind("cmd")}>
-                ⚡ {ht("执行命令", "Command")}
-            </button>
+        <!-- 1. 名称与图标（调用思源原生图标选择器） -->
+        <div class="indexos-home-field">
+            <label class="indexos-home-label" for="home-sc-label">{ht("名称与图标", "Name & Icon")}</label>
+            <div class="name-icon-row">
+                <button
+                    type="button"
+                    class="icon-trigger-btn"
+                    on:click={openNativeIconPicker}
+                    title={ht("选择图标", "Choose icon")}
+                    aria-label={ht("选择图标", "Choose icon")}
+                >
+                    {#if formIcon.trim()}
+                        {#if formIconIsImage}
+                            <img src={`/emojis/${formIcon}`} alt="" />
+                        {:else}
+                            <span>{formIcon}</span>
+                        {/if}
+                    {:else}
+                        <span class="icon-auto-glyph">{autoPreviewIcon}</span>
+                    {/if}
+                </button>
+
+                <input
+                    bind:this={nameInputEl}
+                    id="home-sc-label"
+                    type="text"
+                    class="indexos-glass-input grow"
+                    placeholder={ht("名称（留空自动命名）", "Name (auto if empty)")}
+                    bind:value={formLabel}
+                    on:input={() => { labelTouched = Boolean(formLabel.trim()); }}
+                    on:keydown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); save(); } }}
+                />
+            </div>
         </div>
 
-        {#if formKind === "doc"}
-            <div class="indexos-home-field">
-                <label class="indexos-home-label" for="home-sc-picker">{ht("搜索并选择文档", "Search Document")}</label>
-                <input
-                    id="home-sc-picker"
-                    type="search"
-                    class="indexos-glass-input"
-                    placeholder={ht("输入文档名称筛选…", "Filter documents…")}
-                    bind:value={pickerQuery}
-                    on:input={handlePickerInput}
-                />
-                <div class="picker-list">
-                    {#if pickerLoading && pickerDocs.length === 0}
-                        <div class="picker-empty">{ht("加载中…", "Loading…")}</div>
-                    {:else if pickerDocs.length === 0}
-                        <div class="picker-empty">{ht("无匹配文档", "No matching documents")}</div>
-                    {:else}
-                        {#each pickerDocs as doc (doc.id)}
-                            <button
-                                type="button"
-                                class="picker-item"
-                                class:selected={formTarget === doc.id}
-                                on:click={() => selectDoc(doc)}
-                            >
-                                <span class="picker-icon">
-                                    {#if doc.iconIsImage}
-                                        <img src={`/emojis/${doc.iconText}`} alt="" />
-                                    {:else}
-                                        {doc.iconText || "📄"}
-                                    {/if}
-                                </span>
-                                <span class="picker-name">{doc.title}</span>
-                                <span class="picker-nb">{doc.notebookName}</span>
-                            </button>
-                        {/each}
-                    {/if}
-                </div>
-            </div>
-        {/if}
-
-        {#if formKind === "cmd"}
-            {#if !devModeEnabled}
-                <div class="dev-gate-notice">
-                    <span class="dev-gate-title">⚡ {ht("需要开启开发者模式", "Developer Mode Required")}</span>
-                    <span class="dev-gate-desc">
-                        {ht(
-                            "请在「插件设置 → 测试功能」中开启开发者模式后再选择或添加自定义命令快捷方式。",
-                            "Enable Developer Mode in Plugin Settings → Experimental to add custom command shortcuts."
-                        )}
+        <!-- 2. 链接或搜索文档（输入后才触发搜索） -->
+        <div class="indexos-home-field link-field">
+            <label class="indexos-home-label" for="home-sc-link">{ht("链接或文档", "Link or Document")}</label>
+            {#if pickedTarget}
+                <div class="picked-target-pill">
+                    <span class="picked-badge">{pickedTarget.kind === "cmd" ? "⚡" : "📄"}</span>
+                    <span class="picked-main">
+                        <span class="picked-title">{pickedTarget.title}</span>
+                        <span class="picked-meta">{pickedTarget.meta}</span>
                     </span>
+                    <button
+                        type="button"
+                        class="picked-clear-btn"
+                        on:click={() => void clearPickedTarget()}
+                        title={ht("更换目标", "Change target")}
+                        aria-label={ht("更换目标", "Change target")}
+                    >
+                        ×
+                    </button>
                 </div>
             {:else}
-                <div class="indexos-home-field">
-                    <label class="indexos-home-label" for="home-sc-cmd-picker">{ht("搜索并选择命令", "Search Command")}</label>
-                    <input
-                        id="home-sc-cmd-picker"
-                        type="search"
-                        class="indexos-glass-input"
-                        placeholder={ht("输入命令名称筛选（如 打开今日笔记）…", "Filter commands…")}
-                        bind:value={cmdQuery}
-                    />
-                    <div class="picker-list">
-                        {#if filteredCommands.length === 0}
-                            <div class="picker-empty">{ht("无匹配命令", "No matching commands")}</div>
+                <input
+                    bind:this={linkInputEl}
+                    id="home-sc-link"
+                    type="text"
+                    class="indexos-glass-input"
+                    autocomplete="off"
+                    placeholder={ht("输入网址、块 ID，或输入关键词搜索文档…", "Paste URL, block ID, or type to search docs…")}
+                    bind:value={linkInput}
+                    on:input={handleLinkInput}
+                    on:focus={handleLinkFocus}
+                    on:blur={handleLinkBlur}
+                    on:keydown={handleLinkKeydown}
+                />
+                {#if showDropdown}
+                    <div class="link-dropdown" role="listbox">
+                        {#if searchLoading && candidates.length === 0}
+                            <div class="link-dropdown-empty">{ht("搜索中…", "Searching…")}</div>
                         {:else}
-                            {#each filteredCommands as cmd (cmd.id)}
+                            {#each candidates as item, idx (item.key)}
                                 <button
                                     type="button"
-                                    class="picker-item"
-                                    class:selected={formTarget === cmd.id}
-                                    on:click={() => selectCmd(cmd)}
+                                    role="option"
+                                    aria-selected={idx === activeCandidateIdx}
+                                    class="link-dropdown-item"
+                                    class:is-active={idx === activeCandidateIdx}
+                                    on:mousedown|preventDefault={() => selectCandidate(item)}
+                                    on:mouseenter={() => { activeCandidateIdx = idx; }}
                                 >
-                                    <span class="picker-icon">{cmd.id === "index.openDailyNote" ? "📅" : "⚡"}</span>
-                                    <span class="picker-name">{cmd.name}</span>
-                                    <span class="picker-nb">{cmd.id}</span>
+                                    <span class="cand-icon">
+                                        {#if item.iconIsImage}
+                                            <img src={`/emojis/${item.icon}`} alt="" />
+                                        {:else}
+                                            {item.icon}
+                                        {/if}
+                                    </span>
+                                    <span class="cand-title">{item.title}</span>
+                                    <span class="cand-meta">{item.meta}</span>
                                 </button>
                             {/each}
                         {/if}
                     </div>
-                </div>
+                {/if}
             {/if}
-
-            {#if formTarget === "index.openDailyNote" && notebooks.length > 0 && (devModeEnabled || editingItem)}
-                <div class="indexos-home-field">
-                    <label class="indexos-home-label" for="home-sc-cmd-nb">{ht("日记目标笔记本", "Daily Note Notebook")}</label>
-                    <select id="home-sc-cmd-nb" class="indexos-glass-input" bind:value={formCmdNotebook}>
-                        <option value="">{ht(`自动（${notebooks[0].name}）`, `Auto (${notebooks[0].name})`)}</option>
-                        {#each notebooks as nb (nb.id)}
-                            <option value={nb.id}>{nb.name}</option>
-                        {/each}
-                    </select>
-                </div>
-            {/if}
-        {/if}
-
-        {#if !(formKind === "cmd" && !devModeEnabled)}
-            <div class="indexos-home-field">
-                <label class="indexos-home-label" for="home-sc-target">
-                    {formKind === "doc"
-                        ? ht("文档 / 块 ID（或 siyuan://blocks/... 链接）", "Document / Block ID")
-                        : formKind === "cmd"
-                            ? ht("命令 ID", "Command ID")
-                            : ht("网址 URL", "URL")}
-                </label>
-                <input
-                    id="home-sc-target"
-                    type="text"
-                    class="indexos-glass-input mono"
-                    placeholder={formKind === "doc" ? "20261224154500-xxxxxxx" : formKind === "cmd" ? "index.openDailyNote" : "https://github.com"}
-                    bind:value={formTarget}
-                />
-            </div>
-        {/if}
-
-        {#if formKind === "url" && canUseInAppWebview}
-            <div class="indexos-home-field">
-                <span class="indexos-home-label">{ht("打开方式（覆盖页头默认）", "Open Mode Override")}</span>
-                <div class="indexos-seg-tabs quad">
-                    <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "inherit"} on:click={() => { formOpenMode = "inherit"; }}>
-                        {ht("跟随默认", "Default")}
-                    </button>
-                    <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "external"} on:click={() => { formOpenMode = "external"; }}>
-                        {ht("外部浏览器", "Browser")}
-                    </button>
-                    <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "tab"} on:click={() => { formOpenMode = "tab"; }}>
-                        {ht("新页签", "New Tab")}
-                    </button>
-                    <button type="button" class="indexos-seg-tab" class:active={formOpenMode === "split"} on:click={() => { formOpenMode = "split"; }}>
-                        {ht("右侧分屏", "Split")}
-                    </button>
-                </div>
-            </div>
-        {/if}
-
-        {#if !cmdGatedForCreate}
-            <div class="indexos-home-field-row">
-                <div class="indexos-home-field grow">
-                    <label class="indexos-home-label" for="home-sc-label">{ht("显示名称", "Label")}</label>
-                    <input
-                        id="home-sc-label"
-                        type="text"
-                        class="indexos-glass-input"
-                        placeholder={ht("留空自动命名", "Auto-filled if empty")}
-                        bind:value={formLabel}
-                    />
-                </div>
-                <div class="indexos-home-field icon-col">
-                    <label class="indexos-home-label" for="home-sc-icon">{ht("图标", "Icon")}</label>
-                    <input
-                        id="home-sc-icon"
-                        type="text"
-                        class="indexos-glass-input center"
-                        placeholder={ht("自动", "Auto")}
-                        bind:value={formIcon}
-                        on:input={() => { formIconIsImage = false; }}
-                    />
-                </div>
-            </div>
-
-            <div class="indexos-quick-icons">
-                {#each QUICK_ICONS as emoji}
-                    <button
-                        type="button"
-                        class="indexos-quick-icon-btn"
-                        class:active={formIcon === emoji && !formIconIsImage}
-                        on:click={() => { formIcon = emoji; formIconIsImage = false; }}
-                    >
-                        {emoji}
-                    </button>
-                {/each}
-            </div>
-        {/if}
+        </div>
 
         {#if formError}
             <div class="indexos-form-error">{formError}</div>
@@ -393,49 +433,127 @@
             {/if}
             <div class="indexos-home-actions">
                 <button type="button" class="indexos-pill-btn" on:click={close}>{ht("取消", "Cancel")}</button>
-                {#if !cmdGatedForCreate}
-                    <button type="button" class="indexos-pill-btn primary" on:click={save}>{ht("保存", "Save")}</button>
-                {/if}
+                <button type="button" class="indexos-pill-btn primary" on:click={save}>{ht("保存", "Save")}</button>
             </div>
         </div>
     </div>
 </div>
 
 <style>
-    .picker-list {
-        max-height: 150px;
-        overflow-y: auto;
+    .sc-modal-card {
+        width: min(400px, 100%);
+        overflow: visible;
+    }
+
+    .link-field {
+        position: relative;
+        z-index: 20;
+    }
+
+    .picked-target-pill {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 36px;
+        padding: 4px 8px 4px 10px;
         border-radius: 10px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-chip-active-bg);
+        box-sizing: border-box;
+    }
+
+    .picked-badge {
+        font-size: 14px;
+        flex-shrink: 0;
+    }
+
+    .picked-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+    }
+
+    .picked-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--home-text-hero);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .picked-meta {
+        font-size: 11px;
+        color: var(--home-text-sub);
+        flex-shrink: 0;
+    }
+
+    .picked-clear-btn {
+        width: 22px;
+        height: 22px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .picked-clear-btn:hover {
+        background: var(--home-glass-strong);
+        color: var(--home-text-hero);
+    }
+
+    .link-dropdown {
+        position: absolute;
+        top: calc(100% + 5px);
+        left: 0;
+        right: 0;
+        z-index: 30;
+        max-height: 196px;
+        overflow-y: auto;
         padding: 4px;
+        border-radius: 11px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-dropdown-bg);
+        backdrop-filter: blur(22px) saturate(1.7);
+        -webkit-backdrop-filter: blur(22px) saturate(1.7);
+        box-shadow: var(--home-glass-specular), 0 12px 28px -6px rgba(15, 36, 59, 0.22);
         display: flex;
         flex-direction: column;
         gap: 2px;
     }
 
-    .picker-item {
+    .link-dropdown-item {
         display: flex;
         align-items: center;
         gap: 8px;
         width: 100%;
-        padding: 6px 8px;
+        padding: 7px 9px;
         border: 1px solid transparent;
         border-radius: 8px;
         background: transparent;
         color: var(--indexos-text-main);
         text-align: left;
+        font-size: 12.5px;
         cursor: pointer;
-        font-size: 12px;
     }
 
-    .picker-item:hover,
-    .picker-item.selected {
-        background: var(--home-glass-strong);
-        border-color: var(--indexos-accent-primary);
+    .link-dropdown-item.is-active,
+    .link-dropdown-item:hover {
+        background: var(--home-chip-active-bg);
+        border-color: var(--home-glass-border);
     }
 
-    .picker-icon {
+    .cand-icon {
         width: 18px;
         height: 18px;
         display: inline-flex;
@@ -444,54 +562,73 @@
         flex-shrink: 0;
     }
 
-    .picker-icon img {
+    .cand-icon img {
         width: 15px;
         height: 15px;
         object-fit: contain;
     }
 
-    .picker-name {
+    .cand-title {
         flex: 1;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         font-weight: 500;
-    }
-
-    .picker-nb {
-        flex-shrink: 0;
-        font-size: 10.5px;
-        color: var(--home-text-sub);
-    }
-
-    .picker-empty {
-        padding: 12px;
-        text-align: center;
-        font-size: 12px;
-        color: var(--home-text-sub);
-    }
-
-    .dev-gate-notice {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 12px 14px;
-        border-radius: 12px;
-        border: 1px dashed var(--home-glass-border-strong);
-        background: var(--home-glass-soft);
-        text-align: center;
-    }
-
-    .dev-gate-title {
-        font-size: 13px;
-        font-weight: 700;
         color: var(--home-text-hero);
     }
 
-    .dev-gate-desc {
-        font-size: 12px;
-        line-height: 1.5;
+    .cand-meta {
+        flex-shrink: 0;
+        font-size: 11px;
         color: var(--home-text-sub);
+    }
+
+    .link-dropdown-empty {
+        padding: 10px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--home-text-sub);
+    }
+
+    .name-icon-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .grow {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .icon-trigger-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .icon-trigger-btn:hover {
+        border-color: var(--indexos-accent-primary);
+        background: var(--home-glass-strong);
+    }
+
+    .icon-trigger-btn img {
+        width: 18px;
+        height: 18px;
+        object-fit: contain;
+    }
+
+    .icon-auto-glyph {
+        opacity: 0.62;
     }
 </style>

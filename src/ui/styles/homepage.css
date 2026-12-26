@@ -377,7 +377,42 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     margin: 0 1px;
 }
 
-/* 解锁态：面包屑栏原生锁按钮左侧的风格切换图标 */
+/* 解锁态：面包屑栏「+ 添加组件」按钮与风格切换图标 */
+.protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    margin-right: 6px;
+    padding: 0 9px;
+    border: 1px solid var(--home-glass-border-strong);
+    border-radius: 6px;
+    background: var(--home-glass-strong);
+    color: var(--home-text-hero);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-add-btn svg {
+    width: 13px;
+    height: 13px;
+    fill: none !important;
+    stroke: var(--indexos-accent-primary);
+    flex-shrink: 0;
+}
+
+.protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-add-btn:hover {
+    background: var(--home-glass-hover);
+    border-color: var(--indexos-accent-primary);
+    color: var(--indexos-accent-primary);
+    box-shadow: 0 2px 8px var(--indexos-accent-glow);
+}
+
 .protyle[data-indexos-home="true"] > .protyle-breadcrumb .indexos-home-breadcrumb-theme-btn {
     color: var(--home-text-sub);
 }

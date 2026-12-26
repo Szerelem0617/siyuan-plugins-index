@@ -9,6 +9,7 @@ import { ht } from "./home-ui";
 
 export const ROOT_SUPERTAG_NAME = "root";
 const UNFINISHED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[ \]/;
+const CHECKED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]/;
 
 export interface WorkspaceDocSummary {
     id: string;
@@ -47,6 +48,17 @@ export interface BlockJumpItem {
     iconText: string;
     iconIsImage: boolean;
     updated: string;
+}
+
+export interface TodayTodoItem extends BlockJumpItem {
+    checked: boolean;
+    created: string;
+}
+
+export interface TodayTodosData {
+    dailyNoteIds: string[];
+    dailyNoteTasks: TodayTodoItem[];
+    createdTodayTasks: TodayTodoItem[];
 }
 
 export interface WorkspaceNotebook {
@@ -143,13 +155,16 @@ function mapBlockJumpRow(row: any, notebookMap: Map<string, string>): BlockJumpI
     const id = String(row.id || "");
     const rootId = String(row.root_id || id);
     const box = String(row.box || "");
+    const type = String(row.type || "d");
     const iconDecoded = decodeDocIcon(extractAttrFromIAL(String(row.ial || ""), "icon"));
-    const rawContent = String(row.content || "").replace(/\s+/g, " ").trim();
+    // 列表项等容器块优先取 fcontent（自身首段文本），避免把嵌套子任务/子段落拼成一长串
+    const primaryText = type === "i" && row.fcontent ? row.fcontent : row.content;
+    const rawContent = String(primaryText || "").replace(/\s+/g, " ").trim();
     const fallbackName = String(row.hpath || "").split("/").filter(Boolean).pop() || ht("未命名块", "Untitled Block");
     return {
         id,
         rootId,
-        type: String(row.type || "d"),
+        type,
         title: rawContent || fallbackName,
         notebookName: notebookMap.get(box) || box,
         hpath: String(row.hpath || ""),
@@ -356,7 +371,7 @@ export async function fetchPendingTodos(limit = 24): Promise<BlockJumpItem[]> {
     const safeLimit = Math.max(1, Math.min(limit, 50));
     const [sqlRes, notebookMap] = await Promise.all([
         fetchSyncPost("/api/query/sql", {
-            stmt: `SELECT id, root_id, box, type, hpath, content, markdown, updated, ial
+            stmt: `SELECT id, root_id, box, type, hpath, fcontent, content, markdown, updated, ial
                    FROM blocks
                    WHERE type = 'i' AND subtype = 't' AND markdown LIKE '%[ ]%'
                    ORDER BY updated DESC
@@ -374,6 +389,89 @@ export async function fetchPendingTodos(limit = 24): Promise<BlockJumpItem[]> {
         )
         .slice(0, safeLimit)
         .map(r => mapBlockJumpRow(r, notebookMap));
+}
+
+function parseTodayTaskRows(
+    rows: any[],
+    notebookMap: Map<string, string>,
+    limit: number,
+    excludeRootIds?: Set<string>
+): TodayTodoItem[] {
+    const items: TodayTodoItem[] = [];
+    for (const row of rows) {
+        if (!row?.id || isVaultNotebook(notebookMap, row.box)) continue;
+        const rootId = String(row.root_id || row.id);
+        if (excludeRootIds?.has(rootId)) continue;
+        const md = String(row.markdown || "");
+        const unchecked = UNFINISHED_TASK_RE.test(md);
+        const checked = !unchecked && CHECKED_TASK_RE.test(md);
+        if (!unchecked && !checked) continue;
+        items.push({
+            ...mapBlockJumpRow(row, notebookMap),
+            checked,
+            created: String(row.created || "")
+        });
+    }
+    // 未完成置顶、已完成顺延在下，保持各自内部自然顺序
+    items.sort((a, b) => Number(a.checked) - Number(b.checked));
+    return items.slice(0, limit);
+}
+
+/**
+ * 聚合「今日任务」：严格分开返回
+ * 1) 今日 Daily Note 内的全部任务（按文档内创建顺序，未完成在前）；
+ * 2) 今日新建于其他文档的任务（自动排除今日日记 root_id，零重复）。
+ */
+export async function fetchTodayTodos(limit = 40): Promise<TodayTodosData> {
+    const safeLimit = Math.max(1, Math.min(limit, 80));
+    const now = new Date();
+    const todayStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+
+    const [dailyAttrRes, createdSqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT DISTINCT root_id, box
+                   FROM attributes
+                   WHERE name = 'custom-dailynote-${todayStamp}'
+                     AND value = '${todayStamp}'
+                     AND block_id = root_id`
+        }),
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT id, root_id, box, type, hpath, fcontent, content, markdown, created, updated, ial
+                   FROM blocks
+                   WHERE type = 'i' AND subtype = 't'
+                     AND created >= '${todayStamp}000000'
+                     AND created <= '${todayStamp}235959'
+                   ORDER BY created DESC
+                   LIMIT ${safeLimit * 2}`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const dailyAttrRows: any[] = Array.isArray(dailyAttrRes?.data) ? dailyAttrRes.data : [];
+    const dailyNoteIds = dailyAttrRows
+        .filter(r => r?.root_id && !isVaultNotebook(notebookMap, r.box))
+        .map(r => String(r.root_id));
+    const dailyNoteIdSet = new Set(dailyNoteIds);
+
+    let dailyNoteTasks: TodayTodoItem[] = [];
+    if (dailyNoteIds.length > 0) {
+        const idListSql = dailyNoteIds.map(id => `'${id.replace(/'/g, "''")}'`).join(", ");
+        const dailyTaskRes = await fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT id, root_id, box, type, hpath, fcontent, content, markdown, created, updated, ial
+                   FROM blocks
+                   WHERE type = 'i' AND subtype = 't'
+                     AND root_id IN (${idListSql})
+                   ORDER BY created ASC
+                   LIMIT ${safeLimit * 2}`
+        });
+        const dailyRows: any[] = Array.isArray(dailyTaskRes?.data) ? dailyTaskRes.data : [];
+        dailyNoteTasks = parseTodayTaskRows(dailyRows, notebookMap, safeLimit);
+    }
+
+    const createdRows: any[] = Array.isArray(createdSqlRes?.data) ? createdSqlRes.data : [];
+    const createdTodayTasks = parseTodayTaskRows(createdRows, notebookMap, safeLimit, dailyNoteIdSet);
+
+    return { dailyNoteIds, dailyNoteTasks, createdTodayTasks };
 }
 
 function formatDateKey(d: Date): string {

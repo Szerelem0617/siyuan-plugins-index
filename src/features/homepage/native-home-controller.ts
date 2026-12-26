@@ -18,6 +18,7 @@ import {
     type HomeThemeStyle
 } from "./home-ui";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
+import WidgetPickerModal, { type WidgetCatalogItem } from "./WidgetPickerModal.svelte";
 import { HomeWaterSurface } from "./water-canvas";
 import { type WeatherMode, isWeatherMode } from "./water/weather-model";
 
@@ -37,6 +38,7 @@ const HOME_THEME_ATTR = "data-indexos-home-theme";
 const HOME_NAV_STYLE_ID = "indexos-home-nav-style";
 const CORNER_BAR_CLASS = "indexos-home-corner-bar";
 const BREADCRUMB_THEME_BTN_CLASS = "indexos-home-breadcrumb-theme-btn";
+const BREADCRUMB_ADD_WIDGET_BTN_CLASS = "indexos-home-breadcrumb-add-btn";
 const HOME_COMMAND_KEYS = new Set([
     "openIndexOSHome",
     "openIndexOSOmniSearch",
@@ -54,6 +56,7 @@ const INDEXOS_HOME_ICON_SVG = `<symbol id="${INDEXOS_HOME_ICON_ID}" viewBox="0 0
 const LOCKED_SVG = `<svg><use xlink:href="#iconLock"></use></svg>`;
 const CRYSTAL_THEME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8C9.2 7 6 10.6 6 14.3a6 6 0 1 0 12 0C18 10.6 14.8 7 12 2.8Z"/><path d="M9.5 14.8a2.6 2.6 0 0 0 2.5 2.5"/></svg>`;
 const NATIVE_THEME_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8v16.4"/><path d="M12 7.5l5.4 5.4"/><path d="M12 12.2l4.3 4.3"/></svg>`;
+const ADD_WIDGET_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.8v6.4M13.8 17h6.4"/></svg>`;
 
 interface HomeSnapshot {
     kramdown: string;
@@ -158,6 +161,7 @@ export class NativeHomeController {
     private topBarObserver: MutationObserver | null = null;
     private topBarSyncHandler: (() => void) | null = null;
     private floatingSearchMount: { instance: FloatingOmniSearch; host: HTMLElement } | null = null;
+    private widgetPickerMount: { instance: WidgetPickerModal; host: HTMLElement } | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
@@ -314,6 +318,23 @@ export class NativeHomeController {
                 readonlyBtn.before(bcThemeBtn);
             }
             this.syncThemeButtonAppearance(bcThemeBtn);
+
+            let bcAddBtn = protyleEl.querySelector<HTMLButtonElement>(`:scope > .protyle-breadcrumb .${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`);
+            if (!bcAddBtn) {
+                bcAddBtn = document.createElement("button");
+                bcAddBtn.type = "button";
+                bcAddBtn.className = `indexos-home-edit-only ${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`;
+                bcAddBtn.innerHTML = `${ADD_WIDGET_SVG}<span>${ht("添加组件", "Add Widget")}</span>`;
+                bcAddBtn.title = ht("打开主页组件库，点击即可添加组件", "Open Homepage Widget Picker");
+                bcAddBtn.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    void this.openWidgetPicker(protyleEl);
+                });
+            }
+            if (bcAddBtn.nextElementSibling !== bcThemeBtn) {
+                bcThemeBtn.before(bcAddBtn);
+            }
         }
     }
 
@@ -436,6 +457,7 @@ export class NativeHomeController {
         if (protyleEl.hasAttribute(HOME_THEME_ATTR)) protyleEl.removeAttribute(HOME_THEME_ATTR);
         protyleEl.querySelector(`:scope > .${CORNER_BAR_CLASS}`)?.remove();
         protyleEl.querySelector(`:scope > .protyle-breadcrumb .${BREADCRUMB_THEME_BTN_CLASS}`)?.remove();
+        protyleEl.querySelector(`:scope > .protyle-breadcrumb .${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`)?.remove();
         this.detachReadonlyObserver(protyleEl);
         this.detachSlashHoistObserver(protyleEl);
         this.detachWaterSurface(protyleEl);
@@ -627,6 +649,7 @@ export class NativeHomeController {
         this.active = false;
         setLiveHomeThemeStyle("crystal");
         this.closeFloatingOmniSearch();
+        this.closeWidgetPicker();
         this.onHomeActiveChange?.(false);
         if (this.snapshotTimer) {
             clearTimeout(this.snapshotTimer);
@@ -724,6 +747,149 @@ export class NativeHomeController {
         this.floatingSearchMount.instance.$destroy();
         this.floatingSearchMount.host.remove();
         this.floatingSearchMount = null;
+    }
+
+    private closeWidgetPicker(): void {
+        if (!this.widgetPickerMount) return;
+        this.widgetPickerMount.instance.$destroy();
+        this.widgetPickerMount.host.remove();
+        this.widgetPickerMount = null;
+    }
+
+    private async detectExistingWidgetKeys(): Promise<Set<string>> {
+        const keys = new Set<string>();
+        const docId = this.config.homeDocId;
+        if (!docId) return keys;
+        const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: docId });
+        const raw = String(kramRes?.data?.kramdown || "");
+        if (!raw) return keys;
+        const prefix = `;;;${this.plugin.name}/`;
+        const lines = raw.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+            const trimmed = lines[i].trim();
+            if (!trimmed.startsWith(prefix)) continue;
+            const widgetId = trimmed.slice(prefix.length).trim();
+            const bodyLines: string[] = [];
+            for (let j = i + 1; j < lines.length; j++) {
+                if (lines[j].trim() === ";;;") {
+                    i = j;
+                    break;
+                }
+                bodyLines.push(lines[j]);
+            }
+            if (widgetId === RECENT_FOCUS_WIDGET_ID) {
+                const payload = bodyLines.join("\n");
+                let recognizedSpecific = false;
+                if (payload.includes('"today-todos"')) {
+                    keys.add("today-todos");
+                    recognizedSpecific = true;
+                }
+                if (payload.includes('"bookmarks"')) {
+                    keys.add("bookmarks");
+                    recognizedSpecific = true;
+                }
+                if (payload.includes('"tags"')) {
+                    keys.add("tags");
+                    recognizedSpecific = true;
+                }
+                if (!recognizedSpecific || payload.includes('"recent"') || payload.includes('"todos"') || payload.includes('"spaces"')) {
+                    keys.add(RECENT_FOCUS_WIDGET_ID);
+                }
+            } else {
+                keys.add(widgetId);
+            }
+        }
+        return keys;
+    }
+
+    public openWidgetPickerFromSlash(protyle: any): void {
+        const protyleEl: HTMLElement | null =
+            protyle?.element?.closest?.(".protyle") ||
+            document.querySelector<HTMLElement>(`.protyle[${HOME_ATTR}="true"]`);
+        if (!protyleEl) return;
+
+        let cursorBlockId = "";
+        let replaceEmptyBlock = false;
+        const sel = window.getSelection();
+        if (sel?.anchorNode) {
+            const node = sel.anchorNode.nodeType === Node.ELEMENT_NODE
+                ? (sel.anchorNode as HTMLElement)
+                : sel.anchorNode.parentElement;
+            const blockEl = node?.closest<HTMLElement>("[data-node-id]");
+            const id = blockEl?.getAttribute("data-node-id") || "";
+            if (id && id !== this.config.homeDocId) {
+                cursorBlockId = id;
+                replaceEmptyBlock =
+                    blockEl?.getAttribute("data-type") === "NodeParagraph" &&
+                    (blockEl.textContent?.trim() || "") === "";
+            }
+        }
+        void this.openWidgetPicker(protyleEl, cursorBlockId ? { cursorBlockId, replaceEmptyBlock } : undefined);
+    }
+
+    private async openWidgetPicker(
+        protyleEl: HTMLElement,
+        slashTarget?: { cursorBlockId: string; replaceEmptyBlock: boolean }
+    ): Promise<void> {
+        if (this.widgetPickerMount) {
+            this.closeWidgetPicker();
+            return;
+        }
+        if (!this.config.homeDocId) return;
+        const existingKeys = await this.detectExistingWidgetKeys();
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const instance = new WidgetPickerModal({
+            target: host,
+            props: {
+                existingKeys,
+                onInsert: async (item) => this.insertWidgetToHome(item, protyleEl, slashTarget)
+            }
+        });
+        instance.$on("close", () => this.closeWidgetPicker());
+        this.widgetPickerMount = { instance, host };
+    }
+
+    private async insertWidgetToHome(
+        item: WidgetCatalogItem,
+        protyleEl: HTMLElement,
+        slashTarget?: { cursorBlockId: string; replaceEmptyBlock: boolean }
+    ): Promise<boolean> {
+        const docId = this.config.homeDocId;
+        if (!docId) return false;
+        const md = `;;;${this.plugin.name}/${item.widgetId}\n${item.content}\n;;;`;
+
+        const res = slashTarget?.cursorBlockId
+            ? await fetchSyncPost("/api/block/insertBlock", {
+                dataType: "markdown",
+                data: md,
+                previousID: slashTarget.cursorBlockId
+            })
+            : await fetchSyncPost("/api/block/appendBlock", {
+                dataType: "markdown",
+                data: md,
+                parentID: docId
+            });
+        if (res?.code !== 0) {
+            showMessage(`添加组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
+            return false;
+        }
+        if (slashTarget?.cursorBlockId && slashTarget.replaceEmptyBlock) {
+            await fetchSyncPost("/api/block/deleteBlock", { id: slashTarget.cursorBlockId });
+        }
+
+        this.scheduleSnapshotBackup();
+        showMessage(ht(`已添加「${item.name}」`, `Added "${item.name}"`), 2000);
+
+        if (!slashTarget?.cursorBlockId) {
+            const scrollEl = protyleEl.querySelector<HTMLElement>(":scope > .protyle-content");
+            if (scrollEl) {
+                setTimeout(() => {
+                    scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: "smooth" });
+                }, 140);
+            }
+        }
+        return true;
     }
 
     public toggleFloatingOmniSearch(): void {

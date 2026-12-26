@@ -454,8 +454,8 @@
             </button>
         </div>
 
-        {#if subtitleMode === "quote"}
-            <div class="hero-sub">
+        <div class="hero-sub">
+            {#if subtitleMode === "quote"}
                 <button
                     type="button"
                     class="hero-inline-btn quote-pill"
@@ -464,68 +464,99 @@
                 >
                     {activeQuote}
                 </button>
-                {#if skyState.skySurfaceActive}
-                    <span class="sub-dot">·</span>
-                    <button
-                        type="button"
-                        class="hero-inline-btn hero-sky-trigger"
-                        class:is-active={openSkyPopover === "weather" || skyState.weatherMode !== "auto"}
-                        on:click={(ev) => toggleSkyPopover("weather", ev)}
-                        title={ht("切换天气", "Switch weather")}
-                    >
-                        {resolvedWeatherPreset.icon} {resolvedWeatherPreset.name}
-                    </button>
-                {/if}
-            </div>
-        {:else if subtitleMode === "custom" && customSubtitle}
-            <div class="hero-sub">
+            {:else if subtitleMode === "custom" && customSubtitle}
                 <span>{customSubtitle}</span>
-                {#if skyState.skySurfaceActive}
-                    <span class="sub-dot">·</span>
-                    <button
-                        type="button"
-                        class="hero-inline-btn hero-sky-trigger"
-                        class:is-active={openSkyPopover === "weather" || skyState.weatherMode !== "auto"}
-                        on:click={(ev) => toggleSkyPopover("weather", ev)}
-                        title={ht("切换天气", "Switch weather")}
-                    >
-                        {resolvedWeatherPreset.icon} {resolvedWeatherPreset.name}
-                    </button>
-                {/if}
-            </div>
-        {:else}
-            <div class="hero-sub">
+            {:else}
                 <span>{displayGreetingStr}</span>
                 <span class="sub-dot">·</span>
                 {#if skyState.skySurfaceActive}
-                    <button
-                        type="button"
-                        class="hero-inline-btn hero-sky-trigger"
-                        class:is-active={openSkyPopover === "date"}
-                        on:click={(ev) => toggleSkyPopover("date", ev)}
-                    >
-                        {displayDateStr}
-                    </button>
+                    <span class="hero-sky-anchor">
+                        <button
+                            type="button"
+                            class="hero-inline-btn hero-sky-trigger"
+                            class:is-active={openSkyPopover === "date"}
+                            on:click={(ev) => toggleSkyPopover("date", ev)}
+                        >
+                            {displayDateStr}
+                        </button>
+                        {#if openSkyPopover === "date"}
+                            <div
+                                class="hero-sky-popover hero-sky-popover--minimal"
+                                role="dialog"
+                                aria-label={ht("日期", "Date")}
+                            >
+                                <input
+                                    type="date"
+                                    class="hero-sky-native-input"
+                                    value={dateInputValue}
+                                    on:change={handleDateInputChange}
+                                />
+                                {#if skyState.previewDate !== null}
+                                    <button
+                                        type="button"
+                                        class="hero-sky-minimal-reset"
+                                        on:click={() => { setSkyPreviewDate(null); openSkyPopover = null; }}
+                                    >
+                                        {ht("今天", "Today")}
+                                    </button>
+                                {/if}
+                            </div>
+                        {/if}
+                    </span>
                 {:else}
                     <span>{dateStr}</span>
                 {/if}
                 {#if titleMode !== "clock" && displayClockStr}
                     <span class="sub-dot">·</span>
                     {#if skyState.skySurfaceActive}
-                        <button
-                            type="button"
-                            class="hero-inline-btn sub-clock hero-sky-trigger"
-                            class:is-active={openSkyPopover === "time"}
-                            on:click={(ev) => toggleSkyPopover("time", ev)}
-                        >
-                            {displayClockStr}
-                        </button>
+                        <span class="hero-sky-anchor">
+                            <button
+                                type="button"
+                                class="hero-inline-btn sub-clock hero-sky-trigger"
+                                class:is-active={openSkyPopover === "time"}
+                                on:click={(ev) => toggleSkyPopover("time", ev)}
+                            >
+                                {displayClockStr}
+                            </button>
+                            {#if openSkyPopover === "time"}
+                                <div
+                                    class="hero-sky-popover hero-sky-popover--minimal"
+                                    role="dialog"
+                                    aria-label={ht("时间", "Time")}
+                                >
+                                    <span class="hero-sky-time-val">{formatSliderClock(activeHour)}</span>
+                                    <input
+                                        type="range"
+                                        class="hero-sky-minimal-range"
+                                        min="0"
+                                        max="24"
+                                        step="0.25"
+                                        value={activeHour}
+                                        aria-label={ht("时间", "Time")}
+                                        on:input={handleTimeSliderInput}
+                                        on:change={handleTimeSliderCommit}
+                                    />
+                                    {#if skyState.previewHour !== null}
+                                        <button
+                                            type="button"
+                                            class="hero-sky-minimal-reset"
+                                            on:click={() => { isDraggingHour = false; setSkyPreviewHour(null); openSkyPopover = null; }}
+                                        >
+                                            {ht("现在", "Now")}
+                                        </button>
+                                    {/if}
+                                </div>
+                            {/if}
+                        </span>
                     {:else}
                         <span class="sub-clock">{clockStr}</span>
                     {/if}
                 {/if}
-                {#if skyState.skySurfaceActive}
-                    <span class="sub-dot">·</span>
+            {/if}
+
+            {#if skyState.skySurfaceActive}
+                <span class="sub-dot">·</span>
+                <span class="hero-sky-anchor">
                     <button
                         type="button"
                         class="hero-inline-btn hero-sky-trigger"
@@ -533,14 +564,55 @@
                         on:click={(ev) => toggleSkyPopover("weather", ev)}
                         title={ht("切换天气", "Switch weather")}
                     >
-                        {resolvedWeatherPreset.icon} {skyState.weatherMode === "auto" ? `${ht("自然", "Auto")}·${resolvedWeatherPreset.name}` : resolvedWeatherPreset.name}
+                        {resolvedWeatherPreset.icon} {subtitleMode === "greeting" && skyState.weatherMode === "auto"
+                            ? `${ht("自然", "Auto")}·${resolvedWeatherPreset.name}`
+                            : resolvedWeatherPreset.name}
                     </button>
-                {/if}
-            </div>
-        {/if}
+                    {#if openSkyPopover === "weather"}
+                        <div
+                            class="hero-sky-popover hero-sky-popover--weather"
+                            role="menu"
+                            aria-label={ht("选择主页天气", "Select weather")}
+                        >
+                            <button
+                                type="button"
+                                class="hero-sky-weather-item"
+                                class:is-selected={skyState.weatherMode === "auto"}
+                                role="menuitemradio"
+                                aria-checked={skyState.weatherMode === "auto"}
+                                on:click={() => pickWeather(AUTO_WEATHER_META.id)}
+                            >
+                                <span class="hero-sky-weather-icon">{AUTO_WEATHER_META.icon}</span>
+                                <span class="hero-sky-weather-name">{AUTO_WEATHER_META.name}</span>
+                                <span class="hero-sky-weather-check">✓</span>
+                            </button>
+                            <div class="hero-sky-weather-divider" role="separator"></div>
+                            {#each WEATHER_PRESETS as p}
+                                <button
+                                    type="button"
+                                    class="hero-sky-weather-item"
+                                    class:is-selected={skyState.weatherMode === p.id}
+                                    role="menuitemradio"
+                                    aria-checked={skyState.weatherMode === p.id}
+                                    on:click={() => pickWeather(p.id)}
+                                >
+                                    <span class="hero-sky-weather-icon">{p.icon}</span>
+                                    <span class="hero-sky-weather-name">{p.name}</span>
+                                    <span class="hero-sky-weather-check">✓</span>
+                                </button>
+                            {/each}
+                        </div>
+                    {/if}
+                </span>
+            {/if}
+        </div>
 
-        {#if skyState.skySurfaceActive && openSkyPopover === "time"}
-            <div class="hero-sky-popover hero-sky-popover--minimal" role="dialog" aria-label={ht("时间", "Time")}>
+        {#if skyState.skySurfaceActive && titleMode === "clock" && openSkyPopover === "time"}
+            <div
+                class="hero-sky-popover hero-sky-popover--minimal"
+                role="dialog"
+                aria-label={ht("时间", "Time")}
+            >
                 <span class="hero-sky-time-val">{formatSliderClock(activeHour)}</span>
                 <input
                     type="range"
@@ -562,54 +634,6 @@
                         {ht("现在", "Now")}
                     </button>
                 {/if}
-            </div>
-        {:else if skyState.skySurfaceActive && openSkyPopover === "date"}
-            <div class="hero-sky-popover hero-sky-popover--minimal" role="dialog" aria-label={ht("日期", "Date")}>
-                <input
-                    type="date"
-                    class="hero-sky-native-input"
-                    value={dateInputValue}
-                    on:change={handleDateInputChange}
-                />
-                {#if skyState.previewDate !== null}
-                    <button
-                        type="button"
-                        class="hero-sky-minimal-reset"
-                        on:click={() => { setSkyPreviewDate(null); openSkyPopover = null; }}
-                    >
-                        {ht("今天", "Today")}
-                    </button>
-                {/if}
-            </div>
-        {:else if skyState.skySurfaceActive && openSkyPopover === "weather"}
-            <div class="hero-sky-popover hero-sky-popover--weather" role="menu" aria-label={ht("选择主页天气", "Select weather")}>
-                <button
-                    type="button"
-                    class="hero-sky-weather-item"
-                    class:is-selected={skyState.weatherMode === "auto"}
-                    role="menuitemradio"
-                    aria-checked={skyState.weatherMode === "auto"}
-                    on:click={() => pickWeather(AUTO_WEATHER_META.id)}
-                >
-                    <span class="hero-sky-weather-icon">{AUTO_WEATHER_META.icon}</span>
-                    <span class="hero-sky-weather-name">{AUTO_WEATHER_META.name}</span>
-                    <span class="hero-sky-weather-check">✓</span>
-                </button>
-                <div class="hero-sky-weather-divider" role="separator"></div>
-                {#each WEATHER_PRESETS as p}
-                    <button
-                        type="button"
-                        class="hero-sky-weather-item"
-                        class:is-selected={skyState.weatherMode === p.id}
-                        role="menuitemradio"
-                        aria-checked={skyState.weatherMode === p.id}
-                        on:click={() => pickWeather(p.id)}
-                    >
-                        <span class="hero-sky-weather-icon">{p.icon}</span>
-                        <span class="hero-sky-weather-name">{p.name}</span>
-                        <span class="hero-sky-weather-check">✓</span>
-                    </button>
-                {/each}
             </div>
         {/if}
     </div>
@@ -719,8 +743,6 @@
 {#if shortcutModalOpen}
     <ShortcutEditorModal
         editingItem={editingShortcut}
-        {notebooks}
-        {canUseInAppWebview}
         on:close={() => { shortcutModalOpen = false; }}
         on:save={handleSaveShortcut}
         on:delete={handleDeleteShortcut}
@@ -829,11 +851,18 @@
         color: var(--home-text-hero);
     }
 
+    .hero-sky-anchor {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+
     .hero-sky-popover {
         position: absolute;
-        top: calc(100% + 8px);
+        top: calc(100% + 6px);
         left: 50%;
         transform: translateX(-50%);
+        transform-origin: top center;
         z-index: 40;
         padding: 10px 12px;
         border-radius: 13px;
@@ -846,6 +875,26 @@
         flex-direction: column;
         gap: 9px;
         text-align: left;
+        text-shadow: none;
+        letter-spacing: normal;
+        animation: heroSkyPopIn 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes heroSkyPopIn {
+        from {
+            opacity: 0;
+            transform: translateX(-50%) translateY(-4px) scale(0.97);
+        }
+        to {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0) scale(1);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .hero-sky-popover {
+            animation: none;
+        }
     }
 
     .hero-sky-popover--minimal {
@@ -1032,7 +1081,6 @@
         color: var(--home-text-sub);
         text-shadow: var(--home-sub-shadow);
         letter-spacing: 0.03em;
-        opacity: 0.94;
     }
 
     .sub-clock {
@@ -1042,16 +1090,8 @@
         opacity: 0.84;
     }
 
-    .hero-sub.quote-pill {
-        cursor: pointer;
+    .quote-pill {
         font-style: italic;
-        transition: border-color 0.16s ease, background 0.16s ease, opacity 0.16s ease;
-    }
-
-    .hero-sub.quote-pill:hover {
-        opacity: 1;
-        border-color: var(--home-glass-border);
-        background: var(--home-glass-soft);
     }
 
     .sub-dot {

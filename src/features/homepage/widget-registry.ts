@@ -8,6 +8,7 @@
 
 import { fetchSyncPost, showMessage, type App, type Plugin } from "siyuan";
 import { updateHomepageSlashCommands } from "../../core/slash";
+import { ht } from "./home-ui";
 
 export interface IndexOSWidgetMountContext {
     app: App;
@@ -24,7 +25,6 @@ export interface IndexOSWidgetInstance {
 export interface IndexOSWidgetDef {
     id: string;
     name: string;
-    slashFilters?: string[];
     defaultContent?: string;
     mount: (container: HTMLElement, ctx: IndexOSWidgetMountContext) => IndexOSWidgetInstance;
 }
@@ -36,11 +36,19 @@ export class HomepageWidgetManager {
     private refreshTimer: ReturnType<typeof setTimeout> | null = null;
     private slashActive = false;
     private onHomeContentPersisted?: () => void;
+    private onOpenWidgetPicker?: (protyle: any) => void;
     public readonly supportsNativeCustomBlock: boolean;
 
-    constructor(plugin: Plugin, options?: { onHomeContentPersisted?: () => void }) {
+    constructor(
+        plugin: Plugin,
+        options?: {
+            onHomeContentPersisted?: () => void;
+            onOpenWidgetPicker?: (protyle: any) => void;
+        }
+    ) {
         this.plugin = plugin;
         this.onHomeContentPersisted = options?.onHomeContentPersisted;
+        this.onOpenWidgetPicker = options?.onOpenWidgetPicker;
         this.supportsNativeCustomBlock = "customBlockRenders" in (plugin as any);
     }
 
@@ -117,21 +125,28 @@ export class HomepageWidgetManager {
     }
 
     private pushSlashCommands(): void {
-        const cmds = Array.from(this.defs.values())
-            .filter(def => Array.isArray(def.slashFilters) && def.slashFilters.length > 0)
-            .map((def) => ({
-                filter: def.slashFilters!,
-                html: `<div class="b3-list-item__first"><span class="b3-list-item__text">◈ ${def.name}</span><span class="b3-list-item__meta">主页组件</span></div>`,
-                id: `indexos-home-widget-${def.id}`,
+        if (!this.onOpenWidgetPicker) {
+            updateHomepageSlashCommands([]);
+            return;
+        }
+        updateHomepageSlashCommands([
+            {
+                filter: [
+                    "widget", "home", "bento", "card", "component",
+                    "组件", "添加组件", "主页组件", "卡片",
+                    "今日任务", "待办", "最近编辑", "书签", "标签", "热力图", "倒计时", "习惯", "时光", "偶遇", "核心空间"
+                ],
+                html: `<div class="b3-list-item__first"><span class="b3-list-item__text">◈ ${ht("添加主页组件", "Add Homepage Widget")}</span><span class="b3-list-item__meta">${ht("组件库", "Widgets")}</span></div>`,
+                id: "indexos-home-widget-picker",
                 callback: (protyle: any) => {
                     if (!this.supportsNativeCustomBlock) {
                         showMessage("主页组件需要思源笔记 v3.9 及以上版本", 3000, "error");
                         return;
                     }
-                    protyle.insert(this.buildWidgetMarkdown(def.id), true, true);
+                    this.onOpenWidgetPicker?.(protyle);
                 }
-            }));
-        updateHomepageSlashCommands(cmds);
+            }
+        ]);
     }
 
     public destroy(): void {
