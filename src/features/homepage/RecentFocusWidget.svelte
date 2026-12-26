@@ -477,14 +477,14 @@
 
 <div
     bind:this={panelEl}
-    class="focus-panel indexos-glass-panel"
+    class="ix-bento focus-panel indexos-glass-panel"
     class:merge-hover={mergeHover}
     on:dragover={handlePanelDragOver}
     on:dragleave={handlePanelDragLeave}
     on:drop={(ev) => void handlePanelDrop(ev)}
 >
     <header
-        class="focus-header"
+        class="ix-bento-head"
         on:dragover={handleTabBarDragOver}
         on:dragleave={handleTabBarDragLeave}
         on:drop={handleTabBarDrop}
@@ -512,17 +512,17 @@
                         <span class="drag-grip" aria-hidden="true">⋮⋮</span>
                         <span>{getTabIcon(tab)} {tab.label}</span>
                         {#if tab.kind === "spaces" && rootItems.length > 0}
-                            <span class="tab-count">{rootItems.length}</span>
+                            <span class="ix-bento-badge">{rootItems.length}</span>
                         {:else if tab.kind === "today-todos" && todayPendingCount > 0}
-                            <span class="tab-count">{todayPendingCount}</span>
+                            <span class="ix-bento-badge">{todayPendingCount}</span>
                         {:else if tab.kind === "todos" && todoItems.length > 0}
-                            <span class="tab-count">{todoItems.length}</span>
+                            <span class="ix-bento-badge">{todoItems.length}</span>
                         {:else if tab.kind === "bookmarks" && allBookmarks.length > 0}
-                            <span class="tab-count">{allBookmarks.length}</span>
+                            <span class="ix-bento-badge">{allBookmarks.length}</span>
                         {:else if tab.kind === "tags" && allTags.length > 0}
-                            <span class="tab-count">{allTags.length}</span>
+                            <span class="ix-bento-badge">{allTags.length}</span>
                         {:else if (tab.kind === "bookmark" || tab.kind === "tag") && (blockItemsByTabId[tab.id]?.length || 0) > 0}
-                            <span class="tab-count">{blockItemsByTabId[tab.id].length}</span>
+                            <span class="ix-bento-badge">{blockItemsByTabId[tab.id].length}</span>
                         {/if}
                         <span
                             class="tab-close-btn indexos-home-edit-only"
@@ -558,7 +558,7 @@
             {/if}
             <button
                 type="button"
-                class="refresh-btn"
+                class="ix-bento-icon-btn"
                 on:click={() => void refresh()}
                 disabled={loading}
                 title="刷新"
@@ -592,38 +592,38 @@
         </div>
     {/if}
 
-    <div class="focus-body">
+    <div class="ix-bento-body">
         {#key activeTabId}
-            <div class="focus-tab-pane">
+            <div class="ix-bento-pane">
                 {#if activeTabObj?.kind === "recent"}
                     {#if loading && recentItems.length === 0}
-                        <div class="focus-empty">正在读取…</div>
+                        <div class="ix-bento-empty">正在读取…</div>
                     {:else if recentItems.length === 0}
-                        <div class="focus-empty">暂无最近编辑文档</div>
+                        <div class="ix-bento-empty">暂无最近编辑文档</div>
                     {:else}
-                        <div class="focus-grid">
+                        <div class="ix-bento-grid">
                             {#each recentItems as doc, idx (doc.id)}
                                 {@const isFresh = idx === 0 && isFreshlyEdited(doc.updated)}
                                 <button
                                     type="button"
-                                    class="focus-item"
+                                    class="ix-bento-item"
                                     class:is-fresh={isFresh}
                                     on:click={() => openRootDocument(app, doc.id)}
                                     title={`${doc.notebookName}${doc.hpath}`}
                                 >
-                                    <span class="focus-icon">
+                                    <span class="ix-bento-glyph">
                                         {#if doc.iconIsImage}
                                             <img src={`/emojis/${doc.iconText}`} alt="" />
                                         {:else}
                                             {doc.iconText || "📄"}
                                         {/if}
                                     </span>
-                                    <span class="focus-main">
-                                        <span class="focus-title">{doc.title}</span>
-                                        <span class="focus-meta">{doc.notebookName}</span>
+                                    <span class="ix-bento-main">
+                                        <span class="ix-bento-item-title">{doc.title}</span>
+                                        <span class="ix-bento-item-meta">{doc.notebookName}</span>
                                     </span>
                                     {#if doc.updated}
-                                        <span class="focus-time" class:is-fresh={isFresh}>
+                                        <span class="ix-bento-item-time" class:is-fresh={isFresh}>
                                             {#if isFresh}
                                                 <span class="fresh-dot" aria-hidden="true"></span>
                                             {/if}
@@ -646,16 +646,16 @@
                     />
                 {:else if activeTabObj?.kind === "todos"}
                     {#if loading && todoItems.length === 0}
-                        <div class="focus-empty">正在扫描未完成待办…</div>
+                        <div class="ix-bento-empty">正在扫描未完成待办…</div>
                     {:else if todoItems.length === 0}
-                        <div class="focus-empty">太棒了，当前没有未完成的待办事项</div>
+                        <div class="ix-bento-empty">太棒了，当前没有未完成的待办事项</div>
                     {:else}
-                        <div class="focus-grid">
+                        <div class="ix-bento-grid">
                             {#each todoItems as todo (todo.id)}
-                                <div class="focus-item todo-item">
+                                <div class="ix-bento-item ix-todo-item">
                                     <button
                                         type="button"
-                                        class="todo-check-btn"
+                                        class="ix-todo-check"
                                         disabled={completingTodoIds.has(todo.id)}
                                         on:click={(ev) => void handleCompleteTodo(todo, ev)}
                                         title="标记为已完成"
@@ -663,16 +663,16 @@
                                     ></button>
                                     <button
                                         type="button"
-                                        class="todo-jump-btn"
+                                        class="ix-todo-jump"
                                         on:click={() => openJumpBlock(app, todo)}
                                         title={`${todo.notebookName}${todo.hpath}`}
                                     >
-                                        <span class="focus-main">
-                                            <span class="focus-title">{todo.title}</span>
-                                            <span class="focus-meta">{todo.notebookName}{todo.hpath}</span>
+                                        <span class="ix-bento-main">
+                                            <span class="ix-bento-item-title">{todo.title}</span>
+                                            <span class="ix-bento-item-meta">{todo.notebookName}{todo.hpath}</span>
                                         </span>
                                         {#if todo.updated}
-                                            <span class="focus-time">{formatRelativeSiYuanTime(todo.updated)}</span>
+                                            <span class="ix-bento-item-time">{formatRelativeSiYuanTime(todo.updated)}</span>
                                         {/if}
                                     </button>
                                 </div>
@@ -681,28 +681,28 @@
                     {/if}
                 {:else if activeTabObj?.kind === "spaces"}
                     {#if loading && rootItems.length === 0}
-                        <div class="focus-empty">正在扫描核心空间…</div>
+                        <div class="ix-bento-empty">正在扫描核心空间…</div>
                     {:else if filteredRootItems.length === 0}
-                        <div class="focus-empty">暂无带有 <code>#root</code> 标签的核心空间文档</div>
+                        <div class="ix-bento-empty">暂无带有 <code>#root</code> 标签的核心空间文档</div>
                     {:else}
-                        <div class="focus-grid">
+                        <div class="ix-bento-grid">
                             {#each filteredRootItems as item (item.id)}
                                 <button
                                     type="button"
-                                    class="focus-item"
+                                    class="ix-bento-item"
                                     on:click={() => openRootDocument(app, item.id)}
                                     title={item.desc ? `${item.desc} (${item.notebookName}${item.hpath})` : `${item.notebookName}${item.hpath}`}
                                 >
-                                    <span class="focus-icon">
+                                    <span class="ix-bento-glyph">
                                         {#if item.iconIsImage}
                                             <img src={`/emojis/${item.iconText}`} alt="" />
                                         {:else}
                                             {item.iconText || "◈"}
                                         {/if}
                                     </span>
-                                    <span class="focus-main">
+                                    <span class="ix-bento-main">
                                         <span class="focus-title-row">
-                                            <span class="focus-title">{item.title}</span>
+                                            <span class="ix-bento-item-title">{item.title}</span>
                                             {#if item.status}
                                                 <span class={`status-dot tone-${statusTone(item.status)}`} title={item.status}></span>
                                             {/if}
@@ -719,7 +719,7 @@
                                         </span>
                                     </span>
                                     {#if item.updated}
-                                        <span class="focus-time">{formatRelativeSiYuanTime(item.updated)}</span>
+                                        <span class="ix-bento-item-time">{formatRelativeSiYuanTime(item.updated)}</span>
                                     {/if}
                                 </button>
                             {/each}
@@ -766,29 +766,9 @@
 {/if}
 
 <style>
-    .focus-panel {
-        display: flex;
-        flex-direction: column;
-        width: 100%;
-        overflow: hidden;
-        user-select: none;
-        font-family: var(--b3-font-family);
-    }
-
     .focus-panel.merge-hover {
         border-color: var(--indexos-accent-primary);
         box-shadow: var(--home-glass-specular), 0 0 0 2px var(--indexos-accent-glow), var(--home-glass-shadow-hover);
-    }
-
-    .focus-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        min-height: var(--home-bento-header-height);
-        padding: 7px var(--home-bento-px);
-        box-sizing: border-box;
-        border-bottom: 1px solid var(--home-glass-divider);
     }
 
     .tabs-bar-wrap {
@@ -862,15 +842,6 @@
         opacity: 0.85;
     }
 
-    .tab-count {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10px;
-        padding: 0 5px;
-        border-radius: 2px;
-        background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
-    }
-
     .tab-close-btn {
         display: inline-flex;
         align-items: center;
@@ -933,27 +904,6 @@
         color: var(--indexos-accent-badge-text);
     }
 
-    .refresh-btn {
-        width: 26px;
-        height: 26px;
-        border-radius: var(--home-bento-radius-control);
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
-        font-size: 13px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-
-    .refresh-btn:hover:not(:disabled) {
-        background: var(--home-glass-strong);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
-    }
-
     .subtag-bar {
         display: flex;
         align-items: center;
@@ -997,133 +947,9 @@
         opacity: 0.78;
     }
 
-    .focus-body {
-        padding: var(--home-bento-body-pad);
-    }
-
-    .focus-tab-pane {
-        animation: focusTabIn 0.12s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    @keyframes focusTabIn {
-        from {
-            opacity: 0;
-            transform: translateY(3px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    .focus-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
-        gap: 9px;
-    }
-
-    @container (max-width: 480px) {
-        .focus-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    .focus-item {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        width: 100%;
-        min-width: 0;
-        box-sizing: border-box;
-        padding: 9px 11px;
-        border-radius: var(--home-bento-radius-card);
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        box-shadow: var(--home-glass-specular);
-        color: var(--indexos-text-main);
-        text-align: left;
-        cursor: pointer;
-        transition: border-color 0.15s ease, background 0.15s ease, transform 0.14s ease, box-shadow 0.18s ease;
-    }
-
-    .focus-item.is-fresh {
+    .ix-bento-item.is-fresh {
         border-color: var(--home-glass-border-strong);
         box-shadow: var(--home-glass-specular), 0 2px 10px -2px rgba(74, 144, 217, 0.14);
-    }
-
-    .focus-item:hover {
-        background: var(--home-glass-hover);
-        border-color: var(--home-glass-border-hover);
-        box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
-        transform: translateY(-1.5px);
-    }
-
-    .focus-icon {
-        width: 26px;
-        height: 26px;
-        border-radius: 7px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-divider);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 13px;
-        color: var(--indexos-accent-primary);
-        flex-shrink: 0;
-    }
-
-    .focus-icon img {
-        width: 15px;
-        height: 15px;
-        object-fit: contain;
-    }
-
-    .todo-item {
-        padding: 8px 11px;
-        cursor: default;
-    }
-
-    .todo-check-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 18px;
-        height: 18px;
-        padding: 0;
-        border-radius: 999px;
-        border: 1.5px solid var(--home-glass-border-strong);
-        background: var(--home-glass-soft);
-        flex-shrink: 0;
-        cursor: pointer;
-        transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
-    }
-
-    .todo-check-btn:hover:not(:disabled) {
-        border-color: var(--indexos-status-success);
-        background: rgba(5, 150, 105, 0.16);
-        transform: scale(1.1);
-    }
-
-    .todo-jump-btn {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 0;
-        border: none;
-        background: transparent;
-        color: inherit;
-        text-align: left;
-        cursor: pointer;
-    }
-
-    .focus-main {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
     }
 
     .focus-title-row {
@@ -1131,15 +957,6 @@
         align-items: center;
         gap: 6px;
         min-width: 0;
-    }
-
-    .focus-title {
-        font-size: 12.5px;
-        font-weight: 600;
-        color: var(--home-text-hero);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 
     .status-dot {
@@ -1156,14 +973,6 @@
 
     .status-dot.tone-plan {
         background: var(--indexos-accent-primary);
-    }
-
-    .focus-meta {
-        font-size: 10.5px;
-        color: var(--home-text-sub);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 
     .focus-meta-row {
@@ -1193,17 +1002,7 @@
         white-space: nowrap;
     }
 
-    .focus-time {
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        font-size: 10.5px;
-        color: var(--home-text-sub);
-        opacity: 0.82;
-    }
-
-    .focus-time.is-fresh {
+    .ix-bento-item-time.is-fresh {
         color: var(--indexos-accent-primary);
         font-weight: 600;
         opacity: 1;
@@ -1230,20 +1029,12 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .focus-tab-pane,
         .fresh-dot {
             animation: none;
         }
     }
 
-    .focus-empty {
-        padding: 20px 12px;
-        text-align: center;
-        font-size: 12px;
-        color: var(--home-text-sub);
-    }
-
-    .focus-empty code {
+    .ix-bento-empty code {
         padding: 1px 5px;
         border-radius: 4px;
         background: var(--home-glass-soft);

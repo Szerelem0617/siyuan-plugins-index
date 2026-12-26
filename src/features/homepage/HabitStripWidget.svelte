@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { onModalEscape, portalToBody } from "./home-ui";
+    import { onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
+    import { decodeDocIcon } from "./home-queries";
 
     export interface HabitItem {
         id: string;
@@ -18,8 +19,6 @@
 
     export let content = "{}";
     export let setContent: ((next: string) => boolean) | undefined = undefined;
-
-    const QUICK_ICONS = ["💧", "📖", "🏃", "🧘", "✍️", "💊", "🌱", "🎯"];
 
     const DEFAULT_HABITS: HabitItem[] = [
         { id: "hb-water", label: "喝水", icon: "💧", target: 8, count: 0 },
@@ -178,6 +177,12 @@
         modalOpen = false;
     }
 
+    function pickHabitIcon(ev: MouseEvent): void {
+        openNativeEmojiPicker(ev, (raw) => {
+            formIcon = raw ? decodeDocIcon(raw).text : "💧";
+        }, true);
+    }
+
     export function refresh(): void {
         habits = normalizeDailyReset(habits);
     }
@@ -185,17 +190,17 @@
     parseConfig(content);
 </script>
 
-<div class="hb-panel indexos-glass-panel">
-    <div class="hb-header">
+<div class="ix-bento indexos-glass-panel">
+    <div class="ix-bento-head">
         <div class="hb-title-row">
-            <span class="hb-title">💧 每日打卡</span>
+            <span class="ix-bento-title">💧 每日打卡</span>
             {#if habits.length > 0}
-                <span class="hb-summary">{doneTotal} / {habits.length}</span>
+                <span class="ix-bento-badge">{doneTotal} / {habits.length}</span>
             {/if}
         </div>
         <button
             type="button"
-            class="hb-add-btn"
+            class="ix-bento-icon-btn hb-add-btn"
             on:click={openAddModal}
             title="添加每日习惯或计数器"
             aria-label="添加每日习惯"
@@ -263,27 +268,22 @@
             </div>
 
             <div class="indexos-home-field-row">
+                <div class="indexos-home-field">
+                    <span class="indexos-home-label">图标</span>
+                    <button
+                        type="button"
+                        class="indexos-icon-pick-btn"
+                        on:click={pickHabitIcon}
+                        title="选择图标"
+                        aria-label="选择图标"
+                    >
+                        {formIcon || "💧"}
+                    </button>
+                </div>
                 <div class="indexos-home-field grow">
                     <label class="indexos-home-label" for="hb-label">习惯名称</label>
                     <input id="hb-label" type="text" class="indexos-glass-input" placeholder="如 喝水 / 阅读 / 运动" bind:value={formLabel} />
                 </div>
-                <div class="indexos-home-field icon-col">
-                    <label class="indexos-home-label" for="hb-icon">图标</label>
-                    <input id="hb-icon" type="text" class="indexos-glass-input center" bind:value={formIcon} />
-                </div>
-            </div>
-
-            <div class="indexos-quick-icons">
-                {#each QUICK_ICONS as emoji}
-                    <button
-                        type="button"
-                        class="indexos-quick-icon-btn"
-                        class:active={formIcon === emoji}
-                        on:click={() => { formIcon = emoji; }}
-                    >
-                        {emoji}
-                    </button>
-                {/each}
             </div>
 
             <div class="indexos-home-field">
@@ -311,70 +311,20 @@
 {/if}
 
 <style>
-    .hb-panel {
-        display: flex;
-        flex-direction: column;
-        width: 100%;
-        overflow: hidden;
-        user-select: none;
-        font-family: var(--b3-font-family);
-    }
-
-    .hb-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        min-height: var(--home-bento-header-height);
-        padding: 7px var(--home-bento-px);
-        box-sizing: border-box;
-        border-bottom: 1px solid var(--home-glass-divider);
-    }
-
     .hb-title-row {
         display: inline-flex;
         align-items: center;
         gap: 8px;
     }
 
-    .hb-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-    }
-
-    .hb-summary {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 10.5px;
-        font-weight: 600;
-        padding: 1px 6px;
-        border-radius: 2px;
-        background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
-        font-variant-numeric: tabular-nums;
-    }
-
     .hb-add-btn {
-        width: 26px;
-        height: 26px;
-        border-radius: var(--home-bento-radius-control);
-        border: 1px dashed var(--home-glass-border-strong);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
+        border-style: dashed;
+        border-color: var(--home-glass-border-strong);
         font-size: 15px;
-        line-height: 1;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
     }
 
     .hb-add-btn:hover {
         border-style: solid;
-        border-color: var(--indexos-accent-primary);
-        background: var(--home-glass-strong);
-        color: var(--indexos-accent-primary);
     }
 
     .hb-grid {

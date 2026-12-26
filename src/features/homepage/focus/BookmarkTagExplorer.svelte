@@ -60,9 +60,9 @@
         />
     </div>
 {:else if loading && entries.length === 0}
-    <div class="overview-empty">正在读取{isTag ? "工作区标签" : "工作区书签"}…</div>
+    <div class="ix-bento-empty">正在读取{isTag ? "工作区标签" : "工作区书签"}…</div>
 {:else if entries.length === 0}
-    <div class="overview-empty">暂无{isTag ? "工作区标签" : "工作区书签"}</div>
+    <div class="ix-bento-empty">暂无{isTag ? "工作区标签" : "工作区书签"}</div>
 {:else}
     <div class="overview-chip-grid">
         {#each entries as entry (entry.name)}
@@ -230,12 +230,5 @@
 
     .drill-pin-btn:hover {
         border-color: var(--indexos-accent-primary);
-    }
-
-    .overview-empty {
-        padding: 20px 12px;
-        text-align: center;
-        font-size: 12px;
-        color: var(--home-text-sub);
     }
 </style>

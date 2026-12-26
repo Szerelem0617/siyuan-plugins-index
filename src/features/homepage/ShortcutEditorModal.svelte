@@ -1,6 +1,5 @@
 <script lang="ts">
     import { createEventDispatcher, onDestroy, onMount, tick } from "svelte";
-    import { openEmoji } from "siyuan";
     import { commandRegistry } from "../command/registry/command-registry";
     import { isDevInitSysEnabled } from "../command/registration";
     import { decodeDocIcon, searchWorkspaceDocuments, type WorkspaceDocSummary } from "./home-queries";
@@ -8,6 +7,7 @@
     import {
         ht,
         onModalEscape,
+        openNativeEmojiPicker,
         portalToBody,
         type HomeShortcut,
         type ShortcutKind
@@ -210,23 +210,17 @@
     }
 
     function openNativeIconPicker(ev: MouseEvent): void {
-        const trigger = ev.currentTarget as HTMLElement;
-        const rect = trigger.getBoundingClientRect();
-        openEmoji({
-            position: { x: rect.left, y: rect.bottom + 6 },
-            hideDynamicIcon: true,
-            selectedCB: (rawEmoji: string) => {
-                if (!rawEmoji) {
-                    formIcon = "";
-                    formIconIsImage = false;
-                    iconTouched = false;
-                    return;
-                }
-                const decoded = decodeDocIcon(rawEmoji);
-                formIcon = decoded.text;
-                formIconIsImage = decoded.isImage;
-                iconTouched = true;
+        openNativeEmojiPicker(ev, (rawEmoji) => {
+            if (!rawEmoji) {
+                formIcon = "";
+                formIconIsImage = false;
+                iconTouched = false;
+                return;
             }
+            const decoded = decodeDocIcon(rawEmoji);
+            formIcon = decoded.text;
+            formIconIsImage = decoded.isImage;
+            iconTouched = true;
         });
     }
 
@@ -320,7 +314,7 @@
             <div class="name-icon-row">
                 <button
                     type="button"
-                    class="icon-trigger-btn"
+                    class="indexos-icon-pick-btn"
                     on:click={openNativeIconPicker}
                     title={ht("选择图标", "Choose icon")}
                     aria-label={ht("选择图标", "Choose icon")}
@@ -600,32 +594,6 @@
     .grow {
         flex: 1;
         min-width: 0;
-    }
-
-    .icon-trigger-btn {
-        width: 36px;
-        height: 36px;
-        border-radius: 10px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 16px;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: border-color 0.14s ease, background 0.14s ease;
-    }
-
-    .icon-trigger-btn:hover {
-        border-color: var(--indexos-accent-primary);
-        background: var(--home-glass-strong);
-    }
-
-    .icon-trigger-btn img {
-        width: 18px;
-        height: 18px;
-        object-fit: contain;
     }
 
     .icon-auto-glyph {

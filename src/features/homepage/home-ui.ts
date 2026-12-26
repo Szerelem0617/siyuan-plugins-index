@@ -3,6 +3,8 @@
  * 主页组件共享 UI 工具：Portal 挂载、弹窗 ESC 拦截与中英双语轻量助手。
  */
 
+import { openEmoji } from "siyuan";
+
 export type HomeThemeStyle = "crystal" | "native";
 export type UrlOpenMode = "external" | "tab" | "split";
 export type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
@@ -125,4 +127,18 @@ export function onModalEscape(ev: KeyboardEvent, close: () => void): void {
         ev.preventDefault();
         close();
     }
+}
+
+export function openNativeEmojiPicker(
+    ev: MouseEvent,
+    onPicked: (rawEmoji: string) => void,
+    hideCustomIcon = false
+): void {
+    const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    openEmoji({
+        position: { x: rect.left, y: rect.bottom + 6 },
+        hideDynamicIcon: true,
+        hideCustomIcon,
+        selectedCB: onPicked
+    });
 }

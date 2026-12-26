@@ -123,11 +123,11 @@
     });
 </script>
 
-<div class="heatmap-panel indexos-glass-panel">
-    <header class="heatmap-header">
+<div class="ix-bento indexos-glass-panel">
+    <header class="ix-bento-head heatmap-header">
         <div class="title-group">
             <span class="title-icon" aria-hidden="true">❖</span>
-            <span class="title-text">创作热力图</span>
+            <span class="ix-bento-title">创作热力图</span>
             <span class="hover-readout">
                 {#if hoveredCell}
                     {hoveredCell.dateKey} · <strong>{hoveredCell.count}</strong> 个更新块
@@ -168,7 +168,7 @@
 
             <button
                 type="button"
-                class="refresh-btn"
+                class="ix-bento-icon-btn"
                 on:click={() => void refresh()}
                 disabled={loading}
                 title="刷新统计"
@@ -234,25 +234,8 @@
 </div>
 
 <style>
-    .heatmap-panel {
-        display: flex;
-        flex-direction: column;
-        width: 100%;
-        overflow: hidden;
-        user-select: none;
-        font-family: var(--b3-font-family);
-    }
-
     .heatmap-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
         flex-wrap: wrap;
-        min-height: var(--home-bento-header-height);
-        padding: 7px var(--home-bento-px);
-        box-sizing: border-box;
-        border-bottom: 1px solid var(--home-glass-divider);
     }
 
     .title-group {
@@ -265,12 +248,6 @@
     .title-icon {
         font-size: 13px;
         color: var(--indexos-accent-primary);
-    }
-
-    .title-text {
-        font-size: 13px;
-        font-weight: 700;
-        color: var(--home-text-hero);
     }
 
     .hover-readout {
@@ -343,26 +320,6 @@
         background: var(--home-glass-strong);
         color: var(--home-text-hero);
         box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
-    }
-
-    .refresh-btn {
-        width: 26px;
-        height: 26px;
-        border-radius: var(--home-bento-radius-control);
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
-        font-size: 12px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-    }
-
-    .refresh-btn:hover:not(:disabled) {
-        background: var(--home-glass-strong);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
     }
 
     .heatmap-scroll {

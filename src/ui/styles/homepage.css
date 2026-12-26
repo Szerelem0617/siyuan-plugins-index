@@ -884,27 +884,261 @@ html[data-theme-mode="dark"] .indexos-glass-panel::after,
     box-shadow: 0 1px 4px rgba(15, 36, 59, 0.08);
 }
 
-.indexos-quick-icons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.indexos-quick-icon-btn {
-    width: 30px;
-    height: 30px;
-    border-radius: 6px;
+.indexos-icon-pick-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
     border: 1px solid var(--home-glass-border);
     background: var(--home-glass-soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
     cursor: pointer;
-    font-size: 14px;
+    flex-shrink: 0;
     transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.indexos-quick-icon-btn.active,
-.indexos-quick-icon-btn:hover {
+.indexos-icon-pick-btn:hover {
     border-color: var(--indexos-accent-primary);
+    background: var(--home-glass-strong);
+}
+
+.indexos-icon-pick-btn img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+}
+
+/* ─── 6. Bento 卡片公共原子样式（严格对齐 AGENTS.md 视觉标尺） ─── */
+.ix-bento {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    overflow: hidden;
+    user-select: none;
+    font-family: var(--b3-font-family);
+}
+
+.ix-bento-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: var(--home-bento-header-height);
+    padding: 7px var(--home-bento-px);
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--home-glass-divider);
+}
+
+.ix-bento-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--home-text-hero);
+}
+
+.ix-bento-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 2px;
     background: var(--home-chip-active-bg);
+    color: var(--indexos-accent-badge-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.ix-bento-icon-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--home-bento-radius-control);
+    border: 1px solid var(--home-glass-border);
+    background: var(--home-glass-soft);
+    color: var(--home-text-sub);
+    font-size: 13px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ix-bento-icon-btn:hover:not(:disabled) {
+    background: var(--home-glass-strong);
+    border-color: var(--indexos-accent-primary);
+    color: var(--indexos-accent-primary);
+}
+
+.ix-bento-body {
+    padding: var(--home-bento-body-pad);
+}
+
+.ix-bento-pane {
+    animation: ixBentoPaneIn 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ixBentoPaneIn {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.ix-bento-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+    gap: 9px;
+}
+
+@container (max-width: 480px) {
+    .ix-bento-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.ix-bento-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 9px 11px;
+    border-radius: var(--home-bento-radius-card);
+    border: 1px solid var(--home-glass-border);
+    background: var(--home-glass-strong);
+    box-shadow: var(--home-glass-specular);
+    color: var(--indexos-text-main);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.14s ease, box-shadow 0.18s ease;
+}
+
+.ix-bento-item:hover {
+    background: var(--home-glass-hover);
+    border-color: var(--home-glass-border-hover);
+    box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
+    transform: translateY(-1.5px);
+}
+
+.ix-bento-glyph {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--home-glass-soft);
+    border: 1px solid var(--home-glass-divider);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: var(--indexos-accent-primary);
+    flex-shrink: 0;
+}
+
+.ix-bento-glyph img {
+    width: 15px;
+    height: 15px;
+    object-fit: contain;
+}
+
+.ix-bento-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ix-bento-item-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--home-text-hero);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ix-bento-item-meta {
+    font-size: 10.5px;
+    color: var(--home-text-sub);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ix-bento-item-time {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    color: var(--home-text-sub);
+    opacity: 0.82;
+}
+
+.ix-bento-empty {
+    padding: 20px 12px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--home-text-sub);
+}
+
+.ix-todo-item {
+    padding: 8px 11px;
+    cursor: default;
+}
+
+.ix-todo-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1.5px solid var(--home-glass-border-strong);
+    background: var(--home-glass-soft);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.ix-todo-check:hover:not(:disabled) {
+    border-color: var(--indexos-status-success);
+    background: rgba(5, 150, 105, 0.16);
+    transform: scale(1.1);
+}
+
+.ix-todo-check.is-checked {
+    border-color: var(--indexos-status-success);
+    background: var(--indexos-status-success);
+}
+
+.ix-todo-check.is-checked:hover:not(:disabled) {
+    opacity: 0.86;
+}
+
+.ix-todo-jump {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
 }
 
 .indexos-form-error {

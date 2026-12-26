@@ -164,12 +164,12 @@
     });
 </script>
 
-<div class="tp-panel indexos-glass-panel">
-    <div class="tp-header">
-        <span class="tp-title">⏳ 时光进度</span>
+<div class="ix-bento indexos-glass-panel">
+    <div class="ix-bento-head">
+        <span class="ix-bento-title">⏳ 时光进度</span>
         <button
             type="button"
-            class="tp-edit-btn indexos-home-edit-only"
+            class="ix-bento-icon-btn indexos-home-edit-only"
             on:click={openSettings}
             title="配置显示的进度维度"
             aria-label="配置时光进度"
@@ -243,53 +243,6 @@
 {/if}
 
 <style>
-    .tp-panel {
-        display: flex;
-        flex-direction: column;
-        width: 100%;
-        overflow: hidden;
-        user-select: none;
-        font-family: var(--b3-font-family);
-    }
-
-    .tp-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        min-height: var(--home-bento-header-height);
-        padding: 7px var(--home-bento-px);
-        box-sizing: border-box;
-        border-bottom: 1px solid var(--home-glass-divider);
-    }
-
-    .tp-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-    }
-
-    .tp-edit-btn {
-        width: 26px;
-        height: 26px;
-        border-radius: var(--home-bento-radius-control);
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
-        font-size: 11.5px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-    }
-
-    .tp-edit-btn:hover {
-        border-color: var(--indexos-accent-primary);
-        background: var(--home-glass-strong);
-        color: var(--indexos-accent-primary);
-    }
-
     .tp-list {
         padding: var(--home-bento-body-pad);
         display: flex;

@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { onModalEscape, portalToBody } from "./home-ui";
+    import { onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
+    import { decodeDocIcon } from "./home-queries";
 
     export interface CountdownMilestone {
         id: string;
@@ -14,8 +15,6 @@
 
     export let content = "{}";
     export let setContent: ((next: string) => boolean) | undefined = undefined;
-
-    const QUICK_ICONS = ["🎯", "📅", "🚀", "🎓", "✈️", "🎂", "🏁", "✨"];
 
     let items: CountdownMilestone[] = [];
     let modalOpen = false;
@@ -119,6 +118,12 @@
         if (editingId === id) closeModal();
     }
 
+    function pickCountdownIcon(ev: MouseEvent): void {
+        openNativeEmojiPicker(ev, (raw) => {
+            formIcon = raw ? decodeDocIcon(raw).text : "🎯";
+        }, true);
+    }
+
     export function refresh(): void {
         items = [...items];
     }
@@ -126,13 +131,13 @@
     parseConfig(content);
 </script>
 
-<div class="countdown-panel indexos-glass-panel">
-    <header class="cd-header">
+<div class="ix-bento indexos-glass-panel">
+    <header class="ix-bento-head">
         <div class="cd-title-row">
             <span class="cd-glyph" aria-hidden="true">📅</span>
-            <span class="cd-title">倒计时与里程碑</span>
+            <span class="ix-bento-title">倒计时与里程碑</span>
             {#if items.length > 0}
-                <span class="cd-count">{items.length}</span>
+                <span class="ix-bento-badge">{items.length}</span>
             {/if}
         </div>
         <button
@@ -145,23 +150,23 @@
         </button>
     </header>
 
-    <div class="cd-body">
+    <div class="ix-bento-body">
         {#if decoratedItems.length === 0}
-            <div class="cd-empty">
+            <div class="ix-bento-empty">
                 暂无里程碑节点，点击右上角「+ 添加节点」
             </div>
         {:else}
-            <div class="cd-grid">
+            <div class="ix-bento-grid">
                 {#each decoratedItems as item (item.id)}
                     <div
-                        class="cd-card"
+                        class="ix-bento-item cd-card"
                         class:is-today={item.diff === 0}
                         class:is-soon={item.diff > 0 && item.diff <= 7}
                         class:is-past={item.diff < 0}
                     >
-                        <span class="cd-icon">{item.icon || "🎯"}</span>
-                        <div class="cd-info">
-                            <span class="cd-name" title={item.title}>{item.title}</span>
+                        <span class="ix-bento-glyph cd-icon">{item.icon || "🎯"}</span>
+                        <div class="ix-bento-main">
+                            <span class="ix-bento-item-title" title={item.title}>{item.title}</span>
                             <span class="cd-date">{item.date}</span>
                         </div>
                         <div class="cd-badge">
@@ -237,23 +242,18 @@
                     <label class="indexos-home-label" for="cd-date">目标日期</label>
                     <input id="cd-date" type="date" class="indexos-glass-input" bind:value={formDate} />
                 </div>
-                <div class="indexos-home-field icon-col">
-                    <label class="indexos-home-label" for="cd-icon">图标</label>
-                    <input id="cd-icon" type="text" class="indexos-glass-input center" bind:value={formIcon} />
-                </div>
-            </div>
-
-            <div class="indexos-quick-icons">
-                {#each QUICK_ICONS as emoji}
+                <div class="indexos-home-field">
+                    <span class="indexos-home-label">图标</span>
                     <button
                         type="button"
-                        class="indexos-quick-icon-btn"
-                        class:active={formIcon === emoji}
-                        on:click={() => { formIcon = emoji; }}
+                        class="indexos-icon-pick-btn"
+                        on:click={pickCountdownIcon}
+                        title="选择图标"
+                        aria-label="选择图标"
                     >
-                        {emoji}
+                        {formIcon || "🎯"}
                     </button>
-                {/each}
+                </div>
             </div>
 
             {#if formError}
@@ -269,26 +269,6 @@
 {/if}
 
 <style>
-    .countdown-panel {
-        display: flex;
-        flex-direction: column;
-        width: 100%;
-        overflow: hidden;
-        user-select: none;
-        font-family: var(--b3-font-family);
-    }
-
-    .cd-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        min-height: var(--home-bento-header-height);
-        padding: 7px var(--home-bento-px);
-        box-sizing: border-box;
-        border-bottom: 1px solid var(--home-glass-divider);
-    }
-
     .cd-title-row {
         display: flex;
         align-items: center;
@@ -297,22 +277,6 @@
 
     .cd-glyph {
         font-size: 13px;
-    }
-
-    .cd-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-    }
-
-    .cd-count {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 1px 6px;
-        border-radius: 2px;
-        background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
     }
 
     .cd-add-btn {
@@ -334,39 +298,11 @@
         background: var(--home-glass-strong);
     }
 
-    .cd-body {
-        padding: var(--home-bento-body-pad);
-    }
-
-    .cd-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-        gap: 9px;
-    }
-
-    @container (max-width: 480px) {
-        .cd-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-
     .cd-card {
         position: relative;
-        display: flex;
-        align-items: center;
         gap: 10px;
         padding: 10px 12px;
-        border-radius: 9px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        box-shadow: var(--home-glass-specular);
-        transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.18s ease;
-    }
-
-    .cd-card:hover {
-        border-color: var(--home-glass-border-hover);
-        box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
-        transform: translateY(-1.5px);
+        cursor: default;
     }
 
     .cd-card.is-today {
@@ -381,31 +317,7 @@
     .cd-icon {
         width: 28px;
         height: 28px;
-        border-radius: 7px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-divider);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
         font-size: 14px;
-        flex-shrink: 0;
-    }
-
-    .cd-info {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-    }
-
-    .cd-name {
-        font-size: 12.5px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 
     .cd-date {
@@ -476,12 +388,5 @@
     .cd-mini-btn.danger:hover {
         border-color: var(--indexos-status-error);
         color: var(--indexos-status-error);
-    }
-
-    .cd-empty {
-        padding: 18px 12px;
-        text-align: center;
-        font-size: 12px;
-        color: var(--home-text-sub);
     }
 </style>
