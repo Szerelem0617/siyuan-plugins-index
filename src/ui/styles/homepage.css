@@ -544,7 +544,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     transition: border-color 0.18s ease, box-shadow 0.22s ease;
 }
 
-/* 精密 1px 冰蓝镜面折射边框（悬停时高光跟随光标在锐利棱边上滑动） */
+/* 精密 1px 冰蓝镜面折射边框 */
 .indexos-glass-panel::before {
     content: "";
     position: absolute;
@@ -559,17 +559,9 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     pointer-events: none;
     z-index: 2;
     opacity: 0.92;
-    transition: opacity 0.2s ease;
 }
 
-.indexos-glass-panel[data-glass-hover="true"]::before {
-    background:
-        radial-gradient(240px circle at var(--glass-x, 50%) var(--glass-y, 50%), var(--home-glass-rim-flare) 0%, transparent 66%),
-        var(--home-glass-bevel);
-    opacity: 1;
-}
-
-/* 玻璃表层清冷高光 + 随鼠标平滑游走的表面折射反光 */
+/* 玻璃表层清冷静态高光 */
 .indexos-glass-panel::after {
     content: "";
     position: absolute;
@@ -579,14 +571,6 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     pointer-events: none;
     z-index: 1;
     opacity: 0.85;
-    transition: opacity 0.24s ease;
-}
-
-.indexos-glass-panel[data-glass-hover="true"]::after {
-    background:
-        radial-gradient(260px circle at var(--glass-x, 50%) var(--glass-y, 50%), var(--home-glass-sheen) 0%, transparent 60%),
-        linear-gradient(175deg, rgba(255, 255, 255, 0.28) 0%, transparent 24%);
-    opacity: 1;
 }
 
 .indexos-glass-panel > * {
@@ -594,7 +578,7 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     z-index: 2;
 }
 
-/* 搜索指令栏同步享有精密折射棱边与指针追光 */
+/* 搜索指令栏同步享有精密折射棱边 */
 .protyle[data-indexos-home="true"] .omni-pill::before,
 .omni-overlay .omni-pill::before {
     content: "";
@@ -609,13 +593,6 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     mask-composite: exclude;
     pointer-events: none;
     opacity: 0.92;
-}
-
-.protyle[data-indexos-home="true"] .omni-pill[data-glass-hover="true"]::before {
-    background:
-        radial-gradient(200px circle at var(--glass-x, 50%) var(--glass-y, 50%), var(--home-glass-rim-flare) 0%, transparent 66%),
-        var(--home-glass-bevel);
-    opacity: 1;
 }
 
 html[data-theme-mode="dark"] .indexos-glass-panel,

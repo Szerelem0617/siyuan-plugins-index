@@ -46,7 +46,7 @@
             key: "habit-strip",
             widgetId: "habit-strip",
             name: "每日习惯打卡",
-            desc: "轻量每日习惯追踪条与连续坚持记录",
+            desc: "打卡数据写入当日日记属性，支持计次与真实连续统计",
             content: "{}"
         },
         {

@@ -1,32 +1,35 @@
 <script lang="ts">
+    import { onMount } from "svelte";
+    import { showMessage } from "siyuan";
     import { onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
     import { decodeDocIcon } from "./home-queries";
-
-    export interface HabitItem {
-        id: string;
-        label: string;
-        icon: string;
-        target: number; // 1 = 勾选打卡，>1 = 每日计次目标
-        count: number;
-        lastDate?: string; // YYYY-MM-DD
-        streak?: number;
-        lastDoneDate?: string; // YYYY-MM-DD
-    }
+    import {
+        computeHabitStreak,
+        ensureTodayDailyNoteId,
+        fetchHabitHistory,
+        formatDayStamp,
+        saveDailyHabitCounts,
+        type DailyHabitRecord,
+        type HabitDefinition
+    } from "./home-habits";
 
     interface HabitStripConfig {
-        habits?: HabitItem[];
+        habits?: HabitDefinition[];
     }
 
     export let content = "{}";
     export let setContent: ((next: string) => boolean) | undefined = undefined;
 
-    const DEFAULT_HABITS: HabitItem[] = [
-        { id: "hb-water", label: "喝水", icon: "💧", target: 8, count: 0 },
-        { id: "hb-read", label: "阅读", icon: "📖", target: 1, count: 0 },
-        { id: "hb-move", label: "运动", icon: "🏃", target: 1, count: 0 }
+    const DEFAULT_HABITS: HabitDefinition[] = [
+        { id: "hb-water", label: "喝水", icon: "💧", target: 8 },
+        { id: "hb-read", label: "阅读", icon: "📖", target: 1 },
+        { id: "hb-move", label: "运动", icon: "🏃", target: 1 }
     ];
 
-    let habits: HabitItem[] = DEFAULT_HABITS.map(h => ({ ...h }));
+    let habits: HabitDefinition[] = DEFAULT_HABITS.map(h => ({ ...h }));
+    let history = new Map<string, DailyHabitRecord>();
+    let savingIds = new Set<string>();
+
     let modalOpen = false;
     let editingId: string | null = null;
     let formLabel = "";
@@ -34,91 +37,90 @@
     let formTarget = 1;
     let formError = "";
 
-    function formatDateKey(d: Date): string {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    }
-
-    function todayKey(): string {
-        return formatDateKey(new Date());
-    }
-
-    function yesterdayKey(): string {
-        const d = new Date();
-        d.setDate(d.getDate() - 1);
-        return formatDateKey(d);
-    }
-
-    function normalizeDailyReset(list: HabitItem[]): HabitItem[] {
-        const today = todayKey();
-        const yest = yesterdayKey();
-        return list.map(h => {
-            const count = h.lastDate === today ? Math.max(0, Number(h.count) || 0) : 0;
-            const streak = h.lastDoneDate === today || h.lastDoneDate === yest ? (Number(h.streak) || 0) : 0;
-            return {
-                ...h,
-                target: Math.max(1, Number(h.target) || 1),
-                count,
-                lastDate: today,
-                streak
-            };
-        });
-    }
-
     function parseConfig(raw: string): void {
         try {
             const p = JSON.parse(raw || "{}") as HabitStripConfig;
             if (p && Array.isArray(p.habits)) {
-                habits = normalizeDailyReset(p.habits.filter(h => h && h.id && h.label));
+                habits = p.habits
+                    .filter(h => h && h.id && h.label)
+                    .map(h => ({
+                        id: String(h.id),
+                        label: String(h.label),
+                        icon: String(h.icon || "💧"),
+                        target: Math.max(1, Math.min(99, Number(h.target) || 1))
+                    }));
                 return;
             }
         } catch {
             // keep defaults
         }
-        habits = normalizeDailyReset(DEFAULT_HABITS);
+        habits = DEFAULT_HABITS.map(h => ({ ...h }));
     }
 
     function persistConfig(): void {
         setContent?.(JSON.stringify({ habits }));
     }
 
-    function stepHabit(item: HabitItem, delta: 1 | -1): void {
-        const today = todayKey();
-        const yest = yesterdayKey();
-        habits = habits.map(h => {
-            if (h.id !== item.id) return h;
-            const wasDone = h.count >= h.target;
-            let nextCount: number;
-            if (delta === -1) {
-                nextCount = Math.max(0, h.count - 1);
-            } else if (h.target === 1) {
-                nextCount = wasDone ? 0 : 1;
-            } else {
-                nextCount = h.count >= h.target ? 0 : h.count + 1;
-            }
-            const isNowDone = nextCount >= h.target;
-            let nextStreak = h.streak || 0;
-            let nextLastDone = h.lastDoneDate;
-
-            if (!wasDone && isNowDone) {
-                nextStreak = h.lastDoneDate === yest ? nextStreak + 1 : 1;
-                nextLastDone = today;
-            } else if (wasDone && !isNowDone && h.lastDoneDate === today) {
-                nextStreak = Math.max(0, nextStreak - 1);
-                nextLastDone = nextStreak > 0 ? yest : undefined;
-            }
-
-            return {
-                ...h,
-                count: nextCount,
-                lastDate: today,
-                streak: nextStreak,
-                lastDoneDate: nextLastDone
-            };
-        });
-        persistConfig();
+    async function loadHistory(): Promise<void> {
+        history = await fetchHabitHistory(90);
     }
 
-    $: doneTotal = habits.filter(h => h.count >= h.target).length;
+    async function stepHabit(item: HabitDefinition, delta: 1 | -1): Promise<void> {
+        if (savingIds.has(item.id)) return;
+        savingIds = new Set(savingIds).add(item.id);
+
+        try {
+            const todayKey = formatDayStamp(new Date());
+            const existingRec = history.get(todayKey);
+            const curCount = existingRec?.counts[item.id] || 0;
+
+            let nextCount: number;
+            if (delta === -1) {
+                nextCount = Math.max(0, curCount - 1);
+            } else if (item.target === 1) {
+                nextCount = curCount >= 1 ? 0 : 1;
+            } else {
+                nextCount = curCount >= item.target ? 0 : curCount + 1;
+            }
+
+            const docId = await ensureTodayDailyNoteId(existingRec?.docId);
+            if (!docId) {
+                showMessage("无法定位或创建今日日记，请先打开至少一个笔记本", 3000, "error");
+                return;
+            }
+
+            const nextCounts: Record<string, number> = { ...(existingRec?.counts || {}) };
+            if (nextCount > 0) {
+                nextCounts[item.id] = nextCount;
+            } else {
+                delete nextCounts[item.id];
+            }
+
+            const nextHistory = new Map(history);
+            nextHistory.set(todayKey, { dayKey: todayKey, docId, counts: nextCounts });
+            history = nextHistory;
+
+            const ok = await saveDailyHabitCounts(docId, nextCounts);
+            if (!ok) {
+                showMessage("写入今日日记习惯属性失败", 2600, "error");
+                await loadHistory();
+            }
+        } finally {
+            const nextSaving = new Set(savingIds);
+            nextSaving.delete(item.id);
+            savingIds = nextSaving;
+        }
+    }
+
+    $: todayKey = formatDayStamp(new Date());
+    $: habitViews = habits.map(h => {
+        const count = history.get(todayKey)?.counts[h.id] || 0;
+        const done = count >= h.target;
+        const pct = Math.min(100, Math.round((count / h.target) * 100));
+        const streak = computeHabitStreak(h, history);
+        return { item: h, count, done, pct, streak };
+    });
+    $: doneTotal = habitViews.filter(v => v.done).length;
 
     function openAddModal(): void {
         editingId = null;
@@ -129,7 +131,7 @@
         modalOpen = true;
     }
 
-    function openEditModal(item: HabitItem, ev: MouseEvent): void {
+    function openEditModal(item: HabitDefinition, ev: MouseEvent): void {
         ev.stopPropagation();
         editingId = item.id;
         formLabel = item.label;
@@ -149,7 +151,7 @@
         if (editingId) {
             habits = habits.map(h =>
                 h.id === editingId
-                    ? { ...h, label, icon: formIcon.trim() || "💧", target, count: Math.min(h.count, target) }
+                    ? { ...h, label, icon: formIcon.trim() || "💧", target }
                     : h
             );
         } else {
@@ -159,10 +161,7 @@
                     id: `hb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
                     label,
                     icon: formIcon.trim() || "💧",
-                    target,
-                    count: 0,
-                    lastDate: todayKey(),
-                    streak: 0
+                    target
                 }
             ];
         }
@@ -184,10 +183,14 @@
     }
 
     export function refresh(): void {
-        habits = normalizeDailyReset(habits);
+        void loadHistory();
     }
 
     parseConfig(content);
+
+    onMount(() => {
+        void loadHistory();
+    });
 </script>
 
 <div class="ix-bento indexos-glass-panel">
@@ -210,38 +213,39 @@
     </div>
 
     <div class="hb-grid">
-        {#each habits as item (item.id)}
-            {@const done = item.count >= item.target}
-            {@const pct = Math.min(100, Math.round((item.count / item.target) * 100))}
+        {#each habitViews as view (view.item.id)}
             <div class="hb-slot">
                 <button
                     type="button"
                     class="hb-card"
-                    class:done
-                    on:click={() => stepHabit(item, 1)}
-                    on:contextmenu|preventDefault={() => stepHabit(item, -1)}
-                    title={item.target > 1 ? "左键 +1，右键 -1（达标后左键归零）" : "点击切换今日完成状态"}
+                    class:done={view.done}
+                    disabled={savingIds.has(view.item.id)}
+                    on:click={() => void stepHabit(view.item, 1)}
+                    on:contextmenu|preventDefault={() => void stepHabit(view.item, -1)}
+                    title={view.item.target > 1
+                        ? "左键 +1，右键 -1（数据写入今日日记属性）"
+                        : "点击切换今日完成状态（数据写入今日日记属性）"}
                 >
-                    <span class="hb-progress-fill" style={`width:${pct}%;`}></span>
-                    <span class="hb-icon">{item.icon || "💧"}</span>
-                    <span class="hb-name">{item.label}</span>
+                    <span class="hb-progress-fill" style={`width:${view.pct}%;`}></span>
+                    <span class="hb-icon">{view.item.icon || "💧"}</span>
+                    <span class="hb-name">{view.item.label}</span>
                     <span class="hb-status">
-                        {#if item.target > 1}
-                            {item.count}/{item.target}
+                        {#if view.item.target > 1}
+                            {view.count}/{view.item.target}
                         {:else}
-                            {done ? "✓" : "○"}
+                            {view.done ? "✓" : "○"}
                         {/if}
                     </span>
-                    {#if (item.streak || 0) >= 2}
-                        <span class="hb-streak" title={`连续打卡 ${item.streak} 天`}>🔥{item.streak}</span>
+                    {#if view.streak >= 2}
+                        <span class="hb-streak" title={`连续打卡 ${view.streak} 天`}>🔥{view.streak}</span>
                     {/if}
                 </button>
                 <button
                     type="button"
                     class="hb-edit-btn"
-                    on:click={(ev) => openEditModal(item, ev)}
+                    on:click={(ev) => openEditModal(view.item, ev)}
                     title="编辑或移除习惯"
-                    aria-label={`编辑 ${item.label}`}
+                    aria-label={`编辑 ${view.item.label}`}
                 >
                     ⋯
                 </button>
@@ -358,10 +362,15 @@
         transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
-    .hb-card:hover {
+    .hb-card:hover:not(:disabled) {
         border-color: var(--home-glass-border-hover);
         box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
         transform: translateY(-1px);
+    }
+
+    .hb-card:disabled {
+        cursor: wait;
+        opacity: 0.75;
     }
 
     .hb-card.done {

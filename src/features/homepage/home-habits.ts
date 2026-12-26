@@ -1,0 +1,164 @@
+/**
+ * home-habits.ts
+ *
+ * 日记自定义属性驱动的习惯打卡读写层（SQL-First）：
+ * - 习惯定义（id/label/icon/target）由组件配置保存；
+ * - 每日打卡记录以 JSON 挂在当日 Daily Note 文档的 `custom-ix-habits` 属性上；
+ * - 历史记录、7 天点阵与连续天数（streak）均由思源 `attributes` 表实时聚合计算。
+ */
+
+import { fetchSyncPost } from "siyuan";
+import { fetchOpenNotebooks } from "./home-queries";
+
+export const HABIT_ATTR_NAME = "custom-ix-habits";
+
+export interface HabitDefinition {
+    id: string;
+    label: string;
+    icon: string;
+    target: number; // 1 = 单次勾选，>1 = 每日计次目标
+}
+
+export interface DailyHabitRecord {
+    dayKey: string; // YYYYMMDD
+    docId: string;
+    counts: Record<string, number>;
+}
+
+export function formatDayStamp(d: Date): string {
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function getOffsetDayStamp(offsetDays: number, base = new Date()): string {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offsetDays);
+    return formatDayStamp(d);
+}
+
+function parseHabitsJson(raw: string): Record<string, number> {
+    if (!raw) return {};
+    try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return {};
+        const out: Record<string, number> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+            const n = Number(v);
+            if (Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * 查询最近 `lookbackDays` 天（默认 90 天）内所有 Daily Note 及其 `custom-ix-habits` 属性。
+ */
+export async function fetchHabitHistory(lookbackDays = 90): Promise<Map<string, DailyHabitRecord>> {
+    const today = new Date();
+    const startKey = getOffsetDayStamp(-(lookbackDays - 1), today);
+    const endKey = formatDayStamp(today);
+
+    const stmt = `
+        SELECT d.block_id AS doc_id,
+               substr(d.name, 18, 8) AS day_key,
+               COALESCE(h.value, '') AS habits_json
+        FROM attributes d
+        LEFT JOIN attributes h
+          ON h.block_id = d.block_id AND h.name = '${HABIT_ATTR_NAME}'
+        WHERE d.name >= 'custom-dailynote-${startKey}'
+          AND d.name <= 'custom-dailynote-${endKey}'
+        ORDER BY day_key DESC
+    `;
+
+    const res = await fetchSyncPost("/api/query/sql", { stmt });
+    const rows: Array<{ doc_id?: string; day_key?: string; habits_json?: string }> =
+        res?.code === 0 && Array.isArray(res?.data) ? res.data : [];
+
+    const map = new Map<string, DailyHabitRecord>();
+    for (const row of rows) {
+        const dayKey = String(row.day_key || "");
+        const docId = String(row.doc_id || "");
+        if (!/^\d{8}$/.test(dayKey) || !docId) continue;
+
+        const counts = parseHabitsJson(String(row.habits_json || ""));
+        const existing = map.get(dayKey);
+        if (!existing) {
+            map.set(dayKey, { dayKey, docId, counts });
+        } else {
+            // 同一天若多本笔记本均有日记，合并计次并优先定位已有习惯记录的日记
+            if (Object.keys(counts).length > 0 && Object.keys(existing.counts).length === 0) {
+                existing.docId = docId;
+            }
+            for (const [k, v] of Object.entries(counts)) {
+                existing.counts[k] = Math.max(existing.counts[k] || 0, v);
+            }
+        }
+    }
+    return map;
+}
+
+/**
+ * 确保当日 Daily Note 存在，并返回其文档 ID（优先复用已有今日日记）。
+ */
+export async function ensureTodayDailyNoteId(existingTodayDocId?: string): Promise<string | null> {
+    if (existingTodayDocId) return existingTodayDocId;
+
+    const todayStamp = formatDayStamp(new Date());
+    const sqlRes = await fetchSyncPost("/api/query/sql", {
+        stmt: `SELECT block_id FROM attributes WHERE name = 'custom-dailynote-${todayStamp}' LIMIT 1`
+    });
+    const foundId = sqlRes?.code === 0 && Array.isArray(sqlRes?.data) && sqlRes.data[0]?.block_id
+        ? String(sqlRes.data[0].block_id)
+        : "";
+    if (foundId) return foundId;
+
+    const notebooks = await fetchOpenNotebooks();
+    if (notebooks.length === 0) return null;
+    const dailyRes = await fetchSyncPost("/api/filetree/createDailyNote", {
+        notebook: notebooks[0].id
+    });
+    if (dailyRes?.code !== 0 || !dailyRes?.data?.id) return null;
+    return String(dailyRes.data.id);
+}
+
+/**
+ * 将当日打卡映射写回目标日记文档的 `custom-ix-habits` 属性。
+ */
+export async function saveDailyHabitCounts(
+    docId: string,
+    counts: Record<string, number>
+): Promise<boolean> {
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(counts)) {
+        if (Number.isFinite(v) && v > 0) clean[k] = Math.floor(v);
+    }
+    const serialized = Object.keys(clean).length > 0 ? JSON.stringify(clean) : "";
+    const res = await fetchSyncPost("/api/attr/setBlockAttrs", {
+        id: docId,
+        attrs: { [HABIT_ATTR_NAME]: serialized }
+    });
+    return res?.code === 0;
+}
+
+/** 计算某个习惯截至今日的真实连续打卡天数（今日未达标时从昨日起算） */
+export function computeHabitStreak(
+    habit: HabitDefinition,
+    history: Map<string, DailyHabitRecord>,
+    now = new Date()
+): number {
+    const todayKey = formatDayStamp(now);
+    const todayDone = (history.get(todayKey)?.counts[habit.id] || 0) >= habit.target;
+    let streak = 0;
+    let offset = todayDone ? 0 : -1;
+
+    for (let i = 0; i < 90; i++) {
+        const key = getOffsetDayStamp(offset - i, now);
+        const count = history.get(key)?.counts[habit.id] || 0;
+        if (count >= habit.target) {
+            streak++;
+        } else {
+            break;
+        }
+    }
+    return streak;
+}

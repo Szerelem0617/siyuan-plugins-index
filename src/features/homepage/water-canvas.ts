@@ -171,10 +171,6 @@ export class HomeWaterSurface {
     private dropsActive = false;
     private lastPaintMs = 0;
 
-    private activeGlassCard: HTMLElement | null = null;
-    private glassMoveRaf: number | null = null;
-    private pendingGlassEvt: { card: HTMLElement; clientX: number; clientY: number } | null = null;
-
     private reducedMotion = false;
     private destroyed = false;
     private enabled = true;
@@ -276,8 +272,6 @@ export class HomeWaterSurface {
         this.ensureLoop();
 
         this.host.addEventListener("pointerdown", this.handlePointerDown, { capture: true, passive: true });
-        this.host.addEventListener("pointermove", this.handlePointerMove, { capture: true, passive: true });
-        this.host.addEventListener("pointerleave", this.handlePointerLeave, { passive: true });
         document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
         this.resizeObserver = new ResizeObserver(() => {
@@ -414,14 +408,8 @@ export class HomeWaterSurface {
         setSkySurfaceActive(visible);
         if (!next) {
             this.stopLoop();
-            if (this.glassMoveRaf !== null) {
-                cancelAnimationFrame(this.glassMoveRaf);
-                this.glassMoveRaf = null;
-            }
-            this.pendingGlassEvt = null;
             this.dropsActive = false;
             this.drops.clear();
-            this.clearGlassCard();
         } else if (this.isVisibleActive()) {
             this.updateSize();
             this.renderOnce();
@@ -466,18 +454,10 @@ export class HomeWaterSurface {
         if (this.destroyed) return;
         this.destroyed = true;
         this.stopLoop();
-        if (this.glassMoveRaf !== null) {
-            cancelAnimationFrame(this.glassMoveRaf);
-            this.glassMoveRaf = null;
-        }
-        this.pendingGlassEvt = null;
-        this.clearGlassCard();
         this.canvas.removeEventListener("webglcontextlost", this.handleContextLost, false);
         this.canvas.removeEventListener("webglcontextrestored", this.handleContextRestored, false);
         this.reducedMotionQuery.removeEventListener("change", this.handleReducedMotionChange);
         this.host.removeEventListener("pointerdown", this.handlePointerDown, { capture: true });
-        this.host.removeEventListener("pointermove", this.handlePointerMove, { capture: true });
-        this.host.removeEventListener("pointerleave", this.handlePointerLeave);
         document.removeEventListener("visibilitychange", this.handleVisibilityChange);
         this.resizeObserver?.disconnect();
         this.resizeObserver = null;
@@ -510,7 +490,6 @@ export class HomeWaterSurface {
             this.stopLoop();
             this.dropsActive = false;
             this.drops.clear();
-            this.clearGlassCard();
             if (this.isVisibleActive()) this.renderOnce();
         } else {
             this.syncRunState();
@@ -583,44 +562,6 @@ export class HomeWaterSurface {
         this.canvas.width = Math.max(1, Math.round(w * dpr));
         this.canvas.height = Math.max(1, Math.round(h * dpr));
     }
-
-    private clearGlassCard(): void {
-        if (this.activeGlassCard) {
-            this.activeGlassCard.removeAttribute("data-glass-hover");
-            this.activeGlassCard = null;
-        }
-    }
-
-    private handlePointerMove = (ev: PointerEvent): void => {
-        if (this.destroyed || !this.enabled || this.reducedMotion) return;
-        const target = ev.target as HTMLElement | null;
-        const card = target ? target.closest<HTMLElement>(".indexos-glass-panel, .omni-pill") : null;
-        if (!card || !this.host.contains(card)) {
-            this.clearGlassCard();
-            return;
-        }
-        this.pendingGlassEvt = { card, clientX: ev.clientX, clientY: ev.clientY };
-        if (this.glassMoveRaf === null) {
-            this.glassMoveRaf = requestAnimationFrame(() => {
-                this.glassMoveRaf = null;
-                const evt = this.pendingGlassEvt;
-                this.pendingGlassEvt = null;
-                if (!evt || this.destroyed || !this.enabled) return;
-                const rect = evt.card.getBoundingClientRect();
-                if (this.activeGlassCard && this.activeGlassCard !== evt.card) {
-                    this.activeGlassCard.removeAttribute("data-glass-hover");
-                }
-                this.activeGlassCard = evt.card;
-                evt.card.setAttribute("data-glass-hover", "true");
-                evt.card.style.setProperty("--glass-x", `${Math.round(evt.clientX - rect.left)}px`);
-                evt.card.style.setProperty("--glass-y", `${Math.round(evt.clientY - rect.top)}px`);
-            });
-        }
-    };
-
-    private handlePointerLeave = (): void => {
-        this.clearGlassCard();
-    };
 
     private handlePointerDown = (ev: PointerEvent): void => {
         if (!this.isVisibleActive() || ev.button !== 0 || this.reducedMotion) return;

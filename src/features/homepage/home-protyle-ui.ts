@@ -194,24 +194,40 @@ export function createSlashHoistObserver(protyleEl: HTMLElement): MutationObserv
     const observer = new MutationObserver(() => {
         if (hoisting) return;
         const listBox = hintEl.querySelector<HTMLElement>(":scope > div") ?? hintEl;
-        const buttons = Array.from(
+        const rawButtons = Array.from(
             listBox.querySelectorAll<HTMLButtonElement>(':scope > button[data-id^="indexos-home-widget-"]')
         );
-        if (buttons.length === 0 || listBox.firstElementChild === buttons[0]) return;
+        if (rawButtons.length === 0) return;
+
+        // 思源 v3.9 会在顶部的「常用」区块与底部插件区块各渲染一份相同 data-id 的按钮，去重只保留一份
+        const seen = new Set<string>();
+        const uniqueButtons: HTMLButtonElement[] = [];
+        const duplicateButtons: HTMLButtonElement[] = [];
+        for (const btn of rawButtons) {
+            const id = btn.getAttribute("data-id") || "";
+            if (seen.has(id)) {
+                duplicateButtons.push(btn);
+            } else {
+                seen.add(id);
+                uniqueButtons.push(btn);
+            }
+        }
+        if (duplicateButtons.length === 0 && listBox.firstElementChild === uniqueButtons[0]) return;
 
         hoisting = true;
         try {
+            for (const dup of duplicateButtons) dup.remove();
             const frag = document.createDocumentFragment();
-            for (const btn of buttons) frag.appendChild(btn);
+            for (const btn of uniqueButtons) frag.appendChild(btn);
             listBox.querySelector(".indexos-home-slash-sep")?.remove();
-            if (listBox.children.length > buttons.length) {
+            if (listBox.children.length > uniqueButtons.length) {
                 const sep = document.createElement("div");
                 sep.className = "b3-menu__separator indexos-home-slash-sep";
                 frag.appendChild(sep);
             }
             listBox.prepend(frag);
             listBox.querySelector(".b3-list-item--focus")?.classList.remove("b3-list-item--focus");
-            buttons[0].classList.add("b3-list-item--focus");
+            uniqueButtons[0].classList.add("b3-list-item--focus");
             listBox.scrollTop = 0;
         } finally {
             hoisting = false;
