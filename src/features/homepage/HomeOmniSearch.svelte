@@ -2,8 +2,6 @@
     import { createEventDispatcher, onDestroy, onMount } from "svelte";
     import { showMessage, type App } from "siyuan";
     import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
-    import { commandRegistry } from "../command/registry/command-registry";
-    import { isDevInitSysEnabled } from "../command/registration";
     import {
         fetchRecentDocuments,
         searchWorkspaceDocuments,
@@ -11,17 +9,11 @@
     } from "./home-queries";
     import {
         appendToTodayDailyNote,
-        extractDisplayHost,
-        normalizeExternalUrl,
-        openRootDocument,
         openShortcutTarget,
-        openSiYuanAgentWithPrompt,
-        openSiYuanGlobalSearch,
-        parseSiYuanBlockId
+        openSiYuanAgentWithPrompt
     } from "./home-actions";
     import {
         ht,
-        isZhLocale,
         resolveUrlOpenBehavior,
         type HomeShortcut,
         type OmniSearchEngine,
@@ -29,17 +21,15 @@
     } from "./home-ui";
     import { evaluateQuickMath } from "./omni-calc";
     import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
-
-    interface SearchOption {
-        key: string;
-        kind: "open" | "cmd" | "calc" | "search" | "daily" | "agent";
-        badge: string;
-        title: string;
-        subtitle: string;
-        icon: string;
-        iconIsImage: boolean;
-        action: () => void;
-    }
+    import { OmniDictationController } from "./omni-dictation";
+    import {
+        buildSearchOptions,
+        buildZeroQueryOptions,
+        detectPunctuationIntent,
+        resolvePrimaryEnterLabel,
+        type OmniOptionContext,
+        type SearchOption
+    } from "./omni-options";
 
     export let app: App;
     export let shortcuts: HomeShortcut[] = [];
@@ -69,31 +59,26 @@
     let searchFocused = false;
     let searchLoading = false;
     let voiceListening = false;
-    let activeRecognition: { stop: () => void; abort: () => void } | null = null;
     let docSearchResults: WorkspaceDocSummary[] = [];
     let recentDocs: WorkspaceDocSummary[] = [];
     let activeResultIndex = -1;
     let keyboardNavActive = false;
     let searchDebounce: ReturnType<typeof setTimeout> | null = null;
     let blurTimer: ReturnType<typeof setTimeout> | null = null;
-    let dictationTimer: ReturnType<typeof setTimeout> | null = null;
     let searchSeq = 0;
+
+    const dictation = new OmniDictationController(isMacPlatform, isWinPlatform, {
+        focusInput: () => {
+            searchFocused = true;
+            searchInputEl?.focus();
+        },
+        getQuery: () => searchQuery,
+        setQuery: (next) => { searchQuery = next; },
+        onListeningChange: (listening) => { voiceListening = listening; }
+    });
 
     export function focus(): void {
         searchInputEl?.focus();
-    }
-
-    function looksLikeExternalUrl(q: string): boolean {
-        const trimmed = q.trim();
-        if (!trimmed || /\s/.test(trimmed)) return false;
-        return /^https?:\/\//i.test(trimmed) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed);
-    }
-
-    function detectPunctuationIntent(q: string): "daily" | "agent" | null {
-        if (looksLikeExternalUrl(q)) return null;
-        if (/[?？]$/.test(q)) return "agent";
-        if (/[。.]$/.test(q)) return "daily";
-        return null;
     }
 
     async function runCommandById(cmdId: string, params?: Record<string, unknown>): Promise<void> {
@@ -120,9 +105,7 @@
     async function copyCalcResult(result: string): Promise<void> {
         finishAndClose();
         try {
-            if (!navigator.clipboard?.writeText) {
-                throw new Error("clipboard unavailable");
-            }
+            if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
             await navigator.clipboard.writeText(result);
             showMessage(ht(`已复制计算结果：${result}`, `Copied result: ${result}`), 2200);
         } catch {
@@ -130,263 +113,42 @@
         }
     }
 
-    function toShortcutOption(sc: HomeShortcut): SearchOption {
-        return {
-            key: `sc:${sc.id}`,
-            kind: sc.kind === "cmd" ? "cmd" : "open",
-            badge: sc.kind === "cmd" ? ht("快捷命令", "Cmd") : sc.kind === "url" ? ht("快捷外链", "Link") : ht("快捷方式", "Shortcut"),
-            title: sc.label,
-            subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : ht("思源文档", "Document"),
-            icon: sc.icon || (sc.kind === "cmd" ? "⚡" : sc.kind === "url" ? "🌐" : "📄"),
-            iconIsImage: Boolean(sc.iconIsImage),
-            action: () => {
-                finishAndClose();
-                void runShortcut(sc);
-            }
-        };
+    async function triggerDailyCapture(rawText: string): Promise<void> {
+        const text = rawText.trim();
+        if (!text) return;
+        finishAndClose();
+        const res = await appendToTodayDailyNote(text, dailyNotebookId || undefined);
+        if (res.ok) {
+            showMessage(ht(`已记入「${res.notebookName}」今日日记`, `Appended to ${res.notebookName} daily note`), 2500);
+        } else {
+            showMessage(ht(`记入日记失败：${res.error || "未知错误"}`, `Failed: ${res.error || "Unknown"}`), 3000, "error");
+        }
     }
 
-    function buildZeroQueryOptions(recents: WorkspaceDocSummary[]): SearchOption[] {
-        const options: SearchOption[] = [];
-        const seenDocIds = new Set<string>();
-        for (const sc of shortcuts) {
-            if (sc.kind === "doc") seenDocIds.add(sc.target);
-            options.push(toShortcutOption(sc));
+    async function triggerAgentWithQuery(prompt: string): Promise<void> {
+        const text = prompt.trim();
+        finishAndClose();
+        const ok = await openSiYuanAgentWithPrompt(text);
+        if (!ok) {
+            showMessage(ht("未找到右侧 Agent 面板，请确认已在思源设置中启用 AI / Agent 功能", "Agent panel not found. Enable AI / Agent in SiYuan settings."), 3000, "info");
         }
-        for (const doc of recents) {
-            if (seenDocIds.has(doc.id)) continue;
-            options.push({
-                key: `recent:${doc.id}`,
-                kind: "open",
-                badge: doc.notebookName,
-                title: doc.title,
-                subtitle: doc.hpath || doc.notebookName,
-                icon: doc.iconText || "📄",
-                iconIsImage: doc.iconIsImage,
-                action: () => {
-                    openRootDocument(app, doc.id);
-                    finishAndClose();
-                }
-            });
-        }
-        return options;
     }
 
-    function buildSearchOptions(
-        q: string,
-        docs: WorkspaceDocSummary[]
-    ): { options: SearchOption[]; defaultIndex: number } {
-        const lower = q.toLowerCase();
-        const matches: SearchOption[] = [];
-        const intent = detectPunctuationIntent(q);
-
-        const mathEval = evaluateQuickMath(q);
-        if (mathEval) {
-            matches.push({
-                key: `calc:${mathEval.expression}`,
-                kind: "calc",
-                badge: ht("计算", "Calc"),
-                title: `= ${mathEval.result}`,
-                subtitle: `${mathEval.expression}  ·  ${ht("回车复制结果", "Enter to copy")}`,
-                icon: "＝",
-                iconIsImage: false,
-                action: () => { void copyCalcResult(mathEval.result); }
-            });
-        }
-
-        if (looksLikeExternalUrl(q)) {
-            const url = normalizeExternalUrl(q);
-            const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, urlOpenMode);
-            const urlBadge = !openInTab || !canUseInAppWebview
-                ? ht("外链", "URL")
-                : splitRight
-                    ? ht("右侧分屏", "Split")
-                    : ht("新页签", "Tab");
-            matches.push({
-                key: `url:${url}`,
-                kind: "open",
-                badge: urlBadge,
-                title: `${ht("打开", "Open")} ${extractDisplayHost(url)}`,
-                subtitle: url,
-                icon: "🌐",
-                iconIsImage: false,
-                action: () => {
-                    openShortcutTarget(app, "url", url, {
-                        openInTab,
-                        title: extractDisplayHost(url),
-                        splitRight,
-                        openInTabFn: (u, title, split) => openInSiYuanWebTab(app, u, title, { splitRight: split })
-                    });
-                    finishAndClose();
-                }
-            });
-        }
-
-        const directId = parseSiYuanBlockId(q);
-        if (directId) {
-            matches.push({
-                key: `id:${directId}`,
-                kind: "open",
-                badge: ht("直达", "Jump"),
-                title: `${ht("打开思源块", "Open Block")} ${directId}`,
-                subtitle: `siyuan://blocks/${directId}`,
-                icon: "◈",
-                iconIsImage: false,
-                action: () => {
-                    openRootDocument(app, directId);
-                    finishAndClose();
-                }
-            });
-        }
-
-        const seenCmdIds = new Set<string>();
-        if (!intent && isDevInitSysEnabled()) {
-            const matchedCommands = commandRegistry
-                .getActiveCommands()
-                .filter(c => c.name && c.name.toLowerCase().includes(lower))
-                .sort((a, b) => {
-                    const an = a.name.toLowerCase();
-                    const bn = b.name.toLowerCase();
-                    const score = (n: string) => (n === lower ? 0 : n.startsWith(lower) ? 1 : 2);
-                    return score(an) - score(bn) || an.length - bn.length;
-                });
-
-            for (const cmd of matchedCommands.slice(0, 5)) {
-                seenCmdIds.add(cmd.id);
-                matches.push({
-                    key: `cmd:${cmd.id}`,
-                    kind: "cmd",
-                    badge: ht("命令", "Cmd"),
-                    title: cmd.name,
-                    subtitle: cmd.description || cmd.id,
-                    icon: "⚡",
-                    iconIsImage: false,
-                    action: () => {
-                        finishAndClose();
-                        void runCommandById(cmd.id);
-                    }
-                });
-            }
-        }
-
-        const seenDocIds = new Set<string>();
-        for (const sc of shortcuts) {
-            if (sc.kind === "cmd" && seenCmdIds.has(sc.target)) continue;
-            if (sc.label.toLowerCase().includes(lower) || sc.target.toLowerCase().includes(lower)) {
-                if (sc.kind === "doc") seenDocIds.add(sc.target);
-                matches.push(toShortcutOption(sc));
-            }
-        }
-
-        for (const doc of docs) {
-            if (seenDocIds.has(doc.id)) continue;
-            matches.push({
-                key: `doc:${doc.id}`,
-                kind: "open",
-                badge: doc.notebookName,
-                title: doc.title,
-                subtitle: doc.hpath || doc.notebookName,
-                icon: doc.iconText || "📄",
-                iconIsImage: doc.iconIsImage,
-                action: () => {
-                    openRootDocument(app, doc.id);
-                    finishAndClose();
-                }
-            });
-        }
-
-        const engineOption: SearchOption = (() => {
-            if (searchEngine === "baidu") {
-                const url = `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`;
-                const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, urlOpenMode);
-                return {
-                    key: `baidu:${q}`,
-                    kind: "search",
-                    badge: ht("百度搜索", "Baidu"),
-                    title: `${ht("百度搜索：", "Search Baidu: ")}${q}`,
-                    subtitle: "baidu.com",
-                    icon: "⌕",
-                    iconIsImage: false,
-                    action: () => {
-                        openShortcutTarget(app, "url", url, {
-                            openInTab,
-                            title: `${ht("百度", "Baidu")} · ${q}`,
-                            splitRight,
-                            openInTabFn: (u, title, split) => openInSiYuanWebTab(app, u, title, { splitRight: split })
-                        });
-                        finishAndClose();
-                    }
-                };
-            }
-            if (searchEngine === "google") {
-                const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-                const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, urlOpenMode);
-                return {
-                    key: `google:${q}`,
-                    kind: "search",
-                    badge: ht("谷歌搜索", "Google"),
-                    title: `${ht("谷歌搜索：", "Search Google: ")}${q}`,
-                    subtitle: "google.com",
-                    icon: "⌕",
-                    iconIsImage: false,
-                    action: () => {
-                        openShortcutTarget(app, "url", url, {
-                            openInTab,
-                            title: `Google · ${q}`,
-                            splitRight,
-                            openInTabFn: (u, title, split) => openInSiYuanWebTab(app, u, title, { splitRight: split })
-                        });
-                        finishAndClose();
-                    }
-                };
-            }
-            return {
-                key: `gsearch:${q}`,
-                kind: "search",
-                badge: ht("全文搜索", "Full-Text"),
-                title: `${ht("在思源全文搜索：", "Full-Text Search: ")}${q}`,
-                subtitle: ht("检索工作区全部正文块", "Search all blocks across workspace"),
-                icon: "⌕",
-                iconIsImage: false,
-                action: () => {
-                    openSiYuanGlobalSearch(app, q);
-                    finishAndClose();
-                }
-            };
-        })();
-        const dailyOption: SearchOption = {
-            key: `daily:${q}`,
-            kind: "daily",
-            badge: dailyShortcutLabel,
-            title: `${ht("记入今日日记：", "Log to Daily Note: ")}${q}`,
-            subtitle: ht("追加到今日日记末尾", "Append to today's daily note"),
-            icon: "✎",
-            iconIsImage: false,
-            action: () => { void triggerDailyCapture(q); }
-        };
-        const agentOption: SearchOption = {
-            key: `agent:${q}`,
-            kind: "agent",
-            badge: agentShortcutLabel,
-            title: `${ht("问问 Agent：", "Ask Agent: ")}${q}`,
-            subtitle: ht("打开右侧思源 Agent 面板并自动填入消息", "Open SiYuan Agent panel with this prompt"),
-            icon: "✦",
-            iconIsImage: false,
-            action: () => { void triggerAgentWithQuery(q); }
-        };
-
-        if (intent === "daily") {
-            return { options: [dailyOption, agentOption, ...matches.slice(0, 6), engineOption], defaultIndex: 0 };
-        }
-        if (intent === "agent") {
-            return { options: [agentOption, dailyOption, ...matches.slice(0, 6), engineOption], defaultIndex: 0 };
-        }
-        if (matches.length > 0) {
-            return { options: [...matches.slice(0, 7), engineOption, dailyOption, agentOption], defaultIndex: 0 };
-        }
+    function getOptionContext(): OmniOptionContext {
         return {
-            options: [engineOption, dailyOption, agentOption],
-            defaultIndex: 0
+            app,
+            shortcuts,
+            urlOpenMode,
+            searchEngine,
+            canUseInAppWebview,
+            dailyShortcutLabel,
+            agentShortcutLabel,
+            finishAndClose,
+            runCommandById,
+            runShortcut,
+            copyCalcResult,
+            triggerDailyCapture,
+            triggerAgentWithQuery
         };
     }
 
@@ -413,7 +175,7 @@
                 const res = await searchWorkspaceDocuments(trimmed, 8);
                 if (seq === searchSeq) {
                     docSearchResults = res;
-                    activeResultIndex = buildSearchOptions(trimmed, res).defaultIndex;
+                    activeResultIndex = buildSearchOptions(trimmed, res, getOptionContext()).defaultIndex;
                 }
             } finally {
                 if (seq === searchSeq) searchLoading = false;
@@ -425,30 +187,34 @@
 
     $: searchState = (() => {
         const q = searchQuery.trim();
+        const ctx = {
+            app,
+            shortcuts,
+            urlOpenMode,
+            searchEngine,
+            canUseInAppWebview,
+            dailyShortcutLabel,
+            agentShortcutLabel,
+            finishAndClose,
+            runCommandById,
+            runShortcut,
+            copyCalcResult,
+            triggerDailyCapture,
+            triggerAgentWithQuery
+        };
         if (!q) {
             if (!floating) return { options: [] as SearchOption[], defaultIndex: -1 };
-            const zq = buildZeroQueryOptions(recentDocs);
+            const zq = buildZeroQueryOptions(recentDocs, ctx);
             return { options: zq, defaultIndex: zq.length > 0 ? 0 : -1 };
         }
-        return buildSearchOptions(q, docSearchResults);
+        return buildSearchOptions(q, docSearchResults, ctx);
     })();
 
     $: searchOptions = searchState.options;
     $: isZeroQueryMode = floating && !searchQuery.trim() && searchOptions.length > 0;
     $: showDropdown = (searchFocused || floating) && (Boolean(searchQuery.trim()) || isZeroQueryMode);
     $: activeOption = activeResultIndex >= 0 ? searchOptions[activeResultIndex] : undefined;
-    $: primaryEnterLabel =
-        activeOption?.kind === "daily"
-            ? ht("记入日记", "Daily Note")
-            : activeOption?.kind === "agent"
-                ? ht("问 Agent", "Ask Agent")
-                : activeOption?.kind === "search"
-                    ? (searchEngine === "baidu" ? ht("百度搜索", "Baidu") : searchEngine === "google" ? ht("谷歌搜索", "Google") : ht("全文搜索", "Full-Text"))
-                    : activeOption?.kind === "cmd"
-                        ? ht("执行", "Run")
-                        : activeOption?.kind === "calc"
-                            ? ht("复制", "Copy")
-                            : ht("打开", "Open");
+    $: primaryEnterLabel = resolvePrimaryEnterLabel(activeOption, searchEngine);
 
     function scrollActiveOptionIntoView(): void {
         if (!omniListEl || activeResultIndex < 0) return;
@@ -468,36 +234,11 @@
 
         const curKind = activeOption?.kind;
         let curStopPos =
-            curKind === "daily"
-                ? stops.indexOf(dailyIdx)
-                : curKind === "agent"
-                    ? stops.indexOf(agentIdx)
-                    : stops.indexOf(firstPrimaryIdx);
+            curKind === "daily" ? stops.indexOf(dailyIdx) : curKind === "agent" ? stops.indexOf(agentIdx) : stops.indexOf(firstPrimaryIdx);
         if (curStopPos === -1) curStopPos = delta > 0 ? -1 : 0;
         activeResultIndex = stops[(curStopPos + delta + stops.length) % stops.length];
         keyboardNavActive = true;
         scrollActiveOptionIntoView();
-    }
-
-    async function triggerDailyCapture(rawText: string): Promise<void> {
-        const text = rawText.trim();
-        if (!text) return;
-        finishAndClose();
-        const res = await appendToTodayDailyNote(text, dailyNotebookId || undefined);
-        if (res.ok) {
-            showMessage(ht(`已记入「${res.notebookName}」今日日记`, `Appended to ${res.notebookName} daily note`), 2500);
-        } else {
-            showMessage(ht(`记入日记失败：${res.error || "未知错误"}`, `Failed: ${res.error || "Unknown"}`), 3000, "error");
-        }
-    }
-
-    async function triggerAgentWithQuery(prompt: string): Promise<void> {
-        const text = prompt.trim();
-        finishAndClose();
-        const ok = await openSiYuanAgentWithPrompt(text);
-        if (!ok) {
-            showMessage(ht("未找到右侧 Agent 面板，请确认已在思源设置中启用 AI / Agent 功能", "Agent panel not found. Enable AI / Agent in SiYuan settings."), 3000, "info");
-        }
     }
 
     function clearSearch(): void {
@@ -507,114 +248,12 @@
         keyboardNavActive = false;
     }
 
-    function stopWebVoiceRecognition(): void {
-        if (dictationTimer) {
-            clearTimeout(dictationTimer);
-            dictationTimer = null;
-        }
-        if (activeRecognition) {
-            try { activeRecognition.stop(); } catch { /* ignore */ }
-            activeRecognition = null;
-        }
-        voiceListening = false;
-    }
-
-    /**
-     * 触发系统原生听写（启停由系统原生听写浮窗统一管理）：
-     * - macOS 思源桌面端：在 click（mouseup 完全结束后）延时 80ms 聚焦 webContents 与输入框，
-     *   再通过 @electron/remote Menu.sendActionToFirstResponder("startDictation:") 唤起原生听写浮窗；
-     * - Windows 思源桌面端：聚焦输入框并提示使用 Win + H 启动系统听写；
-     * - 浏览器网页端（Chrome/Edge/Safari）：直接使用浏览器原生 SpeechRecognition 流式听写。
-     */
     function handleVoiceDictation(): void {
-        searchFocused = true;
-        searchInputEl?.focus();
-
-        if (voiceListening) {
-            stopWebVoiceRecognition();
-            return;
-        }
-
-        const nodeRequire = (window as unknown as { require?: (id: string) => unknown }).require;
-        if (typeof nodeRequire === "function") {
-            if (isMacPlatform) {
-                if (dictationTimer) clearTimeout(dictationTimer);
-                dictationTimer = setTimeout(() => {
-                    dictationTimer = null;
-                    searchFocused = true;
-                    searchInputEl?.focus();
-                    try {
-                        const remote = nodeRequire("@electron/remote") as {
-                            getCurrentWebContents?: () => { focus?: () => void };
-                            Menu?: { sendActionToFirstResponder?: (action: string) => void };
-                        };
-                        remote?.getCurrentWebContents?.()?.focus?.();
-                        searchInputEl?.focus();
-                        if (typeof remote?.Menu?.sendActionToFirstResponder === "function") {
-                            remote.Menu.sendActionToFirstResponder("startDictation:");
-                            return;
-                        }
-                    } catch {
-                        // remote unavailable
-                    }
-                    showMessage(ht("已聚焦输入框，请双击 Fn 或按听写键开始 macOS 听写", "Input focused — double-tap Fn to start macOS Dictation"), 2600, "info");
-                }, 80);
-                return;
-            }
-            if (isWinPlatform) {
-                showMessage(ht("已聚焦输入框，请按 Win + H 启动 Windows 语音听写", "Input focused — press Win + H for Windows Voice Typing"), 2600, "info");
-                return;
-            }
-        }
-
-        const win = window as unknown as {
-            SpeechRecognition?: new () => any;
-            webkitSpeechRecognition?: new () => any;
-        };
-        const RecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-        if (!RecognitionCtor) {
-            showMessage(ht("当前环境请使用系统听写快捷键（macOS 双击 Fn / Windows 按 Win+H）", "Use system dictation (macOS Fn×2 / Windows Win+H)"), 2600, "info");
-            return;
-        }
-
-        const rec = new RecognitionCtor();
-        rec.lang = isZhLocale() ? "zh-CN" : "en-US";
-        rec.interimResults = true;
-        rec.continuous = false;
-        const basePrefix = searchQuery.trim() ? `${searchQuery.trim()} ` : "";
-
-        rec.onstart = () => { voiceListening = true; };
-        rec.onresult = (ev: any) => {
-            let transcript = "";
-            for (let i = 0; i < ev.results.length; i++) {
-                transcript += ev.results[i][0].transcript;
-            }
-            searchQuery = `${basePrefix}${transcript}`;
-        };
-        rec.onerror = (ev: any) => {
-            voiceListening = false;
-            activeRecognition = null;
-            showMessage(
-                ht(`语音听写失败（${ev?.error || "未知错误"}），也可使用系统听写`, `Voice dictation error (${ev?.error || "unknown"})`),
-                2600,
-                "error"
-            );
-        };
-        rec.onend = () => {
-            voiceListening = false;
-            activeRecognition = null;
-        };
-
-        activeRecognition = rec;
-        try {
-            rec.start();
-        } catch {
-            stopWebVoiceRecognition();
-        }
+        dictation.trigger();
     }
 
     function finishAndClose(): void {
-        stopWebVoiceRecognition();
+        dictation.stop();
         clearSearch();
         searchFocused = false;
         if (floating) dispatch("close");
@@ -685,7 +324,8 @@
             }
 
             if (searchLoading) {
-                const instant = buildSearchOptions(q, docSearchResults);
+                const ctx = getOptionContext();
+                const instant = buildSearchOptions(q, docSearchResults, ctx);
                 if (instant.options[0]?.kind === "cmd" || instant.options[0]?.kind === "calc") {
                     instant.options[0].action();
                     return;
@@ -699,10 +339,8 @@
                 if (seq !== searchSeq) return;
                 docSearchResults = freshDocs;
                 searchLoading = false;
-                const fresh = buildSearchOptions(q, freshDocs);
-                if (fresh.defaultIndex >= 0) {
-                    fresh.options[fresh.defaultIndex]?.action();
-                }
+                const fresh = buildSearchOptions(q, freshDocs, ctx);
+                if (fresh.defaultIndex >= 0) fresh.options[fresh.defaultIndex]?.action();
                 return;
             }
 
@@ -713,9 +351,7 @@
     }
 
     onMount(() => {
-        if (autoFocus) {
-            requestAnimationFrame(() => searchInputEl?.focus());
-        }
+        if (autoFocus) requestAnimationFrame(() => searchInputEl?.focus());
         if (floating) {
             void fetchRecentDocuments(5).then((list) => {
                 recentDocs = list;
@@ -727,7 +363,7 @@
     });
 
     onDestroy(() => {
-        stopWebVoiceRecognition();
+        dictation.stop();
         if (searchDebounce) clearTimeout(searchDebounce);
         if (blurTimer) clearTimeout(blurTimer);
     });
