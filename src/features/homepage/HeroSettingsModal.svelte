@@ -11,7 +11,7 @@
         type UrlOpenMode
     } from "./home-ui";
 
-    export let titleMode: HeroTitleMode = "brand";
+    export let titleMode: HeroTitleMode = "clock";
     export let title = "";
     export let subtitle = "";
     export let subtitleMode: SubtitleMode = "greeting";
@@ -50,7 +50,7 @@
         const cleanTitle = draftTitle.trim();
         const cleanSub = draftSubtitle.trim();
         dispatch("save", {
-            titleMode: draftTitleMode === "custom" && !cleanTitle ? "brand" : draftTitleMode,
+            titleMode: draftTitleMode === "custom" && !cleanTitle ? "clock" : draftTitleMode,
             title: cleanTitle,
             subtitle: cleanSub,
             subtitleMode: draftSubtitleMode === "custom" && !cleanSub ? "greeting" : draftSubtitleMode,
@@ -80,11 +80,11 @@
         <div class="indexos-home-field">
             <span class="indexos-home-label">{ht("主标题显示内容", "Hero Title Mode")}</span>
             <div class="indexos-seg-tabs tri">
-                <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "brand"} on:click={() => { draftTitleMode = "brand"; }}>
-                    {ht("Index 标识", "Index Brand")}
-                </button>
                 <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "clock"} on:click={() => { draftTitleMode = "clock"; }}>
                     {ht("实时时钟", "Live Clock")}
+                </button>
+                <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "brand"} on:click={() => { draftTitleMode = "brand"; }}>
+                    {ht("Index 标识", "Index Brand")}
                 </button>
                 <button type="button" class="indexos-seg-tab" class:active={draftTitleMode === "custom"} on:click={() => { draftTitleMode = "custom"; }}>
                     {ht("自定义", "Custom")}

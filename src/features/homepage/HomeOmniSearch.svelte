@@ -54,6 +54,7 @@
     const canUseInAppWebview = supportsInAppWebview();
     const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
     const isWinPlatform = typeof navigator !== "undefined" && /win/i.test(navigator.platform || navigator.userAgent || "");
+    const dailyShortcutLabel = isMacPlatform ? "⌥↵" : "Alt↵";
     const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
     const omniHotkeyLabel = isMacPlatform ? "⌥⇧Space" : "Alt+Shift+Space";
     const dictationTooltip = isMacPlatform
@@ -356,7 +357,7 @@
         const dailyOption: SearchOption = {
             key: `daily:${q}`,
             kind: "daily",
-            badge: "⇧↵",
+            badge: dailyShortcutLabel,
             title: `${ht("记入今日日记：", "Log to Daily Note: ")}${q}`,
             subtitle: ht("追加到今日日记末尾", "Append to today's daily note"),
             icon: "✎",
@@ -635,12 +636,13 @@
             finishAndClose();
             return;
         }
+        if (ev.isComposing) return;
         if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
             ev.preventDefault();
             void triggerAgentWithQuery(searchQuery);
             return;
         }
-        if (ev.shiftKey && ev.key === "Enter") {
+        if (ev.altKey && ev.key === "Enter") {
             ev.preventDefault();
             void triggerDailyCapture(searchQuery);
             return;
@@ -770,7 +772,7 @@
                     type="button"
                     class="omni-exit-icon"
                     on:mousedown|preventDefault={() => void triggerDailyCapture(searchQuery)}
-                    title={ht("记入今日日记 (⇧↵)", "Log to Daily Note (⇧↵)")}
+                    title={ht(`记入今日日记 (${dailyShortcutLabel})`, `Log to Daily Note (${dailyShortcutLabel})`)}
                     aria-label={ht("记入今日日记", "Log to Daily Note")}
                 >
                     ✎
@@ -872,7 +874,7 @@
                         class:active={activeOption?.kind === "daily"}
                         on:mousedown|preventDefault={() => void triggerDailyCapture(searchQuery)}
                     >
-                        <kbd class="omni-kbd">⇧↵</kbd>
+                        <kbd class="omni-kbd">{dailyShortcutLabel}</kbd>
                         <span>{ht("记日记", "Daily")}</span>
                     </button>
                     <button

@@ -60,19 +60,57 @@ export interface SkyUniformValues {
     cloudMood: readonly [number, number, number, number];
     /** 连续四季权重 [spring, summer, autumn, winter]（恒满足总和为 1） */
     seasonWeights: readonly [number, number, number, number];
+    /** 365 天精细植物物候 [matureCut, budShow, witherAmt, snowCover]（落叶→枯叶→光秃→初雪→化雪→大雪维持→融雪→抽芽→满冠） */
+    treePhenology: readonly [number, number, number, number];
     cirrusGain: number;
     starGain: number;
     breezeGain: number;
     winterFrost: number;
 }
 
-// 6 锚点 24 小时浅色通透镜湖调色盘（0:00 月宵最沉静深邃 → 5:45 破晓 → 9:00 清晨 → 13:00 晴空 → 17:45 暮金 → 20:15 蓝调）
+export interface TreePhenologyKey {
+    dayOfYear: number;
+    matureCut: number;
+    budShow: number;
+    witherAmt: number;
+    snowCover: number;
+}
+
+/**
+ * 365 天精细双树物候曲线（全尺寸叶片只变枯变少、绝不逆生长缩小；冬季完整经历光秃→初雪→化雪→大雪维持→融雪→春芽）：
+ * - matureCut：成熟全尺寸叶落叶阈值（0.20 满冠 → 0.50 深秋落叶 → 0.68 稀疏枯叶 → 0.84 光秃）
+ * - budShow：早春嫩芽显露度（仅春季萌芽期 > 0，秋冬恒为 0，杜绝冬季出现小叶逆生长）
+ * - witherAmt：秋叶枯黄化程度（0.0 鲜艳红金 → 1.0 焦茶/枯褐残叶）
+ * - snowCover：枝头积雪覆盖度（0.0 无雪 → 0.64 初雪 → 0.16 化雪残斑 → 1.00 深冬大雪维持 → 0.00 春融）
+ */
+export const TREE_PHENOLOGY_KEYS: readonly TreePhenologyKey[] = [
+    { dayOfYear: 0, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.16 },
+    { dayOfYear: 9, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.94 },
+    { dayOfYear: 21, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 1.00 },
+    { dayOfYear: 35, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.92 },
+    { dayOfYear: 46, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.34 },
+    { dayOfYear: 56, matureCut: 0.84, budShow: 0.00, witherAmt: 0.45, snowCover: 0.00 },
+    { dayOfYear: 72, matureCut: 0.84, budShow: 0.85, witherAmt: 0.00, snowCover: 0.00 },
+    { dayOfYear: 92, matureCut: 0.72, budShow: 1.00, witherAmt: 0.00, snowCover: 0.00 },
+    { dayOfYear: 112, matureCut: 0.38, budShow: 0.45, witherAmt: 0.00, snowCover: 0.00 },
+    { dayOfYear: 136, matureCut: 0.20, budShow: 0.00, witherAmt: 0.00, snowCover: 0.00 },
+    { dayOfYear: 258, matureCut: 0.22, budShow: 0.00, witherAmt: 0.00, snowCover: 0.00 },
+    { dayOfYear: 287, matureCut: 0.34, budShow: 0.00, witherAmt: 0.06, snowCover: 0.00 },
+    { dayOfYear: 306, matureCut: 0.50, budShow: 0.00, witherAmt: 0.58, snowCover: 0.00 },
+    { dayOfYear: 320, matureCut: 0.68, budShow: 0.00, witherAmt: 0.96, snowCover: 0.00 },
+    { dayOfYear: 332, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.00 },
+    { dayOfYear: 344, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.00 },
+    { dayOfYear: 354, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.64 },
+    { dayOfYear: 361, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.28 }
+];
+
+// 6 锚点 24 小时浅色通透镜湖调色盘（0:00 月宵沉静深邃 → 5:45 破晓 → 9:00 清晨 → 13:00 晴空 → 17:45 暮金 → 20:15 蓝调）
 export const LIGHT_SKY_KEYS: readonly SkyKey[] = [
     {
         hour: 0.0,
-        horizon: [0.645, 0.715, 0.848], midSky: [0.395, 0.510, 0.720], zenith: [0.180, 0.292, 0.525],
-        sunTint: [0.850, 0.905, 0.985], cloudLit: [0.768, 0.825, 0.912], cloudShadow: [0.305, 0.405, 0.598],
-        deepWater: [0.082, 0.155, 0.318], sunGlow: 0.14, cloudCover: 0.40
+        horizon: [0.525, 0.598, 0.738], midSky: [0.295, 0.402, 0.605], zenith: [0.125, 0.218, 0.422],
+        sunTint: [0.785, 0.855, 0.955], cloudLit: [0.625, 0.690, 0.805], cloudShadow: [0.222, 0.312, 0.492],
+        deepWater: [0.050, 0.105, 0.242], sunGlow: 0.14, cloudCover: 0.40
     },
     {
         hour: 5.75,
@@ -100,9 +138,9 @@ export const LIGHT_SKY_KEYS: readonly SkyKey[] = [
     },
     {
         hour: 20.25,
-        horizon: [0.785, 0.808, 0.918], midSky: [0.515, 0.622, 0.838], zenith: [0.245, 0.390, 0.682],
-        sunTint: [0.905, 0.700, 0.828], cloudLit: [0.912, 0.850, 0.912], cloudShadow: [0.435, 0.515, 0.728],
-        deepWater: [0.118, 0.212, 0.432], sunGlow: 0.26, cloudCover: 0.42
+        horizon: [0.708, 0.738, 0.862], midSky: [0.435, 0.542, 0.765], zenith: [0.198, 0.328, 0.608],
+        sunTint: [0.865, 0.675, 0.805], cloudLit: [0.828, 0.778, 0.858], cloudShadow: [0.365, 0.445, 0.658],
+        deepWater: [0.088, 0.168, 0.365], sunGlow: 0.26, cloudCover: 0.42
     }
 ];
 
@@ -110,9 +148,9 @@ export const LIGHT_SKY_KEYS: readonly SkyKey[] = [
 export const DARK_SKY_KEYS: readonly SkyKey[] = [
     {
         hour: 0.0,
-        horizon: [0.020, 0.042, 0.098], midSky: [0.036, 0.076, 0.172], zenith: [0.012, 0.028, 0.072],
-        sunTint: [0.440, 0.585, 0.840], cloudLit: [0.315, 0.455, 0.670], cloudShadow: [0.048, 0.092, 0.190],
-        deepWater: [0.007, 0.018, 0.048], sunGlow: 0.20, cloudCover: 0.40
+        horizon: [0.014, 0.030, 0.074], midSky: [0.025, 0.056, 0.134], zenith: [0.008, 0.019, 0.054],
+        sunTint: [0.395, 0.535, 0.785], cloudLit: [0.238, 0.355, 0.548], cloudShadow: [0.034, 0.068, 0.148],
+        deepWater: [0.004, 0.012, 0.034], sunGlow: 0.20, cloudCover: 0.40
     },
     {
         hour: 5.75,
@@ -140,9 +178,9 @@ export const DARK_SKY_KEYS: readonly SkyKey[] = [
     },
     {
         hour: 20.25,
-        horizon: [0.098, 0.095, 0.205], midSky: [0.062, 0.088, 0.208], zenith: [0.020, 0.036, 0.102],
-        sunTint: [0.615, 0.405, 0.625], cloudLit: [0.445, 0.415, 0.650], cloudShadow: [0.062, 0.086, 0.200],
-        deepWater: [0.012, 0.024, 0.064], sunGlow: 0.38, cloudCover: 0.42
+        horizon: [0.082, 0.080, 0.178], midSky: [0.050, 0.074, 0.178], zenith: [0.016, 0.029, 0.084],
+        sunTint: [0.565, 0.375, 0.585], cloudLit: [0.375, 0.352, 0.568], cloudShadow: [0.050, 0.070, 0.168],
+        deepWater: [0.009, 0.018, 0.050], sunGlow: 0.38, cloudCover: 0.42
     }
 ];
 
@@ -301,7 +339,29 @@ function getWinterWeight(dayOfYear: number): number {
     return 1 - smoothstep(18, 62, dist);
 }
 
-function evaluateSeason(dayOfYear: number) {
+export function evaluateTreePhenology(dayOfYear: number): readonly [number, number, number, number] {
+    const d = ((dayOfYear % 365) + 365) % 365;
+    let idx = TREE_PHENOLOGY_KEYS.length - 1;
+    for (let i = 0; i < TREE_PHENOLOGY_KEYS.length - 1; i++) {
+        if (d >= TREE_PHENOLOGY_KEYS[i].dayOfYear && d < TREE_PHENOLOGY_KEYS[i + 1].dayOfYear) {
+            idx = i;
+            break;
+        }
+    }
+    const a = TREE_PHENOLOGY_KEYS[idx];
+    const b = TREE_PHENOLOGY_KEYS[(idx + 1) % TREE_PHENOLOGY_KEYS.length];
+    const span = b.dayOfYear > a.dayOfYear ? b.dayOfYear - a.dayOfYear : 365 - a.dayOfYear + b.dayOfYear;
+    const dist = d >= a.dayOfYear ? d - a.dayOfYear : 365 - a.dayOfYear + d;
+    const k = smoothstep(0, 1, dist / span);
+    return [
+        a.matureCut + (b.matureCut - a.matureCut) * k,
+        a.budShow + (b.budShow - a.budShow) * k,
+        a.witherAmt + (b.witherAmt - a.witherAmt) * k,
+        a.snowCover + (b.snowCover - a.snowCover) * k
+    ];
+}
+
+export function evaluateSeasonWeights(dayOfYear: number): readonly [number, number, number, number] {
     const d = ((dayOfYear % 365) + 365) % 365;
     let idx = SEASON_KEYS.length - 1;
     for (let i = 0; i < SEASON_KEYS.length; i++) {
@@ -319,11 +379,31 @@ function evaluateSeason(dayOfYear: number) {
     const dist = d >= a.dayOfYear ? d - a.dayOfYear : 365 - a.dayOfYear + d;
     const k = smoothstep(0, 1, dist / span);
 
-    // SEASON_KEYS 顺序为 [0:冬, 1:春, 2:夏, 3:秋]，重排为标准 [春, 夏, 秋, 冬] 供着色器四季树影无缝插值
+    // SEASON_KEYS 顺序为 [0:冬, 1:春, 2:夏, 3:秋]，重排为标准 [春, 夏, 秋, 冬] 供着色器四季树影与天气演化共用
     const rawW: [number, number, number, number] = [0, 0, 0, 0];
     rawW[idx] = 1 - k;
     rawW[(idx + 1) % SEASON_KEYS.length] = k;
-    const seasonWeights: readonly [number, number, number, number] = [rawW[1], rawW[2], rawW[3], rawW[0]];
+    return [rawW[1], rawW[2], rawW[3], rawW[0]];
+}
+
+function evaluateSeason(dayOfYear: number) {
+    const d = ((dayOfYear % 365) + 365) % 365;
+    let idx = SEASON_KEYS.length - 1;
+    for (let i = 0; i < SEASON_KEYS.length; i++) {
+        const nextIdx = (i + 1) % SEASON_KEYS.length;
+        const start = SEASON_KEYS[i].dayOfYear;
+        const end = SEASON_KEYS[nextIdx].dayOfYear;
+        if (start < end ? (d >= start && d < end) : (d >= start || d < end)) {
+            idx = i;
+            break;
+        }
+    }
+    const a = SEASON_KEYS[idx];
+    const b = SEASON_KEYS[(idx + 1) % SEASON_KEYS.length];
+    const span = b.dayOfYear > a.dayOfYear ? b.dayOfYear - a.dayOfYear : 365 - a.dayOfYear + b.dayOfYear;
+    const dist = d >= a.dayOfYear ? d - a.dayOfYear : 365 - a.dayOfYear + d;
+    const k = smoothstep(0, 1, dist / span);
+    const seasonWeights = evaluateSeasonWeights(d);
 
     return {
         horizonShift: mix3(a.horizonShift, b.horizonShift, k),
@@ -373,19 +453,18 @@ export function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boole
         * (1 - smoothstep(season.sunsetHour - 0.4, season.sunsetHour + 1.2, h));
     const nightVis = 1 - dayVis;
 
-    // 太阳连续轨迹（仅在 00:00 午夜 dayVis === 0 时回绕，全天候零跳变）
-    const daySpan = Math.max(8, season.sunsetHour - season.sunriseHour + 1.0);
-    const sunPhase = clamp01((h - (season.sunriseHour - 0.4)) / daySpan);
+    // 太阳连续轨迹：破晓自左远岸地平线自然升起，正午越过湖心，黄昏平稳落至画面右侧黄金区间（x≈+0.24..+0.30，夕阳碎金光柱全程留在画面内）后沉入天际
+    const daySpan = Math.max(9.0, season.sunsetHour - season.sunriseHour + 2.2);
+    const sunPhase = clamp01((h - (season.sunriseHour - 1.1)) / daySpan);
     const sunArc = Math.sin(sunPhase * Math.PI);
-    const sunElev = Math.max(0.26, 0.27 + (0.22 + season.sunElevBias * 0.6) * sunArc);
-    const sunDir = norm3(-0.42 + 0.84 * sunPhase, sunElev, 1.0);
+    const sunElev = 0.08 + (0.35 + season.sunElevBias * 0.55) * sunArc;
+    const sunDir = norm3(-0.34 + 0.68 * sunPhase, sunElev, 1.0);
 
-    // 月球连续轨迹：锚定在正午 12:00（四季均满足 nightVis === 0）起算，覆盖 16:00 → 00:00 → 08:00 完整夜空，
-    // 彻底消除日落/蓝调时段拖动时间滑块时的月球位置跳变
+    // 月球连续轨迹：锚定正午 12:00 起算，从屏幕右上方外缘（x=+0.64, y=0.15）平滑滑入夜空，午夜高悬于页头上方空域，破晓从左上方外缘自然落出画面
     const sinceNoon = ((h - 12.0) % 24 + 24) % 24;
-    const moonNorm = clamp01((sinceNoon - 4.0) / 16.0);
+    const moonNorm = clamp01((sinceNoon - 5.5) / 13.0);
     const moonArc = Math.sin(moonNorm * Math.PI);
-    const moonDir = norm3(0.38 - 0.16 * moonNorm, 0.28 + 0.11 * moonArc, 1.0);
+    const moonDir = norm3(0.64 - 1.28 * moonNorm, 0.15 + 0.21 * moonArc, 1.0);
 
     // 主光源方向连续平滑过渡（消除昼夜交替瞬间云影方向硬切换）
     const lightMix = smoothstep(0.15, 0.85, dayVis);
@@ -414,6 +493,7 @@ export function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boole
     const cirrusFire = clamp01(fireWeight + blueAfterglow * 0.82);
 
     const colorScale = dark ? 0.55 : 1.0;
+    const treePhenology = evaluateTreePhenology(dayOfYear);
 
     return {
         horizon: add3Clamped(mix3(a.horizon, b.horizon, k), season.horizonShift, colorScale),
@@ -433,9 +513,10 @@ export function evaluateSkyUniforms(hour: number, dayOfYear: number, dark: boole
         moonIllum: computeLunarIllum(nowMs),
         cloudMood: [fireWeight, blueAfterglow, nightCloudDepth, cirrusFire] as const,
         seasonWeights: season.seasonWeights,
+        treePhenology,
         cirrusGain: season.cirrusGain,
         starGain: season.starGain,
         breezeGain: season.breezeGain,
-        winterFrost: getWinterWeight(dayOfYear)
+        winterFrost: getWinterWeight(dayOfYear) * (0.45 + 0.55 * treePhenology[3])
     };
 }

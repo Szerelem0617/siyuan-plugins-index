@@ -4,23 +4,86 @@
  * IndexOS 主页「天光云影」3D 镜湖映天水面控制器（纯 WebGL1，零 CPU 模拟网格、零纹理上传、零外部依赖）：
  * 模块化架构位于 `./water/`：
  * - `water/noise-atlas.ts`：256×256 无缝 Perlin-Worley 噪声图集预烘焙
- * - `water/tree-atlas.ts`：512×512 过程化左上角临水四季悬枝树影图集预烘焙
+ * - `water/tree-atlas.ts`：1024×1024 过程化左上角临水四季双树倒影图集预烘焙
  * - `water/sky-model.ts`：24 小时昼夜、四季连续演化与无跳变连续日/月轨道
+ * - `water/weather-model.ts`：5 态天气系统、平滑过渡状态机与远景云底闪电脉冲
  * - `water/drop-pool.ts`：3D 湖平面点击波包环形缓冲（与着色器同源反投影）
- * - `water/shaders.ts`：统一斜视 3D 波面反射、6 层多态体积云与四季树影着色器
- * - `water/sky-bar.ts`：左下角 24 小时昼夜 + 四季预览悬浮胶囊
+ * - `water/shaders.ts`：统一斜视 3D 波面反射、6 层多态体积云、四季双树与雨雪雾电着色器
+ * - `water/sky-control.ts`：与 Hero 实时时钟/日期/天气内联控件共享的平滑过渡状态总线（10s 舒缓过渡）
  */
 
 import { LakeDropPool } from "./water/drop-pool";
 import { NOISE_ATLAS_SIZE, getOrBuildCloudAtlas } from "./water/noise-atlas";
 import { FRAG_SRC, VERT_SRC } from "./water/shaders";
-import { SKY_BAR_CLASS, SkyPreviewBar } from "./water/sky-bar";
+import {
+    WIND_MAX,
+    WIND_MIN,
+    getSkyControlState,
+    registerSkyWeatherHandler,
+    setSkySurfaceActive,
+    subscribeSkyControl,
+    syncSkyWeatherFromSurface
+} from "./water/sky-control";
 import { evaluateSkyUniforms, getLocalDayHour, getLocalDayOfYear } from "./water/sky-model";
 import { TREE_ATLAS_SIZE, getOrBuildTreeAtlas } from "./water/tree-atlas";
+import {
+    type WeatherKind,
+    type WeatherMode,
+    WeatherTransitionController,
+    applyWeatherToSky,
+    evaluateAutoWeather
+} from "./water/weather-model";
 
-// 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，平静态稳定流畅 ~30fps；波纹活跃态以 60fps 全速渲染
+// 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，平静态稳定流畅 ~30fps；波纹/降水/天气或时辰过渡态以 60fps 全速渲染
 const CALM_FRAME_MS = 29;
-const CLICK_IGNORE_SELECTOR = `.${SKY_BAR_CLASS}, .indexos-home-corner-bar, .protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
+const PRECIP_PERIOD_SEC = 120;
+const SKY_GLIDE_DURATION_MS = 10000;
+const CLICK_IGNORE_SELECTOR = `.indexos-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
+
+function windAmpToSpeed(amp: number): number {
+    const t = Math.max(0, Math.min(1, (amp - WIND_MIN) / (WIND_MAX - WIND_MIN)));
+    return 0.52 + t * 1.26;
+}
+
+/** 连续自然风力（大部分时间在微风 ~0.85..1.15 轻柔起伏，大雾趋向 0.42 轻澜，骤雨趋向 1.72 大风） */
+function evaluateAutoWind(dayOfYear: number, dayHour: number, year: number, weather: WeatherKind): number {
+    if (weather === "storm") return 1.76;
+    if (weather === "fog") return 0.42;
+    const phase = (dayOfYear * 0.73 + dayHour * 0.42 + (year % 7) * 1.9);
+    const wave = Math.sin(phase) * 0.55 + Math.sin(phase * 2.13 + 1.4) * 0.30 + Math.cos(phase * 0.47 - 0.8) * 0.15;
+    // 中心 1.0（微风），偶有静谧轻澜（~0.42）或阵风增强（~1.62）
+    const base = 1.0 + wave * 0.42 + (wave > 0.62 ? (wave - 0.62) * 0.85 : 0) - (wave < -0.58 ? (-0.58 - wave) * 0.55 : 0);
+    return Math.max(WIND_MIN, Math.min(WIND_MAX, base));
+}
+
+interface ValueGlide {
+    startVal: number;
+    delta: number;
+    startMs: number;
+    durationMs: number;
+    wrapPeriod?: number;
+}
+
+function shortestCircularDelta(from: number, to: number, period: number): number {
+    let d = ((to - from) % period + period) % period;
+    if (d > period * 0.5) d -= period;
+    return d;
+}
+
+function evalGlide(glide: ValueGlide, nowMs: number): { value: number; done: boolean } {
+    const t = Math.min(1, Math.max(0, (nowMs - glide.startMs) / glide.durationMs));
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const raw = glide.startVal + glide.delta * eased;
+    const value = glide.wrapPeriod
+        ? ((raw % glide.wrapPeriod) + glide.wrapPeriod) % glide.wrapPeriod
+        : raw;
+    return { value, done: t >= 1 };
+}
+
+export interface HomeWaterSurfaceOptions {
+    initialWeather?: WeatherMode;
+    onWeatherChange?: (mode: WeatherMode) => void;
+}
 
 interface ShaderUniforms {
     resolution: WebGLUniformLocation | null;
@@ -41,9 +104,12 @@ interface ShaderUniforms {
     domLightDir: WebGLUniformLocation | null;
     cloudMood: WebGLUniformLocation | null;
     seasonWeights: WebGLUniformLocation | null;
+    treePhenology: WebGLUniformLocation | null;
     windDrift: WebGLUniformLocation | null;
     breezeTime: WebGLUniformLocation | null;
     seasonFx: WebGLUniformLocation | null;
+    weather: WebGLUniformLocation | null;
+    weatherFx: WebGLUniformLocation | null;
 }
 
 function isDarkTheme(): boolean {
@@ -68,6 +134,9 @@ export class HomeWaterSurface {
     private readonly canvas: HTMLCanvasElement;
     private readonly gl: WebGLRenderingContext | null;
     private readonly drops = new LakeDropPool();
+    private readonly weather: WeatherTransitionController;
+    private readonly onWeatherChange?: (mode: WeatherMode) => void;
+    private weatherMode: WeatherMode;
     private readonly seed: [number, number, number, number];
     private readonly ambientOriginMs = performance.now();
     private readonly ambientPhaseSec = Math.random() * 120;
@@ -80,7 +149,21 @@ export class HomeWaterSurface {
     private quadBuf: WebGLBuffer | null = null;
     private contextLost = false;
 
-    private skyBar: SkyPreviewBar | null = null;
+    private unsubSkyControl: (() => void) | null = null;
+    private unsubWeatherHandler: (() => void) | null = null;
+    private animHour: number;
+    private animDay: number;
+    private lastTargetHour: number | null;
+    private lastTargetDay: number | null;
+    private hourGlide: ValueGlide | null = null;
+    private dayGlide: ValueGlide | null = null;
+    private resolvedWind = 1.0;
+    private windAmpMul = 1.0;
+    private windSpeedMul = 1.0;
+    private windTargetAmp = 1.0;
+    private windTargetSpeed = 1.0;
+    private windTimeSec = Math.random() * 120;
+    private lastWindStepMs = 0;
     private width = 0;
     private height = 0;
     private dpr = 1;
@@ -98,8 +181,23 @@ export class HomeWaterSurface {
     private resizeObserver: ResizeObserver | null = null;
     private themeObserver: MutationObserver | null = null;
 
-    constructor(host: HTMLElement) {
+    constructor(host: HTMLElement, options?: HomeWaterSurfaceOptions) {
         this.host = host;
+        this.weatherMode = options?.initialWeather ?? "auto";
+        const initState = getSkyControlState();
+        this.lastTargetHour = initState.previewHour;
+        this.lastTargetDay = initState.previewDayOfYear;
+        this.animHour = initState.previewHour ?? getLocalDayHour();
+        this.animDay = initState.previewDayOfYear ?? getLocalDayOfYear();
+        const initResolved = this.resolveWeather(this.animDay, this.animHour);
+        this.weather = new WeatherTransitionController(initResolved);
+        syncSkyWeatherFromSurface(this.weatherMode, initResolved);
+        this.resolvedWind = evaluateAutoWind(this.animDay, this.animHour, new Date().getFullYear(), initResolved);
+        this.windAmpMul = this.resolvedWind;
+        this.windSpeedMul = windAmpToSpeed(this.resolvedWind);
+        this.windTargetAmp = this.resolvedWind;
+        this.windTargetSpeed = this.windSpeedMul;
+        this.onWeatherChange = options?.onWeatherChange;
         this.seed = [Math.random(), Math.random(), Math.random(), Math.random()];
         this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
         this.reducedMotion = this.reducedMotionQuery.matches;
@@ -128,7 +226,51 @@ export class HomeWaterSurface {
         this.canvas.addEventListener("webglcontextrestored", this.handleContextRestored, false);
         this.reducedMotionQuery.addEventListener("change", this.handleReducedMotionChange);
 
-        this.skyBar = new SkyPreviewBar(this.host, () => this.renderOnce());
+        this.unsubSkyControl = subscribeSkyControl((st) => {
+            const now = performance.now();
+            if (st.previewHour !== this.lastTargetHour) {
+                const targetH = st.previewHour ?? getLocalDayHour();
+                this.lastTargetHour = st.previewHour;
+                if (this.reducedMotion) {
+                    this.animHour = targetH;
+                    this.hourGlide = null;
+                } else {
+                    // 严格沿滑块线性位移过渡（如 00:00 拉到 24:00 完整掠过整日昼夜，与滑块方向与幅度 1:1 统一）
+                    const delta = targetH - this.animHour;
+                    this.hourGlide = Math.abs(delta) > 0.002
+                        ? { startVal: this.animHour, delta, startMs: now, durationMs: SKY_GLIDE_DURATION_MS }
+                        : null;
+                    if (!this.hourGlide) this.animHour = targetH;
+                }
+                if (this.isVisibleActive()) {
+                    this.renderOnce(now);
+                    this.ensureLoop();
+                }
+            }
+            if (st.previewDayOfYear !== this.lastTargetDay) {
+                const targetD = st.previewDayOfYear ?? getLocalDayOfYear();
+                this.lastTargetDay = st.previewDayOfYear;
+                if (this.reducedMotion) {
+                    this.animDay = targetD;
+                    this.dayGlide = null;
+                } else {
+                    const delta = shortestCircularDelta(this.animDay, targetD, 365);
+                    this.dayGlide = Math.abs(delta) > 0.05
+                        ? { startVal: this.animDay, delta, startMs: now, durationMs: SKY_GLIDE_DURATION_MS, wrapPeriod: 365 }
+                        : null;
+                    if (!this.dayGlide) this.animDay = targetD;
+                }
+                if (this.isVisibleActive()) {
+                    this.renderOnce(now);
+                    this.ensureLoop();
+                }
+            }
+        });
+        this.unsubWeatherHandler = registerSkyWeatherHandler((mode) => {
+            this.setWeather(mode);
+            this.onWeatherChange?.(mode);
+        });
+        setSkySurfaceActive(true);
         this.updateSize();
         this.renderOnce();
         this.ensureLoop();
@@ -211,7 +353,7 @@ export class HomeWaterSurface {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         this.noiseTex = noiseTex;
 
-        // 纹理单元 1：512×512 过程化临水四季悬枝树影图集（支持 Mipmap 抗锯齿，0KB 磁盘体积）
+        // 纹理单元 1：1024×1024 真 3D 植物学过程化临水四季悬枝树影图集（支持 Mipmap 抗锯齿，0KB 磁盘体积）
         const treeTex = gl.createTexture();
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, treeTex);
@@ -252,9 +394,12 @@ export class HomeWaterSurface {
             domLightDir: gl.getUniformLocation(prog, "u_domLightDir"),
             cloudMood: gl.getUniformLocation(prog, "u_cloudMood"),
             seasonWeights: gl.getUniformLocation(prog, "u_seasonWeights"),
+            treePhenology: gl.getUniformLocation(prog, "u_treePhenology"),
             windDrift: gl.getUniformLocation(prog, "u_windDrift"),
             breezeTime: gl.getUniformLocation(prog, "u_breezeTime"),
-            seasonFx: gl.getUniformLocation(prog, "u_seasonFx")
+            seasonFx: gl.getUniformLocation(prog, "u_seasonFx"),
+            weather: gl.getUniformLocation(prog, "u_weather"),
+            weatherFx: gl.getUniformLocation(prog, "u_weatherFx")
         };
         gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 0);
         gl.uniform1i(gl.getUniformLocation(prog, "u_treeTex"), 1);
@@ -266,7 +411,7 @@ export class HomeWaterSurface {
         this.enabled = next;
         const visible = next && Boolean(this.program) && !this.contextLost;
         this.canvas.style.display = visible ? "" : "none";
-        this.skyBar?.setVisible(visible);
+        setSkySurfaceActive(visible);
         if (!next) {
             this.stopLoop();
             if (this.glassMoveRaf !== null) {
@@ -279,6 +424,29 @@ export class HomeWaterSurface {
             this.clearGlassCard();
         } else if (this.isVisibleActive()) {
             this.updateSize();
+            this.renderOnce();
+            this.ensureLoop();
+        }
+    }
+
+    private resolveWeather(dayOfYear: number, dayHour: number): WeatherKind {
+        if (this.weatherMode === "auto") {
+            return evaluateAutoWeather(dayOfYear, dayHour, new Date().getFullYear());
+        }
+        return this.weatherMode;
+    }
+
+    public setWeather(mode: WeatherMode, immediate = false): void {
+        const dayHour = this.lastTargetHour ?? getLocalDayHour();
+        const dayOfYear = this.lastTargetDay ?? getLocalDayOfYear();
+        const resolved = mode === "auto"
+            ? evaluateAutoWeather(dayOfYear, dayHour, new Date().getFullYear())
+            : mode;
+        if (this.weatherMode === mode && this.weather.target === resolved && !immediate) return;
+        this.weatherMode = mode;
+        this.weather.setTarget(resolved, immediate || this.reducedMotion, false);
+        syncSkyWeatherFromSurface(mode, resolved);
+        if (this.isVisibleActive()) {
             this.renderOnce();
             this.ensureLoop();
         }
@@ -315,8 +483,10 @@ export class HomeWaterSurface {
         this.resizeObserver = null;
         this.themeObserver?.disconnect();
         this.themeObserver = null;
-        this.skyBar?.destroy();
-        this.skyBar = null;
+        this.unsubSkyControl?.();
+        this.unsubSkyControl = null;
+        this.unsubWeatherHandler?.();
+        this.unsubWeatherHandler = null;
 
         if (this.gl && !this.contextLost) {
             if (this.noiseTex) this.gl.deleteTexture(this.noiseTex);
@@ -463,8 +633,7 @@ export class HomeWaterSurface {
         const ny = (ev.clientY - rect.top) / rect.height;
         if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return;
 
-        const aspect = rect.width / rect.height;
-        this.drops.spawn(nx, ny, aspect, performance.now());
+        this.drops.spawn(nx, ny, performance.now());
         this.dropsActive = true;
         this.ensureLoop();
     };
@@ -483,21 +652,77 @@ export class HomeWaterSurface {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.treeTex);
 
-        const dayHour = this.skyBar?.previewHour ?? getLocalDayHour();
-        const dayOfYear = this.skyBar?.previewDayOfYear ?? getLocalDayOfYear();
-        const dark = isDarkTheme();
-        const sky = evaluateSkyUniforms(dayHour, dayOfYear, dark, Date.now());
-        const t = this.ambientPhaseSec + (nowMs - this.ambientOriginMs) / 1000;
+        if (this.hourGlide) {
+            const r = evalGlide(this.hourGlide, nowMs);
+            this.animHour = r.value;
+            if (r.done) this.hourGlide = null;
+        } else if (this.lastTargetHour === null) {
+            this.animHour = getLocalDayHour();
+        }
+        if (this.dayGlide) {
+            const r = evalGlide(this.dayGlide, nowMs);
+            this.animDay = r.value;
+            if (r.done) this.dayGlide = null;
+        } else if (this.lastTargetDay === null) {
+            this.animDay = getLocalDayOfYear();
+        }
 
-        // 精确整周期包裹漂移与相位（零跳变且永无浮点精度漂移）
-        const cloudDriftX = ((t * 0.011 + this.seed[0] * 2.3) % 20 + 20) % 20;
-        const cloudDriftY = ((-t * 0.002 + this.seed[1] * 2.3) % 20 + 20) % 20;
-        const cirrusDriftX = ((t * 0.018) % 20 + 20) % 20;
-        const cirrusDriftY = ((t * 0.002) % 20 + 20) % 20;
-        const gustX = ((t * 0.024) % 4 + 4) % 4;
-        const gustY = ((t * 0.008) % 4 + 4) % 4;
-        const breezePhase = (t * 1.95) % (Math.PI * 2);
-        const loopTime = t % 3600;
+        const dayHour = ((this.animHour % 24) + 24) % 24;
+        const dayOfYear = this.animDay;
+        const dark = isDarkTheme();
+        if (this.weatherMode === "auto") {
+            const targetH = this.lastTargetHour ?? getLocalDayHour();
+            const targetD = this.lastTargetDay ?? getLocalDayOfYear();
+            const resolved = evaluateAutoWeather(targetD, targetH, new Date().getFullYear());
+            if (resolved !== this.weather.target) {
+                const slowNatural = this.lastTargetHour === null && this.lastTargetDay === null;
+                this.weather.setTarget(resolved, this.reducedMotion, slowNatural);
+                syncSkyWeatherFromSurface("auto", resolved);
+            }
+        }
+        {
+            const targetH = this.lastTargetHour ?? getLocalDayHour();
+            const targetD = this.lastTargetDay ?? getLocalDayOfYear();
+            const nextWind = evaluateAutoWind(targetD, targetH, new Date().getFullYear(), this.weather.target);
+            if (Math.abs(nextWind - this.resolvedWind) > 0.015) {
+                this.resolvedWind = nextWind;
+                this.windTargetAmp = nextWind;
+                this.windTargetSpeed = windAmpToSpeed(nextWind);
+            }
+        }
+        if (this.reducedMotion) {
+            this.weather.setTarget(this.weather.target, true);
+            this.windAmpMul = this.windTargetAmp;
+            this.windSpeedMul = this.windTargetSpeed;
+        } else {
+            this.weather.step(nowMs);
+            const dtWind = this.lastWindStepMs > 0 ? Math.min(0.12, Math.max(0, (nowMs - this.lastWindStepMs) / 1000)) : 0.016;
+            const wAlpha = 1 - Math.exp(-dtWind * 0.72);
+            this.windAmpMul += (this.windTargetAmp - this.windAmpMul) * wAlpha;
+            this.windSpeedMul += (this.windTargetSpeed - this.windSpeedMul) * wAlpha;
+            this.windTimeSec += dtWind * this.windSpeedMul;
+            this.lastWindStepMs = nowMs;
+        }
+        const sky = applyWeatherToSky(
+            evaluateSkyUniforms(dayHour, dayOfYear, dark, Date.now()),
+            this.weather.blend,
+            dark
+        );
+        const t = this.ambientPhaseSec + (nowMs - this.ambientOriginMs) / 1000;
+        const wt = this.windTimeSec;
+
+        // 精确整周期包裹漂移与相位（风力平滑积分，无风/微风/大风切换零跳变）
+        const cloudDriftX = ((wt * 0.011 + this.seed[0] * 2.3) % 20 + 20) % 20;
+        const cloudDriftY = ((-wt * 0.002 + this.seed[1] * 2.3) % 20 + 20) % 20;
+        const cirrusDriftX = ((wt * 0.018) % 20 + 20) % 20;
+        const cirrusDriftY = ((wt * 0.002) % 20 + 20) % 20;
+        const gustX = ((wt * 0.024) % 4 + 4) % 4;
+        const gustY = ((wt * 0.008) % 4 + 4) % 4;
+        const breezePhase = (wt * 1.95) % (Math.PI * 2);
+        const swayPeriod = (Math.PI * 2) / 0.05;
+        const swayTime = ((wt % swayPeriod) + swayPeriod) % swayPeriod;
+        // 120s 精确整周期包裹降水时间（着色器雨滴波包/雨丝/视差雪层均为其精确整数周期）
+        const precipTime = ((t % PRECIP_PERIOD_SEC) + PRECIP_PERIOD_SEC) % PRECIP_PERIOD_SEC;
 
         gl.uniform2f(u.resolution, this.canvas.width, this.canvas.height);
         gl.uniform1f(u.dark, dark ? 1.0 : 0.0);
@@ -520,22 +745,23 @@ export class HomeWaterSurface {
         gl.uniform3f(u.domLightDir, sky.domLightDir[0], sky.domLightDir[1], sky.domLightDir[2]);
         gl.uniform4f(u.cloudMood, sky.cloudMood[0], sky.cloudMood[1], sky.cloudMood[2], sky.moonIllum);
         gl.uniform4f(u.seasonWeights, sky.seasonWeights[0], sky.seasonWeights[1], sky.seasonWeights[2], sky.seasonWeights[3]);
+        gl.uniform4f(u.treePhenology, sky.treePhenology[0], sky.treePhenology[1], sky.treePhenology[2], sky.treePhenology[3]);
         gl.uniform4f(u.windDrift, cloudDriftX, cloudDriftY, cirrusDriftX, cirrusDriftY);
-        gl.uniform4f(u.breezeTime, gustX, gustY, breezePhase, loopTime);
-        gl.uniform4f(u.seasonFx, sky.cirrusGain, sky.starGain, sky.breezeGain, sky.winterFrost);
+        gl.uniform4f(u.breezeTime, gustX, gustY, breezePhase, swayTime);
+        gl.uniform4f(u.seasonFx, sky.cirrusGain, sky.starGain, sky.breezeGain * this.windAmpMul, sky.winterFrost);
+        const wb = this.weather.blend;
+        gl.uniform4f(u.weather, wb.overcast, wb.rain, wb.snow, wb.mist);
+        gl.uniform4f(u.weatherFx, wb.storm, this.weather.lightning, this.weather.lightningX, precipTime);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-        if (this.skyBar?.isLiveMode()) {
-            this.skyBar.syncReadout(false);
-        }
     }
 
     private tick = (now: number): void => {
         this.rafId = null;
         if (!this.isVisibleActive() || this.reducedMotion) return;
 
-        if (this.dropsActive || now - this.lastPaintMs >= CALM_FRAME_MS) {
+        const skyGliding = this.hourGlide !== null || this.dayGlide !== null || Math.abs(this.windTargetAmp - this.windAmpMul) > 0.01;
+        if (this.dropsActive || skyGliding || this.weather.needsHighFps() || now - this.lastPaintMs >= CALM_FRAME_MS) {
             this.renderOnce(now);
             this.lastPaintMs = now;
         }

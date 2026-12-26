@@ -19,6 +19,7 @@ import {
 } from "./home-ui";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 import { HomeWaterSurface } from "./water-canvas";
+import { type WeatherMode, isWeatherMode } from "./water/weather-model";
 
 export const HOME_HERO_WIDGET_ID = "home-hero";
 export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
@@ -63,6 +64,7 @@ interface HomeSnapshot {
 interface HomeConfig {
     homeDocId: string;
     themeStyle?: HomeThemeStyle;
+    weather?: WeatherMode;
     snapshot?: HomeSnapshot;
 }
 
@@ -392,11 +394,29 @@ export class NativeHomeController {
         }
     }
 
+    private getWeather(): WeatherMode {
+        return isWeatherMode(this.config.weather) ? this.config.weather : "auto";
+    }
+
+    private setWeather(next: WeatherMode): void {
+        if (this.getWeather() === next) return;
+        this.config.weather = next;
+        for (const surface of this.waterSurfaces.values()) {
+            surface.setWeather(next);
+        }
+        void this.saveConfig();
+    }
+
     private ensureWaterSurface(protyleEl: HTMLElement, enabled: boolean): void {
         let surface = this.waterSurfaces.get(protyleEl);
         if (!surface) {
-            surface = new HomeWaterSurface(protyleEl);
+            surface = new HomeWaterSurface(protyleEl, {
+                initialWeather: this.getWeather(),
+                onWeatherChange: (kind) => this.setWeather(kind)
+            });
             this.waterSurfaces.set(protyleEl, surface);
+        } else {
+            surface.setWeather(this.getWeather());
         }
         surface.setEnabled(enabled);
         surface.syncRunState();
@@ -525,6 +545,7 @@ export class NativeHomeController {
             this.config.homeDocId = saved.homeDocId;
         }
         this.config.themeStyle = saved?.themeStyle === "native" ? "native" : "crystal";
+        this.config.weather = isWeatherMode(saved?.weather) ? saved.weather : "auto";
         setLiveHomeThemeStyle(this.config.themeStyle);
         if (saved?.snapshot && typeof saved.snapshot.kramdown === "string" && saved.snapshot.kramdown.trim()) {
             this.config.snapshot = {

@@ -21,6 +21,24 @@
     import HomeOmniSearch from "./HomeOmniSearch.svelte";
     import HeroSettingsModal from "./HeroSettingsModal.svelte";
     import ShortcutEditorModal from "./ShortcutEditorModal.svelte";
+    import {
+        getSkyControlState,
+        requestSkyWeatherMode,
+        setSkyPreviewDate,
+        setSkyPreviewHour,
+        subscribeSkyControl,
+        type SkyControlState
+    } from "./water/sky-control";
+    import {
+        formatHourClock,
+        getLocalDayHour
+    } from "./water/sky-model";
+    import {
+        AUTO_WEATHER_META,
+        WEATHER_PRESETS,
+        getWeatherPreset,
+        type WeatherMode
+    } from "./water/weather-model";
 
     interface HeroPersistedConfig {
         titleMode?: HeroTitleMode;
@@ -55,7 +73,7 @@
     const canUseInAppWebview = supportsInAppWebview();
     const brandGradUid = `ix-brand-${Math.random().toString(36).slice(2, 8)}`;
 
-    let titleMode: HeroTitleMode = "brand";
+    let titleMode: HeroTitleMode = "clock";
     let customTitle = "";
     let customSubtitle = "";
     let subtitleMode: SubtitleMode = "greeting";
@@ -76,6 +94,111 @@
     let shortcutModalOpen = false;
     let editingShortcut: HomeShortcut | null = null;
 
+    type SkyPopoverKind = "time" | "date" | "weather" | null;
+    let openSkyPopover: SkyPopoverKind = null;
+    let skyState: SkyControlState = getSkyControlState();
+    let draftHour = getLocalDayHour();
+    let isDraggingHour = false;
+    let heroIdentityEl: HTMLDivElement | null = null;
+    let unsubSkyControl: (() => void) | null = null;
+
+    function formatDisplayDate(d: Date): string {
+        if (isZhLocale()) {
+            const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+            return `${d.getMonth() + 1}月${d.getDate()}日 · ${weekdays[d.getDay()]}`;
+        }
+        return d.toLocaleDateString("en-US", { month: "short", day: "numeric", weekday: "short" });
+    }
+
+    function formatDateInputValue(d: Date): string {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+    }
+
+    function formatGreetingForHour(h: number): string {
+        if (isZhLocale()) {
+            return h < 6 ? "夜深了" : h < 12 ? "早上好" : h < 14 ? "中午好" : h < 19 ? "下午好" : "晚上好";
+        }
+        return h < 6 ? "Late Night" : h < 12 ? "Good Morning" : h < 18 ? "Good Afternoon" : "Good Evening";
+    }
+
+    function formatSliderClock(h: number): string {
+        if (h >= 24) return "24:00";
+        return formatHourClock(h);
+    }
+
+    $: activeHour = isDraggingHour ? draftHour : (skyState.previewHour ?? getLocalDayHour());
+    $: displayClockStr = skyState.skySurfaceActive && (isDraggingHour || skyState.previewHour !== null)
+        ? formatSliderClock(activeHour)
+        : clockStr;
+    $: displayGreetingStr = skyState.skySurfaceActive && (isDraggingHour || skyState.previewHour !== null)
+        ? formatGreetingForHour(activeHour % 24)
+        : greetingStr;
+    $: displayDateStr = skyState.skySurfaceActive && skyState.previewDate !== null
+        ? formatDisplayDate(skyState.previewDate)
+        : dateStr;
+    $: dateInputValue = formatDateInputValue(skyState.previewDate ?? new Date());
+    $: resolvedWeatherPreset = getWeatherPreset(skyState.resolvedWeather);
+
+    function toggleSkyPopover(kind: Exclude<SkyPopoverKind, null>, ev: MouseEvent): void {
+        if (!skyState.skySurfaceActive) return;
+        ev.stopPropagation();
+        if (openSkyPopover === kind) {
+            openSkyPopover = null;
+            return;
+        }
+        if (kind === "time") {
+            draftHour = skyState.previewHour ?? getLocalDayHour();
+            isDraggingHour = false;
+        }
+        openSkyPopover = kind;
+    }
+
+    function handleTimeSliderInput(ev: Event): void {
+        const val = parseFloat((ev.currentTarget as HTMLInputElement).value);
+        if (!Number.isFinite(val)) return;
+        isDraggingHour = true;
+        draftHour = Math.max(0, Math.min(24, val));
+    }
+
+    function handleTimeSliderCommit(ev: Event): void {
+        const val = parseFloat((ev.currentTarget as HTMLInputElement).value);
+        isDraggingHour = false;
+        if (!Number.isFinite(val)) return;
+        const target = Math.max(0, Math.min(24, val));
+        draftHour = target;
+        setSkyPreviewHour(target);
+    }
+
+    function handleDateInputChange(ev: Event): void {
+        const raw = (ev.currentTarget as HTMLInputElement).value;
+        const [y, m, d] = raw.split("-").map(Number);
+        if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return;
+        setSkyPreviewDate(new Date(y, m - 1, d));
+        openSkyPopover = null;
+    }
+
+    function pickWeather(mode: WeatherMode): void {
+        requestSkyWeatherMode(mode);
+        openSkyPopover = null;
+    }
+
+    function handleGlobalPointerDown(ev: PointerEvent): void {
+        if (!openSkyPopover) return;
+        const target = ev.target as Node | null;
+        if (target && heroIdentityEl?.contains(target)) return;
+        openSkyPopover = null;
+    }
+
+    function handleGlobalKeyDown(ev: KeyboardEvent): void {
+        if (openSkyPopover && ev.key === "Escape") {
+            ev.stopPropagation();
+            openSkyPopover = null;
+        }
+    }
+
     function syncLiveSearchConfig(): void {
         setLiveHeroSearchConfig({ shortcuts, dailyNotebookId, urlOpenMode, searchEngine });
     }
@@ -86,11 +209,11 @@
             if (!p || typeof p !== "object") return;
             customTitle = typeof p.title === "string" ? p.title : "";
             if (p.titleMode === "brand" || p.titleMode === "clock" || p.titleMode === "custom") {
-                titleMode = p.titleMode === "custom" && !customTitle.trim() ? "brand" : p.titleMode;
+                titleMode = p.titleMode === "custom" && !customTitle.trim() ? "clock" : p.titleMode;
             } else if (customTitle.trim()) {
                 titleMode = "custom";
             } else {
-                titleMode = "brand";
+                titleMode = "clock";
             }
             customSubtitle = typeof p.subtitle === "string" ? p.subtitle : "";
             if (p.subtitleMode === "greeting" || p.subtitleMode === "quote" || p.subtitleMode === "custom") {
@@ -116,7 +239,7 @@
     function persistConfig(): void {
         syncLiveSearchConfig();
         const payload: HeroPersistedConfig = {
-            ...(titleMode !== "brand" ? { titleMode } : {}),
+            ...(titleMode !== "clock" ? { titleMode } : {}),
             ...(titleMode === "custom" && customTitle.trim() ? { title: customTitle.trim() } : {}),
             ...(subtitleMode !== "greeting" ? { subtitleMode } : {}),
             ...(subtitleMode === "custom" && customSubtitle.trim() ? { subtitle: customSubtitle.trim() } : {}),
@@ -262,22 +385,31 @@
     onMount(() => {
         clockTimer = setInterval(updateClock, 30000);
         void fetchOpenNotebooks().then(list => { notebooks = list; });
+        unsubSkyControl = subscribeSkyControl((st) => {
+            skyState = st;
+        });
+        document.addEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
+        document.addEventListener("keydown", handleGlobalKeyDown);
     });
 
     onDestroy(() => {
         if (clockTimer) clearInterval(clockTimer);
+        unsubSkyControl?.();
+        unsubSkyControl = null;
+        document.removeEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
+        document.removeEventListener("keydown", handleGlobalKeyDown);
     });
 </script>
 
 <div class="hero-stage">
-    <!-- 1. Index 专属视觉主标（默认）/ 实时时钟 / 自定义标题 + 问候与日期副标 -->
-    <div class="hero-identity">
+    <!-- 1. 实时时钟（默认）/ Index 标识 / 自定义标题 + 内联可调时间/季节/天气副标 -->
+    <div class="hero-identity" bind:this={heroIdentityEl}>
         <div class="hero-title-row">
             {#if titleMode === "brand"}
                 <h1 class="hero-brand" aria-label="Index">
                     <svg
                         class="hero-brand-svg"
-                        viewBox="0 0 320 84"
+                        viewBox="0 0 260 68"
                         role="img"
                         aria-label="Index"
                     >
@@ -287,45 +419,27 @@
                                 <stop offset="56%" stop-color="var(--home-brand-ink-mid)" />
                                 <stop offset="100%" stop-color="var(--home-brand-ink-bot)" />
                             </linearGradient>
-                            <linearGradient id={`${brandGradUid}-gold`} gradientUnits="userSpaceOnUse" x1="120" y1="2" x2="200" y2="26">
-                                <stop offset="0%" stop-color="var(--home-brand-gold-hi)" />
-                                <stop offset="52%" stop-color="var(--home-brand-gold)" />
-                                <stop offset="100%" stop-color="var(--home-brand-gold-lo)" />
-                            </linearGradient>
                         </defs>
-
-                        <!-- 顶部禁书目录徽记：展开魔道书 + 移动教会尖顶十字饰 + 两侧金丝卷草 -->
-                        <g class="brand-crest" fill="none" stroke={`url(#${brandGradUid}-gold)`} stroke-linecap="round" stroke-linejoin="round">
-                            <!-- 移动教会纤细哥特十字尖顶 -->
-                            <g class="brand-cross-glow">
-                                <path d="M 160 2.2 L 160 12.2" stroke-width="1.35" />
-                                <path d="M 155.2 6.0 L 164.8 6.0" stroke-width="1.3" />
-                                <path d="M 160 4.5 L 161.5 6.0 L 160 7.5 L 158.5 6.0 Z" fill={`url(#${brandGradUid}-gold)`} stroke="none" />
-                            </g>
-
-                            <!-- 展开的禁书目录典籍 -->
-                            <path d="M 160 23.0 C 154.6 19.8 148.6 19.6 143 21.0 L 143 13.6 C 148.6 12.2 154.6 12.6 160 15.8" stroke-width="1.35" />
-                            <path d="M 160 23.0 C 165.4 19.8 171.4 19.6 177 21.0 L 177 13.6 C 171.4 12.2 165.4 12.6 160 15.8" stroke-width="1.35" />
-                            <path d="M 160 15.8 L 160 23.0" stroke-width="1.25" />
-                            <path d="M 140.8 22.3 C 147.2 21.0 154.0 21.3 160 24.3 C 166.0 21.3 172.8 21.0 179.2 22.3" stroke-width="1.0" opacity="0.74" />
-
-                            <!-- 修道服金纹卷草耳饰 -->
-                            <path d="M 135.5 18.4 C 131.6 18.4 130.0 15.6 126.0 16.2 C 123.8 16.6 123.2 18.2 124.9 19.0" stroke-width="1.05" opacity="0.78" />
-                            <path d="M 184.5 18.4 C 188.4 18.4 190.0 15.6 194.0 16.2 C 196.2 16.6 196.8 18.2 195.1 19.0" stroke-width="1.05" opacity="0.78" />
-                        </g>
-
-                        <!-- 典雅高对比衬线字标：Index -->
                         <text
-                            x="160"
-                            y="76"
+                            x="130"
+                            y="52"
                             text-anchor="middle"
+                            class="hero-brand-text"
                             fill={`url(#${brandGradUid}-ink)`}
-                            class="brand-wordmark-text"
                         >Index</text>
                     </svg>
                 </h1>
             {:else if titleMode === "custom" && customTitle}
                 <h1 class="hero-clock hero-custom-title">{customTitle}</h1>
+            {:else if skyState.skySurfaceActive}
+                <button
+                    type="button"
+                    class="hero-clock hero-sky-trigger hero-clock-btn"
+                    class:is-active={openSkyPopover === "time"}
+                    on:click={(ev) => toggleSkyPopover("time", ev)}
+                >
+                    {displayClockStr}
+                </button>
             {:else}
                 <h1 class="hero-clock">{clockStr}</h1>
             {/if}
@@ -341,25 +455,161 @@
         </div>
 
         {#if subtitleMode === "quote"}
-            <button
-                type="button"
-                class="hero-sub quote-pill"
-                on:click={cycleQuote}
-                title={CURATED_QUOTES.length > 1 ? ht("点击切换下一句", "Click for next quote") : activeQuote}
-            >
-                {activeQuote}
-            </button>
+            <div class="hero-sub">
+                <button
+                    type="button"
+                    class="hero-inline-btn quote-pill"
+                    on:click={cycleQuote}
+                    title={CURATED_QUOTES.length > 1 ? ht("点击切换下一句", "Click for next quote") : activeQuote}
+                >
+                    {activeQuote}
+                </button>
+                {#if skyState.skySurfaceActive}
+                    <span class="sub-dot">·</span>
+                    <button
+                        type="button"
+                        class="hero-inline-btn hero-sky-trigger"
+                        class:is-active={openSkyPopover === "weather" || skyState.weatherMode !== "auto"}
+                        on:click={(ev) => toggleSkyPopover("weather", ev)}
+                        title={ht("切换天气", "Switch weather")}
+                    >
+                        {resolvedWeatherPreset.icon} {resolvedWeatherPreset.name}
+                    </button>
+                {/if}
+            </div>
         {:else if subtitleMode === "custom" && customSubtitle}
-            <div class="hero-sub">{customSubtitle}</div>
+            <div class="hero-sub">
+                <span>{customSubtitle}</span>
+                {#if skyState.skySurfaceActive}
+                    <span class="sub-dot">·</span>
+                    <button
+                        type="button"
+                        class="hero-inline-btn hero-sky-trigger"
+                        class:is-active={openSkyPopover === "weather" || skyState.weatherMode !== "auto"}
+                        on:click={(ev) => toggleSkyPopover("weather", ev)}
+                        title={ht("切换天气", "Switch weather")}
+                    >
+                        {resolvedWeatherPreset.icon} {resolvedWeatherPreset.name}
+                    </button>
+                {/if}
+            </div>
         {:else}
             <div class="hero-sub">
-                <span>{greetingStr}</span>
+                <span>{displayGreetingStr}</span>
                 <span class="sub-dot">·</span>
-                <span>{dateStr}</span>
-                {#if titleMode !== "clock" && clockStr}
-                    <span class="sub-dot">·</span>
-                    <span class="sub-clock">{clockStr}</span>
+                {#if skyState.skySurfaceActive}
+                    <button
+                        type="button"
+                        class="hero-inline-btn hero-sky-trigger"
+                        class:is-active={openSkyPopover === "date"}
+                        on:click={(ev) => toggleSkyPopover("date", ev)}
+                    >
+                        {displayDateStr}
+                    </button>
+                {:else}
+                    <span>{dateStr}</span>
                 {/if}
+                {#if titleMode !== "clock" && displayClockStr}
+                    <span class="sub-dot">·</span>
+                    {#if skyState.skySurfaceActive}
+                        <button
+                            type="button"
+                            class="hero-inline-btn sub-clock hero-sky-trigger"
+                            class:is-active={openSkyPopover === "time"}
+                            on:click={(ev) => toggleSkyPopover("time", ev)}
+                        >
+                            {displayClockStr}
+                        </button>
+                    {:else}
+                        <span class="sub-clock">{clockStr}</span>
+                    {/if}
+                {/if}
+                {#if skyState.skySurfaceActive}
+                    <span class="sub-dot">·</span>
+                    <button
+                        type="button"
+                        class="hero-inline-btn hero-sky-trigger"
+                        class:is-active={openSkyPopover === "weather" || skyState.weatherMode !== "auto"}
+                        on:click={(ev) => toggleSkyPopover("weather", ev)}
+                        title={ht("切换天气", "Switch weather")}
+                    >
+                        {resolvedWeatherPreset.icon} {skyState.weatherMode === "auto" ? `${ht("自然", "Auto")}·${resolvedWeatherPreset.name}` : resolvedWeatherPreset.name}
+                    </button>
+                {/if}
+            </div>
+        {/if}
+
+        {#if skyState.skySurfaceActive && openSkyPopover === "time"}
+            <div class="hero-sky-popover hero-sky-popover--minimal" role="dialog" aria-label={ht("时间", "Time")}>
+                <span class="hero-sky-time-val">{formatSliderClock(activeHour)}</span>
+                <input
+                    type="range"
+                    class="hero-sky-minimal-range"
+                    min="0"
+                    max="24"
+                    step="0.25"
+                    value={activeHour}
+                    aria-label={ht("时间", "Time")}
+                    on:input={handleTimeSliderInput}
+                    on:change={handleTimeSliderCommit}
+                />
+                {#if skyState.previewHour !== null}
+                    <button
+                        type="button"
+                        class="hero-sky-minimal-reset"
+                        on:click={() => { isDraggingHour = false; setSkyPreviewHour(null); openSkyPopover = null; }}
+                    >
+                        {ht("现在", "Now")}
+                    </button>
+                {/if}
+            </div>
+        {:else if skyState.skySurfaceActive && openSkyPopover === "date"}
+            <div class="hero-sky-popover hero-sky-popover--minimal" role="dialog" aria-label={ht("日期", "Date")}>
+                <input
+                    type="date"
+                    class="hero-sky-native-input"
+                    value={dateInputValue}
+                    on:change={handleDateInputChange}
+                />
+                {#if skyState.previewDate !== null}
+                    <button
+                        type="button"
+                        class="hero-sky-minimal-reset"
+                        on:click={() => { setSkyPreviewDate(null); openSkyPopover = null; }}
+                    >
+                        {ht("今天", "Today")}
+                    </button>
+                {/if}
+            </div>
+        {:else if skyState.skySurfaceActive && openSkyPopover === "weather"}
+            <div class="hero-sky-popover hero-sky-popover--weather" role="menu" aria-label={ht("选择主页天气", "Select weather")}>
+                <button
+                    type="button"
+                    class="hero-sky-weather-item"
+                    class:is-selected={skyState.weatherMode === "auto"}
+                    role="menuitemradio"
+                    aria-checked={skyState.weatherMode === "auto"}
+                    on:click={() => pickWeather(AUTO_WEATHER_META.id)}
+                >
+                    <span class="hero-sky-weather-icon">{AUTO_WEATHER_META.icon}</span>
+                    <span class="hero-sky-weather-name">{AUTO_WEATHER_META.name}</span>
+                    <span class="hero-sky-weather-check">✓</span>
+                </button>
+                <div class="hero-sky-weather-divider" role="separator"></div>
+                {#each WEATHER_PRESETS as p}
+                    <button
+                        type="button"
+                        class="hero-sky-weather-item"
+                        class:is-selected={skyState.weatherMode === p.id}
+                        role="menuitemradio"
+                        aria-checked={skyState.weatherMode === p.id}
+                        on:click={() => pickWeather(p.id)}
+                    >
+                        <span class="hero-sky-weather-icon">{p.icon}</span>
+                        <span class="hero-sky-weather-name">{p.name}</span>
+                        <span class="hero-sky-weather-check">✓</span>
+                    </button>
+                {/each}
             </div>
         {/if}
     </div>
@@ -492,6 +742,7 @@
     }
 
     .hero-identity {
+        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -515,52 +766,17 @@
     }
 
     .hero-brand-svg {
-        width: clamp(232px, 28vw, 296px);
+        width: clamp(208px, 24vw, 256px);
         height: auto;
         overflow: visible;
         filter: var(--home-brand-glow);
     }
 
-    .brand-wordmark-text {
-        font-family: "Didot", "Bodoni 72", "Iowan Old Style", "Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif;
-        font-size: 62px;
+    .hero-brand-text {
+        font-family: "Didot", "Bodoni 72", "Bodoni MT", "Times New Roman", Georgia, serif;
+        font-size: 56px;
         font-weight: 400;
-        letter-spacing: 0.055em;
-    }
-
-    .brand-crest {
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: ix-crest-float 6.8s ease-in-out infinite;
-    }
-
-    .brand-cross-glow {
-        animation: ix-cross-breathe 5.2s ease-in-out infinite;
-    }
-
-    @keyframes ix-crest-float {
-        0%, 100% {
-            transform: translateY(0px);
-        }
-        50% {
-            transform: translateY(-1.6px);
-        }
-    }
-
-    @keyframes ix-cross-breathe {
-        0%, 100% {
-            opacity: 0.76;
-        }
-        50% {
-            opacity: 1;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .brand-crest,
-        .brand-cross-glow {
-            animation: none;
-        }
+        letter-spacing: 0.08em;
     }
 
     .hero-clock {
@@ -574,6 +790,202 @@
         text-shadow: 0 2px 16px rgba(161, 196, 230, 0.30);
     }
 
+    .hero-clock-btn {
+        padding: 2px 14px;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        background: transparent;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+    }
+
+    .hero-clock-btn:hover,
+    .hero-clock-btn.is-active {
+        background: var(--home-glass-soft);
+        border-color: var(--home-glass-border);
+    }
+
+    .hero-inline-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px 7px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-shadow: inherit;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .hero-inline-btn:hover,
+    .hero-inline-btn.is-active {
+        background: var(--home-glass-soft);
+        border-color: var(--home-glass-border);
+        color: var(--home-text-hero);
+    }
+
+    .hero-sky-popover {
+        position: absolute;
+        top: calc(100% + 8px);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 40;
+        padding: 10px 12px;
+        border-radius: 13px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-dropdown-bg);
+        backdrop-filter: blur(22px) saturate(1.7);
+        -webkit-backdrop-filter: blur(22px) saturate(1.7);
+        box-shadow: var(--home-glass-specular), 0 14px 32px -6px rgba(15, 36, 59, 0.22);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        text-align: left;
+    }
+
+    .hero-sky-popover--minimal {
+        flex-direction: row;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+    }
+
+    .hero-sky-popover--weather {
+        width: 124px;
+        padding: 5px;
+        gap: 2px;
+    }
+
+    .hero-sky-native-input {
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 8px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--home-text-hero);
+        font-family: var(--b3-font-family);
+        font-size: 12.5px;
+        font-variant-numeric: tabular-nums;
+        outline: none;
+    }
+
+    .hero-sky-native-input:focus {
+        border-color: var(--home-glass-border-strong);
+    }
+
+    .hero-sky-minimal-reset {
+        height: 26px;
+        padding: 0 9px;
+        border-radius: 8px;
+        border: 1px solid var(--home-glass-border);
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 11.5px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .hero-sky-minimal-reset:hover {
+        background: var(--home-glass-soft);
+        border-color: var(--home-glass-border-strong);
+        color: var(--home-text-hero);
+    }
+
+    .hero-sky-time-val {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--home-text-hero);
+        font-variant-numeric: tabular-nums;
+        min-width: 38px;
+        text-align: center;
+    }
+
+    .hero-sky-minimal-range {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 148px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--home-glass-border-strong);
+        outline: none;
+        cursor: pointer;
+    }
+
+    .hero-sky-minimal-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 13px;
+        height: 13px;
+        border-radius: 999px;
+        background: #FFFFFF;
+        border: 1.5px solid var(--indexos-accent-primary);
+        box-shadow: 0 1px 4px rgba(15, 36, 59, 0.24);
+        cursor: grab;
+    }
+
+    .hero-sky-weather-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 9px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--home-text-hero);
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .hero-sky-weather-item:hover {
+        background: var(--home-glass-soft);
+    }
+
+    .hero-sky-weather-item.is-selected {
+        background: var(--home-chip-active-bg);
+        border-color: var(--home-glass-border-strong);
+    }
+
+    .hero-sky-weather-icon {
+        font-size: 14px;
+        line-height: 1;
+        flex-shrink: 0;
+    }
+
+    .hero-sky-weather-name {
+        flex: 1;
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 1.25;
+        color: var(--home-text-hero);
+        white-space: nowrap;
+    }
+
+    .hero-sky-weather-check {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--indexos-accent-primary);
+        opacity: 0;
+        flex-shrink: 0;
+    }
+
+    .hero-sky-weather-item.is-selected .hero-sky-weather-check {
+        opacity: 1;
+    }
+
+    .hero-sky-weather-divider {
+        height: 1px;
+        margin: 3px 6px;
+        background: var(--home-glass-divider);
+    }
+
     .hero-custom-title {
         font-weight: 500;
         letter-spacing: 0.01em;
@@ -581,7 +993,7 @@
 
     .ghost-edit-btn {
         position: absolute;
-        right: -34px;
+        left: -34px;
         width: 24px;
         height: 24px;
         border: 1px solid var(--home-glass-border);

@@ -50,12 +50,18 @@ uniform vec3 u_domLightDir;
 uniform vec4 u_cloudMood;
 // 连续四季权重：x = 春, y = 夏, z = 秋, w = 冬（总和恒为 1）
 uniform vec4 u_seasonWeights;
+// 365 天精细植物物候：x = 成熟全尺寸叶落叶阈值, y = 春芽显露度, z = 秋叶枯褐化, w = 枝头积雪覆盖度
+uniform vec4 u_treePhenology;
 // xy = 云层平滑漂移（已周期包裹）, zw = 高空卷云漂移（已周期包裹）
 uniform vec4 u_windDrift;
 // xy = 阵风团偏移（已周期包裹）, z = 阵风波相位（0..2PI）, w = 连续时间（已周期包裹）
 uniform vec4 u_breezeTime;
 // 四季动态系数：x = 高空卷云浓度增益, y = 夜间星辉亮度增益, z = 湖面微风强度增益, w = 寒冬微霜/极光强度
 uniform vec4 u_seasonFx;
+// 天气平滑权重：x = 阴云程度, y = 降雨强度(0..1), z = 降雪强度(0..1), w = 湖面远岚轻雾
+uniform vec4 u_weather;
+// 天气特效参数：x = 骤雨强度, y = 远天云底闪电亮度(0..1), z = 闪电方位X(-0.7..0.7), w = 120s 精确整周期降水时间
+uniform vec4 u_weatherFx;
 
 const float PI = 3.14159265;
 
@@ -160,6 +166,26 @@ vec2 sampleCumulusField(vec2 skyXZ, float hFrac, float coverage) {
     return vec2(sculpted, relief);
 }
 
+// 精确追踪太阳/月亮方位真实 3D 云层透射率（与湖面可见流云倒影 100% 同源，云缘刚遮住日/月影即同步触发全局光照呼吸）
+float evalBodyCloudOcclusion(vec3 bodyDir, float coverage) {
+    float invBy = 1.0 / (max(bodyDir.y, 0.04) + 0.14);
+    vec2 pBot = bodyDir.xz * invBy * 0.98;
+    vec2 pTop = bodyDir.xz * invBy * 1.22;
+    float trans = 1.0;
+    const int OCC_STEPS = 4;
+    for (int i = 0; i < OCC_STEPS; i++) {
+        float fi = (float(i) + 0.5) / float(OCC_STEPS);
+        vec2 sliceXZ = mix(pBot, pTop, fi);
+        float dens = sampleCumulusField(sliceXZ, fi, coverage).x;
+        if (dens > 0.004) {
+            float stepA = 1.0 - exp(-dens * 1.48);
+            trans *= (1.0 - stepA);
+            if (trans < 0.03) break;
+        }
+    }
+    return clamp(1.0 - trans, 0.0, 1.0);
+}
+
 // 1-tap 粗粒度云体自阴影
 float sampleCumulusShadow(vec2 skyXZ, float hFrac, float coverage) {
     vec2 macroUv = skyXZ * 0.26 + u_windDrift.xy + vec2(hFrac * 0.018, -hFrac * 0.008);
@@ -170,96 +196,30 @@ float sampleCumulusShadow(vec2 skyXZ, float hFrac, float coverage) {
 }
 
 /**
- * 方案 B2：纯 GPU 3D 世界湖平面解析点击涟漪波包（严格对齐斜视相机射线 I）：
- * - 在真实 y = 0 湖面坐标 lakePos = (wx, wz) 上叠加最多 8 组同心色散毛细-重力波群；
- * - 远景点击自动呈精致扁平的远湖小椭圆、近景点击自动呈舒展饱满的近湖大椭圆，清晰度达原生像素级；
- * - 内置主波前 + 0.13s 延迟回弹次波 + 自然水波色散（外长波快、内细波密）+ 浮点连续消融（彻底零收尾跳变）。
+ * 物理统一的真实湖面微风波浪场（猫爪阵风区 + 柔润长波微涌）：
+ * 同时输出真实 3D 表面坡度 windGrad、高度场 windHeight（供点击波包做真实波-波折射与高度叠加）以及局地风速向量。
  */
-void evalClickWavePackets(vec2 lakePos, out vec2 dropGrad, out float dropHeight, out float dropEnergy) {
-    dropGrad = vec2(0.0);
-    dropHeight = 0.0;
-    dropEnergy = 0.0;
-    if (u_dropActive < 0.5) return;
-
-    // 极轻的水流噪声微扰半径，赋予真实液态微颤，避免生硬机械同心圆
-    float flowJit = (texture2D(u_noiseTex, lakePos * 0.42 - u_breezeTime.xy * 0.25).a - 0.5) * 0.014;
-
-    for (int i = 0; i < 8; i++) {
-        vec4 d = u_drops[i];
-        float age = d.z;
-        if (age < 0.0 || age > 3.8) continue;
-
-        vec2 delta = lakePos - d.xy;
-        // 温和透视尺度补偿：远景仍明显更小更扁平，同时保证靠近画面上方点击时依然清晰优雅
-        float perspScale = pow(clamp(d.y * 0.48, 0.55, 2.2), 0.28);
-        float invScale = 1.0 / perspScale;
-
-        float rRaw = length(delta);
-        float r = rRaw * invScale;
-        float maxReach = 0.16 + age * 0.56;
-        if (r > maxReach) continue;
-
-        vec2 dir = delta / max(rRaw, 0.0005);
-        float rW = max(0.0, r + flowJit * smoothstep(0.0, 0.10, r));
-
-        // 1. 主波包：细腻舒展的真实水滴扩散速率与色散波群
-        float r0 = age * 0.36;
-        float dr = rW - r0;
-        float sigma = 0.036 + age * 0.036;
-        float env = exp(-(dr * dr) / (2.0 * sigma * sigma));
-
-        // 2. 0.12s 延迟回弹次波（还原水滴入水中心液柱回落激起的第二道精细波纹）
-        float age2 = max(0.0, age - 0.12);
-        float r2 = age2 * 0.28;
-        float dr2 = rW - r2;
-        float sigma2 = 0.026 + age2 * 0.026;
-        float env2 = exp(-(dr2 * dr2) / (2.0 * sigma2 * sigma2)) * smoothstep(0.0, 0.055, age - 0.10) * 0.44;
-
-        if (env + env2 < 0.0015) continue;
-
-        // 物理衰减：平滑淡入 + 自然快速粘滞耗散 + 柱面波几何扩散 + 3.8s 前零阶梯归零
-        float lifeEnv = smoothstep(0.0, 0.055, age) * exp(-age * 1.15) * smoothstep(3.8, 2.6, age);
-        float geomSpread = 1.0 / sqrt(1.0 + r * 4.8);
-        float amp = 0.23 * d.w * lifeEnv * geomSpread;
-
-        // 解析高度与精确径向导数 dh/dr（带温和色散频率啁啾）
-        float k1 = 44.0;
-        float phase1 = k1 * (rW - age * 0.44) - dr * dr * 72.0;
-        float s1 = sin(phase1);
-        float c1 = cos(phase1);
-        float h1 = env * c1;
-        float kEff1 = k1 - dr * 144.0;
-        float dh1 = env * (-kEff1 * s1 - (dr / (sigma * sigma)) * c1) / k1;
-
-        float k2 = 58.0;
-        float phase2 = k2 * (rW - age2 * 0.34);
-        float h2 = env2 * cos(phase2);
-        float dh2 = env2 * (-sin(phase2) - (dr2 / (sigma2 * sigma2 * k2)) * cos(phase2));
-
-        float hTot = (h1 + h2) * amp;
-        float slopeR = (dh1 + dh2) * amp * 1.32;
-
-        // 严格 3D 表面法线符号映射：N = normalize(nTotal.x, 1, -nTotal.y) = normalize(-dh/dwx, 1, -dh/dwz)
-        dropGrad += vec2(-slopeR * dir.x, slopeR * dir.y);
-        dropHeight += hTot;
-        dropEnergy += abs(slopeR) * 1.75 + abs(hTot) * 1.3;
-    }
-
-    dropEnergy = clamp(dropEnergy, 0.0, 1.0);
-}
-
-/**
- * 物理统一的真实湖面微风波浪场（猫爪阵风区 + 极柔和湖面微呼吸）：
- * 返回真实 3D 表面坡度 windGrad，直接与点击波包 dropGrad 线性叠加为唯一法线 N。
- */
-void evalLakeWindWaves(vec2 uv, float aspect, out vec2 windGrad, out float gust, out float rippleSlopeMag) {
+void evalLakeWindWaves(
+    vec2 uv,
+    float aspect,
+    out vec2 windGrad,
+    out vec2 capGrad,
+    out float windHeight,
+    out float gust,
+    out float rippleSlopeMag
+) {
     vec2 wp = vec2(uv.x * aspect, uv.y);
 
     vec2 gustUv = wp * 0.32 - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 0.25) + u_seed.xy * 1.9;
     float gustWarp = texture2D(u_noiseTex, gustUv * 0.55 + u_breezeTime.xy * 0.25).a;
     float gustRaw = texture2D(u_noiseTex, gustUv + vec2(gustWarp * 0.26, -gustWarp * 0.14)).a;
     float perspFade = smoothstep(0.04, 0.28, uv.y);
-    gust = smoothstep(0.38, 0.78, gustRaw) * perspFade;
+    // 风力耦合阵风覆盖范围与基础湖涌：连续光滑过渡（最低 0.30 仍保留鲜活微澜，最大 2.00 大风浪涌铺满湖面）
+    float windGain = max(0.30, u_seasonFx.z);
+    float windNorm = clamp((windGain - 0.30) / 1.70, 0.0, 1.0);
+    float gustLo = mix(0.46, 0.22, windNorm);
+    float gustHi = mix(0.80, 0.62, windNorm);
+    gust = smoothstep(gustLo, gustHi, gustRaw) * perspFade * mix(0.36, 1.12, windNorm);
 
     vec2 domUv = vec2(wp.x * 1.35 - u_breezeTime.x * 0.25, wp.y * 3.2 - u_breezeTime.y * 0.5) + u_seed.zw;
     vec4 domN = texture2D(u_noiseTex, domUv);
@@ -268,30 +228,346 @@ void evalLakeWindWaves(vec2 uv, float aspect, out vec2 windGrad, out float gust,
     float py = pow(max(uv.y, 0.02), 0.76);
     float ph = u_breezeTime.z;
 
-    float swell1 = cos(wp.x * 7.5 + py * 26.0 + phWarp * 0.6 - ph * 1.0);
-    float swell2 = cos(-wp.x * 6.0 + py * 34.0 - phWarp * 0.5 + ph * 1.0);
-    vec2 baseSwell = (vec2(0.18, 1.0) * swell1 + vec2(-0.16, 1.0) * swell2) * 0.0065 * perspFade;
+    // 多向柔润基础湖涌：随连续风力光滑缩放（0.30 轻澜镜湖 → 1.00 微风 → 2.00 大风涌浪）
+    float swellScale = mix(0.38, 1.65, windNorm);
+    float sPh1 = wp.x * 7.5 + py * 26.0 + phWarp * 0.6 - ph * 1.0;
+    float sPh2 = -wp.x * 6.4 + py * 34.0 - phWarp * 0.5 + ph * 1.0;
+    float sPh3 = wp.x * 13.5 - py * 48.0 + phWarp * 0.85 - ph * 2.0 + u_seed.z * 6.28;
+    float swell1 = cos(sPh1);
+    float swell2 = cos(sPh2);
+    float swell3 = cos(sPh3);
+    float swellH = (sin(sPh1) * 0.44 + sin(sPh2) * 0.36 + sin(sPh3) * 0.20) * 0.022 * perspFade * swellScale;
+    vec2 baseSwell = (
+        vec2(0.28, 0.96) * swell1 * 0.52 +
+        vec2(-0.30, 0.95) * swell2 * 0.48 +
+        vec2(0.42, -0.90) * swell3 * 0.26
+    ) * 0.0155 * perspFade * swellScale;
 
-    float w1 = cos(wp.x * 11.0 + py * 74.0 + phWarp * 1.15 - ph * 1.0 + u_seed.x * 6.28);
-    float w2 = cos(-wp.x * 15.0 + py * 108.0 - phWarp * 0.95 - ph * 2.0 + u_seed.y * 6.28);
-    float w3 = cos(wp.x * 22.0 + py * 164.0 + phWarp * 1.45 - ph * 2.0 + u_seed.z * 6.28);
-    float w4 = cos(-wp.x * 19.0 + py * 228.0 - phWarp * 1.25 - ph * 3.0 + u_seed.w * 6.28);
+    float p1 = wp.x * 11.0 + py * 74.0 + phWarp * 1.15 - ph * 1.0 + u_seed.x * 6.28;
+    float p2 = -wp.x * 15.0 + py * 108.0 - phWarp * 0.95 - ph * 2.0 + u_seed.y * 6.28;
+    float p3 = wp.x * 22.0 + py * 164.0 + phWarp * 1.45 - ph * 2.0 + u_seed.z * 6.28;
+    float p4 = -wp.x * 19.0 + py * 228.0 - phWarp * 1.25 - ph * 3.0 + u_seed.w * 6.28;
+    // 真实细密毛细波列（与主波列共用同一真实波场相位，供镜面高光真实反射出贯穿湖面的浮光跃金）
+    float p5 = wp.x * 29.0 + py * 310.0 + phWarp * 1.60 - ph * 3.0 + u_seed.x * 3.14;
+    float p6 = -wp.x * 34.0 + py * 405.0 - phWarp * 1.40 - ph * 4.0 + u_seed.y * 4.71;
+    float w1 = cos(p1);
+    float w2 = cos(p2);
+    float w3 = cos(p3);
+    float w4 = cos(p4);
+    float w5 = cos(p5);
+    float w6 = cos(p6);
 
     vec2 chopUv = vec2(wp.x * 2.8 + u_breezeTime.x * 0.5, py * 16.0 - u_breezeTime.y * 1.0);
-    float chop = 0.45 + 0.55 * texture2D(u_noiseTex, chopUv).b;
+    float chop = 0.48 + 0.52 * texture2D(u_noiseTex, chopUv).b;
 
-    float windAmp = (0.010 + 0.056 * gust) * u_seasonFx.z * perspFade * chop;
+    float windAmp = (0.017 + 0.068 * gust) * u_seasonFx.z * perspFade * chop;
     vec2 gustGrad = vec2(
-        (w1 * 0.20 - w2 * 0.24 + w3 * 0.22 - w4 * 0.18) * 0.30,
-        (w1 * 0.26 + w2 * 0.32 + w3 * 0.26 + w4 * 0.20)
+        (w1 * 0.25 - w2 * 0.27 + w3 * 0.23 - w4 * 0.19 + w5 * 0.12 - w6 * 0.10) * 0.44,
+        (w1 * 0.22 + w2 * 0.28 + w3 * 0.24 + w4 * 0.19 + w5 * 0.15 + w6 * 0.11)
     ) * windAmp;
 
+    // 真实毛细波脊微斜率（全湖连续存在且随风力平滑呼吸，令阳光/月光精确点亮每一道真实迎光波脊）
+    float capAmp = (0.030 + 0.052 * gust) * mix(0.55, 1.38, windNorm) * perspFade * chop;
+    capGrad = vec2(
+        (w2 * -0.18 + w3 * 0.20 - w4 * 0.18 + w5 * 0.16 - w6 * 0.14) * 0.36,
+        (w2 * 0.22 + w3 * 0.26 + w4 * 0.25 + w5 * 0.23 + w6 * 0.19)
+    ) * capAmp;
+
+    float gustH = (sin(p1) * 0.34 + sin(p2) * 0.28 + sin(p3) * 0.22 + sin(p4) * 0.16) * windAmp * 0.52;
+
     windGrad = baseSwell + gustGrad;
+    windHeight = swellH + gustH;
     rippleSlopeMag = length(gustGrad);
 }
 
-// 给定 3D 反射射线 R，渲染完整 3D 天穹 + 6 层多态体积云 + 物理月/日天体辐射 + 星河与冬夜极光
-vec3 traceSkyDome(vec3 R, float topScreenMist) {
+// 单层非斜切圆柱透视雨滴波包（同时累加雨滴高度 rainHeight，供点击波与之真实波-波叠加）
+void evalRainRippleLayer(
+    vec2 lakeP,
+    float scale,
+    float rate,
+    float density,
+    float ampScale,
+    float t,
+    vec2 seedShift,
+    inout vec2 rainGrad,
+    inout float rainHeight,
+    inout float rainEnergy,
+    inout float splashGlint
+) {
+    vec2 g = lakeP * scale + seedShift;
+    vec2 id = floor(g);
+    vec2 f = fract(g) - 0.5;
+
+    vec2 baseRnd = hash22(id + seedShift * 1.73 + u_seed.xy * 13.0);
+    float tCycle = t * rate + baseRnd.x;
+    float age = fract(tCycle);
+    float nCycles = 120.0 * rate;
+    float cycleId = mod(floor(tCycle), nCycles);
+
+    vec2 dropRnd = hash22(id * 1.17 + vec2(cycleId * 0.73, cycleId * 1.31) + seedShift);
+    if (dropRnd.x > density) return;
+
+    vec2 center = (dropRnd - 0.5) * 0.26;
+    vec2 delta = f - center;
+    float r = length(delta);
+    if (r > 0.36) return;
+
+    float sizeVar = 0.76 + 0.44 * fract(dropRnd.x * 13.7 + dropRnd.y * 7.3);
+    vec2 dir = delta / max(r, 0.0005);
+    float r0 = age * 0.25 * sizeVar;
+    float dr = r - r0;
+    float sigma = (0.032 + age * 0.040) * sizeVar;
+    float centerFlat = smoothstep(0.0, (0.020 + age * 0.062) * sizeVar, r);
+    float env = exp(-(dr * dr) / (2.0 * sigma * sigma)) * centerFlat;
+    float life = smoothstep(0.0, 0.07, age) * exp(-age * 2.45) * smoothstep(1.0, 0.62, age);
+
+    float k = 58.0 / sizeVar;
+    float ph = k * (r - age * 0.29 * sizeVar);
+    float sPh = sin(ph);
+    float cPh = cos(ph);
+    float h = env * sPh * life * ampScale * 0.55;
+    float dh = env * (cPh - (dr / (sigma * sigma * k)) * sPh);
+    float slopeR = dh * life * ampScale * (0.85 + 0.30 * sizeVar);
+
+    rainGrad += vec2(-slopeR * dir.x, slopeR * dir.y);
+    rainHeight += h;
+    rainEnergy += abs(slopeR) * 2.4;
+
+    if (age < 0.14) {
+        float sLife = smoothstep(0.0, 0.025, age) * smoothstep(0.14, 0.03, age);
+        splashGlint += smoothstep(0.044, 0.008, r) * sLife * ampScale * 7.5;
+    }
+}
+
+/**
+ * 4 层错相 3D 透视湖面雨滴涟漪：
+ * - 使用无边角斜切的对数透视坐标 lakeP；
+ * - 同时输出 rainGrad 与 rainHeight，直接参与统一水面高度场与点击波包物理叠加。
+ */
+void evalRainRipples(vec2 uv, float aspect, out vec2 rainGrad, out float rainHeight, out float rainEnergy, out float splashGlint) {
+    rainGrad = vec2(0.0);
+    rainHeight = 0.0;
+    rainEnergy = 0.0;
+    splashGlint = 0.0;
+    float rain = u_weather.y;
+    if (rain <= 0.004) return;
+
+    float perspVis = smoothstep(0.05, 0.18, uv.y);
+    if (perspVis <= 0.004) return;
+
+    vec2 lakeP = vec2(uv.x * aspect, -log(0.32 + uv.y * 0.88) * 1.65);
+    float t = u_weatherFx.w;
+    float amp = mix(0.068, 0.105, u_weatherFx.x) * rain * perspVis;
+
+    evalRainRippleLayer(lakeP, 6.5, 0.75, clamp(rain * 0.68, 0.0, 0.76), amp * 1.08, t, vec2(1.7, 3.1), rainGrad, rainHeight, rainEnergy, splashGlint);
+    evalRainRippleLayer(lakeP, 9.5, 1.00, clamp(rain * 0.78, 0.0, 0.84), amp * 0.96, t, vec2(5.3, 2.4), rainGrad, rainHeight, rainEnergy, splashGlint);
+    evalRainRippleLayer(lakeP, 13.0, 1.25, clamp((rain - 0.15) * 0.92, 0.0, 0.86), amp * 0.82, t, vec2(9.1, 6.8), rainGrad, rainHeight, rainEnergy, splashGlint);
+    if (rain > 0.45) {
+        evalRainRippleLayer(lakeP, 17.5, 1.50, clamp((rain - 0.45) * 1.45, 0.0, 0.85), amp * 0.68, t, vec2(13.4, 4.2), rainGrad, rainHeight, rainEnergy, splashGlint);
+    }
+
+    rainEnergy = clamp(rainEnergy, 0.0, 1.0);
+    splashGlint = clamp(splashGlint, 0.0, 1.0);
+}
+
+/**
+ * 彻底重构的统一流体点击水波（与原生湖风波浪 / 雨滴涟漪共享同一水面物理）：
+ * 1. 波长与幅值彻底降回真实湖面流体尺度（k=86 柔润水涌而非 k=155 激光刻痕靶心），完全通过镜面反射法线 N 呈现，零人工“特效贴纸环”感；
+ * 2. 物理顺风漂移 + 环境水体剪切：波心随风阵缓慢下风向平流，在强风/雨区波前沿风向轻度拉伸；
+ * 3. 强耦合环境高度场折射：直接以真实的底层湖面起伏（windHeight + rainHeight + 先前点击波高度）对波前相位进行宏观弯折（可达 0.4~0.8 波长），
+ *    在静水雾湖里柔滑舒展，在风阵/雨湖里被原波真实打弯、切碎、相消、融回水面湍流！
+ */
+void evalClickWavePackets(
+    vec2 uv,
+    float aspect,
+    vec2 windGrad,
+    float windHeight,
+    float gust,
+    vec2 rainGrad,
+    float rainHeight,
+    float rainEnergy,
+    out vec2 dropGrad,
+    out float dropHeight
+) {
+    dropGrad = vec2(0.0);
+    dropHeight = 0.0;
+    if (u_dropActive < 0.5) return;
+
+    // 真实环境水体状态：风力强度 + 阵风 + 降水湍流（直接决定点击水波的形变、漂移、碎波与耗散速度！）
+    float windState = clamp(u_seasonFx.z * (0.28 + 0.95 * gust) + u_weatherFx.x * 0.55, 0.0, 1.5);
+    float chopState = clamp(gust * 0.85 + rainEnergy * 1.05 + u_weather.y * 0.55 + u_weatherFx.x * 0.45, 0.0, 1.6);
+
+    vec2 wp = vec2(uv.x * aspect, uv.y);
+    // 随风同向推进的宏观水面流场（低频水团涡流 + 中频水纹波列剪切）
+    vec4 eddy1 = texture2D(u_noiseTex, wp * 0.65 - vec2(u_breezeTime.x * 0.55, u_breezeTime.y * 0.22) + u_seed.xy);
+    vec4 eddy2 = texture2D(u_noiseTex, wp * 1.65 - vec2(u_breezeTime.x * 1.10, -u_breezeTime.y * 0.32) + u_seed.zw);
+    vec2 ambientGrad = windGrad + rainGrad;
+    float ambientHeight = windHeight + rainHeight;
+
+    for (int i = 0; i < 8; i++) {
+        vec4 d = u_drops[i];
+        float age = d.z;
+        if (age < 0.0 || age > 3.6) continue;
+
+        float depthScale = mix(0.58, 1.18, clamp(d.y, 0.0, 1.0));
+        float squash = mix(0.38, 0.65, clamp(d.y, 0.0, 1.0));
+
+        // 1. 适度顺风平流漂移（随表层风向柔和微漂，同时稳住点击波主体）
+        vec2 windAdvect = vec2(0.016, -0.004) * windState * age;
+        vec2 rawDelta = vec2((uv.x - d.x) * aspect - windAdvect.x, -(uv.y - d.y - windAdvect.y) / squash) / depthScale;
+
+        // 2. 适度风剪切各向异性（阵风/雨天沿风向轻柔拉伸）
+        float shear = clamp(windState * 0.095 * smoothstep(0.12, 1.05, age), 0.0, 0.14);
+        vec2 delta = vec2(rawDelta.x * (1.0 - shear), rawDelta.y * (1.0 + shear * 0.68));
+
+        float r = length(delta);
+        float maxReach = 0.11 + age * 0.29;
+        if (r > maxReach) continue;
+
+        vec2 dir = delta / max(r, 0.0005);
+
+        // 3. 均衡物理环境波前折射：初生清晰，展开后随底层湖浪、水流涡旋与邻波产生自然可见的柔弯与波-波交汇
+        float grow = smoothstep(0.011, 0.090, r) * smoothstep(0.05, 0.50, age);
+        vec2 localFieldGrad = ambientGrad + dropGrad * 1.02;
+        float localFieldH = ambientHeight + dropHeight * 1.22;
+
+        float gradAlong = dot(localFieldGrad, dir);
+        float gradCross = localFieldGrad.x * dir.y - localFieldGrad.y * dir.x;
+
+        float heightRefract = localFieldH * (1.22 + 1.18 * chopState);
+        float slopeRefract = (gradAlong * 0.45 + gradCross * 0.28) * (0.78 + 0.90 * chopState);
+        float eddyRefract = ((eddy1.a - 0.5) * 0.030 + (eddy2.g - 0.5) * 0.018) * (0.44 + 0.92 * chopState) * (0.64 + age * 0.52);
+        float rW = max(0.0, r + (heightRefract + slopeRefract + eddyRefract) * grow);
+
+        float centerFlat = smoothstep(0.0, 0.022 + age * 0.050, r);
+
+        // 4. 克制清透的单主波群（移除冗余内圈次波，收窄包络减少一道波前，单次点击呈现 1~2 道干净舒展的液态波脊）
+        float r0 = age * 0.188;
+        float dr = rW - r0;
+        float sigma = 0.021 + age * (0.017 + 0.008 * chopState);
+        float env = exp(-(dr * dr) / (2.0 * sigma * sigma)) * centerFlat;
+        if (env < 0.002) continue;
+
+        // 5. 水面湍流耗散（静水清雅舒展，阵风/雨天自然加速融入水浪）
+        float dampRate = 1.15 + chopState * 0.56;
+        float lifeEnv = smoothstep(0.0, 0.070, age) * exp(-age * dampRate) * smoothstep(3.6, 2.15, age);
+        float geomSpread = 1.0 / sqrt(1.0 + r * 7.2);
+
+        // 6. 中等强度的波浪叠加呼吸（保持波环主体辨识度，同时沿环不同方位随迎浪/顺浪呈现清晰的强弱起伏）
+        float align01 = 0.5 + 0.5 * clamp(gradAlong * 24.0, -1.0, 1.0);
+        float breakField = eddy2.a * 0.55 + align01 * 0.45;
+        float breakStrength = clamp((0.32 + 0.48 * chopState) * grow, 0.0, 0.76);
+        float patchMod = mix(1.0, 0.46 + 0.80 * smoothstep(0.18, 0.86, breakField), breakStrength);
+        float amp = 0.098 * d.w * lifeEnv * geomSpread * patchMod;
+
+        float k1 = 88.0;
+        float phase1 = k1 * (rW - age * 0.218) - dr * dr * 135.0;
+        float s1 = sin(phase1);
+        float c1 = cos(phase1);
+        float hTot = env * s1 * amp;
+        float kEff1 = k1 - dr * 270.0;
+        float dh1 = env * (kEff1 * c1 - (dr / (sigma * sigma)) * s1) / k1;
+        float slopeR = dh1 * amp * 1.21;
+
+        // 均衡的法线切向偏转，波脊既保持环状主体又自然顺应底层波浪走向
+        float bendAng = clamp((gradCross * 4.6 + (eddy2.r - 0.5) * (0.24 + 0.35 * chopState)) * grow, -0.46, 0.46);
+        vec2 bentDir = normalize(dir + vec2(-dir.y, dir.x) * bendAng);
+
+        dropGrad += vec2(-slopeR * bentDir.x, slopeR * bentDir.y);
+        dropHeight += hTot;
+    }
+}
+
+// 2 层前景斜风细雨丝（纯 GPU 精确 120s 周期包裹，克制清透不干扰文字阅读）
+float evalAirborneRainLayer(vec2 uv, float aspect, float colScale, float rowScale, float baseSpd, float slant, float density, float width, float layerSeed, float t) {
+    vec2 p = vec2((uv.x + (uv.y - 0.5) * slant) * aspect * colScale, uv.y * rowScale);
+    float colId = floor(p.x);
+    vec2 crnd = hash22(vec2(colId, layerSeed) + u_seed.xy * 7.0);
+    float spd = baseSpd + floor(crnd.x * 3.0) * 0.5;
+    float yShift = p.y - t * spd + crnd.y * 19.0;
+    float rowId = mod(floor(yShift), 120.0 * spd);
+
+    vec2 rcell = hash22(vec2(colId * 1.13, rowId * 0.91) + vec2(layerSeed, layerSeed * 1.7));
+    if (rcell.x > density) return 0.0;
+
+    float fx = fract(p.x) - (0.24 + 0.52 * rcell.y);
+    float fy = fract(yShift);
+    float hMask = smoothstep(width, 0.0, abs(fx));
+    float vMask = smoothstep(0.10, 0.84, fy) * smoothstep(0.96, 0.84, fy);
+    return hMask * vMask;
+}
+
+vec3 evalAirborneRain(vec2 uv, float aspect, float dayVis, float nightVis, float fireWeight, float lightning) {
+    float rain = u_weather.y;
+    if (rain <= 0.004) return vec3(0.0);
+
+    float storm = u_weatherFx.x;
+    float t = u_weatherFx.w;
+    float windSlant = clamp(u_seasonFx.z, 0.15, 2.2);
+    float slant = mix(0.08, 0.20, storm) * mix(0.35, 1.55, clamp(windSlant * 0.52, 0.0, 1.0));
+
+    float farStreaks = evalAirborneRainLayer(uv, aspect, 52.0, 5.4, 2.5, slant * 0.86, clamp(rain * 0.40, 0.0, 0.48), 0.078, 11.3, t);
+    float nearStreaks = evalAirborneRainLayer(uv, aspect, 30.0, 3.2, 3.5, slant, clamp(rain * 0.30, 0.0, 0.38), 0.052, 27.9, t);
+
+    float alpha = (farStreaks * 0.38 + nearStreaks * 0.62) * rain * mix(0.20, 0.26, storm);
+    vec3 rainTint = mix(
+        u_dark > 0.5 ? vec3(0.68, 0.80, 0.95) : vec3(0.95, 0.98, 1.00),
+        u_dark > 0.5 ? vec3(0.52, 0.66, 0.86) : vec3(0.84, 0.91, 0.99),
+        nightVis
+    );
+    if (fireWeight > 0.01) {
+        rainTint = mix(rainTint, vec3(1.00, 0.82, 0.68), fireWeight * 0.48);
+    }
+    rainTint += vec3(0.72, 0.84, 0.98) * lightning * 0.24;
+    return rainTint * alpha * (u_dark > 0.5 ? 0.94 : 0.84);
+}
+
+// 3 层 3D 视差飘雪（远景细粉雪 + 中景轻盈摇曳雪花 + 稀疏近景柔和景深雪片，精确 120s 周期包裹）
+float evalSnowLayer(vec2 uv, float aspect, float scale, float fallSpd, float driftSpd, float density, float radius, float swayAmp, float omegaCycles, float softExp, float layerSeed, float t) {
+    vec2 p = vec2(uv.x * aspect, uv.y) * scale;
+    float xShift = p.x - t * driftSpd + layerSeed * 3.1;
+    float yShift = p.y - t * fallSpd + layerSeed * 1.9;
+
+    float perX = 120.0 * driftSpd;
+    float perY = 120.0 * fallSpd;
+    vec2 id = vec2(mod(floor(xShift), perX), mod(floor(yShift), perY));
+    vec2 f = fract(vec2(xShift, yShift)) - 0.5;
+
+    vec2 rnd = hash22(id + vec2(layerSeed * 7.3, layerSeed * 13.7) + u_seed.zw * 9.0);
+    if (rnd.x > density) return 0.0;
+
+    float omega = (2.0 * PI * omegaCycles) / 120.0;
+    float flutter = sin(t * omega + rnd.y * 6.28318 + id.y * 1.37) * swayAmp;
+    vec2 center = vec2((rnd.x / max(density, 0.001) - 0.5) * 0.44 + flutter, (rnd.y - 0.5) * 0.48);
+    float rSize = radius * (0.68 + 0.56 * fract(rnd.x * 17.3 + rnd.y * 9.1));
+    float d = length(f - center);
+    float flake = smoothstep(rSize, rSize * 0.14, d);
+    return pow(clamp(flake, 0.0, 1.0), softExp);
+}
+
+vec3 evalAirborneSnow(vec2 uv, float aspect, float nightVis, float fireWeight) {
+    float snow = u_weather.z;
+    if (snow <= 0.004) return vec3(0.0);
+
+    float t = u_weatherFx.w;
+    float farFlakes = evalSnowLayer(uv, aspect, 22.0, 0.50, 0.50, 0.46 * snow, 0.060, 0.12, 10.0, 1.15, 3.7, t);
+    float midFlakes = evalSnowLayer(uv, aspect, 12.0, 0.75, 0.25, 0.36 * snow, 0.076, 0.16, 14.0, 1.25, 19.1, t);
+    float nearBokeh = evalSnowLayer(uv, aspect, 5.6, 1.00, 0.25, 0.19 * snow, 0.105, 0.18, 8.0, 2.05, 41.3, t);
+
+    float snowAlpha = clamp((farFlakes * 0.32 + midFlakes * 0.58 + nearBokeh * 0.32) * snow, 0.0, 0.82);
+    vec3 snowTint = mix(
+        u_dark > 0.5 ? vec3(0.86, 0.93, 1.00) : vec3(1.00, 1.00, 1.00),
+        u_dark > 0.5 ? vec3(0.76, 0.87, 0.98) : vec3(0.96, 0.98, 1.00),
+        nightVis
+    );
+    if (fireWeight > 0.01) {
+        snowTint = mix(snowTint, vec3(1.00, 0.90, 0.80), fireWeight * 0.45);
+    }
+    return snowTint * snowAlpha * (u_dark > 0.5 ? 0.92 : 0.84);
+}
+
+// 给定 3D 反射射线 R（及入射射线 I、微风与点击波面坡度、全局云遮日 sunShade 与云遮月 moonShade），渲染完整 3D 天穹 + 6 层多态体积云 + 清晰圆润日/月影 + 物理星河与冬夜极光
+vec3 traceSkyDome(vec3 R, vec3 I, vec2 windGrad, vec2 dropGrad, float totalSlope, float topScreenMist, float sunShade, float moonShade) {
     float sunGlow = u_skyParams.x;
     float cloudCover = u_skyParams.y;
     float dayVis = u_skyParams.z;
@@ -311,11 +587,26 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     vec3 sky = mix(u_horizon, u_midSky, smoothstep(0.04, 0.38, elev));
     sky = mix(sky, u_zenith, smoothstep(0.28, 0.88, elev));
 
-    vec2 rTan = dir.xy / max(0.05, dir.z);
+    // 云遮日 / 云遮月全局天穹漫射冷降：厚云挡住日/月时直照退去，天穹柔和沉降并转向清冷漫射
+    if (sunShade > 0.004) {
+        vec3 coolAmbient = u_dark > 0.5 ? vec3(0.055, 0.088, 0.152) : vec3(0.36, 0.50, 0.68);
+        sky = mix(sky, mix(sky * (u_dark > 0.5 ? 0.78 : 0.84), coolAmbient, 0.22), sunShade * (u_dark > 0.5 ? 0.86 : 0.76));
+    }
+    if (moonShade > 0.004) {
+        vec3 deepNight = u_dark > 0.5 ? vec3(0.015, 0.028, 0.062) : vec3(0.14, 0.21, 0.34);
+        sky = mix(sky, mix(sky * (u_dark > 0.5 ? 0.74 : 0.82), deepNight, 0.26), moonShade * (u_dark > 0.5 ? 0.82 : 0.72));
+    }
+
+    // 日/月影专属柔阻尼反射射线（保留水波柔润晃动与点击波纹折动，同时避免细碎横浪将圆润的日影/月影切扁拉散）
+    vec2 bodyWaveGrad = windGrad * 0.28 + dropGrad * 0.52;
+    vec3 Nbody = normalize(vec3(bodyWaveGrad.x * 0.96, 1.0, -bodyWaveGrad.y * 0.96));
+    vec3 rawBodyR = reflect(I, Nbody);
+    vec3 bodyDir = normalize(vec3(rawBodyR.x, max(rawBodyR.y, 0.040), rawBodyR.z));
+    vec2 rTan = bodyDir.xy / max(0.05, bodyDir.z);
     vec2 sTan = u_sunDir.xy / max(0.05, u_sunDir.z);
     vec2 mTan = u_moonDir.xy / max(0.05, u_moonDir.z);
-    vec2 sPlane = vec2(rTan.x - sTan.x, (rTan.y - sTan.y) * 1.162);
-    vec2 mPlane = vec2(rTan.x - mTan.x, (rTan.y - mTan.y) * 1.162);
+    vec2 sPlane = vec2(rTan.x - sTan.x, (rTan.y - sTan.y) * 1.15);
+    vec2 mPlane = vec2(rTan.x - mTan.x, (rTan.y - mTan.y) * 1.15);
     float sunDist = length(sPlane);
     float moonDist = length(mPlane);
 
@@ -323,29 +614,27 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     float moonCos = max(dot(dir, u_moonDir), 0.0);
 
     if (dayVis > 0.001) {
+        // 物理真实：白昼正午太阳仰角高且动态范围极高，不硬画假圆盘；仅保留柔和的大气散射暖光，清晨/黄昏低太阳另于水面生成碎金光柱（浮光跃金）
+        float directSunVis = mix(1.0, 0.34, sunShade);
         float sc2 = sunCos * sunCos;
         float sc4 = sc2 * sc2;
-        float sunScatter = (sc4 * sunCos * 0.42 + pow(max(sunCos, 0.0001), 22.0) * 0.26) * dayVis;
+        float sunScatter = (sc4 * sunCos * 0.38 + pow(max(sunCos, 0.0001), 16.0) * 0.18) * dayVis * directSunVis;
         if (u_dark > 0.5) {
             sky += u_sunTint * sunScatter * (0.34 + 0.48 * sunGlow);
         } else {
-            sky = mix(sky, u_sunTint, clamp(sunScatter * sunGlow * 0.78, 0.0, 0.56));
+            sky = mix(sky, u_sunTint, clamp(sunScatter * sunGlow * 0.72, 0.0, 0.52));
         }
 
-        float sunElevVis = dayVis * smoothstep(0.06, 0.16, elev);
-        if (sunDist < 0.42 && sunElevVis > 0.002) {
-            float sunEdgeFade = smoothstep(0.42, 0.10, sunDist);
-            float sunCore = exp(-sunDist * mix(54.0, 38.0, fireWeight));
-            float sunInner = exp(-sunDist * mix(18.0, 14.0, fireWeight));
-            float sunOuter = exp(-sunDist * 6.0) * sunEdgeFade;
-            vec3 sunCoreCol = mix(vec3(1.00, 0.995, 0.97), vec3(1.00, 0.94, 0.76), fireWeight);
-            vec3 sunGlowCol = mix(u_sunTint, vec3(1.00, 0.72, 0.34), fireWeight * 0.72);
+        // 清晨与黄昏低太阳时，远方天际保留柔和弥散的落日/朝霞辉光（绝不画生硬圆盘）
+        float lowSunVis = dayVis * fireWeight * smoothstep(0.04, 0.20, elev) * directSunVis;
+        if (sunDist < 0.52 && lowSunVis > 0.002) {
+            float sunEdgeFade = smoothstep(0.52, 0.10, sunDist);
+            float softHorizonGlow = (exp(-sunDist * 8.5) * 0.42 + exp(-sunDist * 3.4) * 0.18) * sunEdgeFade;
+            vec3 dawnDuskCol = mix(u_sunTint, vec3(1.00, 0.80, 0.44), 0.58);
             if (u_dark > 0.5) {
-                sky += sunGlowCol * (sunInner * mix(0.32, 0.56, fireWeight) + sunOuter * mix(0.12, 0.26, fireWeight)) * sunElevVis;
-                sky += sunCoreCol * sunCore * sunElevVis * mix(0.62, 0.96, fireWeight);
+                sky += dawnDuskCol * softHorizonGlow * lowSunVis * 0.72;
             } else {
-                sky += sunGlowCol * (sunInner * mix(0.16, 0.34, fireWeight) + sunOuter * mix(0.06, 0.16, fireWeight)) * sunElevVis;
-                sky = mix(sky, sunCoreCol, clamp(sunCore * sunElevVis * mix(0.36, 0.72, fireWeight), 0.0, 0.76));
+                sky = mix(sky, dawnDuskCol, clamp(softHorizonGlow * lowSunVis * 0.62, 0.0, 0.58));
             }
         }
     }
@@ -365,8 +654,8 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     );
     vec3 cirrusBlueCol = u_dark > 0.5 ? vec3(0.66, 0.36, 0.58) : vec3(0.95, 0.72, 0.82);
     vec3 cirrusNightCol = mix(
-        u_dark > 0.5 ? vec3(0.10, 0.16, 0.28) : vec3(0.54, 0.64, 0.80),
-        u_dark > 0.5 ? vec3(0.48, 0.58, 0.74) : vec3(0.84, 0.89, 0.96),
+        u_dark > 0.5 ? vec3(0.08, 0.13, 0.24) : vec3(0.42, 0.51, 0.67),
+        u_dark > 0.5 ? vec3(0.38, 0.48, 0.64) : vec3(0.70, 0.77, 0.87),
         exp(-moonDist * 4.0) * moonPower
     );
 
@@ -384,7 +673,12 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     float phaseMul = 0.70 + 0.30 * phaseTerm;
 
     vec3 dayShadeCol = mix(u_cloudShadow * (u_dark > 0.5 ? 1.0 : 0.93), u_midSky, 0.22);
-    vec3 dayBrightCol = mix(u_cloudLit, u_sunTint, clamp(sunGlow * 0.26, 0.0, 0.32));
+    vec3 dayBrightCol = mix(u_cloudLit, u_sunTint, clamp(sunGlow * 0.26 * (1.0 - sunShade * 0.75), 0.0, 0.32));
+    // 云遮日时，其余云体顶面直照减弱、云腹转沉冷蓝，反衬太阳方位云隙银边更富戏剧感
+    if (sunShade > 0.004) {
+        dayShadeCol = mix(dayShadeCol, dayShadeCol * vec3(0.76, 0.82, 0.92), sunShade * 0.72);
+        dayBrightCol = mix(dayBrightCol, mix(dayBrightCol * 0.84, u_midSky * 1.06, 0.24), sunShade * 0.68);
+    }
 
     vec3 fireCoolShadow = u_dark > 0.5 ? vec3(0.10, 0.09, 0.21) : vec3(0.42, 0.40, 0.60);
     vec3 fireCrimson    = u_dark > 0.5 ? vec3(0.84, 0.25, 0.22) : vec3(0.95, 0.46, 0.38);
@@ -394,17 +688,17 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     vec3 blueLowLit     = u_dark > 0.5 ? vec3(0.24, 0.22, 0.40) : vec3(0.74, 0.67, 0.83);
     vec3 blueLowFringe  = u_dark > 0.5 ? vec3(0.58, 0.32, 0.46) : vec3(0.92, 0.68, 0.74);
 
-    vec3 nightCoreCol   = u_dark > 0.5 ? mix(u_zenith * 0.65, u_midSky * 0.48, 0.45) : mix(u_cloudShadow * 0.82, u_midSky * 0.90, 0.35);
-    vec3 nightMoonLit   = u_dark > 0.5 ? vec3(0.30, 0.39, 0.56) : vec3(0.68, 0.76, 0.88);
-    vec3 nightSilverRim = u_dark > 0.5 ? vec3(0.82, 0.89, 0.98) : vec3(0.92, 0.96, 1.00);
+    vec3 nightCoreCol   = u_dark > 0.5 ? mix(u_zenith * 0.62, u_midSky * 0.44, 0.45) : mix(u_cloudShadow * 0.78, u_midSky * 0.86, 0.35);
+    vec3 nightMoonLit   = u_dark > 0.5 ? vec3(0.24, 0.32, 0.48) : vec3(0.54, 0.62, 0.76);
+    vec3 nightSilverRim = u_dark > 0.5 ? vec3(0.76, 0.84, 0.95) : vec3(0.84, 0.90, 0.97);
 
     float sunRimTight = exp(-sunDist * 6.5) * 0.85 + pow(max(sunCos, 0.0001), 10.0) * 0.55;
     float sunEdgeGain = sunRimTight * dayVis * mix(0.65, 1.25, fireWeight) * (u_dark > 0.5 ? 0.95 : 0.62);
     vec3 sunRimCol = mix(vec3(1.00, 0.99, 0.96), vec3(1.00, 0.74, 0.34), clamp(fireWeight * 0.90 + sunGlow * 0.35, 0.0, 1.0));
 
     float moonNearField = exp(-moonDist * 4.6);
-    float moonRimTight = exp(-moonDist * 8.2) * 0.92 + pow(max(moonCos, 0.0001), 12.0) * 0.42;
-    float moonEdgeGain = moonRimTight * nightVis * moonPower * (u_dark > 0.5 ? 0.86 : 0.46);
+    float moonRimTight = exp(-moonDist * 8.2) * 0.48 + pow(max(moonCos, 0.0001), 12.0) * 0.22;
+    float moonEdgeGain = moonRimTight * nightVis * moonPower * (u_dark > 0.5 ? 0.48 : 0.26);
 
     float invRy = 1.0 / (dir.y + 0.14);
     vec2 pBot = dir.xz * invRy * 0.98;
@@ -413,7 +707,9 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
 
     float transmittance = 1.0;
     vec3 cloudAccum = vec3(0.0);
-    float distFade = smoothstep(0.04, 0.20, elev);
+    float fogDomeSuppress = clamp(u_weather.w - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
+    // 大雾天穹保留清晰柔美的淡云与蓝天倒影（仅轻度柔化），让薄雾清隙处的水面一眼可辨为真实镜湖！
+    float distFade = smoothstep(0.04, 0.20, elev) * (1.0 - fogDomeSuppress * 0.24);
 
     if (distFade > 0.005) {
         const int STEPS = 6;
@@ -450,15 +746,38 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
 
                 if (nightCloudDepth > 0.01) {
                     float moonFace = clamp((directShadow * 0.65 + relief * 0.35) * (0.14 + 0.86 * moonNearField) * moonPower, 0.0, 1.0);
-                    vec3 nightCol = mix(nightCoreCol, nightMoonLit, smoothstep(0.08, 0.82, moonFace));
+                    vec3 nightSnowLift = mix(nightCoreCol, u_cloudShadow, u_weather.z * 0.68);
+                    vec3 nightCol = mix(nightSnowLift, nightMoonLit, smoothstep(0.08, 0.82, moonFace));
                     stepCol = mix(stepCol, nightCol, nightCloudDepth * (1.0 - blueAfterglow * 0.45));
                 }
 
                 float thinEdge = smoothstep(0.015, 0.28, dens) * (1.0 - smoothstep(0.30, 0.76, dens));
-                float backSilhouette = exp(-sunDist * 9.0) * smoothstep(0.34, 0.82, dens) * dayVis;
-                stepCol *= (1.0 - backSilhouette * (u_dark > 0.5 ? 0.28 : 0.16));
-                stepCol += sunRimCol * (sunEdgeGain * thinEdge);
-                stepCol += nightSilverRim * (moonEdgeGain * thinEdge * (0.45 + 0.55 * directShadow));
+                float backSilhouette = exp(-sunDist * 7.5) * smoothstep(0.24, 0.78, dens) * dayVis;
+                stepCol *= (1.0 - backSilhouette * mix(u_dark > 0.5 ? 0.30 : 0.20, u_dark > 0.5 ? 0.54 : 0.40, sunShade));
+                // 夜间云遮月时，挡月云腹转深冷靛蓝，同时反衬月亮周边云缘清亮银边
+                if (moonShade > 0.004 && nightVis > 0.01) {
+                    float moonBackSil = exp(-moonDist * 7.2) * smoothstep(0.24, 0.78, dens) * nightVis;
+                    stepCol *= (1.0 - moonBackSil * (u_dark > 0.5 ? 0.42 : 0.28) * moonShade);
+                    stepCol = mix(stepCol, stepCol * vec3(0.76, 0.82, 0.92), moonShade * 0.48);
+                }
+                // 阴天云隙柔光 + 云遮日/云遮月瞬间强化的云缘银边/金边（严守能量守恒，云缘仅克制提亮，绝不比无遮挡明月更亮）
+                float pureCloudy = clamp(u_weather.x - max(u_weather.y, u_weather.z) - u_weather.w * 0.5, 0.0, 1.0);
+                float silverRimBoost = 1.0 + pureCloudy * 0.18 + sunShade * 0.38;
+                float moonRimBoost = 1.0 + pureCloudy * 0.10 + moonShade * 0.16;
+                stepCol += sunRimCol * (sunEdgeGain * thinEdge * silverRimBoost * (1.0 - pureCloudy * 0.32));
+                stepCol += nightSilverRim * (moonEdgeGain * thinEdge * moonRimBoost * (0.45 + 0.55 * directShadow));
+                if (pureCloudy > 0.02) {
+                    vec3 breakGlow = mix(u_dark > 0.5 ? vec3(0.54, 0.62, 0.74) : vec3(0.92, 0.91, 0.89), u_sunTint, 0.36 * dayVis);
+                    stepCol += breakGlow * (thinEdge * pureCloudy * (u_dark > 0.5 ? 0.14 : 0.055));
+                }
+
+                // 骤雨远天云底片状闪电：克制柔和地照亮远方厚云下腹与薄云缘，避免画面发白过曝
+                if (u_weatherFx.y > 0.004) {
+                    float boltAzim = exp(-abs(dir.x - u_weatherFx.z) * 3.6) * smoothstep(0.06, 0.28, elev);
+                    float bellyGlow = (1.0 - fi * 0.75) * (0.38 + 0.62 * thinEdge) * boltAzim * u_weatherFx.y;
+                    vec3 boltCol = u_dark > 0.5 ? vec3(0.68, 0.80, 0.98) : vec3(0.88, 0.94, 1.00);
+                    stepCol += boltCol * bellyGlow * (u_dark > 0.5 ? 0.78 : 0.42);
+                }
 
                 float stepAlpha = (1.0 - exp(-dens * 1.48)) * distFade;
                 cloudAccum += transmittance * stepCol * stepAlpha;
@@ -469,12 +788,19 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     }
 
     if (nightVis > 0.02) {
-        vec2 starProj = dir.xz / (dir.y + 0.36);
+        // 真实点光源湖面星影：既保留星星比树影更敏锐的物理微移与波光曳动，又通过阻尼法线避免高频跨格剧烈乱窜
+        vec2 starWaveGrad = windGrad * 0.22 + dropGrad * 0.34;
+        vec3 Nstar = normalize(vec3(starWaveGrad.x * 0.96, 1.0, -starWaveGrad.y * 0.96));
+        vec3 rawStarR = reflect(I, Nstar);
+        vec3 starRay = normalize(vec3(rawStarR.x, max(rawStarR.y, 0.040), rawStarR.z));
+        float starElev = clamp(starRay.y, 0.0, 1.0);
+        vec2 starProj = starRay.xz / (starRay.y + 0.36);
         vec2 s1 = starLayer(starProj, 16.5, 0.918);
         vec2 s2 = starLayer(starProj + vec2(3.7, 1.9), 28.5, 0.922);
-        float starOcc = transmittance * (1.0 - cirrusAlpha * 0.65);
-        float starCore = (s1.x * 0.96 + s2.x * 0.62) * nightVis * starOcc * smoothstep(0.08, 0.30, elev);
-        float starBloom = (s1.y * 0.55 + s2.y * 0.25) * nightVis * starOcc * smoothstep(0.10, 0.32, elev);
+        float starCalm = exp(-totalSlope * 7.5);
+        float starOcc = transmittance * (1.0 - cirrusAlpha * 0.65) * starCalm;
+        float starCore = (s1.x * 0.96 + s2.x * 0.62) * nightVis * starOcc * smoothstep(0.08, 0.30, starElev);
+        float starBloom = (s1.y * 0.55 + s2.y * 0.25) * nightVis * starOcc * smoothstep(0.10, 0.32, starElev);
         vec3 starTint = mix(vec3(0.84, 0.92, 1.00), vec3(1.00, 0.94, 0.80), s2.x);
         sky += starTint * (starCore + starBloom * 0.16) * u_seasonFx.y * (u_dark > 0.5 ? 0.96 : 0.48);
 
@@ -491,16 +817,20 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
         sky = mix(sky, cirrusCol, cirrusAlpha * 0.72);
 
         if (moonDist < 0.38) {
-            float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
+            float directMoonVis = mix(1.0, 0.36, moonShade);
+            float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.06, 0.17, elev) * directMoonVis;
             float haloEdgeFade = smoothstep(0.38, 0.10, moonDist);
-            float softOrb = smoothstep(0.036, 0.006, moonDist) * (0.58 + 0.42 * exp(-moonDist * 45.0));
-            float innerGlow = exp(-moonDist * 19.0) * (u_dark > 0.5 ? 0.22 : 0.11);
-            float outerHalo = exp(-moonDist * 7.2) * (u_dark > 0.5 ? 0.06 : 0.026) * haloEdgeFade;
+            // 清晰圆润、一眼可辨的明月倒影圆盘（带极柔和的临边柔光与清雅银晕）
+            float moonDisc = smoothstep(0.033, 0.022, moonDist);
+            float moonLimb = 0.88 + 0.12 * smoothstep(0.032, 0.010, moonDist);
+            float softOrb = moonDisc * moonLimb;
+            float innerGlow = exp(-moonDist * 17.5) * (u_dark > 0.5 ? 0.26 : 0.14);
+            float outerHalo = exp(-moonDist * 6.8) * (u_dark > 0.5 ? 0.075 : 0.034) * haloEdgeFade;
 
-            vec3 orbTint = u_dark > 0.5 ? vec3(0.98, 0.95, 0.86) : vec3(0.97, 0.98, 0.96);
-            vec3 haloCol = u_dark > 0.5 ? vec3(0.76, 0.85, 0.96) : vec3(0.88, 0.93, 0.99);
+            vec3 orbTint = u_dark > 0.5 ? vec3(0.99, 0.965, 0.89) : vec3(0.985, 0.99, 0.975);
+            vec3 haloCol = u_dark > 0.5 ? vec3(0.76, 0.86, 0.98) : vec3(0.88, 0.93, 0.99);
             sky += haloCol * (innerGlow + outerHalo) * moonVis * moonPower;
-            sky = mix(sky, orbTint, clamp(softOrb * moonVis * moonPower * (u_dark > 0.5 ? 0.88 : 0.62), 0.0, 0.90));
+            sky = mix(sky, orbTint, clamp(softOrb * moonVis * moonPower * (u_dark > 0.5 ? 0.95 : 0.80), 0.0, 0.95));
         }
     } else {
         sky = mix(sky, cirrusCol, cirrusAlpha);
@@ -512,10 +842,11 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
     if (nightVis > 0.02 && moonDist < 0.44) {
         float moonVis = smoothstep(0.02, 0.36, nightVis) * smoothstep(0.08, 0.22, elev);
         float aureoleEdge = smoothstep(0.44, 0.12, moonDist);
-        float cloudVeil = clamp(thinVeil + cirrusAlpha * transmittance * 0.55, 0.0, 1.0);
-        float innerAureole = exp(-moonDist * 9.5) * 0.40 + exp(-moonDist * 4.2) * 0.14 * aureoleEdge;
+        float cloudVeil = clamp(thinVeil + cirrusAlpha * transmittance * 0.45, 0.0, 1.0);
+        // 能量守恒的薄云月华：柔和散射出淡银晕圈，峰值严格低于无遮挡明月本体与内晕
+        float innerAureole = exp(-moonDist * 11.0) * 0.13 + exp(-moonDist * 4.8) * 0.045 * aureoleEdge;
         vec3 aureoleTint = mix(vec3(0.84, 0.91, 0.99), vec3(0.97, 0.94, 0.87), exp(-moonDist * 16.0));
-        combined += aureoleTint * innerAureole * cloudVeil * moonVis * moonPower * (u_dark > 0.5 ? 0.90 : 0.50);
+        combined += aureoleTint * innerAureole * cloudVeil * moonVis * moonPower * mix(1.0, 0.62, moonShade) * (u_dark > 0.5 ? 0.52 : 0.28);
     }
     if (dayVis > 0.01 && sunDist < 0.44) {
         float sunElevVis = dayVis * smoothstep(0.06, 0.18, elev);
@@ -526,99 +857,334 @@ vec3 traceSkyDome(vec3 R, float topScreenMist) {
         combined += solarAurCol * solarAureole * sunVeil * sunElevVis * (u_dark > 0.5 ? 0.86 : 0.46);
     }
 
-    float horizonMist = smoothstep(0.14, 0.04, elev) * 0.34;
+    if (u_weatherFx.y > 0.004) {
+        float skyBolt = exp(-abs(dir.x - u_weatherFx.z) * 2.9) * smoothstep(0.05, 0.30, elev) * u_weatherFx.y;
+        combined += vec3(0.70, 0.82, 0.98) * skyBolt * (u_dark > 0.5 ? 0.14 : 0.09);
+    }
+
+    float mistBoost = u_weather.w;
+    float fogStr = clamp(mistBoost - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
+
+    // 大雾专属：无云天穹的柔和漫射辉光（参照真实晨雾天穹——柔暖珍珠/霞光晕中心 + 银月华）
+    if (fogStr > 0.01) {
+        if (dayVis > 0.01) {
+            float broadGlow = exp(-sunDist * 1.55) * 0.24 + exp(-sunDist * 4.2) * 0.18;
+            float fogSunFade = smoothstep(0.03, 0.22, elev);
+            vec3 fogSunCol = mix(
+                u_dark > 0.5 ? vec3(0.42, 0.52, 0.64) : vec3(0.95, 0.94, 0.90),
+                u_dark > 0.5 ? vec3(0.76, 0.56, 0.52) : vec3(0.99, 0.86, 0.80),
+                clamp(fireWeight * 0.88 + sunGlow * 0.35, 0.0, 1.0)
+            );
+            combined = mix(combined, fogSunCol, clamp(broadGlow * fogSunFade * dayVis * fogStr * (u_dark > 0.5 ? 0.48 : 0.42), 0.0, 0.48));
+        }
+        if (nightVis > 0.01 && moonDist < 0.78) {
+            float fogMoonFade = smoothstep(0.78, 0.12, moonDist) * smoothstep(0.04, 0.18, elev);
+            float fogMoonCorona = (exp(-moonDist * 3.0) * 0.42 + exp(-moonDist * 7.8) * 0.28) * fogMoonFade * smoothstep(0.04, 0.36, nightVis) * moonPower * fogStr;
+            vec3 fogMoonCol = u_dark > 0.5 ? vec3(0.66, 0.80, 0.94) : vec3(0.86, 0.91, 0.96);
+            combined += fogMoonCol * fogMoonCorona * (u_dark > 0.5 ? 0.68 : 0.34);
+        }
+    }
+
+    float horizonMist = smoothstep(mix(0.14, 0.24, mistBoost), 0.04, elev) * mix(0.32, 0.42, mistBoost);
     combined = mix(combined, u_horizon, horizonMist);
     combined = mix(combined, u_deepWater, belowHorizon * 0.42);
 
     if (u_dark < 0.5) {
-        float mistAtten = 1.0 - max(nightVis * 0.74, fireWeight * 0.42);
-        combined = mix(combined, mix(u_horizon, vec3(0.985, 0.992, 1.0), 0.62), topScreenMist * mistAtten);
+        // 阴天/大雾/降水与夜晚收敛顶部纯白泛光，保留清雅蓝调与深邃月夜层次
+        float weatherGlareMute = 1.0 - clamp(u_weather.x * 0.82 + fogStr * 0.90, 0.0, 0.90);
+        float mistAtten = (1.0 - max(nightVis * 0.94, fireWeight * 0.42)) * weatherGlareMute;
+        combined = mix(combined, mix(u_horizon, vec3(0.95, 0.97, 0.99), 0.45), topScreenMist * mistAtten);
     }
     return combined;
 }
 
 /**
- * 左上角四季临水悬枝树影（共享统一波面法线 nTotal 物理折断与微风摇曳）。
+ * 物理统一的前景空气层湖雾（唯一雾效合成层，严格位于水面、树影与所有水波之上！）：
+ * - 清晰的空间明暗分层：下方是深润清透的琉璃蓝波光镜湖，上方飘浮着明亮温润的珠白流岚雾团；
+ * - 浓淡分布鲜明自然：屏幕内同时存在透水清隙（~0.04，水面/树影/波纹清晰可见）与中大尺度慢流雾团（~0.64，水/树/波三者同步柔隐入白雾）；
+ * - 绝不用水波“挖空”雾层，确保水、树、波在浓雾与薄雾下的 Z 轴前后遮挡关系 100% 物理自洽！
  */
-vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal, float waveEnergy) {
-    vec2 baseUv = vec2(uv.x * aspect / 0.62, uv.y / 0.58);
+vec3 applyLakeFogVeil(vec3 col, vec2 uv, float aspect, float dayVis, float nightVis, float fireWeight) {
+    float fogStr = clamp(u_weather.w - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
+    if (fogStr <= 0.008) return col;
+
+    // 1. 强化近中景玻璃镜湖水面的深润质感（让飘浮其上的亮白雾带与水体形成强烈真实景深！）
+    float lakeDepthShade = smoothstep(0.18, 0.88, uv.y) * fogStr;
+    vec3 lakeTint = u_dark > 0.5 ? vec3(0.032, 0.068, 0.122) : mix(vec3(0.24, 0.43, 0.62), vec3(0.17, 0.29, 0.46), nightVis);
+    col = mix(col, mix(col, lakeTint, 0.30), lakeDepthShade * (u_dark > 0.5 ? 0.38 : 0.44));
+
+    // 2. 空间浓淡分明的中大尺度慢流雾团（严格 120s 整周期，零跳变）
+    float perspY = pow(max(uv.y, 0.01), 0.78);
+    vec2 p = vec2(uv.x * aspect, perspY);
+    float ft = u_weatherFx.w / 120.0;
+    float slowSwell = sin(ft * 2.0 * PI * 2.0 + p.x * 1.2) * 0.018;
+
+    // 远岸天际漂浮白岚（带有横向浓淡起伏，远岸约 0.14..0.50，近水自然淡去）
+    vec2 farUv = vec2(p.x * 0.30 - ft * 1.0, uv.y * 1.15) + u_seed.xy * 1.3;
+    float farVar = smoothstep(0.24, 0.80, texture2D(u_noiseTex, farUv).a);
+    float farFogBank = smoothstep(0.44, 0.03, uv.y) * (0.14 + 0.36 * farVar);
+
+    // 主聚合流岚雾团（尺度 ~0.38，延伸至中近景湖面：清隙区归零彻底显露镜湖波纹，浓团区聚成饱满厚润的飘浮雾带！）
+    vec2 warpUv = vec2(p.x * 0.22 - ft * 1.0, p.y * 0.95) + vec2(0.24, -0.13);
+    float warp = (texture2D(u_noiseTex, warpUv).a - 0.5) * 0.32;
+    vec2 patchUv = vec2(p.x * 0.38 - ft * 2.0 + warp, p.y * 1.50 + slowSwell - warp * 0.34) + u_seed.xy * 1.7;
+    float patchN1 = texture2D(u_noiseTex, patchUv).a;
+    float patchN2 = texture2D(u_noiseTex, patchUv * 0.55 + vec2(0.37, 0.21)).a;
+    float patchRaw = patchN1 * 0.64 + patchN2 * 0.36;
+    float patchDensity = smoothstep(0.45, 0.74, patchRaw);
+    float midFog = pow(patchDensity, 1.10) * smoothstep(0.03, 0.18, uv.y) * smoothstep(1.06, 0.56, uv.y) * 0.64;
+
+    // 次层交错飘带雾幔（中近景湖面肉眼可见的缓慢游移雾丝，与主雾团错开位置呈现清晰的空间浓淡变化）
+    vec2 veilUv = vec2(p.x * 0.46 - ft * 3.0 - warp * 0.48, p.y * 1.95 - slowSwell) + u_seed.zw * 2.1;
+    float veilN = texture2D(u_noiseTex, veilUv).a;
+    float veilPatch = smoothstep(0.48, 0.78, veilN) * smoothstep(0.10, 0.34, uv.y) * smoothstep(1.08, 0.62, uv.y) * 0.44;
+
+    // 极轻空气底雾（0.035）+ 明显空间变化的亮白雾团（清隙 ~0.04 清晰见水 ↔ 最浓雾团可达 ~0.82 同步柔隐水/树/波！）
+    float totalFog = clamp((0.035 + farFogBank + midFog + veilPatch) * fogStr, 0.0, u_dark > 0.5 ? 0.70 : 0.82);
+
+    float lightX = mix(u_moonDir.x, u_sunDir.x, smoothstep(0.15, 0.85, dayVis));
+    float tyndall = exp(-abs((uv.x - 0.5) * 1.65 - lightX * 0.68) * 1.70) * smoothstep(0.88, 0.08, uv.y);
+
+    // 亮洁温润的珠白/银蓝流岚色（与下方深润镜湖蓝形成 unmistakable 的物理空气层分离！）
+    vec3 fogBaseCol = u_dark > 0.5
+        ? mix(vec3(0.20, 0.28, 0.38), vec3(0.14, 0.21, 0.32), nightVis)
+        : mix(vec3(0.86, 0.91, 0.95), vec3(0.62, 0.71, 0.82), nightVis);
+    vec3 fogLitCol = u_dark > 0.5
+        ? mix(vec3(0.44, 0.57, 0.72), vec3(0.56, 0.46, 0.52), fireWeight * 0.55)
+        : mix(vec3(0.96, 0.98, 0.995), vec3(1.00, 0.92, 0.87), fireWeight * 0.68);
+
+    float bankCore = clamp(tyndall * 0.40 + (midFog + veilPatch) * 1.15 + farFogBank * 0.55, 0.0, 0.94);
+    vec3 fogCol = mix(fogBaseCol, fogLitCol, bankCore);
+
+    // 真实散射消光：浓雾团核心同时压缩背后水面与水波的对比度，杜绝锐利线条穿透浓雾的假象
+    float scatterLift = smoothstep(0.28, 0.80, totalFog);
+    vec3 softened = mix(col, fogCol, totalFog);
+    return mix(softened, fogCol, scatterLift * 0.16);
+}
+
+/**
+ * 左上角四季双树临水悬枝倒影（共享统一波面法线 nTotal 物理折断与微风摇曳）：
+ * - 明确两棵树：左岸红枫（Tree 1，leafHue < 0.5）+ 上岸银杏（Tree 2，leafHue > 0.5）；
+ * - 初春：枝叶稀疏、刚刚抽芽的纤巧嫩绿新叶；
+ * - 盛夏：苍翠浓荫全覆盖；
+ * - 深秋：左岸红枫绯红朱丹 + 上岸银杏灿烂金黄；
+ * - 寒冬：落叶净尽，双树枝干与枝杈被蓬松厚实的洁白大雪覆盖（带立体冷蓝阴影与暖白雪顶）。
+ */
+vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal, float waveEnergy, float sunShade, float moonShade) {
+    vec2 baseUv = vec2(uv.x * aspect / 0.64, uv.y / 0.60);
     if (baseUv.x > 1.08 || baseUv.y > 1.08) return baseWater;
 
+    // 外梢随湖风轻柔摇曳（精确整周期频率 0.65 / 0.50 永无回绕跳变，且对角相位差令两棵树各自自然微摆）
     float tipReach = clamp(length(baseUv), 0.0, 1.35);
+    float treePhaseBias = (baseUv.x - baseUv.y) * 2.2;
     vec2 sway = vec2(
-        sin(u_breezeTime.w * 0.66 + baseUv.y * 2.6 + u_seed.x * 6.28),
-        cos(u_breezeTime.w * 0.52 + baseUv.x * 2.2 + u_seed.y * 6.28)
-    ) * (0.0055 * tipReach * tipReach * u_seasonFx.z);
+        sin(u_breezeTime.w * 0.65 + baseUv.y * 2.4 + treePhaseBias + u_seed.x * 6.28),
+        cos(u_breezeTime.w * 0.50 + baseUv.x * 2.2 - treePhaseBias + u_seed.y * 6.28)
+    ) * (0.0052 * tipReach * tipReach * u_seasonFx.z);
 
-    vec2 treeUv = baseUv + sway + vec2(nTotal.x * 0.24, -nTotal.y * 0.30);
+    vec2 treeUv = baseUv + sway + vec2(nTotal.x * 0.25, -nTotal.y * 0.34);
     if (treeUv.x <= 0.002 || treeUv.y <= 0.002 || treeUv.x >= 0.996 || treeUv.y >= 0.996) {
         return baseWater;
     }
 
     vec4 tr = texture2D(u_treeTex, treeUv);
     float woodA = tr.r;
-    float leafRaw = tr.g;
+    float leafPrio = tr.g;
     float leafHue = tr.b;
-    float dropThresh = tr.a;
-
-    if (woodA <= 0.01 && leafRaw <= 0.01) return baseWater;
+    float snowRaw = tr.a;
 
     float sp = u_seasonWeights.x;
     float su = u_seasonWeights.y;
     float au = u_seasonWeights.z;
     float wi = u_seasonWeights.w;
 
+    // 365 天精细植物物候：落叶→枯叶→光秃→初雪→化雪→大雪维持→融雪→早春抽芽→盛夏满冠
+    float matureCut = u_treePhenology.x;
+    float budShow = u_treePhenology.y;
+    float witherAmt = u_treePhenology.z;
+    float phenSnow = u_treePhenology.w;
+
+    // 物理积雪与融雪形态（自然物候 + 手动「飘雪」天气联动）：
+    // 初雪与化雪时优先在平缓粗枝脊上凝积/残留，细梢与薄边先融化，大雪时全冠厚实覆雪！
+    float snowCover = max(phenSnow, u_weather.z * 0.92);
+    float snowCut = mix(0.90, 0.06, snowCover);
+    float snowA = smoothstep(snowCut - 0.14, snowCut + 0.14, snowRaw) * smoothstep(0.0, 0.18, snowCover) * mix(0.72, 1.0, snowCover);
+
+    // 彻底杜绝「冬季叶子变小逆生长」：
+    // - 成熟全尺寸叶（0.20..0.78）按 matureCut 锐利逐片凋落（只变枯、变少，绝不向内缩成小芽）；
+    // - 春芽层（0.88..1.00）在秋冬恒被排除，仅在春季抽芽期（budShow > 0）于裸枝梢头萌发！
+    float isBudBand = smoothstep(0.80, 0.85, leafPrio);
+    float canopyFillBud = smoothstep(0.50, 0.26, matureCut);
+    float matureMask = smoothstep(matureCut - 0.025, matureCut + 0.025, leafPrio) * smoothstep(0.08, 0.18, leafPrio);
+    float matureA = matureMask * mix(1.0 - isBudBand, 1.0, canopyFillBud);
+    float budA = smoothstep(0.79, 0.87, leafPrio) * budShow;
+    float leafA = max(matureA, budA);
+
+    if (woodA <= 0.01 && leafA <= 0.01 && snowA <= 0.01) return baseWater;
+
     float dayVis = u_skyParams.z;
     float nightVis = u_skyParams.w;
     float fireWeight = u_cloudMood.x;
+    float blueAfterglow = u_cloudMood.y;
 
-    float fullness = sp * 0.88 + su * 1.02 + au * 0.93;
-    float leafA = leafRaw * smoothstep(dropThresh - 0.14, dropThresh + 0.06, fullness) * (1.0 - smoothstep(0.55, 0.96, wi));
+    // 解码双树种与真 3D 圆柱/景深明暗（枝干与叶片共用 [0.04..0.44] / [0.56..0.96]，彻底零串色）
+    float isTree2 = smoothstep(0.44, 0.56, leafHue);
+    float localTone = isTree2 > 0.5 ? clamp((leafHue - 0.56) / 0.40, 0.0, 1.0) : clamp((leafHue - 0.04) / 0.40, 0.0, 1.0);
 
-    vec3 barkDay = mix(u_dark > 0.5 ? vec3(0.11, 0.09, 0.11) : vec3(0.24, 0.20, 0.19), vec3(0.19, 0.23, 0.30), wi);
-    vec3 barkNight = u_dark > 0.5 ? vec3(0.035, 0.050, 0.088) : vec3(0.15, 0.20, 0.31);
+    // 1. 真 3D 圆柱体树皮光影与前后景景深差（红枫树皮略暖深褐，银杏树皮略冷灰褐；近景明晰、远景沉敛）
+    vec3 barkShadDay = mix(
+        u_dark > 0.5 ? vec3(0.06, 0.05, 0.07) : mix(vec3(0.14, 0.11, 0.10), vec3(0.12, 0.13, 0.15), isTree2),
+        vec3(0.10, 0.14, 0.22),
+        wi
+    );
+    vec3 barkLitDay = mix(
+        u_dark > 0.5 ? vec3(0.18, 0.16, 0.19) : mix(vec3(0.36, 0.30, 0.26), vec3(0.33, 0.34, 0.37), isTree2),
+        vec3(0.28, 0.34, 0.44),
+        wi
+    );
+    vec3 barkDay = mix(barkShadDay, barkLitDay, smoothstep(0.08, 0.92, localTone));
+    if (fireWeight > 0.01) {
+        barkDay = mix(barkDay, barkDay * vec3(1.22, 0.88, 0.74) + vec3(0.08, 0.03, 0.01) * localTone, fireWeight * 0.58);
+    }
+    if (blueAfterglow > 0.01) {
+        barkDay = mix(barkDay, mix(vec3(0.12, 0.15, 0.28), vec3(0.26, 0.29, 0.46), localTone), blueAfterglow * 0.44);
+    }
+    if (sunShade > 0.004) {
+        barkDay = mix(barkDay, barkDay * vec3(0.76, 0.82, 0.92), sunShade * (0.45 + 0.30 * localTone));
+    }
+    vec3 barkNight = mix(
+        u_dark > 0.5 ? vec3(0.014, 0.022, 0.044) : vec3(0.055, 0.084, 0.155),
+        u_dark > 0.5 ? vec3(0.040, 0.060, 0.104) : vec3(0.132, 0.178, 0.275),
+        localTone
+    );
     vec3 barkCol = mix(barkDay, barkNight, nightVis);
-    if (wi > 0.08 && woodA > 0.05) {
-        float woodBelow = texture2D(u_treeTex, treeUv + vec2(0.0, 0.008)).r;
-        float frostTop = clamp((woodBelow - woodA) * 2.6, 0.0, 1.0) * wi;
-        vec3 snowCol = mix(vec3(0.97, 0.99, 1.00), vec3(0.62, 0.74, 0.92), nightVis * (u_dark > 0.5 ? 0.68 : 0.35));
-        barkCol = mix(barkCol, snowCol, frostTop * 0.90);
+    // 雨天湿润树皮色泽更深沉润泽
+    if (u_weather.y > 0.01) {
+        barkCol *= mix(1.0, 0.80, u_weather.y);
     }
 
-    vec3 springCol = mix(vec3(0.42, 0.70, 0.48), vec3(0.94, 0.64, 0.76), smoothstep(0.12, 0.52, leafHue));
-    springCol = mix(springCol, vec3(0.99, 0.89, 0.93), smoothstep(0.68, 0.96, leafHue));
+    // 2. 四季双树叶片配色（leafHue < 0.5 = 左岸红枫系；leafHue > 0.5 = 上岸银杏系）
 
-    vec3 summerCol = mix(vec3(0.13, 0.36, 0.26), vec3(0.28, 0.60, 0.36), smoothstep(0.15, 0.62, leafHue));
-    summerCol = mix(summerCol, vec3(0.54, 0.78, 0.44), smoothstep(0.64, 0.96, leafHue));
+    // 初春刚刚发芽：娇嫩黄绿/青翠新芽（左树偏嫩芽浅翠，上树偏鹅黄新绿 + 极少量微白花芽）
+    vec3 spTree1 = mix(vec3(0.46, 0.72, 0.38), vec3(0.66, 0.84, 0.46), localTone);
+    vec3 spTree2 = mix(vec3(0.58, 0.79, 0.42), vec3(0.84, 0.90, 0.58), localTone);
+    vec3 springCol = mix(spTree1, spTree2, isTree2);
 
-    vec3 autumnCol = mix(vec3(0.60, 0.11, 0.14), vec3(0.86, 0.26, 0.15), smoothstep(0.12, 0.48, leafHue));
-    autumnCol = mix(autumnCol, vec3(0.95, 0.56, 0.18), smoothstep(0.46, 0.74, leafHue));
-    autumnCol = mix(autumnCol, vec3(0.97, 0.77, 0.24), smoothstep(0.72, 0.96, leafHue));
+    // 盛夏苍翠浓荫：树冠由内影深翠向外梢透光青金自然过渡，双树叶色略有冷暖深浅更显立体层次
+    vec3 suTree1 = mix(vec3(0.09, 0.28, 0.19), vec3(0.24, 0.56, 0.30), smoothstep(0.08, 0.72, localTone));
+    suTree1 = mix(suTree1, vec3(0.42, 0.72, 0.36), smoothstep(0.70, 1.00, localTone));
+    vec3 suTree2 = mix(vec3(0.16, 0.40, 0.26), vec3(0.44, 0.72, 0.38), smoothstep(0.08, 0.74, localTone));
+    suTree2 = mix(suTree2, vec3(0.64, 0.84, 0.44), smoothstep(0.72, 1.00, localTone));
+    vec3 summerCol = mix(suTree1, suTree2, isTree2);
 
-    vec3 winterStub = vec3(0.76, 0.84, 0.94);
+    // 深秋双色惊艳：左岸红枫（内荫深酒红 → 中段京都绯红 → 梢头炽烈朱丹）+ 上岸银杏（内荫暖琥珀 → 梢头灿烂银杏金）
+    vec3 auMaple = mix(vec3(0.44, 0.07, 0.10), vec3(0.84, 0.22, 0.13), smoothstep(0.08, 0.68, localTone));
+    auMaple = mix(auMaple, vec3(0.95, 0.42, 0.16), smoothstep(0.68, 1.00, localTone));
+    vec3 auGinkgo = mix(vec3(0.78, 0.44, 0.10), vec3(0.96, 0.74, 0.18), smoothstep(0.08, 0.72, localTone));
+    auGinkgo = mix(auGinkgo, vec3(1.00, 0.88, 0.34), smoothstep(0.72, 1.00, localTone));
+    vec3 autumnCol = mix(auMaple, auGinkgo, isTree2);
 
-    vec3 leafCol = springCol * sp + summerCol * su + autumnCol * au + winterStub * wi;
+    // 仅在有叶季节间归一化插值，并叠加深秋→初冬「枯叶化」（鲜红/金黄自然枯转为焦茶红褐与枯黄琥珀，枝叶只变枯变少、绝不缩小）
+    float foliageSum = max(0.001, sp + su + au);
+    vec3 leafCol = (springCol * sp + summerCol * su + autumnCol * au) / foliageSum;
+    if (budA > matureA) {
+        leafCol = mix(leafCol, springCol, smoothstep(0.0, 0.45, budShow));
+    }
+    if (witherAmt > 0.01) {
+        vec3 dryMaple = mix(vec3(0.24, 0.12, 0.09), vec3(0.46, 0.24, 0.14), smoothstep(0.08, 0.92, localTone));
+        vec3 dryGinkgo = mix(vec3(0.38, 0.27, 0.13), vec3(0.62, 0.46, 0.22), smoothstep(0.08, 0.92, localTone));
+        vec3 dryCol = mix(dryMaple, dryGinkgo, isTree2);
+        leafCol = mix(leafCol, dryCol, clamp(witherAmt * 0.92, 0.0, 0.94));
+    }
 
+    // 3. 24 小时全连续真实天光响应（正午透亮 → 晨曦/暮金暖染 → 蓝调暮紫 → 月宵冷蓝 + 云遮日时向阳高光柔和转冷暗）
+    float sunLift = mix(0.92, 1.05, smoothstep(0.24, 0.52, u_sunDir.y)) * dayVis + (1.0 - dayVis);
+    leafCol *= sunLift;
+    if (sunShade > 0.004) {
+        vec3 shadedLeaf = leafCol * vec3(0.76, 0.83, 0.93);
+        leafCol = mix(leafCol, shadedLeaf, sunShade * (0.48 + 0.36 * localTone));
+    }
     if (fireWeight > 0.01) {
-        vec3 sunsetLeaf = mix(leafCol * vec3(0.92, 0.72, 0.68), vec3(1.00, 0.64, 0.26), 0.36 * leafHue);
-        leafCol = mix(leafCol, sunsetLeaf, fireWeight * 0.75);
+        vec3 sunsetLeaf = mix(leafCol * vec3(0.94, 0.72, 0.66), vec3(1.00, 0.66, 0.26), 0.38 * localTone);
+        leafCol = mix(leafCol, sunsetLeaf, fireWeight * 0.76);
+    }
+    if (blueAfterglow > 0.01) {
+        vec3 twilightLeaf = mix(vec3(0.26, 0.30, 0.48), leafCol * vec3(0.76, 0.78, 0.98) + vec3(0.06, 0.04, 0.12), 0.58);
+        leafCol = mix(leafCol, twilightLeaf, blueAfterglow * 0.56);
     }
     if (nightVis > 0.01) {
-        vec3 nightTint = u_dark > 0.5 ? vec3(0.06, 0.10, 0.19) : vec3(0.20, 0.28, 0.44);
-        vec3 nocturnalLeaf = mix(nightTint, leafCol * (u_dark > 0.5 ? 0.24 : 0.46) + nightTint * 0.65, 0.45 + 0.35 * leafHue);
+        vec3 nightTint = u_dark > 0.5 ? vec3(0.032, 0.058, 0.118) : vec3(0.105, 0.162, 0.285);
+        vec3 nocturnalLeaf = mix(nightTint, leafCol * (u_dark > 0.5 ? 0.15 : 0.28) + nightTint * 0.48, 0.42 + 0.34 * localTone);
         leafCol = mix(leafCol, nocturnalLeaf, smoothstep(0.05, 0.85, nightVis));
     }
     if (u_dark > 0.5 && dayVis > 0.01) {
         leafCol *= mix(0.68, 0.82, fireWeight);
     }
+    if (u_weather.y > 0.01) {
+        leafCol *= mix(1.0, 0.88, u_weather.y);
+    }
 
-    float coverA = clamp(woodA + leafA * (1.0 - woodA * 0.25), 0.0, 1.0);
-    float leafFront = leafA / max(0.001, leafA + woodA * 0.65);
-    vec3 treeCol = mix(barkCol, leafCol, leafFront);
+    // 4. 严格与 135° 刚体旋转后的真实朝天轴 REFLECTION_SKY_DIR = (+0.7071, +0.7071) 一致的寒冬积雪立体着色：
+    // 朝天雪顶（+skyDir 侧）明亮洁白，紧贴枝干的背天面（-skyDir 侧）带冷冰蓝阴影
+    vec3 snowCol = vec3(0.96, 0.98, 1.00);
+    if (snowA > 0.01) {
+        float snowSkySide = texture2D(u_treeTex, treeUv + vec2(0.0038, 0.0038)).a;
+        float snowShade = clamp(0.46 + (snowRaw - snowSkySide) * 1.55, 0.0, 1.0);
+        vec3 snowLitDay = u_dark > 0.5 ? vec3(0.78, 0.86, 0.96) : vec3(0.995, 0.998, 1.00);
+        vec3 snowShadDay = u_dark > 0.5 ? vec3(0.36, 0.48, 0.66) : vec3(0.70, 0.81, 0.94);
+        vec3 snowDay = mix(snowShadDay, snowLitDay, snowShade);
+        if (fireWeight > 0.01) {
+            snowDay = mix(snowDay, mix(vec3(0.76, 0.68, 0.82), vec3(1.00, 0.86, 0.72), snowShade), fireWeight * 0.68);
+        }
+        if (blueAfterglow > 0.01) {
+            snowDay = mix(snowDay, mix(vec3(0.50, 0.58, 0.80), vec3(0.84, 0.86, 0.97), snowShade), blueAfterglow * 0.52);
+        }
+        if (sunShade > 0.004) {
+            snowDay = mix(snowDay, mix(snowShadDay, snowDay * vec3(0.84, 0.90, 0.98), 0.55), sunShade * 0.62);
+        }
+        vec3 snowNight = mix(
+            u_dark > 0.5 ? vec3(0.11, 0.18, 0.30) : vec3(0.28, 0.38, 0.54),
+            u_dark > 0.5 ? vec3(0.36, 0.48, 0.64) : vec3(0.56, 0.65, 0.78),
+            snowShade
+        );
+        if (moonShade > 0.004) {
+            snowNight = mix(snowNight, snowNight * vec3(0.70, 0.78, 0.90), moonShade * 0.62);
+        }
+        snowCol = mix(snowDay, snowNight, nightVis);
+    }
+
+    // 5. 3D 枝干 → 叶片 → 镜像厚雪三层自然合成（倒影深处轻微融入水体色泽，真实贴合镜湖）
+    float coverA = woodA;
+    vec3 treeCol = barkCol;
+
+    if (leafA > 0.01) {
+        float leafMix = leafA / max(0.001, leafA + coverA * 0.55);
+        treeCol = mix(treeCol, leafCol, leafMix);
+        coverA = clamp(coverA + leafA * (1.0 - coverA * 0.25), 0.0, 1.0);
+    }
+    if (snowA > 0.01) {
+        float snowMix = smoothstep(0.14, 0.64, snowA);
+        treeCol = mix(treeCol, snowCol, snowMix);
+        coverA = max(coverA, snowA * 0.96);
+    }
+
+    // 夜晚树影在水面降亮基础上再额外叠一层沉敛压暗，避免夜湖左上角树冠/雪枝发亮抢镜
+    float treeNightLayer = smoothstep(0.05, 0.85, nightVis);
+    if (treeNightLayer > 0.005) {
+        vec3 nightTreeSink = mix(baseWater * 0.72, u_deepWater, 0.55);
+        treeCol = mix(treeCol * (u_dark > 0.5 ? 0.72 : 0.74), nightTreeSink, treeNightLayer * (u_dark > 0.5 ? 0.28 : 0.24));
+    }
 
     float edgeFade = smoothstep(0.99, 0.82, max(treeUv.x, treeUv.y));
-    float reflOpacity = mix(0.80, 0.65, clamp(waveEnergy * 0.9, 0.0, 1.0)) * (u_dark > 0.5 ? 0.88 : 0.80);
-    vec3 reflectedTree = mix(treeCol, mix(baseWater, u_deepWater, 0.35), 0.16);
+    float treeFogStr = clamp(u_weather.w - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
+    // 树影仅保留极其轻柔的高空远景雾气柔化（树冠到水面的空气衰减）；主要前景遮挡统一交由水面之上的 applyLakeFogVeil 负责，确保水/树/波三者 Z 轴严格一致！
+    float reflOpacity = mix(0.84, 0.66, clamp(waveEnergy * 0.9, 0.0, 1.0)) * (u_dark > 0.5 ? 0.90 : 0.85) * (1.0 - treeFogStr * mix(0.16, 0.22, isTree2));
+    float depthWaterMix = mix(0.12, 0.20, clamp(baseUv.y * 0.85, 0.0, 1.0));
+    vec3 reflectedTree = mix(treeCol, mix(baseWater, u_deepWater, 0.34), mix(depthWaterMix, 0.08, snowCover));
+    if (treeFogStr > 0.01) {
+        float upperAirHaze = clamp((mix(0.22, 0.30, isTree2) + tipReach * 0.22) * treeFogStr, 0.0, 0.58);
+        reflectedTree = mix(reflectedTree, mix(u_horizon, baseWater, 0.35), upperAirHaze);
+    }
     return mix(baseWater, reflectedTree, coverA * edgeFade * reflOpacity);
 }
 
@@ -631,93 +1197,184 @@ void main() {
     float fireWeight = u_cloudMood.x;
     float moonPower = 0.34 + 0.66 * u_cloudMood.w;
 
-    // 1. 统一 3D 斜视观察射线 I 与 y = 0 水平湖面交点 lakePos（天穹反射、湖风微浪、3D 点击涟漪全部同源！）
+    // 1. 统一 3D 斜视观察射线 I
     float camY = mix(-0.24, -0.82, pow(max(v_uv.y, 0.0001), 0.95));
     vec3 rawI = vec3((v_uv.x - 0.5) * aspect * 0.68, camY, 1.0);
     vec3 I = normalize(rawI);
     vec3 V = -I;
-    vec2 lakePos = rawI.xz / max(0.05, -camY);
 
-    // 2. 纯 GPU 3D 湖平面解析点击波包 + 自然猫爪湖风微浪，直接线性叠加为唯一三维法线 N
-    vec2 dropGrad;
-    float hC;
-    float waveEnergy;
-    evalClickWavePackets(lakePos, dropGrad, hC, waveEnergy);
-
+    // 2. 统一水体高度场与法线管线：先算湖风波场与雨滴波场（高度 + 坡度），再让点击波包在同一高度场中发生顺风漂移、相位折射与波-波融合！
     vec2 windGrad;
+    vec2 capGrad;
+    float windHeight;
     float gust;
     float windSlopeMag;
-    evalLakeWindWaves(v_uv, aspect, windGrad, gust, windSlopeMag);
+    evalLakeWindWaves(v_uv, aspect, windGrad, capGrad, windHeight, gust, windSlopeMag);
 
-    vec2 nTotal = dropGrad + windGrad;
+    vec2 rainGrad;
+    float rainHeight;
+    float rainEnergy;
+    float splashGlint;
+    evalRainRipples(v_uv, aspect, rainGrad, rainHeight, rainEnergy, splashGlint);
+
+    vec2 dropGrad;
+    float hC;
+    evalClickWavePackets(v_uv, aspect, windGrad, windHeight, gust, rainGrad, rainHeight, rainEnergy, dropGrad, hC);
+
+    // 真实水体矢量叠加（所有水波一律只经由统一表面法线 N 与高度 hTotal 驱动，彻底消除“独立圆形点击特效”）
+    vec2 bgWaveGrad = windGrad + rainGrad;
+    float alignBoost = 1.0 + clamp(dot(dropGrad, bgWaveGrad) * 32.0, -0.22, 0.28);
+    vec2 nTotal = (dropGrad + bgWaveGrad) * alignBoost;
+    float hTotal = windHeight + rainHeight + hC;
     float totalSlope = length(nTotal);
+    float superposedEnergy = clamp(totalSlope * 4.2, 0.0, 1.0);
 
     vec3 N0 = vec3(0.0, 1.0, 0.0);
     vec3 N = normalize(vec3(nTotal.x * 0.96, 1.0, -nTotal.y * 0.96));
 
+    // 2.5. 全局云遮日 & 云遮月（与湖面真实可见的 3D 流云倒影 100% 物理同源联动）
+    float fogStrMain = clamp(u_weather.w - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
+    float weatherClear = 1.0 - clamp(u_weather.x * 0.72 + max(u_weather.y, u_weather.z) * 0.85 + fogStrMain * 0.82, 0.0, 0.92);
+    float clearDayFactor = dayVis * weatherClear;
+    float clearNightFactor = nightVis * weatherClear;
+    float realSunOcc = clearDayFactor > 0.005 ? evalBodyCloudOcclusion(u_sunDir, cloudCover) : 0.0;
+    float realMoonOcc = clearNightFactor > 0.005 ? evalBodyCloudOcclusion(u_moonDir, cloudCover) : 0.0;
+    float sunShade = smoothstep(0.08, 0.78, realSunOcc) * clearDayFactor;
+    float moonShade = smoothstep(0.08, 0.78, realMoonOcc) * clearNightFactor;
+    float sunSkyOpen = mix(1.0, 0.14, sunShade);
+    float moonSkyOpen = mix(1.0, 0.14, moonShade);
+
     // 3. 物理镜面反射 R = reflect(I, N)
     vec3 R = reflect(I, N);
     float topScreenMist = smoothstep(0.11, 0.0, v_uv.y) * 0.45;
-    vec3 reflected = traceSkyDome(R, topScreenMist);
+    vec3 reflected = traceSkyDome(R, I, windGrad + rainGrad * 0.55, dropGrad, totalSlope, topScreenMist, sunShade, moonShade);
 
-    // 4. 左上角四季临水悬枝树影
-    reflected = compositeTreeReflection(reflected, v_uv, aspect, nTotal, clamp(waveEnergy + gust * 0.35, 0.0, 1.0));
+    // 4. 左上角四季临水悬枝树影（自然受统一合成波面法线折断 + 同步响应云遮日/云遮月受光变化，随后与水面一起进入统一前景雾层！）
+    float combinedEnergy = clamp(superposedEnergy * 0.85 + gust * 0.26, 0.0, 1.0);
+    reflected = compositeTreeReflection(reflected, v_uv, aspect, nTotal, combinedEnergy, sunShade, moonShade);
 
-    // 5. 物理菲涅尔波面明暗（迎视波谷透深湖水、背视波峰掠射微亮）
+    // 5. 真·线性物理菲涅尔波面明暗 + 湖面流云投影带（日间/月夜流云掠过湖面留下移动云荫，云遮日/月时全湖同步沉入清凉阴影）
     float cosCalm = clamp(dot(V, N0), 0.0, 1.0);
     float cosWave = clamp(dot(V, N), 0.0, 1.0);
     float slopeDelta = cosWave - cosCalm;
+    float bodyShade = max(sunShade, moonShade);
 
-    float waterReveal = clamp(slopeDelta * 2.10 + max(0.0, -hC) * 0.16, 0.0, 0.44) * clamp(waveEnergy + gust * 0.72 + windSlopeMag * 3.5, 0.0, 1.0);
-    vec3 col = mix(reflected, u_deepWater, waterReveal * (u_dark > 0.5 ? 0.68 : 0.40));
-    float crestLift = clamp(-slopeDelta * 1.15, 0.0, 0.14) * clamp(waveEnergy + gust * 0.65, 0.0, 1.0);
-    col += mix(u_midSky, u_horizon, 0.55) * crestLift * (u_dark > 0.5 ? 0.55 : 0.32);
+    float waterReveal = clamp(slopeDelta * 1.30 + max(0.0, -hTotal) * 0.25, 0.0, 0.33);
+    vec3 col = mix(reflected, u_deepWater, waterReveal * (u_dark > 0.5 ? 0.68 : 0.44));
+    float crestLift = clamp(-slopeDelta * 0.84, 0.0, 0.12) * mix(1.0, 0.52, bodyShade);
+    col += mix(u_midSky, u_horizon, 0.55) * crestLift * (u_dark > 0.5 ? 0.54 : 0.36);
 
-    // 6. 与法线 N 严格耦合的月光/夕阳波峰镜面高光（平水处严格归零）
-    float rippleActive = smoothstep(0.010, 0.044, totalSlope);
-    if (rippleActive > 0.004) {
+    // 夜晚水面整体柔和降亮并随近景水深轻柔沉入深蓝镜水（保留月光/星辉与树影层级感）
+    if (nightVis > 0.01) {
+        float nightFade = smoothstep(0.02, 0.82, nightVis);
+        float lakeDepthFactor = smoothstep(0.04, 0.82, v_uv.y);
+        float waterDim = nightFade * mix(u_dark > 0.5 ? 0.12 : 0.10, u_dark > 0.5 ? 0.26 : 0.24, lakeDepthFactor);
+        col = mix(col, u_deepWater, waterDim * 0.52);
+        col *= (1.0 - waterDim * 0.46);
+    }
+
+    float clearSkyFactor = max(clearDayFactor, clearNightFactor);
+    if (clearSkyFactor > 0.01) {
+        vec2 lakeCloudXZ = vec2((v_uv.x - 0.5) * aspect * 1.35, 1.0 / (0.28 + v_uv.y * 0.92)) + u_domLightDir.xz * 0.45;
+        float localCloudShadow = smoothstep(0.18, 0.68, sampleCumulusShadow(lakeCloudXZ * 0.55, 0.38, cloudCover)) * clearSkyFactor;
+        float lakeShade = clamp(localCloudShadow * 0.42 + bodyShade * 0.72, 0.0, 1.0) * smoothstep(0.04, 0.34, v_uv.y);
+        vec3 coolLakeShadow = mix(u_deepWater, u_midSky * vec3(0.68, 0.78, 0.92), u_dark > 0.5 ? 0.26 : 0.54);
+        col = mix(col, coolLakeShadow, lakeShade * (u_dark > 0.5 ? 0.26 : 0.20));
+    }
+
+    // 6. 纯物理波面法线驱动的日/月纵向光柱（浮光跃金 / 浮光跃银）：
+    //    100% 由真实水面波浪（nTotal + 同源物理毛细波 capGrad）与半角向量 H 的 Cox-Munk 斜率匹配自然生出：
+    //    - 零假噪点贴图，每一颗碎金/碎银亮斑都严密贴合真实水波迎光波脊；
+    //    - 日间太阳浮光跃金能量显著强于夜间月光，从远岸到近水连成一道璀璨跃动的纵向金色波光，波谷自然沉暗！
+    float weatherSpecVis = 1.0 - clamp(u_weather.x * 0.72 + max(u_weather.y, u_weather.z) * 0.85 + fogStrMain * 0.82, 0.0, 0.94);
+    vec2 nSpec2 = nTotal + capGrad * 1.45;
+    float specSlopeMag = length(nSpec2);
+    float rippleActive = smoothstep(0.005, 0.024, specSlopeMag);
+    if (rippleActive > 0.004 && weatherSpecVis > 0.01) {
+        vec2 nSpecSlope = vec2(nSpec2.x, -nSpec2.y);
+        vec2 waveSlopeSpec = vec2(nSpecSlope.x * 1.25, nSpecSlope.y * 3.85);
+        float windRough = clamp((u_seasonFx.z - 0.30) / 1.70, 0.0, 1.0);
+        float depthFade = smoothstep(0.03, 0.12, v_uv.y);
+
         if (nightVis > 0.01) {
-            vec2 mSkyXZ = u_moonDir.xz / (u_moonDir.y + 0.14) * 1.08;
-            float moonSkyOpen = mix(0.22, 1.0, exp(-sampleCumulusShadow(mSkyXZ, 0.42, cloudCover) * 2.15));
-
             vec3 Hmoon = normalize(u_moonDir + V);
-            float ndh = max(dot(N, Hmoon), 0.0);
-            float specTight = pow(max(ndh, 0.0001), 460.0);
-            float specBroad = pow(max(ndh, 0.0001), 105.0);
-            float rawGlint = (specTight * 1.05 + specBroad * 0.30) * rippleActive * smoothstep(0.04, 0.42, nightVis) * moonPower * moonSkyOpen;
-            float moonGlint = rawGlint / (1.0 + rawGlint * 0.60);
+            vec2 hMoon = Hmoon.xz / max(0.18, Hmoon.y);
+            vec2 mErr = waveSlopeSpec - hMoon;
+            float rxM = mix(0.018, 0.034, windRough);
+            float ryM = mix(0.038, 0.068, windRough);
+            float mTight = exp(-0.5 * ((mErr.x * mErr.x) / (rxM * rxM) + (mErr.y * mErr.y) / (ryM * ryM)));
+            float mBroad = exp(-0.5 * ((mErr.x * mErr.x) / (rxM * rxM * 4.0) + (mErr.y * mErr.y) / (ryM * ryM * 4.8))) * smoothstep(-0.004, 0.034, abs(nSpecSlope.y));
+            float mVis = rippleActive * depthFade * smoothstep(0.04, 0.42, nightVis) * moonPower * moonSkyOpen * weatherSpecVis;
+            float rawMoon = (mTight * 0.98 + mBroad * 0.28) * mVis;
+            float moonGlint = rawMoon / (1.0 + rawMoon * 0.58);
 
-            vec3 moonCol = mix(vec3(0.78, 0.88, 0.99), vec3(1.00, 0.96, 0.86), clamp(specTight * 2.2, 0.0, 1.0));
-            col += moonCol * moonGlint * (u_dark > 0.5 ? 0.95 : 0.56);
+            vec3 moonCol = mix(vec3(0.76, 0.87, 0.99), vec3(0.99, 0.96, 0.88), clamp(mTight * 1.5, 0.0, 1.0));
+            col += moonCol * moonGlint * (u_dark > 0.5 ? 0.82 : 0.48);
         }
 
         if (dayVis > 0.01) {
-            vec2 sSkyXZ = u_sunDir.xz / (u_sunDir.y + 0.14) * 1.08;
-            float sunSkyOpen = mix(0.25, 1.0, exp(-sampleCumulusShadow(sSkyXZ, 0.42, cloudCover) * 2.0));
-            float goldenStr = clamp((sunGlow - 0.14) * 1.35 + fireWeight * 0.55, 0.0, 1.0) * dayVis;
+            vec3 Hsun = normalize(u_sunDir + V);
+            vec2 hSun = Hsun.xz / max(0.18, Hsun.y);
+            // 严格纵向聚焦（窄 rxS）+ 全湖波脊俯仰匹配（真实毛细波脊 nSpecSlope.y 扫过 hSun.y 即刻迸发耀眼碎金！）
+            vec2 sErr = waveSlopeSpec - hSun;
+            // 破晓/夕阳低仰角掠射期利用水面高菲涅尔反射令波脊金柱更连贯璀璨，色彩转入纯粹熔金琥珀
+            float lowSunAmt = 1.0 - smoothstep(0.14, 0.33, u_sunDir.y);
+            float sunsetGold = clamp(max(fireWeight, lowSunAmt * 0.90), 0.0, 1.0);
+            float rxS = mix(0.022, 0.044, windRough) * mix(1.0, 1.18, sunsetGold);
+            float ryS = mix(0.048, 0.092, windRough) * mix(1.0, 1.28, sunsetGold);
+            float sTight = exp(-0.5 * ((sErr.x * sErr.x) / (rxS * rxS) + (sErr.y * sErr.y) / (ryS * ryS)));
+            // 仅在真正有坡度起伏的波脊上点亮柔金波肩（相邻波谷保持蓝/暮水色，形成强对比碎金条纹）
+            float waveRidgeMask = smoothstep(0.010, 0.052, abs(nSpecSlope.y));
+            float sBroad = exp(-0.5 * ((sErr.x * sErr.x) / (rxS * rxS * 4.4) + (sErr.y * sErr.y) / (ryS * ryS * 6.4))) * waveRidgeMask;
 
-            if (goldenStr > 0.01) {
-                vec3 Hsun = normalize(u_sunDir + V);
-                float ndh = max(dot(N, Hsun), 0.0);
-                float specTight = pow(max(ndh, 0.0001), 380.0);
-                float specBroad = pow(max(ndh, 0.0001), 84.0);
-                float rawGlint = (specTight * 1.15 + specBroad * 0.32) * rippleActive * goldenStr * sunSkyOpen;
-                float sunGlint = rawGlint / (1.0 + rawGlint * 0.58);
+            float sunPathVis = mix(dayVis, smoothstep(0.02, 0.58, dayVis), sunsetGold);
+            float goldenStr = mix(0.86, 1.22, sunsetGold);
+            float sVis = rippleActive * depthFade * sunPathVis * goldenStr * sunSkyOpen * weatherSpecVis;
 
-                vec3 sunCol = mix(u_sunTint, vec3(1.00, 0.94, 0.72), clamp(specTight * 2.0 + 0.25, 0.0, 1.0));
-                col += sunCol * sunGlint * (u_dark > 0.5 ? 1.02 : 0.62);
+            // 保色度熔金着色：先以饱和琥珀暖金压低背景蓝通道（杜绝直接相加过曝成死白），再点亮晶莹碎金波尖
+            vec3 goldShoulder = mix(vec3(1.00, 0.91, 0.62), vec3(1.00, 0.62, 0.14), sunsetGold);
+            vec3 goldMidSpark = mix(vec3(1.00, 0.94, 0.72), vec3(1.00, 0.78, 0.26), sunsetGold);
+            vec3 peakSparkCol = mix(vec3(1.00, 0.99, 0.88), vec3(1.00, 0.95, 0.66), sunsetGold);
+
+            float shoulderAmt = clamp(sBroad * sVis * mix(u_dark > 0.5 ? 0.52 : 0.66, u_dark > 0.5 ? 0.74 : 0.86, sunsetGold), 0.0, 0.88);
+            col = mix(col, goldShoulder, shoulderAmt);
+
+            float rawSun = (sTight * mix(2.45, 2.85, sunsetGold) + sBroad * 0.62) * sVis;
+            float sunGlint = rawSun / (1.0 + rawSun * 0.44);
+            vec3 sparkTarget = mix(goldMidSpark, peakSparkCol, clamp(sTight * 1.35, 0.0, 1.0));
+            if (u_dark > 0.5) {
+                col += sparkTarget * sunGlint * mix(1.36, 1.52, sunsetGold);
+            } else {
+                float sparkBlend = clamp(sunGlint * mix(0.76, 0.94, sunsetGold), 0.0, 0.95);
+                col = mix(col, sparkTarget, sparkBlend);
+                col += peakSparkCol * (sTight * sunGlint * mix(0.46, 0.34, sunsetGold));
             }
         }
     }
 
-    // 7. 点击激起陡波锋时的清透天空高光
-    if (waveEnergy > 0.01) {
+    // 7. 统一波脊微光与雨滴入水微闪（完全按真实合成波面斜率响应，清透自然）
+    float crestSpecEnergy = clamp(superposedEnergy * 0.78, 0.0, 1.0);
+    if (crestSpecEnergy > 0.015 || splashGlint > 0.005) {
         vec3 Hsky = normalize(vec3(-0.348, 0.816, 0.458) + V);
-        float ridgeSpec = pow(max(dot(N, Hsky), 0.0001), 140.0) * waveEnergy;
-        col += vec3(1.0, 0.996, 0.99) * ridgeSpec * (u_dark > 0.5 ? 0.32 : 0.22);
+        float ridgeSpec = pow(max(dot(N, Hsky), 0.0001), 122.0) * crestSpecEnergy;
+        vec3 glintCol = mix(vec3(0.95, 0.985, 1.0), vec3(0.82, 0.91, 1.0), nightVis);
+        col += glintCol * ridgeSpec * (u_dark > 0.5 ? 0.39 : 0.25);
+        col += glintCol * splashGlint * (u_dark > 0.5 ? 0.42 : 0.30);
     }
 
-    // 8. 寒冬四角极轻霜镜晕
+    // 8. 空气前景层（严格位于水面、树影与全部水波之上！浓雾团同时自然遮掩水面/树影/水波，彻底杜绝层级错位）
+    if (u_weather.w > 0.01) {
+        col = applyLakeFogVeil(col, v_uv, aspect, dayVis, nightVis, fireWeight);
+    }
+    if (u_weather.y > 0.004) {
+        col += evalAirborneRain(v_uv, aspect, dayVis, nightVis, fireWeight, u_weatherFx.y);
+    }
+    if (u_weather.z > 0.004) {
+        vec3 snowLayerCol = evalAirborneSnow(v_uv, aspect, nightVis, fireWeight);
+        col = col + snowLayerCol * (1.0 - col * (u_dark > 0.5 ? 0.25 : 0.52));
+    }
+
+    // 9. 寒冬与飘雪四角极轻霜镜晕
     if (u_seasonFx.w > 0.01) {
         vec2 edgeD = (v_uv - 0.5) * vec2(1.9, 1.9);
         float cornerFrost = smoothstep(0.62, 1.28, length(edgeD)) * u_seasonFx.w;
