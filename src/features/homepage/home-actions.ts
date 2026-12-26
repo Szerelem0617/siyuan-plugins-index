@@ -137,10 +137,6 @@ export async function toggleTodoBlock(blockId: string, checked: boolean): Promis
     return res?.code === 0;
 }
 
-export async function completeTodoBlock(blockId: string): Promise<boolean> {
-    return toggleTodoBlock(blockId, true);
-}
-
 export function openSiYuanGlobalSearch(app: App, rawKeyword: string): void {
     const keyword = rawKeyword.trim();
     if (!keyword) return;

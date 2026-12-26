@@ -111,11 +111,3 @@ export function setSkyPreviewDate(date: Date | null): void {
     state.previewDayOfYear = dayOfYear;
     notify();
 }
-
-export function resetSkyPreviewToLive(): void {
-    if (state.previewHour === null && state.previewDate === null && state.previewDayOfYear === null) return;
-    state.previewHour = null;
-    state.previewDate = null;
-    state.previewDayOfYear = null;
-    notify();
-}

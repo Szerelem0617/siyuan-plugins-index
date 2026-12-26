@@ -866,10 +866,6 @@ html[data-theme-mode="dark"] .indexos-glass-panel::after,
     grid-template-columns: repeat(3, 1fr);
 }
 
-.indexos-seg-tabs.quad {
-    grid-template-columns: repeat(4, 1fr);
-}
-
 .indexos-seg-tab {
     height: 28px;
     border: none;

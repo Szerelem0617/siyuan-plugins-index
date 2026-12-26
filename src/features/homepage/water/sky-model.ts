@@ -260,13 +260,6 @@ export const SEASON_KEYS: readonly SeasonKey[] = [
     }
 ];
 
-export const SEASON_PRESETS: readonly { dayOfYear: number; icon: string; name: string }[] = [
-    { dayOfYear: 105, icon: "🌸", name: "春" },
-    { dayOfYear: 196, icon: "☀️", name: "夏" },
-    { dayOfYear: 288, icon: "🍁", name: "秋" },
-    { dayOfYear: 15, icon: "❄️", name: "冬" }
-];
-
 const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
 const SYNODIC_MONTH_MS = 29.53058867 * 86400000;
 
@@ -313,24 +306,6 @@ export function formatHourClock(hour: number): string {
     const hh = String(Math.floor(totalMin / 60)).padStart(2, "0");
     const mm = String(totalMin % 60).padStart(2, "0");
     return `${hh}:${mm}`;
-}
-
-export function describeSkyPhase(hour: number): { icon: string; name: string } {
-    const h = ((hour % 24) + 24) % 24;
-    if (h >= 4.75 && h < 7.25) return { icon: "🌅", name: "破晓" };
-    if (h >= 7.25 && h < 11.0) return { icon: "🌤️", name: "清晨" };
-    if (h >= 11.0 && h < 16.0) return { icon: "☀️", name: "晴空" };
-    if (h >= 16.0 && h < 19.0) return { icon: "🌇", name: "暮金" };
-    if (h >= 19.0 && h < 21.5) return { icon: "🌆", name: "蓝调" };
-    return { icon: "🌙", name: "月宵" };
-}
-
-export function describeSeason(dayOfYear: number): { index: number; icon: string; name: string } {
-    const d = ((dayOfYear % 365) + 365) % 365;
-    if (d >= 60 && d < 151) return { index: 0, icon: "🌸", name: "春" };
-    if (d >= 151 && d < 243) return { index: 1, icon: "☀️", name: "夏" };
-    if (d >= 243 && d < 334) return { index: 2, icon: "🍁", name: "秋" };
-    return { index: 3, icon: "❄️", name: "冬" };
 }
 
 function getWinterWeight(dayOfYear: number): number {

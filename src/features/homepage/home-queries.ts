@@ -174,9 +174,9 @@ function mapBlockJumpRow(row: any, notebookMap: Map<string, string>): BlockJumpI
     };
 }
 
-export function formatRelativeSiYuanTime(ts: string): string {
-    if (!ts || ts.length < 14) return "";
-    const parsed = new Date(
+export function parseSiYuanTimestamp(ts: string): number {
+    if (!ts || ts.length < 14) return NaN;
+    return new Date(
         Number(ts.slice(0, 4)),
         Number(ts.slice(4, 6)) - 1,
         Number(ts.slice(6, 8)),
@@ -184,6 +184,10 @@ export function formatRelativeSiYuanTime(ts: string): string {
         Number(ts.slice(10, 12)),
         Number(ts.slice(12, 14))
     ).getTime();
+}
+
+export function formatRelativeSiYuanTime(ts: string): string {
+    const parsed = parseSiYuanTimestamp(ts);
     if (!Number.isFinite(parsed)) return "";
     const diffMin = Math.floor((Date.now() - parsed) / 60000);
     if (diffMin < 1) return ht("刚刚", "Just now");
