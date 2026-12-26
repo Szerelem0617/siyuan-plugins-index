@@ -1,13 +1,9 @@
 <script context="module" lang="ts">
     export type WidgetPreviewKind =
-        | "today-todos"
         | "recent-focus"
-        | "bookmarks"
-        | "tags"
         | "activity-heatmap"
         | "habit-strip"
-        | "countdown"
-        | "time-progress"
+        | "time-milestones"
         | "serendipity"
         | "home-hero";
 
@@ -31,49 +27,13 @@
         ]
     });
 
-    export const TODAY_TODOS_WIDGET_CONTENT = JSON.stringify({
-        tabs: [{ id: "today-todos", kind: "today-todos", label: "今日任务" }],
-        activeTabId: "today-todos"
-    });
-
-    export const BOOKMARKS_WIDGET_CONTENT = JSON.stringify({
-        tabs: [{ id: "bookmarks", kind: "bookmarks", label: "书签" }],
-        activeTabId: "bookmarks"
-    });
-
-    export const TAGS_WIDGET_CONTENT = JSON.stringify({
-        tabs: [{ id: "tags", kind: "tags", label: "标签" }],
-        activeTabId: "tags"
-    });
-
     export const HOMEPAGE_WIDGET_CATALOG: readonly WidgetCatalogItem[] = [
-        {
-            key: "today-todos",
-            widgetId: "recent-focus",
-            name: "今日任务",
-            desc: "今日日记与今日新建待办分开聚合，支持卡内直勾与快记",
-            content: TODAY_TODOS_WIDGET_CONTENT
-        },
         {
             key: "recent-focus",
             widgetId: "recent-focus",
             name: "最近编辑与展示板",
-            desc: "最近编辑、未完成待办、书签、标签与核心空间自由组合",
+            desc: "最近编辑、今日任务、待办、书签、标签与核心空间自由组合",
             content: "{}"
-        },
-        {
-            key: "bookmarks",
-            widgetId: "recent-focus",
-            name: "书签浏览",
-            desc: "默认展示全部书签，点击两步跳转，拖拽单项可拆分独立页签",
-            content: BOOKMARKS_WIDGET_CONTENT
-        },
-        {
-            key: "tags",
-            widgetId: "recent-focus",
-            name: "标签浏览",
-            desc: "默认展示全部标签，点击两步跳转，拖拽单项可拆分独立页签",
-            content: TAGS_WIDGET_CONTENT
         },
         {
             key: "activity-heatmap",
@@ -90,17 +50,10 @@
             content: "{}"
         },
         {
-            key: "countdown",
-            widgetId: "countdown",
-            name: "倒计时与里程碑",
-            desc: "重要日程、考试或项目节点倒计时",
-            content: "{}"
-        },
-        {
-            key: "time-progress",
-            widgetId: "time-progress",
-            name: "时光进度条",
-            desc: "年、月、周、日时间进度直观可视化",
+            key: "time-milestones",
+            widgetId: "time-milestones",
+            name: "时间与里程碑",
+            desc: "年/月/周/日时光进度与重要节点倒计时合一",
             content: "{}"
         },
         {
@@ -130,6 +83,10 @@
     const dispatch = createEventDispatcher<{ close: void }>();
 
     let busy = false;
+
+    $: visibleCatalog = HOMEPAGE_WIDGET_CATALOG.filter(
+        item => !(item.key === "home-hero" && existingKeys.has("home-hero"))
+    );
 
     function close(): void {
         if (busy) return;
@@ -171,7 +128,7 @@
         </div>
 
         <div class="picker-grid">
-            {#each HOMEPAGE_WIDGET_CATALOG as item (item.key)}
+            {#each visibleCatalog as item (item.key)}
                 {@const alreadyInHome = existingKeys.has(item.key)}
                 <button
                     type="button"
@@ -180,15 +137,7 @@
                     on:click={() => void handleCardClick(item)}
                 >
                     <div class="widget-thumb" aria-hidden="true">
-                        {#if item.key === "today-todos"}
-                            <div class="mini-stack">
-                                <div class="mini-sec-bar"><span class="mini-pill accent"></span><span class="mini-line xs"></span></div>
-                                <div class="mini-row"><span class="mini-chk done"></span><span class="mini-line lg muted"></span></div>
-                                <div class="mini-row"><span class="mini-chk"></span><span class="mini-line md"></span></div>
-                                <div class="mini-sec-bar"><span class="mini-pill"></span><span class="mini-line xs"></span></div>
-                                <div class="mini-row"><span class="mini-chk"></span><span class="mini-line sm"></span></div>
-                            </div>
-                        {:else if item.key === "recent-focus"}
+                        {#if item.key === "recent-focus"}
                             <div class="mini-stack">
                                 <div class="mini-tabs"><span class="mini-tab active"></span><span class="mini-tab"></span></div>
                                 <div class="mini-cards-2x2">
@@ -197,15 +146,6 @@
                                     <span class="mini-tile"></span>
                                     <span class="mini-tile"></span>
                                 </div>
-                            </div>
-                        {:else if item.key === "bookmarks" || item.key === "tags"}
-                            <div class="mini-chips">
-                                <span class="mini-chip accent"></span>
-                                <span class="mini-chip"></span>
-                                <span class="mini-chip sm"></span>
-                                <span class="mini-chip"></span>
-                                <span class="mini-chip accent sm"></span>
-                                <span class="mini-chip"></span>
                             </div>
                         {:else if item.key === "activity-heatmap"}
                             <div class="mini-heat">
@@ -219,22 +159,16 @@
                                 <div class="mini-habit"><span class="mini-dot done"></span><span class="mini-line md"></span><span class="mini-dot"></span></div>
                                 <div class="mini-habit"><span class="mini-dot"></span><span class="mini-line sm"></span><span class="mini-dot done"></span></div>
                             </div>
-                        {:else if item.key === "countdown"}
-                            <div class="mini-countdown">
+                        {:else if item.key === "time-milestones"}
+                            <div class="mini-tm">
+                                <div class="mini-bars">
+                                    <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 78%"></span></div>
+                                    <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 54%"></span></div>
+                                </div>
                                 <div class="mini-cd-box">
                                     <span class="mini-cd-num">12</span>
                                     <span class="mini-line xs"></span>
                                 </div>
-                                <div class="mini-cd-box">
-                                    <span class="mini-cd-num subtle">45</span>
-                                    <span class="mini-line xs"></span>
-                                </div>
-                            </div>
-                        {:else if item.key === "time-progress"}
-                            <div class="mini-bars">
-                                <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 82%"></span></div>
-                                <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 64%"></span></div>
-                                <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 48%"></span></div>
                             </div>
                         {:else if item.key === "serendipity"}
                             <div class="mini-seren">
@@ -392,36 +326,10 @@
         gap: 5px;
     }
 
-    .mini-sec-bar,
-    .mini-row,
     .mini-tabs {
         display: flex;
         align-items: center;
         gap: 5px;
-    }
-
-    .mini-pill {
-        width: 16px;
-        height: 4px;
-        border-radius: 999px;
-        background: var(--home-glass-border-strong);
-    }
-
-    .mini-pill.accent {
-        background: var(--indexos-accent-primary);
-    }
-
-    .mini-chk {
-        width: 8px;
-        height: 8px;
-        border-radius: 999px;
-        border: 1.4px solid var(--home-glass-border-strong);
-        flex-shrink: 0;
-    }
-
-    .mini-chk.done {
-        border-color: var(--indexos-status-success);
-        background: var(--indexos-status-success);
     }
 
     .mini-line {
@@ -459,31 +367,6 @@
         border-radius: 4px;
         background: var(--home-glass-strong);
         border: 1px solid var(--home-glass-border);
-    }
-
-    .mini-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 5px;
-        width: 90%;
-        justify-content: center;
-    }
-
-    .mini-chip {
-        width: 40px;
-        height: 14px;
-        border-radius: 5px;
-        background: var(--home-glass-strong);
-        border: 1px solid var(--home-glass-border);
-    }
-
-    .mini-chip.sm {
-        width: 28px;
-    }
-
-    .mini-chip.accent {
-        border-color: var(--indexos-accent-primary);
-        background: var(--home-chip-active-bg);
     }
 
     .mini-heat {
@@ -529,15 +412,17 @@
         border-color: var(--indexos-accent-primary);
     }
 
-    .mini-countdown {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 8px;
-        width: 82%;
+    .mini-tm {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 90%;
     }
 
     .mini-cd-box {
-        padding: 5px 8px;
+        width: 46px;
+        flex-shrink: 0;
+        padding: 5px 6px;
         border-radius: 6px;
         background: var(--home-glass-strong);
         border: 1px solid var(--home-glass-border);
@@ -548,20 +433,15 @@
     }
 
     .mini-cd-num {
-        font-size: 16px;
+        font-size: 15px;
         font-weight: 700;
         line-height: 1;
         color: var(--indexos-accent-primary);
         font-variant-numeric: tabular-nums;
     }
 
-    .mini-cd-num.subtle {
-        color: var(--home-text-hero);
-        opacity: 0.75;
-    }
-
     .mini-bars {
-        width: 90%;
+        flex: 1;
         display: flex;
         flex-direction: column;
         gap: 8px;

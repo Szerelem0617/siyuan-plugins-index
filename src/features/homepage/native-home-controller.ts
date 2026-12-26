@@ -49,8 +49,7 @@ export { INDEXOS_HOME_ICON_ID };
 export const HOME_HERO_WIDGET_ID = "home-hero";
 export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
 export const ACTIVITY_HEATMAP_WIDGET_ID = "activity-heatmap";
-export const COUNTDOWN_WIDGET_ID = "countdown";
-export const TIME_PROGRESS_WIDGET_ID = "time-progress";
+export const TIME_MILESTONES_WIDGET_ID = "time-milestones";
 export const SERENDIPITY_WIDGET_ID = "serendipity";
 export const HABIT_STRIP_WIDGET_ID = "habit-strip";
 
@@ -406,7 +405,7 @@ export class NativeHomeController {
             return;
         }
         if (!this.config.homeDocId) return;
-        const existingKeys = await detectExistingWidgetKeys(this.config.homeDocId, this.plugin.name, RECENT_FOCUS_WIDGET_ID);
+        const existingKeys = await detectExistingWidgetKeys(this.config.homeDocId, this.plugin.name);
         const host = document.createElement("div");
         document.body.appendChild(host);
         const instance = new WidgetPickerModal({

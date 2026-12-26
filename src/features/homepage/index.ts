@@ -13,13 +13,12 @@ import { refreshSupertagRegistry } from "../command/utils/sync-service";
 import { HomepageWidgetManager } from "./widget-registry";
 import {
     ACTIVITY_HEATMAP_WIDGET_ID,
-    COUNTDOWN_WIDGET_ID,
     HABIT_STRIP_WIDGET_ID,
     HOME_HERO_WIDGET_ID,
     NativeHomeController,
     RECENT_FOCUS_WIDGET_ID,
     SERENDIPITY_WIDGET_ID,
-    TIME_PROGRESS_WIDGET_ID
+    TIME_MILESTONES_WIDGET_ID
 } from "./native-home-controller";
 import { ROOT_SUPERTAG_NAME } from "./home-queries";
 import { ht } from "./home-ui";
@@ -27,8 +26,7 @@ import { registerHomepageWebTab, unregisterHomepageWebTab } from "./web-tab";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
 import RecentFocusWidget from "./RecentFocusWidget.svelte";
 import ActivityHeatmapWidget from "./ActivityHeatmapWidget.svelte";
-import CountdownWidget from "./CountdownWidget.svelte";
-import TimeProgressWidget from "./TimeProgressWidget.svelte";
+import TimeMilestonesWidget from "./TimeMilestonesWidget.svelte";
 import SerendipityWidget from "./SerendipityWidget.svelte";
 import HabitStripWidget from "./HabitStripWidget.svelte";
 import { DEFAULT_HERO_WIDGET_CONTENT } from "./WidgetPickerModal.svelte";
@@ -193,30 +191,11 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     });
 
     widgetManager.register({
-        id: COUNTDOWN_WIDGET_ID,
-        name: ht("倒计时与里程碑", "Countdown & Milestones"),
+        id: TIME_MILESTONES_WIDGET_ID,
+        name: ht("时间与里程碑", "Time & Milestones"),
         defaultContent: "{}",
         mount: (container, ctx) => {
-            const instance = new CountdownWidget({
-                target: container,
-                props: {
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
-        id: TIME_PROGRESS_WIDGET_ID,
-        name: ht("时光进度条", "Time Progress"),
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new TimeProgressWidget({
+            const instance = new TimeMilestonesWidget({
                 target: container,
                 props: {
                     content: ctx.content,

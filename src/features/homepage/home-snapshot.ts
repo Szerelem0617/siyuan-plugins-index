@@ -105,8 +105,7 @@ export async function captureHomepageSnapshot(
 
 export async function detectExistingWidgetKeys(
     docId: string,
-    pluginName: string,
-    recentFocusWidgetId: string
+    pluginName: string
 ): Promise<Set<string>> {
     const keys = new Set<string>();
     if (!docId) return keys;
@@ -115,33 +114,10 @@ export async function detectExistingWidgetKeys(
     if (!raw) return keys;
 
     const prefix = `;;;${pluginName}/`;
-    const lines = raw.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-        const trimmed = lines[i].trim();
-        if (!trimmed.startsWith(prefix)) continue;
-        const widgetId = trimmed.slice(prefix.length).trim();
-        const bodyLines: string[] = [];
-        for (let j = i + 1; j < lines.length; j++) {
-            if (lines[j].trim() === ";;;") {
-                i = j;
-                break;
-            }
-            bodyLines.push(lines[j]);
-        }
-        if (widgetId === recentFocusWidgetId) {
-            const payload = bodyLines.join("\n");
-            let recognizedSpecific = false;
-            for (const tabKey of ["today-todos", "bookmarks", "tags"]) {
-                if (payload.includes(`"${tabKey}"`)) {
-                    keys.add(tabKey);
-                    recognizedSpecific = true;
-                }
-            }
-            if (!recognizedSpecific || payload.includes('"recent"') || payload.includes('"todos"') || payload.includes('"spaces"')) {
-                keys.add(recentFocusWidgetId);
-            }
-        } else {
-            keys.add(widgetId);
+    for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith(prefix)) {
+            keys.add(trimmed.slice(prefix.length).trim());
         }
     }
     return keys;
