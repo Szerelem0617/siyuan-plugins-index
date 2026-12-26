@@ -274,7 +274,11 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
             homeController.scheduleSnapshotBackup();
         }
     };
-    protyleThemeHandler = () => {
+    protyleThemeHandler = (ev?: any) => {
+        const switchedRootId = ev?.detail?.protyle?.block?.rootID;
+        if (switchedRootId && homeController?.getHomeDocId() && switchedRootId !== homeController.getHomeDocId()) {
+            homeController.hideHomeOverlay();
+        }
         homeController?.syncHomeThemeMark();
     };
 

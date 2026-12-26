@@ -45,8 +45,17 @@ let liveGlobalSettings: HomeGlobalSettings = {
 
 let liveHeroShortcuts: HomeShortcut[] = [];
 let liveHeroSearchEngine: OmniSearchEngine = "siyuan";
+let leaveHomepageHandler: (() => void) | null = null;
 
 const globalListeners = new Set<(settings: HomeGlobalSettings) => void>();
+
+export function registerLeaveHomepageHandler(fn: (() => void) | null): void {
+    leaveHomepageHandler = fn;
+}
+
+export function notifyLeaveHomepage(): void {
+    leaveHomepageHandler?.();
+}
 
 export function setLiveHomeThemeStyle(style: HomeThemeStyle): void {
     setLiveHomeGlobalSettings({ ...liveGlobalSettings, themeStyle: style });

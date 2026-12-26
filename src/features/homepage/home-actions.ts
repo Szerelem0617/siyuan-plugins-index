@@ -5,7 +5,7 @@
 
 import { fetchSyncPost, getAllModels, openTab, type App } from "siyuan";
 import { fetchOpenNotebooks } from "./home-queries";
-import { getLiveHomeGlobalSettings, ht } from "./home-ui";
+import { getLiveHomeGlobalSettings, ht, notifyLeaveHomepage } from "./home-ui";
 
 const SIYUAN_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
 const SIYUAN_URL_ID_RE = /^siyuan:\/\/blocks\/(\d{14}-[0-9a-z]{7})/i;
@@ -42,11 +42,13 @@ export function extractDisplayHost(rawUrl: string): string {
 
 export function openRootDocument(app: App, docId: string): void {
     if (!docId) return;
+    notifyLeaveHomepage();
     openTab({ app, doc: { id: docId } });
 }
 
 export function openJumpBlock(app: App, item: { id: string; rootId?: string; type?: string }): void {
     if (!item?.id) return;
+    notifyLeaveHomepage();
     const isDoc = item.type === "d" || !item.rootId || item.id === item.rootId;
     openTab({
         app,
@@ -141,6 +143,7 @@ export async function toggleTodoBlock(blockId: string, checked: boolean): Promis
 export function openSiYuanGlobalSearch(app: App, rawKeyword: string): void {
     const keyword = rawKeyword.trim();
     if (!keyword) return;
+    notifyLeaveHomepage();
 
     const existing = (getAllModels() as any)?.search?.[0];
     if (existing && typeof existing.updateSearch === "function") {

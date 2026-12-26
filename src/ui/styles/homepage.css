@@ -258,6 +258,10 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-breadcrumb,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-gutters,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-scroll,
+.protyle[data-indexos-home="true"] .protyle-background__icon {
+    display: none !important;
+}
+
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__ia,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__img .protyle-icons,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-title,
@@ -608,6 +612,25 @@ html[data-theme-mode="dark"] .indexos-glass-panel::after,
 
 .indexos-glass-panel:hover {
     border-color: var(--home-glass-border-strong);
+}
+
+/* ─── 无页签主页悬浮舞台（挂载于 .layout__center，不进入页签栏、不占用页签上限） ─── */
+.indexos-home-stage-host {
+    position: relative !important;
+}
+
+.indexos-home-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    background: var(--b3-theme-background);
+}
+
+.indexos-home-overlay > .protyle {
+    flex: 1;
+    min-height: 0;
 }
 
 /* ─── 4. 思源内置对照阅读器（<webview>） ─── */

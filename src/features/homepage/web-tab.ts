@@ -10,10 +10,10 @@
  * - 非桌面本地端自动回退外部浏览器，不做 <iframe> 兜底。
  */
 
-import { getFrontend, openTab, showMessage, type App, type Plugin } from "siyuan";
-import { appendToTodayDailyNote, extractDisplayHost, normalizeExternalUrl } from "./home-actions";
+import { fetchSyncPost, getFrontend, openTab, showMessage, type App, type Plugin } from "siyuan";
+import { extractDisplayHost, normalizeExternalUrl } from "./home-actions";
 import { ensureTodayDailyNoteId } from "./home-habits";
-import { getLiveHeroSearchConfig } from "./home-ui";
+import { getLiveHeroSearchConfig, notifyLeaveHomepage } from "./home-ui";
 import { looksLikeExternalUrl } from "./omni-options";
 
 export const INDEXOS_WEB_TAB_TYPE = "_indexos_web_tab";
@@ -36,6 +36,7 @@ export function openInSiYuanWebTab(
     if (!url || !registeredPluginName || !supportsInAppWebview()) return false;
 
     const displayTitle = (title || "").trim() || extractDisplayHost(url) || "网页";
+    notifyLeaveHomepage();
     void openTab({
         app,
         custom: {
@@ -80,6 +81,103 @@ function escapeMarkdownLinkText(text: string): string {
     return text.replace(/[\[\]]/g, "\\$&").replace(/\r?\n/g, " ").trim();
 }
 
+function sanitizeDocTitleForHPath(raw: string): string {
+    const clean = raw
+        .replace(/[\r\n\t]+/g, " ")
+        .replace(/[\\/:*?"<>|]+/g, "-")
+        .replace(/\s+/g, " ")
+        .trim();
+    return (clean || "网页剪藏").slice(0, 64);
+}
+
+/**
+ * 在网页内提取当前选区 HTML（或无选区时提取正文/整页 HTML），将相对链接/图片解析为绝对 URL。
+ */
+const EXTRACT_CLIP_HTML_SCRIPT = `(() => {
+    const resolveUrls = (root) => {
+        root.querySelectorAll("a[href]").forEach((el) => {
+            try { el.setAttribute("href", new URL(el.getAttribute("href"), location.href).href); } catch {}
+        });
+        root.querySelectorAll("img[src]").forEach((el) => {
+            try { el.setAttribute("src", new URL(el.getAttribute("src"), location.href).href); } catch {}
+        });
+        root.querySelectorAll("script, style, noscript, [data-indexos-clip-pop]").forEach((el) => el.remove());
+    };
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount > 0 && sel.toString().trim()) {
+        const box = document.createElement("div");
+        for (let i = 0; i < sel.rangeCount; i++) {
+            box.appendChild(sel.getRangeAt(i).cloneContents());
+        }
+        resolveUrls(box);
+        return { clipType: "part", dom: box.innerHTML };
+    }
+    const mainEl = document.querySelector("article, main, [role='main']") || document.body;
+    const clone = mainEl.cloneNode(true);
+    resolveUrls(clone);
+    return { clipType: "all", dom: clone.innerHTML };
+})()`;
+
+/**
+ * 调用思源原生 `/api/extension/copy` 将 HTML 转为思源 Markdown，
+ * 并在今日日记下方创建子文档。
+ */
+async function clipHtmlToDailyNoteChildDoc(
+    dom: string,
+    clipType: "part" | "all",
+    url: string,
+    pageTitle: string
+): Promise<{ ok: boolean; docId?: string; docTitle?: string; error?: string }> {
+    const dailyDocId = await ensureTodayDailyNoteId();
+    if (!dailyDocId) {
+        return { ok: false, error: "无法定位或创建今日日记，请先打开至少一个笔记本" };
+    }
+
+    const [pathRes, hpathRes] = await Promise.all([
+        fetchSyncPost("/api/filetree/getPathByID", { id: dailyDocId }),
+        fetchSyncPost("/api/filetree/getHPathByID", { id: dailyDocId })
+    ]);
+    const notebook = String(pathRes?.data?.notebook || "");
+    const dailyHPath = String(hpathRes?.data || "");
+    if (!notebook || !dailyHPath) {
+        return { ok: false, error: "获取今日日记路径失败" };
+    }
+
+    const fd = new FormData();
+    fd.append("dom", dom);
+    fd.append("href", url);
+    fd.append("clipType", clipType);
+    fd.append("notebook", notebook);
+    fd.append("assets", "true");
+
+    let convertedMd = "";
+    try {
+        const copyResp = await fetch("/api/extension/copy", { method: "POST", body: fd });
+        const copyJson = await copyResp.json();
+        convertedMd = String(copyJson?.data?.md || "").trim();
+    } catch {
+        return { ok: false, error: "调用思源剪藏转换接口失败" };
+    }
+    if (!convertedMd) {
+        return { ok: false, error: "未提取到可剪藏的内容" };
+    }
+
+    const rawTitle = pageTitle || extractDisplayHost(url) || "网页剪藏";
+    const docTitle = sanitizeDocTitleForHPath(rawTitle);
+    const mdLinkTitle = escapeMarkdownLinkText(rawTitle);
+    const finalMd = `> 原文链接：[${mdLinkTitle}](${url})\n\n${convertedMd}`;
+
+    const createRes = await fetchSyncPost("/api/filetree/createDocWithMd", {
+        notebook,
+        path: `${dailyHPath}/${docTitle}`,
+        markdown: finalMd
+    });
+    if (createRes?.code !== 0 || !createRes?.data) {
+        return { ok: false, error: createRes?.msg || "创建今日日记子文档失败" };
+    }
+    return { ok: true, docId: String(createRes.data), docTitle };
+}
+
 export function registerHomepageWebTab(plugin: Plugin): void {
     registeredPluginName = plugin.name;
     if (!supportsInAppWebview()) return;
@@ -100,6 +198,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
             const token = generateInstanceToken();
             const openTabPrefix = `__INDEXOS_WEB_OPEN_TAB_${token}__:`;
             const openFindSignal = `__INDEXOS_WEB_FIND_${token}__`;
+            const clipTextPrefix = `__INDEXOS_WEB_CLIP_${token}__:`;
             let lastOpenTabAt = 0;
             let isLoading = false;
             let findOpen = false;
@@ -116,7 +215,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     <input type="text" class="indexos-web-tab__url-input" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索关键词..." />
                     <div class="indexos-web-tab__actions">
                         <button type="button" class="indexos-web-tab__btn" data-act="find" title="页内查找 (⌘F / Ctrl+F)">🔍</button>
-                        <button type="button" class="indexos-web-tab__chip" data-act="clip" title="剪藏选中文字（无选中则剪藏当前链接）到今日日记">✂ 剪藏</button>
+                        <button type="button" class="indexos-web-tab__chip" data-act="clip" title="剪藏选中内容（无选中则整页剪藏）为今日日记子文档">✂ 剪藏</button>
                         <button type="button" class="indexos-web-tab__chip" data-act="split" title="右侧分屏打开今日日记对照笔记（Shift+点击分屏复制当前网页）">◫ 分屏</button>
                         <button type="button" class="indexos-web-tab__btn" data-act="external" title="在系统默认浏览器中打开">↗</button>
                     </div>
@@ -211,28 +310,38 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 }
             };
 
-            const clipToDailyNote = async () => {
-                let selection = "";
-                try {
-                    const rawSel = await webview?.executeJavaScript?.(
-                        "window.getSelection ? window.getSelection().toString().trim() : ''"
-                    );
-                    if (typeof rawSel === "string") selection = rawSel.trim();
-                } catch {
-                    // ignore restricted pages
-                }
-
-                const title = escapeMarkdownLinkText(currentTitle || extractDisplayHost(currentUrl) || currentUrl);
-                const md = selection
-                    ? `${selection.split(/\r?\n/).map(line => `> ${line}`).join("\n")}\n>\n> — [${title}](${currentUrl})`
-                    : `- [${title}](${currentUrl})`;
-
-                const res = await appendToTodayDailyNote(md);
+            const runClipToChildDoc = async (dom: string, clipType: "part" | "all") => {
+                const res = await clipHtmlToDailyNoteChildDoc(dom, clipType, currentUrl, currentTitle);
                 if (res.ok) {
-                    showMessage(selection ? "已剪藏摘录到今日日记" : "已剪藏网页链接到今日日记", 2000);
+                    showMessage(
+                        clipType === "part"
+                            ? `已剪藏选区为今日日记子文档「${res.docTitle}」`
+                            : `已整页剪藏为今日日记子文档「${res.docTitle}」`,
+                        2400
+                    );
                 } else {
                     showMessage(res.error || "剪藏失败", 3000, "error");
                 }
+            };
+
+            const clipToDailyNote = async () => {
+                let extracted: { clipType: "part" | "all"; dom: string } | null = null;
+                try {
+                    const res = await webview?.executeJavaScript?.(EXTRACT_CLIP_HTML_SCRIPT);
+                    if (res && typeof res.dom === "string" && res.dom.trim()) {
+                        extracted = {
+                            clipType: res.clipType === "part" ? "part" : "all",
+                            dom: res.dom
+                        };
+                    }
+                } catch {
+                    // ignore restricted pages
+                }
+                if (!extracted) {
+                    showMessage("当前页面无法提取剪藏内容", 2600, "error");
+                    return;
+                }
+                await runClipToChildDoc(extracted.dom, extracted.clipType);
             };
 
             const openSplitView = async (duplicateWeb: boolean) => {
@@ -381,6 +490,106 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     window.__indexosWebHooked = true;
                     const openPrefix = ${JSON.stringify(openTabPrefix)};
                     const findSig = ${JSON.stringify(openFindSignal)};
+                    const clipPrefix = ${JSON.stringify(clipTextPrefix)};
+
+                    const pop = document.createElement("button");
+                    pop.type = "button";
+                    pop.setAttribute("data-indexos-clip-pop", "true");
+                    pop.textContent = "✂ 剪藏到今日日记";
+                    Object.assign(pop.style, {
+                        position: "fixed",
+                        zIndex: "2147483647",
+                        display: "none",
+                        alignItems: "center",
+                        gap: "4px",
+                        height: "28px",
+                        padding: "0 11px",
+                        borderRadius: "999px",
+                        border: "1px solid rgba(74, 144, 217, 0.45)",
+                        background: "rgba(255, 255, 255, 0.96)",
+                        color: "#1e293b",
+                        fontSize: "12px",
+                        fontWeight: "600",
+                        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                        boxShadow: "0 6px 20px rgba(15, 23, 42, 0.18)",
+                        cursor: "pointer",
+                        userSelect: "none",
+                        backdropFilter: "blur(8px)"
+                    });
+                    document.documentElement.appendChild(pop);
+
+                    let pendingText = "";
+                    const hidePop = () => { pop.style.display = "none"; pendingText = ""; };
+
+                    pop.addEventListener("mousedown", (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const sel = window.getSelection && window.getSelection();
+                        if (!sel || sel.rangeCount === 0 || !sel.toString().trim()) { hidePop(); return; }
+                        const box = document.createElement("div");
+                        for (let i = 0; i < sel.rangeCount; i++) {
+                            box.appendChild(sel.getRangeAt(i).cloneContents());
+                        }
+                        box.querySelectorAll("a[href]").forEach((el) => {
+                            try { el.setAttribute("href", new URL(el.getAttribute("href"), location.href).href); } catch {}
+                        });
+                        box.querySelectorAll("img[src]").forEach((el) => {
+                            try { el.setAttribute("src", new URL(el.getAttribute("src"), location.href).href); } catch {}
+                        });
+                        box.querySelectorAll("script, style, noscript, [data-indexos-clip-pop]").forEach((el) => el.remove());
+                        const html = box.innerHTML.trim();
+                        hidePop();
+                        try { sel.removeAllRanges(); } catch {}
+                        if (html) console.debug(clipPrefix + encodeURIComponent(html));
+                    }, true);
+
+                    let selTimer = 0;
+                    const syncSelectionPop = () => {
+                        clearTimeout(selTimer);
+                        selTimer = setTimeout(() => {
+                            const sel = window.getSelection();
+                            const text = sel ? sel.toString().trim() : "";
+                            if (!text || !sel || sel.rangeCount === 0) { hidePop(); return; }
+                            const rect = sel.getRangeAt(0).getBoundingClientRect();
+                            if (!rect || (rect.width === 0 && rect.height === 0)) { hidePop(); return; }
+                            pendingText = text;
+                            pop.style.display = "inline-flex";
+                            const pw = pop.offsetWidth || 128;
+                            const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
+                            const top = rect.top > 40 ? rect.top - 36 : Math.min(window.innerHeight - 36, rect.bottom + 8);
+                            pop.style.left = left + "px";
+                            pop.style.top = top + "px";
+                        }, 60);
+                    };
+
+                    document.addEventListener("mouseup", syncSelectionPop, true);
+                    document.addEventListener("keyup", syncSelectionPop, true);
+                    document.addEventListener("scroll", hidePop, true);
+                    document.addEventListener("mousedown", (ev) => {
+                        if (ev.target !== pop) hidePop();
+                    }, true);
+
+                    const origOpen = window.open;
+                    window.open = function(url, target, features) {
+                        if (typeof url === "string" && url.trim()) {
+                            try {
+                                const resolved = new URL(url, window.location.href).href;
+                                if (/^https?:\\/\\//i.test(resolved)) {
+                                    console.debug(openPrefix + resolved);
+                                    return null;
+                                }
+                            } catch {}
+                        }
+                        return origOpen ? origOpen.call(window, url, target, features) : null;
+                    };
+
+                    document.addEventListener("submit", (ev) => {
+                        const form = ev.target;
+                        if (form && form.tagName === "FORM" && form.target === "_blank") {
+                            form.target = "_self";
+                        }
+                    }, true);
+
                     document.addEventListener("click", (ev) => {
                         const a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
                         if (!a || a.hasAttribute("download")) return;
@@ -388,6 +597,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                         if (!/^https?:\\/\\//i.test(href)) return;
                         if (a.target === "_blank" || ev.metaKey || ev.ctrlKey) {
                             ev.preventDefault();
+                            ev.stopPropagation();
                             console.debug(openPrefix + href);
                         }
                     }, true);
@@ -411,6 +621,13 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     safeOpenChildTab(msg.slice(openTabPrefix.length));
                 } else if (msg === openFindSignal) {
                     openFindBar();
+                } else if (msg.startsWith(clipTextPrefix)) {
+                    try {
+                        const html = decodeURIComponent(msg.slice(clipTextPrefix.length)).trim();
+                        if (html) void runClipToChildDoc(html, "part");
+                    } catch {
+                        // ignore malformed payload
+                    }
                 }
             });
         }

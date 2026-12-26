@@ -8,6 +8,37 @@ import { Dialog, fetchSyncPost } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
 import { ht } from "./home-ui";
 
+export const HOME_DOC_ICON_FILE = "indexos-home.svg";
+
+const HOME_DOC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path fill="rgba(122, 184, 245, 0.28)" d="M5.4 9.5 L12 3.9 L18.6 9.5 V18.4 A1.8 1.8 0 0 1 16.8 20.2 H7.2 A1.8 1.8 0 0 1 5.4 18.4 Z"/>
+    <path fill="rgba(255, 255, 255, 0.86)" stroke="#4A90D9" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M9.75 20.2 V15.4 A2.25 2.25 0 0 1 14.25 15.4 V20.2"/>
+    <path fill="none" stroke="#4A90D9" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M5.4 10 V18.4 A1.8 1.8 0 0 0 7.2 20.2 H16.8 A1.8 1.8 0 0 0 18.6 18.4 V10"/>
+    <path fill="none" stroke="#4A90D9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M3 10.6 L11.15 3.65 A1.3 1.3 0 0 1 12.85 3.65 L21 10.6"/>
+</svg>`;
+
+let homeIconEnsured = false;
+
+/** 将主页专属蓝玻璃小房子 SVG 写入 /data/emojis/indexos-home.svg，供文档 icon 属性直接引用 */
+export async function ensureHomeDocIconFile(): Promise<boolean> {
+    if (homeIconEnsured) return true;
+    try {
+        const fd = new FormData();
+        fd.append("path", `/data/emojis/${HOME_DOC_ICON_FILE}`);
+        fd.append("isDir", "false");
+        fd.append("modTime", String(Math.floor(Date.now() / 1000)));
+        fd.append("file", new Blob([HOME_DOC_ICON_SVG], { type: "image/svg+xml" }), HOME_DOC_ICON_FILE);
+        const res = await fetch("/api/file/putFile", { method: "POST", body: fd });
+        if (res.ok) {
+            homeIconEnsured = true;
+            return true;
+        }
+    } catch {
+        // ignore upload errors
+    }
+    return false;
+}
+
 export interface HomeSnapshot {
     kramdown: string;
     coverStyle?: string;

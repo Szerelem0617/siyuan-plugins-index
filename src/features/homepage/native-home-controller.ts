@@ -7,11 +7,12 @@
  * - 水面 Canvas 实例、组件库弹窗与悬浮搜索的挂载管理。
  */
 
-import { fetchSyncPost, openTab, showMessage, type Plugin } from "siyuan";
+import { fetchSyncPost, Protyle, showMessage, type Plugin } from "siyuan";
 import {
     ht,
     parseHeroSearchConfigFromKramdown,
     parseUrlOpenMode,
+    registerLeaveHomepageHandler,
     setLiveHeroSearchConfig,
     setLiveHomeGlobalSettings,
     type HomeThemeStyle,
@@ -28,7 +29,9 @@ import {
     captureHomepageSnapshot,
     detectExistingWidgetKeys,
     docExists,
+    ensureHomeDocIconFile,
     getEmptyDocPlaceholderBlockId,
+    HOME_DOC_ICON_FILE,
     openBindHomepageDialog,
     type HomeSnapshot
 } from "./home-snapshot";
@@ -69,6 +72,7 @@ const HOME_COMMAND_KEYS = new Set([
 interface HomeConfig {
     homeDocId: string;
     openOnStartup?: boolean;
+    hideTabBarInHome?: boolean;
     themeStyle?: HomeThemeStyle;
     urlOpenMode?: UrlOpenMode;
     dailyNotebookId?: string;
@@ -91,6 +95,12 @@ export class NativeHomeController {
     private floatingSearchMount: { instance: FloatingOmniSearch; host: HTMLElement } | null = null;
     private widgetPickerMount: { instance: WidgetPickerModal; host: HTMLElement } | null = null;
     private pageSettingsMount: { instance: HomePageSettingsModal; host: HTMLElement } | null = null;
+    private homeOverlayEl: HTMLElement | null = null;
+    private homeProtyleHostEl: HTMLElement | null = null;
+    private homeProtyle: Protyle | null = null;
+    private homeOverlayDocId = "";
+    private homeOverlayVisible = false;
+    private tabBarClickHandler: ((ev: MouseEvent) => void) | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
@@ -112,7 +122,110 @@ export class NativeHomeController {
 
     public isHomeCurrentlyActive(): boolean {
         if (!this.active || !this.config.homeDocId) return false;
+        if (this.homeOverlayVisible) return true;
         return getActiveDocInfo()?.id === this.config.homeDocId;
+    }
+
+    private syncHomeOverlayOffset(): void {
+        if (!this.homeOverlayEl) return;
+        if (this.config.hideTabBarInHome) {
+            this.homeOverlayEl.style.top = "0px";
+            return;
+        }
+        const centerEl = this.homeOverlayEl.parentElement;
+        const tabBar = centerEl?.querySelector<HTMLElement>(".layout-tab-bar");
+        const barHeight = tabBar ? Math.round(tabBar.getBoundingClientRect().height) : 0;
+        this.homeOverlayEl.style.top = `${barHeight > 0 ? barHeight : 0}px`;
+    }
+
+    public showHomeOverlay(docId = this.config.homeDocId): void {
+        if (!this.active || !docId || typeof document === "undefined") return;
+        const centerEl = document.querySelector<HTMLElement>(".layout__center");
+        if (!centerEl) return;
+
+        if (this.homeProtyle && (this.homeOverlayDocId !== docId || !this.homeOverlayEl?.isConnected)) {
+            this.destroyHomeOverlay();
+        }
+
+        if (!this.homeOverlayEl) {
+            centerEl.classList.add("indexos-home-stage-host");
+            const overlay = document.createElement("div");
+            overlay.className = "indexos-home-overlay";
+            const protyleHost = document.createElement("div");
+            protyleHost.className = "fn__flex-1";
+            overlay.appendChild(protyleHost);
+            centerEl.appendChild(overlay);
+
+            this.homeOverlayEl = overlay;
+            this.homeProtyleHostEl = protyleHost;
+            this.homeOverlayDocId = docId;
+            this.homeProtyle = new Protyle(this.plugin.app, protyleHost, {
+                blockId: docId,
+                rootId: docId,
+                render: {
+                    background: true,
+                    title: true,
+                    gutter: true,
+                    scroll: true,
+                    breadcrumb: true,
+                    breadcrumbContext: false
+                },
+                action: ["cb-get-all"],
+                after: () => {
+                    if (!this.active) return;
+                    this.syncHomeThemeMark();
+                    this.focusHomepageSearchInput();
+                }
+            });
+        } else {
+            this.homeOverlayEl.classList.remove("fn__none");
+            this.homeProtyleHostEl?.classList.remove("fn__none");
+        }
+
+        if (!this.tabBarClickHandler) {
+            this.tabBarClickHandler = (ev: MouseEvent) => {
+                if (!this.homeOverlayVisible) return;
+                const target = ev.target as HTMLElement | null;
+                if (target?.closest('.layout-tab-bar li[data-type="tab-header"]')) {
+                    this.hideHomeOverlay();
+                }
+            };
+            document.addEventListener("mousedown", this.tabBarClickHandler, true);
+        }
+
+        this.homeOverlayVisible = true;
+        this.syncHomeOverlayOffset();
+        this.syncHomeThemeMark();
+        setTimeout(() => this.focusHomepageSearchInput(), 60);
+    }
+
+    public hideHomeOverlay(): void {
+        if (!this.homeOverlayVisible) return;
+        this.homeOverlayVisible = false;
+        this.homeOverlayEl?.classList.add("fn__none");
+        this.homeProtyleHostEl?.classList.add("fn__none");
+        this.syncHomeThemeMark();
+    }
+
+    private destroyHomeOverlay(): void {
+        this.homeOverlayVisible = false;
+        this.homeOverlayDocId = "";
+        if (this.tabBarClickHandler) {
+            document.removeEventListener("mousedown", this.tabBarClickHandler, true);
+            this.tabBarClickHandler = null;
+        }
+        if (this.homeProtyleHostEl) {
+            this.cleanupHomeDecorations(this.homeProtyleHostEl);
+        }
+        try {
+            this.homeProtyle?.destroy();
+        } catch {
+            // ignore protyle destroy errors
+        }
+        this.homeProtyle = null;
+        this.homeProtyleHostEl = null;
+        this.homeOverlayEl?.remove();
+        this.homeOverlayEl = null;
     }
 
     private getThemeStyle(): HomeThemeStyle {
@@ -159,6 +272,7 @@ export class NativeHomeController {
             target: host,
             props: {
                 openOnStartup: Boolean(this.config.openOnStartup),
+                hideTabBarInHome: Boolean(this.config.hideTabBarInHome),
                 themeStyle: this.getThemeStyle(),
                 urlOpenMode: parseUrlOpenMode(this.config.urlOpenMode),
                 dailyNotebookId: this.config.dailyNotebookId || "",
@@ -170,10 +284,12 @@ export class NativeHomeController {
         instance.$on("save", (ev) => {
             const d = ev.detail;
             this.config.openOnStartup = d.openOnStartup;
+            this.config.hideTabBarInHome = d.hideTabBarInHome;
             this.config.themeStyle = d.themeStyle;
             this.config.urlOpenMode = d.urlOpenMode;
             this.config.dailyNotebookId = d.dailyNotebookId;
             this.syncLiveGlobalSettings();
+            this.syncHomeOverlayOffset();
             void this.saveConfig();
             this.syncHomeThemeMark();
             this.closePageSettings();
@@ -257,7 +373,7 @@ export class NativeHomeController {
         syncFileTreeHighlight(homeId);
         pinTopBarLeftmost(this.topBarEl);
 
-        const isHomeActive = Boolean(homeId && getActiveDocInfo()?.id === homeId);
+        const isHomeActive = Boolean(homeId && (this.homeOverlayVisible || getActiveDocInfo()?.id === homeId));
         if (this.topBarEl) {
             this.topBarEl.setAttribute("data-indexos-home-active", isHomeActive ? "true" : "false");
         }
@@ -286,6 +402,7 @@ export class NativeHomeController {
             this.config.homeDocId = saved.homeDocId;
         }
         this.config.openOnStartup = Boolean(saved?.openOnStartup);
+        this.config.hideTabBarInHome = Boolean(saved?.hideTabBarInHome);
         this.config.themeStyle = saved?.themeStyle === "native" ? "native" : "crystal";
         this.config.urlOpenMode = parseUrlOpenMode(saved?.urlOpenMode);
         this.config.dailyNotebookId = typeof saved?.dailyNotebookId === "string" ? saved.dailyNotebookId : "";
@@ -301,9 +418,11 @@ export class NativeHomeController {
             if (cachedSearchCfg) setLiveHeroSearchConfig(cachedSearchCfg);
         }
 
-        if (this.config.homeDocId && !this.config.snapshot) {
-            this.scheduleSnapshotBackup();
+        if (this.config.homeDocId) {
+            if (!this.config.snapshot) this.scheduleSnapshotBackup();
+            void this.ensureBoundHomeIcon(this.config.homeDocId);
         }
+        registerLeaveHomepageHandler(() => this.hideHomeOverlay());
 
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
@@ -356,20 +475,28 @@ export class NativeHomeController {
                 if (!this.active || !this.config.homeDocId || this.isHomeCurrentlyActive()) return;
                 void docExists(this.config.homeDocId).then((exists) => {
                     if (!exists || !this.active || this.isHomeCurrentlyActive()) return;
-                    openTab({ app: this.plugin.app, doc: { id: this.config.homeDocId } });
-                    setTimeout(() => {
-                        if (!this.active) return;
-                        this.syncHomeThemeMark();
-                        this.focusHomepageSearchInput();
-                    }, 160);
+                    this.showHomeOverlay(this.config.homeDocId);
                 });
             }, 450);
         }
     }
 
+    private async ensureBoundHomeIcon(docId: string): Promise<void> {
+        if (!(await ensureHomeDocIconFile())) return;
+        const attrRes = await fetchSyncPost("/api/attr/getBlockAttrs", { id: docId });
+        if (!attrRes?.data?.icon) {
+            await fetchSyncPost("/api/attr/setBlockAttrs", {
+                id: docId,
+                attrs: { icon: HOME_DOC_ICON_FILE }
+            });
+        }
+    }
+
     public destroy(): void {
         this.active = false;
+        registerLeaveHomepageHandler(null);
         setLiveHomeGlobalSettings({ themeStyle: "crystal", urlOpenMode: "external", dailyNotebookId: "" });
+        this.destroyHomeOverlay();
         this.closeFloatingOmniSearch();
         this.closeWidgetPicker();
         this.closePageSettings();
@@ -543,18 +670,18 @@ export class NativeHomeController {
     }
 
     public async handleHomeAction(): Promise<void> {
+        if (this.homeOverlayVisible) {
+            this.hideHomeOverlay();
+            return;
+        }
         let wasDeleted = false;
         if (this.config.homeDocId) {
             if (await docExists(this.config.homeDocId)) {
-                openTab({ app: this.plugin.app, doc: { id: this.config.homeDocId } });
-                setTimeout(() => {
-                    if (!this.active) return;
-                    this.syncHomeThemeMark();
-                    this.focusHomepageSearchInput();
-                }, 120);
+                this.showHomeOverlay(this.config.homeDocId);
                 return;
             }
             wasDeleted = true;
+            this.destroyHomeOverlay();
             this.config.homeDocId = "";
             await this.saveConfig();
             this.syncHomeThemeMark();
@@ -606,6 +733,7 @@ export class NativeHomeController {
             return;
         }
         await this.captureHomeSnapshot();
+        this.destroyHomeOverlay();
         this.config.homeDocId = "";
         await this.saveConfig();
         this.syncHomeThemeMark();
@@ -627,11 +755,15 @@ export class NativeHomeController {
             await this.onSeedHome(doc.id, emptyBlockId, restoreKramdown);
         }
 
-        const attrs: Record<string, string> = { "custom-sy-readonly": "true" };
+        const iconReady = await ensureHomeDocIconFile();
+        const attrs: Record<string, string> = {
+            "custom-sy-readonly": "true",
+            ...(iconReady ? { icon: HOME_DOC_ICON_FILE } : {})
+        };
         if (restoreCoverStyle) attrs["title-img"] = restoreCoverStyle;
         await fetchSyncPost("/api/attr/setBlockAttrs", { id: doc.id, attrs });
 
-        this.syncHomeThemeMark();
+        this.showHomeOverlay(doc.id);
         this.scheduleSnapshotBackup();
         showMessage(
             restoreKramdown ? `已将「${doc.title}」设为主页并恢复上次配置` : `已将「${doc.title}」设为主页`,
