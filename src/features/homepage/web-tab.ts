@@ -15,6 +15,7 @@ import { extractDisplayHost, normalizeExternalUrl } from "./home-actions";
 import { ensureTodayDailyNoteId } from "./home-habits";
 import { getLiveHeroSearchConfig, notifyLeaveHomepage } from "./home-ui";
 import { looksLikeExternalUrl } from "./omni-options";
+import { recordWebVisit } from "./web-history";
 
 export const INDEXOS_WEB_TAB_TYPE = "_indexos_web_tab";
 
@@ -455,10 +456,16 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 }
             });
             webview.addEventListener("did-navigate", (ev: any) => {
-                if (ev?.url) syncUrl(ev.url);
+                if (ev?.url) {
+                    syncUrl(ev.url);
+                    recordWebVisit(ev.url, currentTitle, true);
+                }
             });
             webview.addEventListener("did-navigate-in-page", (ev: any) => {
-                if (ev?.url) syncUrl(ev.url);
+                if (ev?.url) {
+                    syncUrl(ev.url);
+                    recordWebVisit(ev.url, currentTitle, false);
+                }
             });
             webview.addEventListener("page-title-updated", (ev: any) => {
                 const title = String(ev?.title || "").trim();
@@ -466,6 +473,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     currentTitle = title;
                     this.data = { ...this.data, title };
                     this.tab?.updateTitle(title);
+                    recordWebVisit(currentUrl, title, false);
                 }
             });
             webview.addEventListener("found-in-page", (ev: any) => {

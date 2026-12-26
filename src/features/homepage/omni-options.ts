@@ -24,6 +24,7 @@ import {
 } from "./home-ui";
 import { evaluateQuickMath } from "./omni-calc";
 import { openInSiYuanWebTab } from "./web-tab";
+import { getRecentWebHistory, recordWebVisit, searchWebHistory, type WebHistoryEntry } from "./web-history";
 
 export interface SearchOption {
     key: string;
@@ -97,7 +98,8 @@ function toDocOption(doc: WorkspaceDocSummary, keyPrefix: string, ctx: OmniOptio
     };
 }
 
-function openExternalUrlWithMode(url: string, title: string, ctx: OmniOptionContext): void {
+function openExternalUrlWithMode(url: string, title: string, ctx: OmniOptionContext, recordHistory = true): void {
+    if (recordHistory) recordWebVisit(url, title);
     const { openInTab, splitRight } = resolveUrlOpenBehavior(undefined, ctx.urlOpenMode);
     openShortcutTarget(ctx.app, "url", url, {
         openInTab,
@@ -108,15 +110,33 @@ function openExternalUrlWithMode(url: string, title: string, ctx: OmniOptionCont
     ctx.finishAndClose();
 }
 
+function toWebHistoryOption(entry: WebHistoryEntry, keyPrefix: string, ctx: OmniOptionContext): SearchOption {
+    return {
+        key: `${keyPrefix}:${entry.url}`,
+        kind: "open",
+        badge: ht("历史网页", "History"),
+        title: entry.title || entry.host,
+        subtitle: entry.host,
+        icon: "🕘",
+        iconIsImage: false,
+        action: () => openExternalUrlWithMode(entry.url, entry.title, ctx, true)
+    };
+}
+
 export function buildZeroQueryOptions(recents: WorkspaceDocSummary[], ctx: OmniOptionContext): SearchOption[] {
     const options: SearchOption[] = [];
     const seenDocIds = new Set<string>();
+    const seenUrls = new Set<string>();
     for (const sc of ctx.shortcuts) {
         if (sc.kind === "doc") seenDocIds.add(sc.target);
+        if (sc.kind === "url") seenUrls.add(normalizeExternalUrl(sc.target));
         options.push(toShortcutOption(sc, ctx));
     }
     for (const doc of recents) {
         if (!seenDocIds.has(doc.id)) options.push(toDocOption(doc, "recent", ctx));
+    }
+    for (const entry of getRecentWebHistory(2)) {
+        if (!seenUrls.has(entry.url)) options.push(toWebHistoryOption(entry, "recent-web", ctx));
     }
     return options;
 }
@@ -211,16 +231,26 @@ export function buildSearchOptions(
     }
 
     const seenDocIds = new Set<string>();
+    const seenUrls = new Set<string>();
+    if (looksLikeExternalUrl(q)) seenUrls.add(normalizeExternalUrl(q));
     for (const sc of ctx.shortcuts) {
         if (sc.kind === "cmd" && seenCmdIds.has(sc.target)) continue;
         if (sc.label.toLowerCase().includes(lower) || sc.target.toLowerCase().includes(lower)) {
             if (sc.kind === "doc") seenDocIds.add(sc.target);
+            if (sc.kind === "url") seenUrls.add(normalizeExternalUrl(sc.target));
             matches.push(toShortcutOption(sc, ctx));
         }
     }
 
     for (const doc of docs) {
         if (!seenDocIds.has(doc.id)) matches.push(toDocOption(doc, "doc", ctx));
+    }
+
+    for (const entry of searchWebHistory(q, 4)) {
+        if (!seenUrls.has(entry.url)) {
+            seenUrls.add(entry.url);
+            matches.push(toWebHistoryOption(entry, "web", ctx));
+        }
     }
 
     const engineOption: SearchOption =
@@ -233,7 +263,7 @@ export function buildSearchOptions(
                 subtitle: "baidu.com",
                 icon: "⌕",
                 iconIsImage: false,
-                action: () => openExternalUrlWithMode(`https://www.baidu.com/s?wd=${encodeURIComponent(q)}`, `${ht("百度", "Baidu")} · ${q}`, ctx)
+                action: () => openExternalUrlWithMode(`https://www.baidu.com/s?wd=${encodeURIComponent(q)}`, `${ht("百度", "Baidu")} · ${q}`, ctx, false)
             }
             : ctx.searchEngine === "google"
                 ? {
@@ -244,7 +274,7 @@ export function buildSearchOptions(
                     subtitle: "google.com",
                     icon: "⌕",
                     iconIsImage: false,
-                    action: () => openExternalUrlWithMode(`https://www.google.com/search?q=${encodeURIComponent(q)}`, `Google · ${q}`, ctx)
+                    action: () => openExternalUrlWithMode(`https://www.google.com/search?q=${encodeURIComponent(q)}`, `Google · ${q}`, ctx, false)
                 }
                 : {
                     key: `gsearch:${q}`,
