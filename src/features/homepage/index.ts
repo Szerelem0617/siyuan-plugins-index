@@ -8,8 +8,6 @@
  */
 
 import { fetchSyncPost, showMessage, type Plugin } from "siyuan";
-import { supertagStore } from "../unified-attributes/store/supertag-store";
-import { refreshSupertagRegistry } from "../command/utils/sync-service";
 import { HomepageWidgetManager } from "./widget-registry";
 import {
     ACTIVITY_HEATMAP_WIDGET_ID,
@@ -20,7 +18,6 @@ import {
     SERENDIPITY_WIDGET_ID,
     TIME_MILESTONES_WIDGET_ID
 } from "./native-home-controller";
-import { ROOT_SUPERTAG_NAME } from "./home-queries";
 import { ht } from "./home-ui";
 import { registerHomepageWebTab, unregisterHomepageWebTab } from "./web-tab";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
@@ -47,42 +44,6 @@ function hasAttrOp(detail: any): boolean {
         }
     }
     return false;
-}
-
-export async function ensureRootSupertag(): Promise<void> {
-    await supertagStore.init();
-    if (supertagStore.get(ROOT_SUPERTAG_NAME)) return;
-    supertagStore.ensure(ROOT_SUPERTAG_NAME, {
-        enabled: true,
-        isBuiltin: false,
-        scope: "entity",
-        description: "强结构空间根文档（用于 IndexOS 原生主页核心空间聚合与整棵子树规则总控）",
-        schema: [
-            {
-                name: "domain",
-                slug: "domain",
-                type: "text",
-                description: "所属领域标识（如 教研 / 项目 / 研发）"
-            },
-            {
-                name: "status",
-                slug: "status",
-                type: "select",
-                options: ["活跃", "规划", "归档"],
-                description: "当前根空间状态"
-            },
-            {
-                name: "desc",
-                slug: "desc",
-                type: "text",
-                description: "根空间一句话定位说明"
-            }
-        ],
-        defaults: [],
-        widget: null,
-        rules: []
-    });
-    await refreshSupertagRegistry();
 }
 
 async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string, restoreKramdown?: string): Promise<void> {
@@ -211,7 +172,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     widgetManager.register({
         id: SERENDIPITY_WIDGET_ID,
-        name: ht("知识偶遇与往年今日", "Random & On This Day"),
+        name: ht("知识回顾与闪卡", "Review & Flashcards"),
         defaultContent: "{}",
         mount: (container, ctx) => {
             const instance = new SerendipityWidget({

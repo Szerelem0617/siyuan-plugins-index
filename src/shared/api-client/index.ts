@@ -260,7 +260,7 @@ export class BlockService {
 
                 // 4. 定位内部列表/导图块，将属性重新绑定（实时 getChildBlocks，零 SQLite 轮询延迟）
                 let attrTargetId = updateTargetId;
-                if (updateTargetId !== currentId) {
+                if (updateTargetId !== currentId || !isListContainerType(currentType)) {
                     const innerId = await findInnerListChildId(updateTargetId, currentId);
                     if (innerId) {
                         attrTargetId = innerId;

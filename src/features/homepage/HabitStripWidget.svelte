@@ -236,7 +236,7 @@
                             {view.done ? "✓" : "○"}
                         {/if}
                     </span>
-                    {#if view.streak >= 2}
+                    {#if view.streak >= 1}
                         <span class="hb-streak" title={`连续打卡 ${view.streak} 天`}>🔥{view.streak}</span>
                     {/if}
                 </button>

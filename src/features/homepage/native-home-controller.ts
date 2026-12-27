@@ -13,6 +13,7 @@ import {
     parseHeroSearchConfigFromKramdown,
     parseUrlOpenMode,
     registerLeaveHomepageHandler,
+    registerOpenHomepageHandler,
     setLiveHeroSearchConfig,
     setLiveHomeGlobalSettings,
     type HomeThemeStyle,
@@ -101,6 +102,7 @@ export class NativeHomeController {
     private homeOverlayDocId = "";
     private homeOverlayVisible = false;
     private tabBarClickHandler: ((ev: MouseEvent) => void) | null = null;
+    private homeEscHandler: ((ev: KeyboardEvent) => void) | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
@@ -193,6 +195,21 @@ export class NativeHomeController {
             document.addEventListener("mousedown", this.tabBarClickHandler, true);
         }
 
+        if (!this.homeEscHandler) {
+            this.homeEscHandler = (ev: KeyboardEvent) => {
+                if (!this.homeOverlayVisible || ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing) return;
+                if (this.pageSettingsMount || this.widgetPickerMount || this.floatingSearchMount) return;
+                if (document.querySelector(".indexos-home-modal-backdrop, .hero-sky-popover, .b3-dialog--open, .b3-menu:not(.fn__none)")) return;
+                const active = document.activeElement as HTMLElement | null;
+                if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable)) {
+                    return;
+                }
+                ev.preventDefault();
+                this.hideHomeOverlay();
+            };
+            document.addEventListener("keydown", this.homeEscHandler);
+        }
+
         this.homeOverlayVisible = true;
         this.syncHomeOverlayOffset();
         this.syncHomeThemeMark();
@@ -213,6 +230,10 @@ export class NativeHomeController {
         if (this.tabBarClickHandler) {
             document.removeEventListener("mousedown", this.tabBarClickHandler, true);
             this.tabBarClickHandler = null;
+        }
+        if (this.homeEscHandler) {
+            document.removeEventListener("keydown", this.homeEscHandler);
+            this.homeEscHandler = null;
         }
         if (this.homeProtyleHostEl) {
             this.cleanupHomeDecorations(this.homeProtyleHostEl);
@@ -423,6 +444,11 @@ export class NativeHomeController {
             void this.ensureBoundHomeIcon(this.config.homeDocId);
         }
         registerLeaveHomepageHandler(() => this.hideHomeOverlay());
+        registerOpenHomepageHandler(() => {
+            if (this.active && !this.isHomeCurrentlyActive()) {
+                void this.handleHomeAction();
+            }
+        });
 
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
@@ -495,6 +521,7 @@ export class NativeHomeController {
     public destroy(): void {
         this.active = false;
         registerLeaveHomepageHandler(null);
+        registerOpenHomepageHandler(null);
         setLiveHomeGlobalSettings({ themeStyle: "crystal", urlOpenMode: "external", dailyNotebookId: "" });
         this.destroyHomeOverlay();
         this.closeFloatingOmniSearch();

@@ -21,6 +21,8 @@ import {
 
 export { type MocCommandOptions, resolveManagedMocOptions };
 
+const EMPTY_INDEX_PLACEHOLDER = "> 📑 暂无子文档，新建子文档后目录将自动更新";
+
 /**
  * 扫描目录列表 Markdown，识别用户新敲入的未绑定链接行，按缩进层级自动新建子文档（含行内富文本标题），
  * 并对包含新增项的父层级调用 /api/filetree/changeSort，保持文档树与目录中的插入位置一致。
@@ -304,28 +306,29 @@ export async function insertAction(targetBlockId?: string, commandOptions?: MocC
     await generateIndex(block.data.box, targetPath, indexQueue, 0, currentConfig, syncMap);
     let data = queuePopAll(indexQueue, "", currentConfig);
 
-    if (data != '') {
-        await withDocWriteLock(parentId, async () => {
-            const res = await BlockService.insertOrUpdate(
-                parentId,
-                data,
-                "custom-index-create",
-                { ...currentConfig, syncMap },
-                "index",
-                targetBlockId,
-                undefined,
-                effectiveOptions
-                    ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
-                    : undefined
-            );
-            if (effectiveOptions?.withDatabase && res?.id) {
-                await createDatabaseWithBlocks([res.id], true);
-            }
-        });
-        // client.pushMsg({ msg: i18n.msg_success });
-    } else {
-        client.pushMsg({ msg: i18n.msg_no_index, timeout: 3000 });
-        // client.pushErrMsg
+    const isEmptyPlaceholder = data === "";
+    const effectiveData = isEmptyPlaceholder ? EMPTY_INDEX_PLACEHOLDER : data;
+
+    await withDocWriteLock(parentId, async () => {
+        const res = await BlockService.insertOrUpdate(
+            parentId,
+            effectiveData,
+            "custom-index-create",
+            { ...currentConfig, syncMap: isEmptyPlaceholder ? {} : syncMap, isEmptyPlaceholder },
+            "index",
+            targetBlockId,
+            undefined,
+            effectiveOptions
+                ? { position: effectiveOptions.position, title: effectiveOptions.title, anchorBlockId: effectiveOptions.anchorBlockId }
+                : undefined
+        );
+        if (!isEmptyPlaceholder && effectiveOptions?.withDatabase && res?.id) {
+            await createDatabaseWithBlocks([res.id], true);
+        }
+    });
+
+    if (isEmptyPlaceholder && !commandOptions) {
+        client.pushMsg({ msg: "📑 当前暂无子文档，已插入空目录占位（新建子文档后自动更新）", timeout: 3000 });
     }
 }
 
@@ -343,14 +346,15 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
     const localConfig = settings.getMergedConfig(localSettings);
     if (!localConfig.autoUpdate) return;
 
+    const wasEmptyPlaceholder = Boolean(localSettings.isEmptyPlaceholder);
     const hasSyncBaseline = Boolean(localSettings.syncMap && typeof localSettings.syncMap === "object");
     const prevSyncMap: Record<string, string> = hasSyncBaseline ? localSettings.syncMap : {};
     const existingMd = await readLiveBlockKramdown(id, resolved.markdown || "");
     let createdNewDocs = 0;
     let pushedToDoc = false;
-    // 仅当目录块已完成双向同步基线初始化（含 syncMap）时，才在自动更新期间执行反向建文档与改标题；
+    // 仅当目录块已完成双向同步基线初始化（含 syncMap）且非空目录占位块时，才在自动更新期间执行反向建文档与改标题；
     // 旧版（<= v1.11.7）目录首次打开时先按文档树重建并写入基线，绝不误建子文档。
-    if (localConfig.icon && hasSyncBaseline && existingMd) {
+    if (!wasEmptyPlaceholder && localConfig.icon && hasSyncBaseline && existingMd) {
         createdNewDocs = await createDocsForNewIndexLines(existingMd, notebookId, parentId);
         if (Object.keys(prevSyncMap).length > 0) {
             const currentItems = parseIconBoundTitlesFromMarkdown(existingMd);
@@ -378,7 +382,8 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
     const data = queuePopAll(indexQueue, "", localConfig);
 
     if (data !== "") {
-        const contentUnchanged = createdNewDocs === 0
+        const contentUnchanged = !wasEmptyPlaceholder
+            && createdNewDocs === 0
             && !pushedToDoc
             && existingMd
             && normalizeMocMdForDiff(existingMd) === normalizeMocMdForDiff(data);
@@ -388,7 +393,7 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
                 parentId,
                 data,
                 "custom-index-create",
-                { ...localConfig, syncMap: nextSyncMap },
+                { ...localConfig, syncMap: nextSyncMap, isEmptyPlaceholder: false },
                 "index",
                 undefined,
                 resolved
@@ -397,7 +402,7 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
             // Markdown 未变但 IAL 仍为旧版配置或缺少双向同步基线时，仅轻量升级块属性（零闪烁）
             await client.setBlockAttrs({
                 id,
-                attrs: { "custom-index-create": JSON.stringify({ ...localConfig, syncMap: nextSyncMap }) }
+                attrs: { "custom-index-create": JSON.stringify({ ...localConfig, syncMap: nextSyncMap, isEmptyPlaceholder: false }) }
             });
         }
 
@@ -405,6 +410,16 @@ export async function autoUpdateIndex(notebookId: string, path: string, parentId
             await createDatabaseWithBlocks([id], true, true);
             return true;
         }
+    } else if (!wasEmptyPlaceholder) {
+        await BlockService.insertOrUpdate(
+            parentId,
+            EMPTY_INDEX_PLACEHOLDER,
+            "custom-index-create",
+            { ...localConfig, syncMap: {}, isEmptyPlaceholder: true },
+            "index",
+            undefined,
+            resolved
+        );
     }
     return false;
 }

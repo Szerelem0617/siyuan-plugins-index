@@ -73,6 +73,57 @@ export function getSeedCommandRows(): SeedCommandRow[] {
     return rows;
 }
 
+const defaultRootRules: SupertagRule[] = [
+    {
+        id: "seed_root_created",
+        name: "激活核心空间并生成目录",
+        triggers: ["tag_created"],
+        scope: "self",
+        filter: "all",
+        condition: "",
+        script: [
+            `await dispatch("index.insertIndex", { id: "{{doc.id}}", position: "top" });`,
+            `await dispatch("index.showToast", { message: "◈ 核心空间已激活：已在文档开头生成子文档目录" });`
+        ].join("\n")
+    },
+    {
+        id: "seed_root_child_doc_sync",
+        name: "子文档新建时自动刷新目录",
+        triggers: ["block_created"],
+        scope: "children",
+        includeDescendantDocs: true,
+        filter: "doc",
+        condition: "",
+        script: `await dispatch("index.insertIndex", { id: "{{host_id}}", position: "top" });`
+    },
+    {
+        id: "seed_root_refresh_index",
+        name: "📑 刷新空间目录",
+        triggers: ["manual"],
+        showInSlash: true,
+        showInMenu: true,
+        showInButton: false,
+        pinToTag: true,
+        tagButtonLabel: "📑目录",
+        condition: "",
+        script: `await dispatch("index.insertIndex", { id: "{{doc.id}}", position: "top" });`
+    },
+    {
+        id: "seed_root_new_subpage",
+        name: "📄 新建子页面",
+        triggers: ["manual"],
+        showInSlash: true,
+        showInMenu: true,
+        showInButton: false,
+        pinToTag: false,
+        condition: "",
+        script: [
+            `await dispatch("index.createPage", { parent: "{{doc.id}}", title: "{{prompt:输入子页面名称}}" });`,
+            `await dispatch("index.openTarget", { id: "{{var.createdblock}}" });`
+        ].join("\n")
+    }
+];
+
 const defaultTaskRules: SupertagRule[] = [
     {
         id: "seed_task_created",
@@ -227,6 +278,31 @@ const defaultIdeaRules: SupertagRule[] = [
 export function getSeedSupertagRows(): SeedSupertagRow[] {
     return [
         {
+            rowID: "20261227000000-rootspc",
+            supertag: "root",
+            scope: "entity",
+            sortOrder: 0,
+            description: "强结构空间根节点：自动在文档开头维护子文档目录、统管整棵子树规则并聚合至主页核心空间",
+            rules: JSON.stringify(defaultRootRules),
+            widget: JSON.stringify({ type: "attr_pill", attr: "status" }),
+            schema: JSON.stringify([
+                {
+                    name: "status",
+                    type: "select",
+                    options: [
+                        { id: "opt_root_active", name: "活跃", color: "8" },
+                        { id: "opt_root_plan", name: "规划", color: "4" },
+                        { id: "opt_root_arch", name: "归档", color: "7" }
+                    ]
+                },
+                { name: "domain", type: "text" },
+                { name: "desc", type: "text" }
+            ]),
+            defaults: JSON.stringify([
+                { tagPattern: "", defaults: { status: "活跃" } }
+            ])
+        },
+        {
             rowID: "20260526204605-v11e2ta",
             supertag: "task",
             scope: "both",
@@ -375,4 +451,4 @@ export function getSeedSupertagRules(cleanTag: string): SupertagRule[] {
     }
 }
 
-export const BUILTIN_SUPERTAGS = new Set(["project", "source", "task", "card", "quote", "idea"]);
+export const BUILTIN_SUPERTAGS = new Set(["root", "project", "source", "task", "card", "quote", "idea"]);

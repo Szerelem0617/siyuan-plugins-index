@@ -44,7 +44,7 @@
     const canUseInAppWebview = supportsInAppWebview();
     const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
     const isWinPlatform = typeof navigator !== "undefined" && /win/i.test(navigator.platform || navigator.userAgent || "");
-    const dailyShortcutLabel = isMacPlatform ? "⌥↵" : "Alt↵";
+    const dailyShortcutLabel = isMacPlatform ? "⇧↵" : "Shift↵";
     const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
     const omniHotkeyLabel = isMacPlatform ? "⌥⇧Space" : "Alt+Shift+Space";
     const dictationTooltip = isMacPlatform
@@ -137,6 +137,7 @@
     function getOptionContext(): OmniOptionContext {
         return {
             app,
+            floating,
             shortcuts,
             urlOpenMode,
             searchEngine,
@@ -159,7 +160,7 @@
         if (!trimmed) {
             docSearchResults = [];
             searchLoading = false;
-            activeResultIndex = floating && (shortcuts.length > 0 || recentDocs.length > 0) ? 0 : -1;
+            activeResultIndex = floating ? 0 : -1;
             return;
         }
         if (detectPunctuationIntent(trimmed) || evaluateQuickMath(trimmed)) {
@@ -189,6 +190,7 @@
         const q = searchQuery.trim();
         const ctx = {
             app,
+            floating,
             shortcuts,
             urlOpenMode,
             searchEngine,
@@ -281,7 +283,7 @@
             void triggerAgentWithQuery(searchQuery);
             return;
         }
-        if (ev.altKey && ev.key === "Enter") {
+        if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key === "Enter") {
             ev.preventDefault();
             void triggerDailyCapture(searchQuery);
             return;

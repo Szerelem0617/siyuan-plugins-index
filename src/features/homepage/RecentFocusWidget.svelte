@@ -101,9 +101,19 @@
         selectedRootTag = "__all__";
     }
 
-    $: filteredRootItems = selectedRootTag === "__all__"
+    function statusSortRank(status: string): number {
+        const tone = statusTone(status);
+        if (tone === "active") return 0;
+        if (tone === "plan") return 1;
+        if (tone === "archived") return 3;
+        return 2;
+    }
+
+    $: filteredRootItems = (selectedRootTag === "__all__"
         ? rootItems
-        : rootItems.filter(item => item.primaryTag.toLowerCase() === selectedRootTag);
+        : rootItems.filter(item => item.primaryTag.toLowerCase() === selectedRootTag))
+        .slice()
+        .sort((a, b) => statusSortRank(a.status) - statusSortRank(b.status) || b.updated.localeCompare(a.updated));
 
     $: activeBlockItems = activeTabObj ? (blockItemsByTabId[activeTabObj.id] || []) : [];
     $: activeDrillKey = activeTabObj?.kind === "bookmarks" && drillBookmark
@@ -690,6 +700,7 @@
                                 <button
                                     type="button"
                                     class="ix-bento-item"
+                                    class:is-archived={statusTone(item.status) === "archived"}
                                     on:click={() => openRootDocument(app, item.id)}
                                     title={item.desc ? `${item.desc} (${item.notebookName}${item.hpath})` : `${item.notebookName}${item.hpath}`}
                                 >
@@ -1000,6 +1011,10 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    .ix-bento-item.is-archived {
+        opacity: 0.56;
     }
 
     .ix-bento-item-time.is-fresh {

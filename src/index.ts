@@ -64,7 +64,7 @@ import {
 import { triggerExtractToSubdoc } from "./features/command/effect/extract-to-subdoc";
 import { registerAllAgentCapabilities } from "./features/agentic";
 import { enqueueNewDocDirectIngest, destroyDirectIngest } from "./features/av/list/direct-ingest";
-import { initHomepage, destroyHomepage, ensureRootSupertag, syncHomepageState } from "./features/homepage";
+import { initHomepage, destroyHomepage, syncHomepageState } from "./features/homepage";
 
 const DOC_CREATE_WS_CMDS = new Set(["create", "heading2doc", "li2doc", "createdailynote"]);
 
@@ -322,8 +322,7 @@ export default class IndexPlugin extends Plugin {
         avProjectionToggle.init();
         avEventHandler.init();
 
-        // 3. 命令系统与 #root 超级标签初始化
-        await ensureRootSupertag();
+        // 3. 命令系统与超级标签注册表初始化
         refreshSupertagRegistry();
         await refreshEntryRegistrations();
         initInlineButtonListener();

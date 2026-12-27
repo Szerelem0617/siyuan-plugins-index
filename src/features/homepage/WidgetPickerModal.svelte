@@ -59,8 +59,8 @@
         {
             key: "serendipity",
             widgetId: "serendipity",
-            name: "知识偶遇与往年今日",
-            desc: "随机漫步旧笔记与往年今日回顾",
+            name: "知识回顾与闪卡",
+            desc: "思源闪卡待复习总览、随机漫步旧笔记（可一键制卡）与往年今日回顾",
             content: "{}"
         },
         {

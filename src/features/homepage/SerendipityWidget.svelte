@@ -9,8 +9,14 @@
         type WorkspaceDocSummary
     } from "./home-queries";
     import { openRootDocument } from "./home-actions";
+    import {
+        fetchFlashcardOverview,
+        openNativeFlashcardReview,
+        quickAddDocToFlashcard,
+        type FlashcardOverview
+    } from "./home-flashcards";
 
-    type SerendipityTab = "random" | "onthisday";
+    type SerendipityTab = "flashcards" | "random" | "onthisday";
 
     interface SerendipityConfig {
         activeTab?: SerendipityTab;
@@ -22,16 +28,18 @@
     export let setContent: ((next: string) => boolean) | undefined = undefined;
     export let getHomeDocId: (() => string) | undefined = undefined;
 
-    let activeTab: SerendipityTab = "random";
+    let activeTab: SerendipityTab = "flashcards";
     let limit = 6;
     let loading = false;
+    let flashcardOverview: FlashcardOverview | null = null;
     let randomDocs: WorkspaceDocSummary[] = [];
     let onThisDayDocs: OnThisDayNote[] = [];
+    let cardingDocIds = new Set<string>();
 
     function parseConfig(raw: string): void {
         try {
             const p = JSON.parse(raw || "{}") as SerendipityConfig;
-            if (p?.activeTab === "random" || p?.activeTab === "onthisday") {
+            if (p?.activeTab === "flashcards" || p?.activeTab === "random" || p?.activeTab === "onthisday") {
                 activeTab = p.activeTab;
             }
             if (typeof p?.limit === "number" && p.limit >= 2 && p.limit <= 12) {
@@ -50,18 +58,26 @@
         if (activeTab === next) return;
         activeTab = next;
         persistConfig();
-        if (next === "onthisday" && onThisDayDocs.length === 0) {
+        if (next === "flashcards" && !flashcardOverview) {
+            void loadActive();
+        } else if (next === "onthisday" && onThisDayDocs.length === 0) {
             void loadActive();
         } else if (next === "random" && randomDocs.length === 0) {
             void loadActive();
         }
     }
 
+    async function loadFlashcards(): Promise<void> {
+        flashcardOverview = await fetchFlashcardOverview();
+    }
+
     async function loadActive(): Promise<void> {
         loading = true;
         const excludeId = getHomeDocId?.() || "";
         try {
-            if (activeTab === "random") {
+            if (activeTab === "flashcards") {
+                await loadFlashcards();
+            } else if (activeTab === "random") {
                 randomDocs = await fetchRandomDocuments(limit, excludeId);
             } else {
                 onThisDayDocs = await fetchOnThisDayDocuments(excludeId);
@@ -71,20 +87,46 @@
         }
     }
 
+    async function handleQuickCard(docId: string, docTitle: string, ev: MouseEvent): Promise<void> {
+        ev.stopPropagation();
+        if (cardingDocIds.has(docId)) return;
+        cardingDocIds = new Set(cardingDocIds).add(docId);
+        try {
+            const ok = await quickAddDocToFlashcard(docId, docTitle);
+            if (ok) void loadFlashcards();
+        } finally {
+            const next = new Set(cardingDocIds);
+            next.delete(docId);
+            cardingDocIds = next;
+        }
+    }
+
     export function refresh(): void {
         void loadActive();
+        if (activeTab !== "flashcards") {
+            void loadFlashcards();
+        }
     }
 
     parseConfig(content);
 
     onMount(() => {
         void loadActive();
+        if (activeTab !== "flashcards") {
+            void loadFlashcards();
+        }
     });
 </script>
 
 <div class="ix-bento indexos-glass-panel">
     <div class="ix-bento-head">
         <div class="sr-tabs">
+            <button type="button" class="sr-tab" class:active={activeTab === "flashcards"} on:click={() => switchTab("flashcards")}>
+                🃏 待复习
+                {#if flashcardOverview && flashcardOverview.totalDue > 0}
+                    <span class="ix-bento-badge due">{flashcardOverview.totalDue}</span>
+                {/if}
+            </button>
             <button type="button" class="sr-tab" class:active={activeTab === "random"} on:click={() => switchTab("random")}>
                 🎲 随机漫游
             </button>
@@ -96,77 +138,160 @@
             </button>
         </div>
 
-        <button
-            type="button"
-            class="sr-refresh"
-            disabled={loading}
-            on:click={() => void loadActive()}
-            title={activeTab === "random" ? "换一批随机笔记" : "刷新往年今日"}
-        >
-            {activeTab === "random" ? "↻ 换一批" : "↻ 刷新"}
-        </button>
+        {#if activeTab === "flashcards" && flashcardOverview && flashcardOverview.totalDue > 0}
+            <button
+                type="button"
+                class="sr-review-cta"
+                on:click={() => openNativeFlashcardReview(app)}
+                title="进入思源原生闪卡复习流"
+            >
+                ▶ 开始复习
+            </button>
+        {:else}
+            <button
+                type="button"
+                class="sr-refresh"
+                disabled={loading}
+                on:click={() => void loadActive()}
+                title={activeTab === "random" ? "换一批随机笔记" : activeTab === "onthisday" ? "刷新往年今日" : "刷新闪卡统计"}
+            >
+                {activeTab === "random" ? "↻ 换一批" : "↻ 刷新"}
+            </button>
+        {/if}
     </div>
 
     <div class="ix-bento-body">
         {#key activeTab}
             <div class="ix-bento-pane">
-                {#if activeTab === "random"}
-            {#if loading && randomDocs.length === 0}
-                <div class="ix-bento-empty">正在漫游知识库…</div>
-            {:else if randomDocs.length === 0}
-                <div class="ix-bento-empty">知识库暂无可抽取文档</div>
-            {:else}
-                <div class="ix-bento-grid">
-                    {#each randomDocs as doc (doc.id)}
-                        <button
-                            type="button"
-                            class="ix-bento-item"
-                            on:click={() => openRootDocument(app, doc.id)}
-                            title={`${doc.notebookName}${doc.hpath}`}
-                        >
-                            <span class="ix-bento-glyph">
-                                {#if doc.iconIsImage}
-                                    <img src={`/emojis/${doc.iconText}`} alt="" />
-                                {:else}
-                                    {doc.iconText || "📄"}
-                                {/if}
+                {#if activeTab === "flashcards"}
+                    {#if loading && !flashcardOverview}
+                        <div class="ix-bento-empty">正在读取闪卡进度…</div>
+                    {:else if !flashcardOverview || flashcardOverview.totalCards === 0}
+                        <div class="ix-bento-empty">暂无闪卡，可在「随机漫游」中悬停旧笔记一键制卡</div>
+                    {:else}
+                        <div class="fc-summary">
+                            <span class="fc-stat">
+                                <span class="fc-stat-num" class:accent={flashcardOverview.totalDue > 0}>{flashcardOverview.totalDue}</span>
+                                <span class="fc-stat-label">待复习</span>
                             </span>
-                            <span class="ix-bento-main">
-                                <span class="ix-bento-item-title">{doc.title}</span>
-                                <span class="ix-bento-item-meta">{doc.notebookName}{doc.hpath}</span>
+                            <span class="fc-sep">·</span>
+                            <span class="fc-stat">
+                                <span class="fc-stat-num">{flashcardOverview.reviewedToday}</span>
+                                <span class="fc-stat-label">今日已学</span>
                             </span>
-                            {#if doc.updated}
-                                <span class="ix-bento-item-time">{formatRelativeSiYuanTime(doc.updated)}</span>
+                            <span class="fc-sep">·</span>
+                            <span class="fc-stat">
+                                <span class="fc-stat-num">{flashcardOverview.totalCards}</span>
+                                <span class="fc-stat-label">总卡片</span>
+                            </span>
+                            {#if flashcardOverview.totalDue === 0}
+                                <span class="fc-clear-tag">今日已清零 ✓</span>
                             {/if}
-                        </button>
-                    {/each}
-                </div>
-            {/if}
-        {:else}
-            {#if loading && onThisDayDocs.length === 0}
-                <div class="ix-bento-empty">正在检索往年今日…</div>
-            {:else if onThisDayDocs.length === 0}
-                <div class="ix-bento-empty">往年的今天暂未创建过文档</div>
-            {:else}
-                <div class="ix-bento-grid">
-                    {#each onThisDayDocs as doc (doc.id)}
-                        <button
-                            type="button"
-                            class="ix-bento-item"
-                            on:click={() => openRootDocument(app, doc.id)}
-                            title={`${doc.createdYear} 年今日 · ${doc.notebookName}${doc.hpath}`}
-                        >
-                            <span class="sr-year">{doc.createdYear}</span>
-                            <span class="ix-bento-main">
-                                <span class="ix-bento-item-title">{doc.title}</span>
-                                <span class="ix-bento-item-meta">{doc.notebookName}{doc.hpath}</span>
-                            </span>
-                            <span class="ix-bento-item-time">{doc.yearsAgo} 年前</span>
-                        </button>
-                    {/each}
-                </div>
-            {/if}
-        {/if}
+                        </div>
+
+                        {#if flashcardOverview.reviewSets.length > 0}
+                            <div class="ix-bento-grid">
+                                {#each flashcardOverview.reviewSets as rs (rs.id)}
+                                    <button
+                                        type="button"
+                                        class="ix-bento-item"
+                                        on:click={() => openNativeFlashcardReview(app, rs)}
+                                        title={`打开「${rs.name}」复习流`}
+                                    >
+                                        <span class="ix-bento-glyph">🃏</span>
+                                        <span class="ix-bento-main">
+                                            <span class="ix-bento-item-title">{rs.name}</span>
+                                            <span class="ix-bento-item-meta">共 {rs.total} 张卡片</span>
+                                        </span>
+                                        <span class="fc-due-pill" class:has-due={rs.due > 0}>
+                                            {rs.due > 0 ? `${rs.due} 待复习` : "已清零"}
+                                        </span>
+                                    </button>
+                                {/each}
+                            </div>
+                        {/if}
+                    {/if}
+                {:else if activeTab === "random"}
+                    {#if loading && randomDocs.length === 0}
+                        <div class="ix-bento-empty">正在漫游知识库…</div>
+                    {:else if randomDocs.length === 0}
+                        <div class="ix-bento-empty">知识库暂无可抽取文档</div>
+                    {:else}
+                        <div class="ix-bento-grid">
+                            {#each randomDocs as doc (doc.id)}
+                                <div class="ix-bento-item sr-doc-row">
+                                    <button
+                                        type="button"
+                                        class="sr-doc-jump"
+                                        on:click={() => openRootDocument(app, doc.id)}
+                                        title={`${doc.notebookName}${doc.hpath}`}
+                                    >
+                                        <span class="ix-bento-glyph">
+                                            {#if doc.iconIsImage}
+                                                <img src={`/emojis/${doc.iconText}`} alt="" />
+                                            {:else}
+                                                {doc.iconText || "📄"}
+                                            {/if}
+                                        </span>
+                                        <span class="ix-bento-main">
+                                            <span class="ix-bento-item-title">{doc.title}</span>
+                                            <span class="ix-bento-item-meta">{doc.notebookName}{doc.hpath}</span>
+                                        </span>
+                                        {#if doc.updated}
+                                            <span class="ix-bento-item-time">{formatRelativeSiYuanTime(doc.updated)}</span>
+                                        {/if}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="sr-card-btn"
+                                        disabled={cardingDocIds.has(doc.id)}
+                                        on:click={(ev) => void handleQuickCard(doc.id, doc.title, ev)}
+                                        title="一键制卡加入思源闪卡"
+                                        aria-label={`将 ${doc.title} 加入闪卡`}
+                                    >
+                                        🃏
+                                    </button>
+                                </div>
+                            {/each}
+                        </div>
+                    {/if}
+                {:else}
+                    {#if loading && onThisDayDocs.length === 0}
+                        <div class="ix-bento-empty">正在检索往年今日…</div>
+                    {:else if onThisDayDocs.length === 0}
+                        <div class="ix-bento-empty">往年的今天暂未创建过文档</div>
+                    {:else}
+                        <div class="ix-bento-grid">
+                            {#each onThisDayDocs as doc (doc.id)}
+                                <div class="ix-bento-item sr-doc-row">
+                                    <button
+                                        type="button"
+                                        class="sr-doc-jump"
+                                        on:click={() => openRootDocument(app, doc.id)}
+                                        title={`${doc.createdYear} 年今日 · ${doc.notebookName}${doc.hpath}`}
+                                    >
+                                        <span class="sr-year">{doc.createdYear}</span>
+                                        <span class="ix-bento-main">
+                                            <span class="ix-bento-item-title">{doc.title}</span>
+                                            <span class="ix-bento-item-meta">{doc.notebookName}{doc.hpath}</span>
+                                        </span>
+                                        <span class="ix-bento-item-time">{doc.yearsAgo} 年前</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="sr-card-btn"
+                                        disabled={cardingDocIds.has(doc.id)}
+                                        on:click={(ev) => void handleQuickCard(doc.id, doc.title, ev)}
+                                        title="一键制卡加入思源闪卡"
+                                        aria-label={`将 ${doc.title} 加入闪卡`}
+                                    >
+                                        🃏
+                                    </button>
+                                </div>
+                            {/each}
+                        </div>
+                    {/if}
+                {/if}
             </div>
         {/key}
     </div>
@@ -204,22 +329,145 @@
         box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
     }
 
-    .sr-refresh {
+    .ix-bento-badge.due {
+        background: var(--home-chip-active-bg);
+        color: var(--indexos-accent-badge-text);
+    }
+
+    .sr-refresh,
+    .sr-review-cta {
         height: 26px;
         padding: 0 10px;
         border-radius: var(--home-bento-radius-control);
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
         font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease;
+        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+
+    .sr-refresh {
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--home-text-sub);
     }
 
     .sr-refresh:hover:not(:disabled) {
         border-color: var(--indexos-accent-primary);
         color: var(--indexos-accent-primary);
+    }
+
+    .sr-review-cta {
+        border: 1px solid var(--indexos-accent-primary);
+        background: var(--home-chip-active-bg);
+        color: var(--indexos-accent-badge-text);
+    }
+
+    .sr-review-cta:hover {
+        background: var(--indexos-accent-primary);
+        color: #fff;
+    }
+
+    .fc-summary {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 10px;
+        padding: 0 2px;
+        font-size: 12px;
+        color: var(--home-text-sub);
+    }
+
+    .fc-stat {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 4px;
+    }
+
+    .fc-stat-num {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--home-text-hero);
+    }
+
+    .fc-stat-num.accent {
+        color: var(--indexos-accent-primary);
+    }
+
+    .fc-stat-label {
+        font-size: 11.5px;
+    }
+
+    .fc-sep {
+        opacity: 0.45;
+    }
+
+    .fc-clear-tag {
+        margin-left: auto;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--indexos-status-success);
+    }
+
+    .fc-due-pill {
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+        flex-shrink: 0;
+        background: var(--home-glass-soft);
+        color: var(--home-text-sub);
+    }
+
+    .fc-due-pill.has-due {
+        background: var(--home-chip-active-bg);
+        color: var(--indexos-accent-badge-text);
+    }
+
+    .sr-doc-row {
+        padding: 0;
+        gap: 0;
+        cursor: default;
+    }
+
+    .sr-doc-jump {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 8px 10px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .sr-card-btn {
+        width: 26px;
+        height: 26px;
+        margin-right: 6px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        font-size: 12px;
+        cursor: pointer;
+        flex-shrink: 0;
+        opacity: 0;
+        transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .sr-doc-row:hover .sr-card-btn,
+    .sr-card-btn:focus-visible {
+        opacity: 0.85;
+    }
+
+    .sr-card-btn:hover:not(:disabled) {
+        opacity: 1;
+        border-color: var(--home-glass-border-strong);
+        background: var(--home-glass-strong);
     }
 
     .sr-year {
