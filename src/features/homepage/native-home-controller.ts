@@ -211,14 +211,28 @@ export class NativeHomeController {
         }
 
         this.homeOverlayVisible = true;
+        centerEl.classList.add("indexos-home-stage-active");
+        this.dismissUnpinnedBlockPanels();
         this.syncHomeOverlayOffset();
         this.syncHomeThemeMark();
         setTimeout(() => this.focusHomepageSearchInput(), 60);
     }
 
+    private dismissUnpinnedBlockPanels(): void {
+        const panels = (window as unknown as {
+            siyuan?: { blockPanels?: Array<{ element?: HTMLElement; destroy?: () => void }> };
+        }).siyuan?.blockPanels;
+        if (!Array.isArray(panels) || panels.length === 0) return;
+        for (const panel of [...panels]) {
+            if (panel?.element?.getAttribute("data-pin") === "true") continue;
+            panel?.destroy?.();
+        }
+    }
+
     public hideHomeOverlay(): void {
         if (!this.homeOverlayVisible) return;
         this.homeOverlayVisible = false;
+        this.homeOverlayEl?.parentElement?.classList.remove("indexos-home-stage-active");
         this.homeOverlayEl?.classList.add("fn__none");
         this.homeProtyleHostEl?.classList.add("fn__none");
         this.syncHomeThemeMark();
@@ -227,6 +241,7 @@ export class NativeHomeController {
     private destroyHomeOverlay(): void {
         this.homeOverlayVisible = false;
         this.homeOverlayDocId = "";
+        this.homeOverlayEl?.parentElement?.classList.remove("indexos-home-stage-active");
         if (this.tabBarClickHandler) {
             document.removeEventListener("mousedown", this.tabBarClickHandler, true);
             this.tabBarClickHandler = null;

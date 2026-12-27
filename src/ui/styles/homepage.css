@@ -619,10 +619,15 @@ html[data-theme-mode="dark"] .indexos-glass-panel::after,
     position: relative !important;
 }
 
+.indexos-home-stage-host.indexos-home-stage-active {
+    isolation: isolate;
+}
+
 .indexos-home-overlay {
     position: absolute;
     inset: 0;
-    z-index: 5;
+    z-index: 2000;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     background: var(--b3-theme-background);
