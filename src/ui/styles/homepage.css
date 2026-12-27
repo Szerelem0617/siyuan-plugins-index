@@ -254,16 +254,15 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     background: transparent !important;
 }
 
-/* 主页锁定态（默认）：自动隐藏文档图标、标题、添加标签/题头图提示、块标、面包屑与辅助滚动条，仅保留题头图与右上角锁按钮 */
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-breadcrumb,
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-gutters,
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-scroll,
-.protyle[data-indexos-home="true"] .protyle-background__icon {
+/* 主页永久屏蔽文档级题头图、文档图标、标签栏与添加入口（无论锁定还是解锁都不展示，减少心智干扰） */
+.protyle[data-indexos-home="true"] .protyle-background {
     display: none !important;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__ia,
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__img .protyle-icons,
+/* 主页锁定态（默认）：自动隐藏标题、块标、面包屑与辅助滚动条，仅保留纯净工作台画布与右上角控制胶囊 */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-breadcrumb,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-gutters,
+.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-scroll,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-title,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .protyle-attr,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .protyle-icons,
@@ -271,25 +270,8 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     display: none !important;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background {
-    min-height: 0 !important;
-}
-
-/* 锁定态保留并精致呈现题头图：保持完整人物头纱构图 + 底部轻羽化融入冰蓝画布 */
-.protyle[data-indexos-home="true"] .protyle-background__img img {
-    height: clamp(210px, 27vh, 285px) !important;
-    object-fit: cover;
-    object-position: center 22%;
-    mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
-}
-
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-background__img {
-    margin-bottom: 0 !important;
-}
-
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg {
-    padding-top: 16px !important;
+    padding-top: clamp(46px, 8vh, 84px) !important;
     padding-bottom: 28px !important;
     cursor: default;
 }
@@ -302,11 +284,6 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .li > .protyle-action::after {
     display: none !important;
-}
-
-/* 默认无题头图时释放顶部呼吸留白，让 Index 主标与搜索胶囊自然居中于天空湖面之上 */
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"]:has(.protyle-background__img.fn__none) .protyle-wysiwyg {
-    padding-top: clamp(46px, 8vh, 84px) !important;
 }
 
 /* 右上角悬浮迷你胶囊（仅锁定隐藏面包屑时显现；解锁态隐藏，由面包屑栏原生锁左侧按钮接管） */

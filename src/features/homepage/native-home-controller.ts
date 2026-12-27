@@ -28,6 +28,7 @@ import { HomeWaterSurface } from "./water-canvas";
 import { type WeatherMode, isWeatherMode } from "./water/weather-model";
 import {
     captureHomepageSnapshot,
+    cleanupLegacyHomeCoverAsset,
     detectExistingWidgetKeys,
     docExists,
     ensureHomeDocIconFile,
@@ -78,6 +79,7 @@ interface HomeConfig {
     urlOpenMode?: UrlOpenMode;
     dailyNotebookId?: string;
     weather?: WeatherMode;
+    legacyCoverCleaned?: boolean;
     snapshot?: HomeSnapshot;
 }
 
@@ -447,15 +449,23 @@ export class NativeHomeController {
         this.config.urlOpenMode = parseUrlOpenMode(saved?.urlOpenMode);
         this.config.dailyNotebookId = typeof saved?.dailyNotebookId === "string" ? saved.dailyNotebookId : "";
         this.config.weather = isWeatherMode(saved?.weather) ? saved.weather : "auto";
+        this.config.legacyCoverCleaned = Boolean(saved?.legacyCoverCleaned);
         this.syncLiveGlobalSettings();
         if (saved?.snapshot && typeof saved.snapshot.kramdown === "string" && saved.snapshot.kramdown.trim()) {
             this.config.snapshot = {
                 kramdown: saved.snapshot.kramdown,
-                ...(typeof saved.snapshot.coverStyle === "string" ? { coverStyle: saved.snapshot.coverStyle } : {}),
                 savedAt: Number(saved.snapshot.savedAt) || Date.now()
             };
             const cachedSearchCfg = parseHeroSearchConfigFromKramdown(saved.snapshot.kramdown);
             if (cachedSearchCfg) setLiveHeroSearchConfig(cachedSearchCfg);
+        }
+
+        if (!this.config.legacyCoverCleaned) {
+            void cleanupLegacyHomeCoverAsset(this.config.homeDocId).then(() => {
+                if (!this.active) return;
+                this.config.legacyCoverCleaned = true;
+                void this.saveConfig();
+            });
         }
 
         if (this.config.homeDocId) {
@@ -786,7 +796,6 @@ export class NativeHomeController {
             return;
         }
         const restoreKramdown = useSnapshot ? this.config.snapshot?.kramdown : undefined;
-        const restoreCoverStyle = useSnapshot ? this.config.snapshot?.coverStyle : undefined;
 
         this.config.homeDocId = doc.id;
         await this.saveConfig();
@@ -800,7 +809,6 @@ export class NativeHomeController {
             "custom-sy-readonly": "true",
             ...(iconReady ? { icon: HOME_DOC_ICON_FILE } : {})
         };
-        if (restoreCoverStyle) attrs["title-img"] = restoreCoverStyle;
         await fetchSyncPost("/api/attr/setBlockAttrs", { id: doc.id, attrs });
 
         this.showHomeOverlay(doc.id);

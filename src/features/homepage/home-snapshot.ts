@@ -9,6 +9,8 @@ import { confirmDialog, escapeHtml } from "../../shared/utils";
 import { ht } from "./home-ui";
 
 export const HOME_DOC_ICON_FILE = "indexos-home.svg";
+const LEGACY_HOME_COVER_FILE = "indexos-home-cover.webp";
+const LEGACY_HOME_COVER_PATH = `/data/assets/${LEGACY_HOME_COVER_FILE}`;
 
 const HOME_DOC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
     <path fill="rgba(122, 184, 245, 0.28)" d="M5.4 9.5 L12 3.9 L18.6 9.5 V18.4 A1.8 1.8 0 0 1 16.8 20.2 H7.2 A1.8 1.8 0 0 1 5.4 18.4 Z"/>
@@ -39,9 +41,31 @@ export async function ensureHomeDocIconFile(): Promise<boolean> {
     return false;
 }
 
+/** 一次性清理旧版（v1.12.1）写入工作区的遗留主页题头图文件与文档 title-img 引用 */
+export async function cleanupLegacyHomeCoverAsset(homeDocId?: string): Promise<void> {
+    if (homeDocId) {
+        try {
+            const attrRes = await fetchSyncPost("/api/attr/getBlockAttrs", { id: homeDocId });
+            const titleImg = typeof attrRes?.data?.["title-img"] === "string" ? attrRes.data["title-img"] : "";
+            if (titleImg.includes(LEGACY_HOME_COVER_FILE)) {
+                await fetchSyncPost("/api/attr/setBlockAttrs", {
+                    id: homeDocId,
+                    attrs: { "title-img": "" }
+                });
+            }
+        } catch {
+            // ignore attr cleanup errors
+        }
+    }
+    try {
+        await fetchSyncPost("/api/file/removeFile", { path: LEGACY_HOME_COVER_PATH });
+    } catch {
+        // file may already be removed
+    }
+}
+
 export interface HomeSnapshot {
     kramdown: string;
-    coverStyle?: string;
     savedAt: number;
 }
 
@@ -106,27 +130,19 @@ export async function captureHomepageSnapshot(
 ): Promise<HomeSnapshot | null> {
     if (!docId) return null;
     try {
-        const [kramRes, attrRes] = await Promise.all([
-            fetchSyncPost("/api/block/getBlockKramdown", { id: docId }),
-            fetchSyncPost("/api/attr/getBlockAttrs", { id: docId })
-        ]);
+        const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: docId });
         const rawKramdown = String(kramRes?.data?.kramdown || "");
         if (!rawKramdown.includes(";;;")) return null;
 
         const cleaned = stripBlockIdsForRestore(rawKramdown);
         if (!cleaned) return null;
 
-        const coverStyle = typeof attrRes?.data?.["title-img"] === "string"
-            ? attrRes.data["title-img"].trim()
-            : "";
-
-        if (prev && prev.kramdown === cleaned && (prev.coverStyle || "") === coverStyle) {
+        if (prev && prev.kramdown === cleaned) {
             return null;
         }
 
         return {
             kramdown: cleaned,
-            ...(coverStyle ? { coverStyle } : {}),
             savedAt: Date.now()
         };
     } catch {
