@@ -102,9 +102,9 @@
     }
 
     export function refresh(): void {
-        void loadActive();
-        if (activeTab !== "flashcards") {
-            void loadFlashcards();
+        void loadFlashcards();
+        if (activeTab === "onthisday" && onThisDayDocs.length === 0) {
+            void loadActive();
         }
     }
 

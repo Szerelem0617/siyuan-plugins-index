@@ -552,8 +552,8 @@
         border-radius: 12px;
         background: var(--home-search-bg);
         border: 1px solid var(--home-glass-border);
-        backdrop-filter: blur(20px) saturate(1.8) contrast(1.03);
-        -webkit-backdrop-filter: blur(20px) saturate(1.8) contrast(1.03);
+        backdrop-filter: blur(14px) saturate(1.7) contrast(1.03);
+        -webkit-backdrop-filter: blur(14px) saturate(1.7) contrast(1.03);
         box-shadow: var(--home-glass-specular), var(--home-glass-shadow);
         transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
     }

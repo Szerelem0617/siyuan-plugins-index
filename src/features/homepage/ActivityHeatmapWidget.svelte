@@ -44,7 +44,7 @@
         if (range === next) return;
         range = next;
         setContent?.(JSON.stringify({ range }));
-        void refresh();
+        void loadHeatmap(true);
     }
 
     function formatKey(d: Date): string {
@@ -107,19 +107,29 @@
         return { weeks, monthLabels };
     })();
 
-    export async function refresh(): Promise<void> {
+    const HEATMAP_REFRESH_MIN_MS = 120_000;
+    let lastLoadedAt = 0;
+
+    async function loadHeatmap(force = false): Promise<void> {
+        const now = Date.now();
+        if (!force && lastLoadedAt > 0 && now - lastLoadedAt < HEATMAP_REFRESH_MIN_MS) return;
         loading = true;
         try {
             data = await fetchActivityHeatmap(range === "year" ? 370 : 190);
+            lastLoadedAt = Date.now();
         } finally {
             loading = false;
         }
     }
 
+    export async function refresh(): Promise<void> {
+        await loadHeatmap(false);
+    }
+
     parseConfig(content);
 
     onMount(() => {
-        void refresh();
+        void loadHeatmap(true);
     });
 </script>
 

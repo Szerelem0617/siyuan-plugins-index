@@ -540,8 +540,8 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     border-radius: 14px;
     border: 1px solid var(--home-glass-border);
     background: var(--home-glass-bg);
-    backdrop-filter: blur(20px) saturate(1.8) contrast(1.03) brightness(1.03);
-    -webkit-backdrop-filter: blur(20px) saturate(1.8) contrast(1.03) brightness(1.03);
+    backdrop-filter: blur(14px) saturate(1.7) contrast(1.03) brightness(1.03);
+    -webkit-backdrop-filter: blur(14px) saturate(1.7) contrast(1.03) brightness(1.03);
     box-shadow: var(--home-glass-specular), var(--home-glass-shadow);
     color: var(--indexos-text-main);
     container-type: inline-size;
@@ -601,8 +601,8 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
 
 html[data-theme-mode="dark"] .indexos-glass-panel,
 .theme-dark .indexos-glass-panel {
-    backdrop-filter: blur(18px) saturate(1.65);
-    -webkit-backdrop-filter: blur(18px) saturate(1.65);
+    backdrop-filter: blur(14px) saturate(1.6);
+    -webkit-backdrop-filter: blur(14px) saturate(1.6);
 }
 
 html[data-theme-mode="dark"] .indexos-glass-panel::after,

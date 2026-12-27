@@ -13,7 +13,7 @@
  */
 
 import { LakeDropPool } from "./water/drop-pool";
-import { NOISE_ATLAS_SIZE, getOrBuildCloudAtlas } from "./water/noise-atlas";
+import { NOISE_ATLAS_SIZE, evalBodyCloudOcclusionCPU, getOrBuildCloudAtlas } from "./water/noise-atlas";
 import { FRAG_SRC, VERT_SRC } from "./water/shaders";
 import {
     WIND_MAX,
@@ -36,6 +36,8 @@ import {
 
 // 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，平静态稳定流畅 ~30fps；波纹/降水/天气或时辰过渡态以 60fps 全速渲染
 const CALM_FRAME_MS = 29;
+// 限制 WebGL 内部像素上限（约 1280×720），在高分屏/外接 4K 屏下显著削减片元填充率，柔和云水无肉眼画质损失
+const MAX_CANVAS_PIXELS = 921_600;
 const PRECIP_PERIOD_SEC = 120;
 const SKY_GLIDE_DURATION_MS = 10000;
 const CLICK_IGNORE_SELECTOR = `.indexos-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
@@ -110,6 +112,7 @@ interface ShaderUniforms {
     seasonFx: WebGLUniformLocation | null;
     weather: WebGLUniformLocation | null;
     weatherFx: WebGLUniformLocation | null;
+    bodyOcc: WebGLUniformLocation | null;
 }
 
 function isDarkTheme(): boolean {
@@ -172,6 +175,7 @@ export class HomeWaterSurface {
     private lastPaintMs = 0;
 
     private reducedMotion = false;
+    private windowFocused = typeof document === "undefined" ? true : document.hasFocus();
     private destroyed = false;
     private enabled = true;
     private resizeObserver: ResizeObserver | null = null;
@@ -273,6 +277,8 @@ export class HomeWaterSurface {
 
         this.host.addEventListener("pointerdown", this.handlePointerDown, { capture: true, passive: true });
         document.addEventListener("visibilitychange", this.handleVisibilityChange);
+        window.addEventListener("blur", this.handleWindowBlur);
+        window.addEventListener("focus", this.handleWindowFocus);
 
         this.resizeObserver = new ResizeObserver(() => {
             if (!this.isVisibleActive()) return;
@@ -393,7 +399,8 @@ export class HomeWaterSurface {
             breezeTime: gl.getUniformLocation(prog, "u_breezeTime"),
             seasonFx: gl.getUniformLocation(prog, "u_seasonFx"),
             weather: gl.getUniformLocation(prog, "u_weather"),
-            weatherFx: gl.getUniformLocation(prog, "u_weatherFx")
+            weatherFx: gl.getUniformLocation(prog, "u_weatherFx"),
+            bodyOcc: gl.getUniformLocation(prog, "u_bodyOcc")
         };
         gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 0);
         gl.uniform1i(gl.getUniformLocation(prog, "u_treeTex"), 1);
@@ -459,6 +466,8 @@ export class HomeWaterSurface {
         this.reducedMotionQuery.removeEventListener("change", this.handleReducedMotionChange);
         this.host.removeEventListener("pointerdown", this.handlePointerDown, { capture: true });
         document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+        window.removeEventListener("blur", this.handleWindowBlur);
+        window.removeEventListener("focus", this.handleWindowFocus);
         this.resizeObserver?.disconnect();
         this.resizeObserver = null;
         this.themeObserver?.disconnect();
@@ -522,6 +531,16 @@ export class HomeWaterSurface {
         }
     };
 
+    private handleWindowBlur = (): void => {
+        this.windowFocused = false;
+        this.stopLoop();
+    };
+
+    private handleWindowFocus = (): void => {
+        this.windowFocused = true;
+        this.syncRunState();
+    };
+
     private stopLoop(): void {
         if (this.rafId !== null) {
             cancelAnimationFrame(this.rafId);
@@ -536,6 +555,7 @@ export class HomeWaterSurface {
             this.enabled &&
             Boolean(this.program) &&
             !document.hidden &&
+            this.windowFocused &&
             !this.host.classList.contains("fn__none") &&
             this.host.isConnected
         );
@@ -552,9 +572,11 @@ export class HomeWaterSurface {
         if (rect.width <= 0 || rect.height <= 0) return;
         const w = Math.round(rect.width);
         const h = Math.round(rect.height);
-        // 锁定 1.0 DPR 渲染柔和光学云水（大幅削减 Retina GPU 填充率，视觉依旧丝滑）
-        const dpr = Math.min(window.devicePixelRatio, 1.0);
-        if (w === this.width && h === this.height && dpr === this.dpr) return;
+        const baseDpr = Math.min(window.devicePixelRatio || 1, 1.0);
+        const area = w * h;
+        const areaScale = area > MAX_CANVAS_PIXELS ? Math.sqrt(MAX_CANVAS_PIXELS / area) : 1.0;
+        const dpr = Math.min(baseDpr, areaScale);
+        if (w === this.width && h === this.height && Math.abs(dpr - this.dpr) < 0.005) return;
 
         this.width = w;
         this.height = h;
@@ -693,6 +715,16 @@ export class HomeWaterSurface {
         const wb = this.weather.blend;
         gl.uniform4f(u.weather, wb.overcast, wb.rain, wb.snow, wb.mist);
         gl.uniform4f(u.weatherFx, wb.storm, this.weather.lightning, this.weather.lightningX, precipTime);
+
+        const fogStrMain = Math.max(0, Math.min(1, wb.mist - Math.max(wb.rain, wb.snow) * 0.65));
+        const weatherClear = 1.0 - Math.max(0, Math.min(0.92, wb.overcast * 0.72 + Math.max(wb.rain, wb.snow) * 0.85 + fogStrMain * 0.82));
+        const realSunOcc = sky.dayVis * weatherClear > 0.005
+            ? evalBodyCloudOcclusionCPU(sky.sunDir, sky.cloudCover, cloudDriftX, cloudDriftY)
+            : 0;
+        const realMoonOcc = sky.nightVis * weatherClear > 0.005
+            ? evalBodyCloudOcclusionCPU(sky.moonDir, sky.cloudCover, cloudDriftX, cloudDriftY)
+            : 0;
+        gl.uniform2f(u.bodyOcc, realSunOcc, realMoonOcc);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

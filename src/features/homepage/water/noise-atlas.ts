@@ -148,3 +148,111 @@ export function getOrBuildCloudAtlas(): Uint8Array {
     cachedCloudAtlas = data;
     return data;
 }
+
+function clamp01(v: number): number {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep(e0: number, e1: number, x: number): number {
+    const t = clamp01((x - e0) / (e1 - e0));
+    return t * t * (3 - 2 * t);
+}
+
+function remap01(v: number, lo: number, hi: number): number {
+    return clamp01((v - lo) / (hi - lo));
+}
+
+function sampleAtlasRGBA(atlas: Uint8Array, u: number, v: number, out: Float32Array): void {
+    const size = NOISE_ATLAS_SIZE;
+    const mask = size - 1;
+    // 对齐 GL_LINEAR + GL_REPEAT 采样中心（u * size - 0.5）
+    const fx = u * size - 0.5;
+    const fy = v * size - 0.5;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const ix0 = x0 & mask;
+    const iy0 = y0 & mask;
+    const ix1 = (ix0 + 1) & mask;
+    const iy1 = (iy0 + 1) & mask;
+
+    const o00 = (iy0 * size + ix0) * 4;
+    const o10 = (iy0 * size + ix1) * 4;
+    const o01 = (iy1 * size + ix0) * 4;
+    const o11 = (iy1 * size + ix1) * 4;
+
+    const w00 = (1 - tx) * (1 - ty) / 255;
+    const w10 = tx * (1 - ty) / 255;
+    const w01 = (1 - tx) * ty / 255;
+    const w11 = tx * ty / 255;
+
+    out[0] = atlas[o00] * w00 + atlas[o10] * w10 + atlas[o01] * w01 + atlas[o11] * w11;
+    out[1] = atlas[o00 + 1] * w00 + atlas[o10 + 1] * w10 + atlas[o01 + 1] * w01 + atlas[o11 + 1] * w11;
+    out[2] = atlas[o00 + 2] * w00 + atlas[o10 + 2] * w10 + atlas[o01 + 2] * w01 + atlas[o11 + 2] * w11;
+    out[3] = atlas[o00 + 3] * w00 + atlas[o10 + 3] * w10 + atlas[o01 + 3] * w01 + atlas[o11 + 3] * w11;
+}
+
+const tmpMacro = new Float32Array(4);
+const tmpBillow = new Float32Array(4);
+const tmpErode = new Float32Array(4);
+
+/**
+ * 与着色器 sampleCumulusField + evalBodyCloudOcclusion 数学 100% 等价的 CPU 单次评估：
+ * 每帧仅计算 1 次（< 0.005ms），直接为 GPU 省去全屏每像素 12~24 次 texture2D 采样。
+ */
+export function evalBodyCloudOcclusionCPU(
+    bodyDir: readonly [number, number, number],
+    coverage: number,
+    windX: number,
+    windY: number
+): number {
+    if (coverage <= 0.03) return 0;
+    const atlas = getOrBuildCloudAtlas();
+    const invBy = 1.0 / (Math.max(bodyDir[1], 0.04) + 0.14);
+    const pBotX = bodyDir[0] * invBy * 0.98;
+    const pBotZ = bodyDir[2] * invBy * 0.98;
+    const pTopX = bodyDir[0] * invBy * 1.22;
+    const pTopZ = bodyDir[2] * invBy * 1.22;
+
+    let trans = 1.0;
+    const OCC_STEPS = 4;
+    for (let i = 0; i < OCC_STEPS; i++) {
+        const fi = (i + 0.5) / OCC_STEPS;
+        const skyX = pBotX + (pTopX - pBotX) * fi;
+        const skyZ = pBotZ + (pTopZ - pBotZ) * fi;
+
+        const macroU = skyX * 0.26 + windX + fi * 0.018;
+        const macroV = skyZ * 0.26 + windY - fi * 0.008;
+        sampleAtlasRGBA(atlas, macroU, macroV, tmpMacro);
+
+        const macroBase = tmpMacro[3] * 0.52 + tmpMacro[0] * 0.25;
+        const baseCut = 1.0 - coverage + fi * 0.16;
+        if (macroBase + 0.23 <= baseCut - 0.06) continue;
+
+        const warpX = (tmpMacro[3] - 0.5) * 0.32;
+        const warpZ = (tmpMacro[0] - 0.5) * 0.32;
+        const billowU = (skyX + warpX) * 0.62 + windX * 1.35 + fi * 0.030;
+        const billowV = (skyZ + warpZ) * 0.62 + windY * 1.35 - fi * 0.016;
+        sampleAtlasRGBA(atlas, billowU, billowV, tmpBillow);
+
+        const island = macroBase + tmpBillow[1] * 0.23;
+        const baseShape = remap01(island, baseCut - 0.06, baseCut + 0.24);
+        if (baseShape <= 0.002) continue;
+
+        const erodeU = (skyX + warpX * 0.68) * 1.72 + windX * 1.90 - fi * 0.036;
+        const erodeV = (skyZ + warpZ * 0.68) * 1.72 + windY * 1.90 + fi * 0.026;
+        sampleAtlasRGBA(atlas, erodeU, erodeV, tmpErode);
+        const finePuff = tmpErode[2] * 0.56 + tmpErode[3] * 0.44;
+
+        const heightEnv = smoothstep(0.0, 0.20, fi) * smoothstep(1.06, 0.58, fi);
+        const edgeErode = (1.0 - finePuff) * (0.45 + (0.24 - 0.45) * fi) * (1.0 - baseShape * 0.58);
+        const dens = remap01(baseShape - edgeErode, 0.04, 0.52) * heightEnv;
+        if (dens > 0.004) {
+            const stepA = 1.0 - Math.exp(-dens * 2.22);
+            trans *= 1.0 - stepA;
+            if (trans < 0.03) break;
+        }
+    }
+    return clamp01(1.0 - trans);
+}

@@ -121,10 +121,25 @@ export function decodeDocIcon(rawIcon: string): { text: string; isImage: boolean
     return { text: trimmed, isImage: false };
 }
 
+const NOTEBOOK_CACHE_TTL_MS = 30_000;
+let cachedRawNotebooks: any[] | null = null;
+let cachedRawNotebooksAt = 0;
+
+async function fetchRawNotebooks(): Promise<any[]> {
+    const now = Date.now();
+    if (cachedRawNotebooks && now - cachedRawNotebooksAt < NOTEBOOK_CACHE_TTL_MS) {
+        return cachedRawNotebooks;
+    }
+    const res = await fetchSyncPost("/api/notebook/lsNotebooks", {});
+    const list: any[] = Array.isArray(res?.data?.notebooks) ? res.data.notebooks : [];
+    cachedRawNotebooks = list;
+    cachedRawNotebooksAt = now;
+    return list;
+}
+
 async function fetchNotebookNameMap(): Promise<Map<string, string>> {
     const map = new Map<string, string>();
-    const res = await fetchSyncPost("/api/notebook/lsNotebooks", {});
-    const notebooks: any[] = Array.isArray(res?.data?.notebooks) ? res.data.notebooks : [];
+    const notebooks = await fetchRawNotebooks();
     for (const nb of notebooks) {
         if (nb?.id) map.set(String(nb.id), String(nb.name || nb.id));
     }
@@ -201,8 +216,7 @@ export function formatRelativeSiYuanTime(ts: string): string {
 }
 
 export async function fetchOpenNotebooks(): Promise<WorkspaceNotebook[]> {
-    const res = await fetchSyncPost("/api/notebook/lsNotebooks", {});
-    const notebooks: any[] = Array.isArray(res?.data?.notebooks) ? res.data.notebooks : [];
+    const notebooks = await fetchRawNotebooks();
     return notebooks
         .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("IndexOS_AV_Vault"))
         .map(nb => ({ id: String(nb.id), name: String(nb.name || nb.id), closed: Boolean(nb.closed) }));

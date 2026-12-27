@@ -62,6 +62,8 @@ uniform vec4 u_seasonFx;
 uniform vec4 u_weather;
 // 天气特效参数：x = 骤雨强度, y = 远天云底闪电亮度(0..1), z = 闪电方位X(-0.7..0.7), w = 120s 精确整周期降水时间
 uniform vec4 u_weatherFx;
+// CPU 预计算云遮日/月透射遮蔽系数（每帧算 1 次，省去每像素 12~24 次 texture2D 采样）
+uniform vec2 u_bodyOcc;
 
 const float PI = 3.14159265;
 
@@ -138,19 +140,21 @@ vec3 evalWinterAurora(vec3 dir, float elev, float auroraVis) {
     return accum * auroraVis * horizonMask * sideBalance;
 }
 
-// 3D 雕塑感积云场
+// 3D 雕塑感积云场（宏观通道先行精确早退：晴空像素直接跳过 billow 与 erode 两次采样，100% 数学等价）
 vec2 sampleCumulusField(vec2 skyXZ, float hFrac, float coverage) {
     vec2 wind = u_windDrift.xy;
 
     vec2 macroUv = skyXZ * 0.26 + wind + vec2(hFrac * 0.018, -hFrac * 0.008);
     vec4 nMacro = texture2D(u_noiseTex, macroUv);
-    vec2 flowWarp = vec2(nMacro.a - 0.5, nMacro.r - 0.5) * 0.32;
+    float macroBase = nMacro.a * 0.52 + nMacro.r * 0.25;
+    float baseCut = 1.0 - coverage + hFrac * 0.16;
+    if (macroBase + 0.23 <= baseCut - 0.06) return vec2(0.0);
 
+    vec2 flowWarp = vec2(nMacro.a - 0.5, nMacro.r - 0.5) * 0.32;
     vec2 billowUv = (skyXZ + flowWarp) * 0.62 + wind * 1.35 + vec2(hFrac * 0.030, -hFrac * 0.016);
     vec4 nBillow = texture2D(u_noiseTex, billowUv);
 
-    float island = nMacro.a * 0.52 + nMacro.r * 0.25 + nBillow.g * 0.23;
-    float baseCut = 1.0 - coverage + hFrac * 0.16;
+    float island = macroBase + nBillow.g * 0.23;
     float baseShape = remap01(island, baseCut - 0.06, baseCut + 0.24);
     if (baseShape <= 0.002) return vec2(0.0);
 
@@ -164,26 +168,6 @@ vec2 sampleCumulusField(vec2 skyXZ, float hFrac, float coverage) {
     float sculpted = remap01(baseShape - edgeErode, 0.04, 0.52) * heightEnv;
     float relief = clamp(nBillow.g * 0.36 + microBillow * 0.36 + finePuff * 0.28, 0.0, 1.0);
     return vec2(sculpted, relief);
-}
-
-// 精确追踪太阳/月亮方位真实 3D 云层透射率（与湖面可见流云倒影 100% 同源，云缘刚遮住日/月影即同步触发全局光照呼吸）
-float evalBodyCloudOcclusion(vec3 bodyDir, float coverage) {
-    float invBy = 1.0 / (max(bodyDir.y, 0.04) + 0.14);
-    vec2 pBot = bodyDir.xz * invBy * 0.98;
-    vec2 pTop = bodyDir.xz * invBy * 1.22;
-    float trans = 1.0;
-    const int OCC_STEPS = 4;
-    for (int i = 0; i < OCC_STEPS; i++) {
-        float fi = (float(i) + 0.5) / float(OCC_STEPS);
-        vec2 sliceXZ = mix(pBot, pTop, fi);
-        float dens = sampleCumulusField(sliceXZ, fi, coverage).x;
-        if (dens > 0.004) {
-            float stepA = 1.0 - exp(-dens * 1.48);
-            trans *= (1.0 - stepA);
-            if (trans < 0.03) break;
-        }
-    }
-    return clamp(1.0 - trans, 0.0, 1.0);
 }
 
 // 1-tap 粗粒度云体自阴影
@@ -711,8 +695,29 @@ vec3 traceSkyDome(vec3 R, vec3 I, vec2 windGrad, vec2 dropGrad, float totalSlope
     // 大雾天穹保留清晰柔美的淡云与蓝天倒影（仅轻度柔化），让薄雾清隙处的水面一眼可辨为真实镜湖！
     float distFade = smoothstep(0.04, 0.20, elev) * (1.0 - fogDomeSuppress * 0.24);
 
-    if (distFade > 0.005) {
-        const int STEPS = 6;
+    if (distFade > 0.005 && cloudCover > 0.03) {
+        // 循环不变量外提：避免在 4 层体积步进里重复计算 exp / pow / 颜色混合
+        float shadowHShift = mix(0.22, -0.18, fireWeight);
+        float fireSunBoost = 0.55 + 0.45 * pow(max(sunCos, 0.0001), 1.6);
+        float fireBlend = fireWeight * (u_dark > 0.5 ? 0.94 : 0.82);
+        float nightBlend = nightCloudDepth * (1.0 - blueAfterglow * 0.45);
+        vec3 nightSnowLift = mix(nightCoreCol, u_cloudShadow, u_weather.z * 0.68);
+        float backSilCoeff = exp(-sunDist * 7.5) * dayVis * mix(u_dark > 0.5 ? 0.30 : 0.20, u_dark > 0.5 ? 0.54 : 0.40, sunShade);
+        bool hasMoonShade = moonShade > 0.004 && nightVis > 0.01;
+        float moonBackSilCoeff = hasMoonShade ? exp(-moonDist * 7.2) * nightVis * (u_dark > 0.5 ? 0.42 : 0.28) * moonShade : 0.0;
+        float pureCloudy = clamp(u_weather.x - max(u_weather.y, u_weather.z) - u_weather.w * 0.5, 0.0, 1.0);
+        vec3 sunRimTerm = sunRimCol * (sunEdgeGain * (1.0 + pureCloudy * 0.18 + sunShade * 0.38) * (1.0 - pureCloudy * 0.32));
+        vec3 moonRimTerm = nightSilverRim * (moonEdgeGain * (1.0 + pureCloudy * 0.10 + moonShade * 0.16));
+        vec3 breakGlowTerm = pureCloudy > 0.02
+            ? mix(u_dark > 0.5 ? vec3(0.54, 0.62, 0.74) : vec3(0.92, 0.91, 0.89), u_sunTint, 0.36 * dayVis) * (pureCloudy * (u_dark > 0.5 ? 0.14 : 0.055))
+            : vec3(0.0);
+        bool hasBolt = u_weatherFx.y > 0.004;
+        vec3 boltTerm = hasBolt
+            ? (u_dark > 0.5 ? vec3(0.68, 0.80, 0.98) : vec3(0.88, 0.94, 1.00)) * (exp(-abs(dir.x - u_weatherFx.z) * 3.6) * smoothstep(0.06, 0.28, elev) * u_weatherFx.y * (u_dark > 0.5 ? 0.78 : 0.42))
+            : vec3(0.0);
+
+        // 4 层等光学厚度（Beer-Lambert 2.22 = 1.48×1.5）体积步进：在湖面反射下视觉厚度与轮廓等价，算力直降 33%
+        const int STEPS = 4;
         for (int i = 0; i < STEPS; i++) {
             float fi = (float(i) + 0.5) / float(STEPS);
             vec2 sliceXZ = mix(pBot, pTop, fi);
@@ -720,7 +725,7 @@ vec3 traceSkyDome(vec3 R, vec3 I, vec2 windGrad, vec2 dropGrad, float totalSlope
             float dens = cVal.x;
             if (dens > 0.004) {
                 float relief = cVal.y;
-                float sunDens = sampleCumulusShadow(sliceXZ + sunStepXZ, clamp(fi + mix(0.22, -0.18, fireWeight), 0.05, 0.95), cloudCover);
+                float sunDens = sampleCumulusShadow(sliceXZ + sunStepXZ, clamp(fi + shadowHShift, 0.05, 0.95), cloudCover);
                 float directShadow = exp(-sunDens * 2.35);
                 float selfDiff = clamp((dens - sunDens) * 1.50 + 0.50, 0.0, 1.0);
                 float powder = 1.0 - exp(-dens * 4.5);
@@ -740,46 +745,33 @@ vec3 traceSkyDome(vec3 R, vec3 I, vec2 windGrad, vec2 dropGrad, float totalSlope
                 if (fireWeight > 0.01) {
                     float underLit = clamp(lit * 0.78 + (1.0 - fi) * (0.28 + 0.34 * directShadow) + relief * 0.16, 0.0, 1.0);
                     vec3 fireCol = mix(fireCoolShadow, fireCrimson, smoothstep(0.06, 0.54, underLit));
-                    fireCol = mix(fireCol, fireGold, smoothstep(0.48, 0.96, underLit) * (0.55 + 0.45 * pow(max(sunCos, 0.0001), 1.6)));
-                    stepCol = mix(stepCol, fireCol, fireWeight * (u_dark > 0.5 ? 0.94 : 0.82));
+                    fireCol = mix(fireCol, fireGold, smoothstep(0.48, 0.96, underLit) * fireSunBoost);
+                    stepCol = mix(stepCol, fireCol, fireBlend);
                 }
 
                 if (nightCloudDepth > 0.01) {
                     float moonFace = clamp((directShadow * 0.65 + relief * 0.35) * (0.14 + 0.86 * moonNearField) * moonPower, 0.0, 1.0);
-                    vec3 nightSnowLift = mix(nightCoreCol, u_cloudShadow, u_weather.z * 0.68);
                     vec3 nightCol = mix(nightSnowLift, nightMoonLit, smoothstep(0.08, 0.82, moonFace));
-                    stepCol = mix(stepCol, nightCol, nightCloudDepth * (1.0 - blueAfterglow * 0.45));
+                    stepCol = mix(stepCol, nightCol, nightBlend);
                 }
 
                 float thinEdge = smoothstep(0.015, 0.28, dens) * (1.0 - smoothstep(0.30, 0.76, dens));
-                float backSilhouette = exp(-sunDist * 7.5) * smoothstep(0.24, 0.78, dens) * dayVis;
-                stepCol *= (1.0 - backSilhouette * mix(u_dark > 0.5 ? 0.30 : 0.20, u_dark > 0.5 ? 0.54 : 0.40, sunShade));
-                // 夜间云遮月时，挡月云腹转深冷靛蓝，同时反衬月亮周边云缘清亮银边
-                if (moonShade > 0.004 && nightVis > 0.01) {
-                    float moonBackSil = exp(-moonDist * 7.2) * smoothstep(0.24, 0.78, dens) * nightVis;
-                    stepCol *= (1.0 - moonBackSil * (u_dark > 0.5 ? 0.42 : 0.28) * moonShade);
+                float densSil = smoothstep(0.24, 0.78, dens);
+                stepCol *= (1.0 - backSilCoeff * densSil);
+                if (hasMoonShade) {
+                    stepCol *= (1.0 - moonBackSilCoeff * densSil);
                     stepCol = mix(stepCol, stepCol * vec3(0.76, 0.82, 0.92), moonShade * 0.48);
                 }
-                // 阴天云隙柔光 + 云遮日/云遮月瞬间强化的云缘银边/金边（严守能量守恒，云缘仅克制提亮，绝不比无遮挡明月更亮）
-                float pureCloudy = clamp(u_weather.x - max(u_weather.y, u_weather.z) - u_weather.w * 0.5, 0.0, 1.0);
-                float silverRimBoost = 1.0 + pureCloudy * 0.18 + sunShade * 0.38;
-                float moonRimBoost = 1.0 + pureCloudy * 0.10 + moonShade * 0.16;
-                stepCol += sunRimCol * (sunEdgeGain * thinEdge * silverRimBoost * (1.0 - pureCloudy * 0.32));
-                stepCol += nightSilverRim * (moonEdgeGain * thinEdge * moonRimBoost * (0.45 + 0.55 * directShadow));
+                stepCol += sunRimTerm * thinEdge;
+                stepCol += moonRimTerm * (thinEdge * (0.45 + 0.55 * directShadow));
                 if (pureCloudy > 0.02) {
-                    vec3 breakGlow = mix(u_dark > 0.5 ? vec3(0.54, 0.62, 0.74) : vec3(0.92, 0.91, 0.89), u_sunTint, 0.36 * dayVis);
-                    stepCol += breakGlow * (thinEdge * pureCloudy * (u_dark > 0.5 ? 0.14 : 0.055));
+                    stepCol += breakGlowTerm * thinEdge;
+                }
+                if (hasBolt) {
+                    stepCol += boltTerm * ((1.0 - fi * 0.75) * (0.38 + 0.62 * thinEdge));
                 }
 
-                // 骤雨远天云底片状闪电：克制柔和地照亮远方厚云下腹与薄云缘，避免画面发白过曝
-                if (u_weatherFx.y > 0.004) {
-                    float boltAzim = exp(-abs(dir.x - u_weatherFx.z) * 3.6) * smoothstep(0.06, 0.28, elev);
-                    float bellyGlow = (1.0 - fi * 0.75) * (0.38 + 0.62 * thinEdge) * boltAzim * u_weatherFx.y;
-                    vec3 boltCol = u_dark > 0.5 ? vec3(0.68, 0.80, 0.98) : vec3(0.88, 0.94, 1.00);
-                    stepCol += boltCol * bellyGlow * (u_dark > 0.5 ? 0.78 : 0.42);
-                }
-
-                float stepAlpha = (1.0 - exp(-dens * 1.48)) * distFade;
+                float stepAlpha = (1.0 - exp(-dens * 2.22)) * distFade;
                 cloudAccum += transmittance * stepCol * stepAlpha;
                 transmittance *= (1.0 - stepAlpha);
                 if (transmittance < 0.025) break;
@@ -1232,15 +1224,13 @@ void main() {
     vec3 N0 = vec3(0.0, 1.0, 0.0);
     vec3 N = normalize(vec3(nTotal.x * 0.96, 1.0, -nTotal.y * 0.96));
 
-    // 2.5. 全局云遮日 & 云遮月（与湖面真实可见的 3D 流云倒影 100% 物理同源联动）
+    // 2.5. 全局云遮日 & 云遮月（CPU 每帧精确评估 1 次并通过 u_bodyOcc 下发，与湖面流云倒影 100% 同源）
     float fogStrMain = clamp(u_weather.w - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
     float weatherClear = 1.0 - clamp(u_weather.x * 0.72 + max(u_weather.y, u_weather.z) * 0.85 + fogStrMain * 0.82, 0.0, 0.92);
     float clearDayFactor = dayVis * weatherClear;
     float clearNightFactor = nightVis * weatherClear;
-    float realSunOcc = clearDayFactor > 0.005 ? evalBodyCloudOcclusion(u_sunDir, cloudCover) : 0.0;
-    float realMoonOcc = clearNightFactor > 0.005 ? evalBodyCloudOcclusion(u_moonDir, cloudCover) : 0.0;
-    float sunShade = smoothstep(0.08, 0.78, realSunOcc) * clearDayFactor;
-    float moonShade = smoothstep(0.08, 0.78, realMoonOcc) * clearNightFactor;
+    float sunShade = smoothstep(0.08, 0.78, u_bodyOcc.x) * clearDayFactor;
+    float moonShade = smoothstep(0.08, 0.78, u_bodyOcc.y) * clearNightFactor;
     float sunSkyOpen = mix(1.0, 0.14, sunShade);
     float moonSkyOpen = mix(1.0, 0.14, moonShade);
 

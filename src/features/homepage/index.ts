@@ -211,11 +211,13 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     });
 
     let wasHomeActive = false;
+    let dirtyWhileHidden = true;
     homeController = new NativeHomeController(plugin, {
         onSeedHome: seedDefaultHomeLayout,
         onHomeActiveChange: (isHomeActive) => {
             widgetManager?.setHomeSlashActive(isHomeActive);
-            if (isHomeActive && !wasHomeActive) {
+            if (isHomeActive && !wasHomeActive && dirtyWhileHidden) {
+                dirtyWhileHidden = false;
                 widgetManager?.scheduleRefreshAll();
             }
             wasHomeActive = isHomeActive;
@@ -225,14 +227,20 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
 
     wsHandler = ({ detail }: any) => {
         const cmd = detail?.cmd;
-        if (cmd === "move" || cmd === "rename" || cmd === "create" || cmd === "removeDoc") {
-            widgetManager?.scheduleRefreshAll();
-        } else if (cmd === "setBlockAttrs" || (cmd === "transactions" && hasAttrOp(detail))) {
-            widgetManager?.scheduleRefreshAll();
+        const affectsWidgets =
+            cmd === "move" || cmd === "rename" || cmd === "create" || cmd === "removeDoc" ||
+            cmd === "setBlockAttrs" || (cmd === "transactions" && hasAttrOp(detail));
+        const isHomeActive = Boolean(homeController?.isHomeCurrentlyActive());
+        if (affectsWidgets) {
+            if (isHomeActive) {
+                widgetManager?.scheduleRefreshAll();
+            } else {
+                dirtyWhileHidden = true;
+            }
         }
         // 仅当当前激活聚焦的文档本身就是主页时，才捕捉排版/增删块事务并防抖刷新快照（避免在普通文档打字时触发无效请求）
-        if ((cmd === "transactions" || cmd === "setBlockAttrs") && homeController?.isHomeCurrentlyActive()) {
-            homeController.scheduleSnapshotBackup();
+        if ((cmd === "transactions" || cmd === "setBlockAttrs") && isHomeActive) {
+            homeController?.scheduleSnapshotBackup();
         }
     };
     protyleThemeHandler = (ev?: any) => {
