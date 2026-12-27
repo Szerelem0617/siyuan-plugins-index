@@ -26,6 +26,7 @@
         buildSearchOptions,
         buildZeroQueryOptions,
         detectPunctuationIntent,
+        parseQuickCaptureMarkdown,
         resolvePrimaryEnterLabel,
         type OmniOptionContext,
         type SearchOption
@@ -116,8 +117,10 @@
     async function triggerDailyCapture(rawText: string): Promise<void> {
         const text = rawText.trim();
         if (!text) return;
+        const parsed = parseQuickCaptureMarkdown(text);
+        const markdown = parsed ? parsed.markdown : text;
         finishAndClose();
-        const res = await appendToTodayDailyNote(text, dailyNotebookId || undefined);
+        const res = await appendToTodayDailyNote(markdown, dailyNotebookId || undefined);
         if (res.ok) {
             showMessage(ht(`已记入「${res.notebookName}」今日日记`, `Appended to ${res.notebookName} daily note`), 2500);
         } else {
@@ -328,7 +331,12 @@
             if (searchLoading) {
                 const ctx = getOptionContext();
                 const instant = buildSearchOptions(q, docSearchResults, ctx);
-                if (instant.options[0]?.kind === "cmd" || instant.options[0]?.kind === "calc") {
+                if (
+                    instant.options[0]?.kind === "cmd" ||
+                    instant.options[0]?.kind === "calc" ||
+                    instant.options[0]?.kind === "daily" ||
+                    instant.options[0]?.kind === "agent"
+                ) {
                     instant.options[0].action();
                     return;
                 }
@@ -379,7 +387,7 @@
             type="search"
             class="omni-input indexos-home-omni-input"
             autocomplete="off"
-            placeholder={ht("搜索文档、快捷方式，或直接输入…", "Search docs, shortcuts, or type anything…")}
+            placeholder={ht("搜索文档，Daily note速记，或问问agent", "Search docs, Daily Note capture, or ask Agent")}
             bind:value={searchQuery}
             on:focus={() => { searchFocused = true; }}
             on:blur={handleSearchBlur}

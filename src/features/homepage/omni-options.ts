@@ -62,8 +62,154 @@ export function looksLikeExternalUrl(q: string): boolean {
     return /^https?:\/\//i.test(trimmed) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed);
 }
 
+export type QuickCaptureBlockKind = "todo" | "todo_done" | "bullet" | "ordered" | "quote" | "heading" | "code";
+
+export interface ParsedQuickCapture {
+    kind: QuickCaptureBlockKind;
+    markdown: string;
+    previewBody: string;
+    icon: string;
+    titlePrefix: string;
+}
+
+/**
+ * 识别思源常见块级富文本语法（支持前置与后置标注，以及中文输入法下的【】/》），
+ * 规范化为 /api/block/appendBlock 可直接渲染的标准 Markdown。
+ */
+export function parseQuickCaptureMarkdown(raw: string): ParsedQuickCapture | null {
+    const q = raw.trim();
+    if (!q || looksLikeExternalUrl(q)) return null;
+
+    let m: RegExpMatchArray | null;
+
+    // 1. 已完成任务：[x] / 【x】 / - [x]（前置或后置，后置不强制空格）
+    m = q.match(/^-\s*\[[xX]\]\s+(.+)$/)
+        || q.match(/^(?:\[[xX]\]|【[xX]】)\s*(.+)$/)
+        || q.match(/^(.+?)\s*(?:-\s*\[[xX]\]|\[[xX]\]|【[xX]】)$/);
+    if (m && m[1].trim()) {
+        const body = m[1].trim();
+        return {
+            kind: "todo_done",
+            markdown: `- [x] ${body}`,
+            previewBody: body,
+            icon: "☑",
+            titlePrefix: ht("记入已完成任务：", "Log Done Todo: ")
+        };
+    }
+
+    // 2. 未完成任务：[] / [ ] / 【】 / 【 】 / - [ ]（前置或后置，后置不强制空格）
+    m = q.match(/^-\s*\[\s?\]\s+(.+)$/)
+        || q.match(/^(?:\[\s?\]|【\s?】)\s*(.+)$/)
+        || q.match(/^(.+?)\s*(?:-\s*\[\s?\]|\[\s?\]|【\s?】)$/);
+    if (m && m[1].trim()) {
+        const body = m[1].trim();
+        return {
+            kind: "todo",
+            markdown: `- [ ] ${body}`,
+            previewBody: body,
+            icon: "☐",
+            titlePrefix: ht("记入今日任务：", "Log Todo: ")
+        };
+    }
+
+    // 3. 代码块：```lang code（前置）
+    m = q.match(/^```([a-zA-Z0-9_+-]*)\s+(.+)$/);
+    if (m && m[2].trim()) {
+        const lang = m[1] || "";
+        const body = m[2].trim();
+        return {
+            kind: "code",
+            markdown: `\`\`\`${lang}\n${body}\n\`\`\``,
+            previewBody: lang ? `[${lang}] ${body}` : body,
+            icon: "</>",
+            titlePrefix: ht("记入代码块：", "Log Code: ")
+        };
+    }
+
+    // 4. 标题：# ~ ######（前置需跟空格，后置需前有空格，避免与 #tag / C# 冲突）
+    m = q.match(/^(#{1,6})\s+(.+)$/);
+    if (m && m[2].trim()) {
+        const hashes = m[1];
+        const body = m[2].trim();
+        return {
+            kind: "heading",
+            markdown: `${hashes} ${body}`,
+            previewBody: body,
+            icon: `H${hashes.length}`,
+            titlePrefix: ht("记入今日标题：", "Log Heading: ")
+        };
+    }
+    m = q.match(/^(.+?)\s*(#{1,6})$/);
+    if (m && m[1].trim()) {
+        const body = m[1].trim();
+        const hashes = m[2];
+        return {
+            kind: "heading",
+            markdown: `${hashes} ${body}`,
+            previewBody: body,
+            icon: `H${hashes.length}`,
+            titlePrefix: ht("记入今日标题：", "Log Heading: ")
+        };
+    }
+
+    // 5. 引用块：> / 》（前置或后置，后置不强制空格）
+    m = q.match(/^(?:>\s+|》\s*)(.+)$/) || q.match(/^(.+?)\s*(?:>|》)$/);
+    if (m && m[1].trim()) {
+        const body = m[1].trim();
+        return {
+            kind: "quote",
+            markdown: `> ${body}`,
+            previewBody: body,
+            icon: "❝",
+            titlePrefix: ht("记入今日引用：", "Log Quote: ")
+        };
+    }
+
+    // 6. 有序列表：1. 内容 或 内容 1.
+    m = q.match(/^(\d+)\.\s+(.+)$/);
+    if (m && m[2].trim()) {
+        const num = m[1];
+        const body = m[2].trim();
+        return {
+            kind: "ordered",
+            markdown: `${num}. ${body}`,
+            previewBody: body,
+            icon: `${num}.`,
+            titlePrefix: ht("记入有序列表：", "Log Numbered: ")
+        };
+    }
+    m = q.match(/^(.+?)\s*(\d+)\.$/);
+    if (m && m[1].trim()) {
+        const body = m[1].trim();
+        const num = m[2];
+        return {
+            kind: "ordered",
+            markdown: `${num}. ${body}`,
+            previewBody: body,
+            icon: `${num}.`,
+            titlePrefix: ht("记入有序列表：", "Log Numbered: ")
+        };
+    }
+
+    // 7. 无序列表：- / * / + 内容 或 内容-（后置不强制空格）
+    m = q.match(/^[-*+]\s+(.+)$/) || q.match(/^(.+?)\s*-$/);
+    if (m && m[1].trim()) {
+        const body = m[1].trim();
+        return {
+            kind: "bullet",
+            markdown: `- ${body}`,
+            previewBody: body,
+            icon: "•",
+            titlePrefix: ht("记入今日列表：", "Log Bullet: ")
+        };
+    }
+
+    return null;
+}
+
 export function detectPunctuationIntent(q: string): "daily" | "agent" | null {
     if (looksLikeExternalUrl(q)) return null;
+    if (parseQuickCaptureMarkdown(q)) return "daily";
     if (/[?？]$/.test(q)) return "agent";
     if (/[。.]$/.test(q)) return "daily";
     return null;
@@ -308,13 +454,18 @@ export function buildSearchOptions(
                     }
                 };
 
+    const parsedCapture = parseQuickCaptureMarkdown(q);
     const dailyOption: SearchOption = {
         key: `daily:${q}`,
         kind: "daily",
-        badge: ctx.dailyShortcutLabel,
-        title: `${ht("记入今日日记：", "Log to Daily Note: ")}${q}`,
-        subtitle: ht("追加到今日日记末尾", "Append to today's daily note"),
-        icon: "✎",
+        badge: parsedCapture ? ht("Enter 写入", "Enter") : ctx.dailyShortcutLabel,
+        title: parsedCapture
+            ? `${parsedCapture.titlePrefix}${parsedCapture.previewBody}`
+            : `${ht("记入今日日记：", "Log to Daily Note: ")}${q}`,
+        subtitle: parsedCapture
+            ? `${parsedCapture.markdown}  ·  ${ht("追加到今日日记", "Append to daily note")}`
+            : ht("追加到今日日记末尾", "Append to today's daily note"),
+        icon: parsedCapture ? parsedCapture.icon : "✎",
         iconIsImage: false,
         action: () => { void ctx.triggerDailyCapture(q); }
     };
