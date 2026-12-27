@@ -244,6 +244,11 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
         }
     };
     protyleThemeHandler = (ev?: any) => {
+        const protyleEl = ev?.detail?.protyle?.element as HTMLElement | undefined;
+        // 仅主编辑区 (.layout__center) 内切换真实文档时才收起主页；忽略 Glance 预览浮窗、块浮窗、侧栏等 Protyle 加载事件
+        if (protyleEl && (protyleEl.closest(".glance-backdrop") || !protyleEl.closest(".layout__center"))) {
+            return;
+        }
         const switchedRootId = ev?.detail?.protyle?.block?.rootID;
         if (switchedRootId && homeController?.getHomeDocId() && switchedRootId !== homeController.getHomeDocId()) {
             homeController.hideHomeOverlay();

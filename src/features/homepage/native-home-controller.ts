@@ -24,6 +24,7 @@ import { supportsInAppWebview } from "./web-tab";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 import HomePageSettingsModal from "./HomePageSettingsModal.svelte";
 import WidgetPickerModal, { type WidgetCatalogItem } from "./WidgetPickerModal.svelte";
+import { closeHomeGlance } from "./home-glance";
 import { HomeWaterSurface } from "./water-canvas";
 import { type WeatherMode, isWeatherMode } from "./water/weather-model";
 import {
@@ -233,6 +234,7 @@ export class NativeHomeController {
 
     public hideHomeOverlay(): void {
         if (!this.homeOverlayVisible) return;
+        closeHomeGlance();
         this.homeOverlayVisible = false;
         this.homeOverlayEl?.parentElement?.classList.remove("indexos-home-stage-active");
         this.homeOverlayEl?.classList.add("fn__none");
@@ -547,6 +549,7 @@ export class NativeHomeController {
         registerOpenHomepageHandler(null);
         setLiveHomeGlobalSettings({ themeStyle: "crystal", urlOpenMode: "external", dailyNotebookId: "" });
         this.destroyHomeOverlay();
+        closeHomeGlance();
         this.closeFloatingOmniSearch();
         this.closeWidgetPicker();
         this.closePageSettings();

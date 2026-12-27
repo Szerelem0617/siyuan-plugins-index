@@ -3,7 +3,8 @@
     import { fetchSyncPost, showMessage, type App } from "siyuan";
     import { formatRelativeSiYuanTime, type TodayTodoItem } from "../home-queries";
     import { appendToTodayDailyNote, openJumpBlock, openRootDocument, toggleTodoBlock } from "../home-actions";
-    import { getLiveHeroSearchConfig } from "../home-ui";
+    import { glanceBlock, glanceDoc, handleGlanceClick } from "../home-glance";
+    import { getLiveHeroSearchConfig, ht } from "../home-ui";
 
     export let app: App;
     export let loading = false;
@@ -122,8 +123,8 @@
                     <button
                         type="button"
                         class="today-group-link"
-                        on:click={() => openRootDocument(app, dailyNoteIds[0])}
-                        title="打开今日日记"
+                        on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, dailyNoteIds[0], ht("今日日记", "Daily Note")), () => openRootDocument(app, dailyNoteIds[0]), "today-daily-link")}
+                        title={ht("打开今日日记（⌥+点击悬浮预览）", "Open daily note (Alt+Click to Glance)")}
                     >
                         打开日记 ↗
                     </button>
@@ -151,7 +152,7 @@
                             <button
                                 type="button"
                                 class="ix-todo-jump"
-                                on:click={() => openJumpBlock(app, todo)}
+                                on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, todo), () => openJumpBlock(app, todo), "today-todo")}
                                 title={`${todo.notebookName}${todo.hpath}`}
                             >
                                 <span class="ix-bento-main">
@@ -198,7 +199,7 @@
                             <button
                                 type="button"
                                 class="ix-todo-jump"
-                                on:click={() => openJumpBlock(app, todo)}
+                                on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, todo), () => openJumpBlock(app, todo), "today-todo")}
                                 title={`${todo.notebookName}${todo.hpath}`}
                             >
                                 <span class="ix-bento-main">

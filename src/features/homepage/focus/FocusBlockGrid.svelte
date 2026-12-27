@@ -2,6 +2,7 @@
     import type { App } from "siyuan";
     import { formatRelativeSiYuanTime, type BlockJumpItem } from "../home-queries";
     import { openJumpBlock } from "../home-actions";
+    import { glanceBlock, handleGlanceClick } from "../home-glance";
     import { getBlockTypeGlyph } from "./focus-types";
 
     export let app: App;
@@ -20,7 +21,7 @@
             <button
                 type="button"
                 class="ix-bento-item"
-                on:click={() => openJumpBlock(app, blk)}
+                on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, blk), () => openJumpBlock(app, blk), "focus-block-grid")}
                 title={`${blk.notebookName}${blk.hpath}`}
             >
                 <span class="ix-bento-glyph">

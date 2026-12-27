@@ -318,6 +318,13 @@
             keyboardNavActive = false;
             return;
         }
+        if (ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.key === "Enter") {
+            if (activeOption?.glance) {
+                ev.preventDefault();
+                activeOption.glance();
+                return;
+            }
+        }
         if (ev.key === "Enter") {
             ev.preventDefault();
             const q = searchQuery.trim();
@@ -455,12 +462,21 @@
                     <div class="omni-empty">{ht("未找到匹配文档", "No matches")}</div>
                 {:else}
                     {#each searchOptions as opt, idx (opt.key)}
-                        <button
-                            type="button"
+                        <!-- svelte-ignore a11y-interactive-supports-focus -->
+                        <div
+                            role="option"
+                            aria-selected={idx === activeResultIndex}
                             class="omni-item"
                             class:active={idx === activeResultIndex}
                             class:calc={opt.kind === "calc"}
-                            on:mousedown|preventDefault={opt.action}
+                            on:mousedown|preventDefault={(ev) => {
+                                if (ev.altKey && opt.glance) {
+                                    console.log("[IndexOS:Glance] omni Alt+Click", { key: opt.key, title: opt.title });
+                                    opt.glance();
+                                } else {
+                                    opt.action();
+                                }
+                            }}
                         >
                             <span class="omni-item-icon">
                                 {#if opt.iconIsImage}
@@ -479,7 +495,7 @@
                                     <kbd class="omni-kbd primary">↵</kbd>
                                 {/if}
                             </span>
-                        </button>
+                        </div>
                     {/each}
                 {/if}
             </div>
@@ -494,6 +510,16 @@
                         <kbd class="omni-kbd">↵</kbd>
                         <span>{primaryEnterLabel}</span>
                     </button>
+                    {#if activeOption.glance}
+                        <button
+                            type="button"
+                            class="omni-bar-btn"
+                            on:mousedown|preventDefault={activeOption.glance}
+                        >
+                            <kbd class="omni-kbd">{isMacPlatform ? "⌥↵" : "Alt+↵"}</kbd>
+                            <span>{ht("预览", "Glance")}</span>
+                        </button>
+                    {/if}
                 {:else}
                     <span class="omni-bar-hint">
                         <kbd class="omni-kbd">↑↓</kbd>
@@ -752,6 +778,7 @@
         align-items: center;
         gap: 10px;
         width: 100%;
+        box-sizing: border-box;
         padding: 8px 11px;
         border: none;
         border-radius: 8px;

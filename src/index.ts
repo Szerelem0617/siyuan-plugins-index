@@ -1,7 +1,9 @@
 // IndexOS Plugin Entry
 import { Plugin } from "siyuan";
 import { setI18n, setPlugin } from "./shared/utils";
-import "./ui/styles/index.css";
+import "./ui/styles/tokens.css";
+import "./ui/styles/utilities.css";
+import "./ui/styles/homepage.css";
 import { createDialog, initTopbar } from "./ui/topbar";
 import { settings, CONFIG } from "./core/settings";
 import { buildDoc as buildDocNew } from "./features/insert-moc/builder-menu";

@@ -47,8 +47,18 @@
                 <button
                     type="button"
                     class="shortcut-btn"
-                    on:click={(ev) => dispatch("run", { item, altKey: ev.altKey })}
-                    title={item.kind === "cmd" || item.kind === "url" ? `${item.label} (${item.target})` : item.label}
+                    on:click={(ev) => {
+                        if (ev.altKey) {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                        }
+                        dispatch("run", { item, altKey: ev.altKey });
+                    }}
+                    title={item.kind === "cmd"
+                        ? `${item.label} (${item.target})`
+                        : item.kind === "url"
+                            ? `${item.label} (${item.target}) · ${ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`
+                            : `${item.label} · ${ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`}
                 >
                     <span class="droplet-circle" class:is-cmd={item.kind === "cmd"}>
                         {#if item.icon && item.iconIsImage}

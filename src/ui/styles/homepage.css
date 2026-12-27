@@ -1121,6 +1121,7 @@ html[data-theme-mode="dark"] .indexos-glass-panel::after,
 }
 
 .ix-bento-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 9px;

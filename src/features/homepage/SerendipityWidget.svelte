@@ -9,6 +9,7 @@
         type WorkspaceDocSummary
     } from "./home-queries";
     import { openRootDocument } from "./home-actions";
+    import { glanceDoc, handleGlanceClick } from "./home-glance";
     import { ht } from "./home-ui";
     import {
         fetchFlashcardOverview,
@@ -224,7 +225,7 @@
                                     <button
                                         type="button"
                                         class="sr-doc-jump"
-                                        on:click={() => openRootDocument(app, doc.id)}
+                                        on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id), "serendipity-doc")}
                                         title={`${doc.notebookName}${doc.hpath}`}
                                     >
                                         <span class="ix-bento-glyph">
@@ -268,7 +269,7 @@
                                     <button
                                         type="button"
                                         class="sr-doc-jump"
-                                        on:click={() => openRootDocument(app, doc.id)}
+                                        on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id), "serendipity-doc")}
                                         title={`${doc.createdYear} 年今日 · ${doc.notebookName}${doc.hpath}`}
                                     >
                                         <span class="sr-year">{doc.createdYear}</span>

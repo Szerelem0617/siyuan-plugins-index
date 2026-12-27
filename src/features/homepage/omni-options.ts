@@ -25,6 +25,7 @@ import {
     type UrlOpenMode
 } from "./home-ui";
 import { evaluateQuickMath } from "./omni-calc";
+import { glanceDoc, glanceUrl } from "./home-glance";
 import { openInSiYuanWebTab } from "./web-tab";
 import { getRecentWebHistory, recordWebVisit, searchWebHistory, type WebHistoryEntry } from "./web-history";
 
@@ -37,6 +38,7 @@ export interface SearchOption {
     icon: string;
     iconIsImage: boolean;
     action: () => void;
+    glance?: () => void;
 }
 
 export interface OmniOptionContext {
@@ -216,6 +218,23 @@ export function detectPunctuationIntent(q: string): "daily" | "agent" | null {
 }
 
 function toShortcutOption(sc: HomeShortcut, ctx: OmniOptionContext): SearchOption {
+    const glance =
+        sc.kind === "doc"
+            ? () => {
+                  const id = parseSiYuanBlockId(sc.target) || sc.target.trim();
+                  ctx.finishAndClose();
+                  if (id) glanceDoc(ctx.app, id, sc.label, true);
+              }
+            : sc.kind === "url"
+                ? () => {
+                      const url = normalizeExternalUrl(sc.target);
+                      ctx.finishAndClose();
+                      if (url) {
+                          recordWebVisit(url, sc.label);
+                          glanceUrl(ctx.app, url, sc.label);
+                      }
+                  }
+                : undefined;
     return {
         key: `sc:${sc.id}`,
         kind: sc.kind === "cmd" ? "cmd" : "open",
@@ -227,7 +246,8 @@ function toShortcutOption(sc: HomeShortcut, ctx: OmniOptionContext): SearchOptio
         action: () => {
             ctx.finishAndClose();
             void ctx.runShortcut(sc);
-        }
+        },
+        ...(glance ? { glance } : {})
     };
 }
 
@@ -243,6 +263,10 @@ function toDocOption(doc: WorkspaceDocSummary, keyPrefix: string, ctx: OmniOptio
         action: () => {
             openRootDocument(ctx.app, doc.id);
             ctx.finishAndClose();
+        },
+        glance: () => {
+            ctx.finishAndClose();
+            glanceDoc(ctx.app, doc.id, doc.title, true);
         }
     };
 }
@@ -268,7 +292,12 @@ function toWebHistoryOption(entry: WebHistoryEntry, keyPrefix: string, ctx: Omni
         subtitle: entry.host,
         icon: "🕘",
         iconIsImage: false,
-        action: () => openExternalUrlWithMode(entry.url, entry.title, ctx, true)
+        action: () => openExternalUrlWithMode(entry.url, entry.title, ctx, true),
+        glance: () => {
+            recordWebVisit(entry.url, entry.title);
+            ctx.finishAndClose();
+            glanceUrl(ctx.app, entry.url, entry.title || entry.host);
+        }
     };
 }
 
@@ -343,7 +372,12 @@ export function buildSearchOptions(
             subtitle: url,
             icon: "🌐",
             iconIsImage: false,
-            action: () => openExternalUrlWithMode(url, host, ctx)
+            action: () => openExternalUrlWithMode(url, host, ctx),
+            glance: () => {
+                recordWebVisit(url, host);
+                ctx.finishAndClose();
+                glanceUrl(ctx.app, url, host);
+            }
         });
     }
 
@@ -360,6 +394,10 @@ export function buildSearchOptions(
             action: () => {
                 openRootDocument(ctx.app, directId);
                 ctx.finishAndClose();
+            },
+            glance: () => {
+                ctx.finishAndClose();
+                glanceDoc(ctx.app, directId, directId, false);
             }
         });
     }

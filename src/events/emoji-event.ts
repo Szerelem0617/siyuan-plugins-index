@@ -21,8 +21,10 @@ async function handleAltClick(event: MouseEvent) {
     const target = event.target as HTMLElement;
     const textContent = target.textContent?.trim() || "";
 
-    // Ignore database cells (they have their own handling)
-    if (target.closest(".av__cell")) return;
+    // Ignore database cells & homepage canvas/modals (Alt+Click on homepage is reserved for Glance preview)
+    if (target.closest('.av__cell, .indexos-home-overlay, .protyle[data-indexos-home="true"], .indexos-home-modal-backdrop, .omni-wrap, .ix-bento, .shortcuts-dock')) {
+        return;
+    }
 
     // Matches:
     // 1. Flags: \p{RI}\p{RI}

@@ -23,6 +23,7 @@
         type WorkspaceNamedCount
     } from "./home-queries";
     import { openJumpBlock, openRootDocument, toggleTodoBlock } from "./home-actions";
+    import { glanceBlock, glanceDoc, handleGlanceClick } from "./home-glance";
     import {
         TODAY_TODOS_TAB,
         TODOS_TAB,
@@ -622,7 +623,7 @@
                                     type="button"
                                     class="ix-bento-item"
                                     class:is-fresh={isFresh}
-                                    on:click={() => openRootDocument(app, doc.id)}
+                                    on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id), "recent-doc")}
                                     title={`${doc.notebookName}${doc.hpath}`}
                                 >
                                     <span class="ix-bento-glyph">
@@ -678,7 +679,7 @@
                                     <button
                                         type="button"
                                         class="ix-todo-jump"
-                                        on:click={() => openJumpBlock(app, todo)}
+                                        on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, todo), () => openJumpBlock(app, todo), "todo")}
                                         title={`${todo.notebookName}${todo.hpath}`}
                                     >
                                         <span class="ix-bento-main">
@@ -705,7 +706,7 @@
                                     type="button"
                                     class="ix-bento-item"
                                     class:is-archived={statusTone(item.status) === "archived"}
-                                    on:click={() => openRootDocument(app, item.id)}
+                                    on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id), "root-space")}
                                     title={item.desc ? `${item.desc} (${item.notebookName}${item.hpath})` : `${item.notebookName}${item.hpath}`}
                                 >
                                     <span class="ix-bento-glyph">
