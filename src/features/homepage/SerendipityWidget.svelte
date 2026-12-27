@@ -9,6 +9,7 @@
         type WorkspaceDocSummary
     } from "./home-queries";
     import { openRootDocument } from "./home-actions";
+    import { ht } from "./home-ui";
     import {
         fetchFlashcardOverview,
         openNativeFlashcardReview,
@@ -122,16 +123,16 @@
     <div class="ix-bento-head">
         <div class="sr-tabs">
             <button type="button" class="sr-tab" class:active={activeTab === "flashcards"} on:click={() => switchTab("flashcards")}>
-                🃏 待复习
+                🃏 {ht("待复习", "Review")}
                 {#if flashcardOverview && flashcardOverview.totalDue > 0}
                     <span class="ix-bento-badge due">{flashcardOverview.totalDue}</span>
                 {/if}
             </button>
             <button type="button" class="sr-tab" class:active={activeTab === "random"} on:click={() => switchTab("random")}>
-                🎲 随机漫游
+                🎲 {ht("随机漫游", "Random")}
             </button>
             <button type="button" class="sr-tab" class:active={activeTab === "onthisday"} on:click={() => switchTab("onthisday")}>
-                📅 往年今日
+                📅 {ht("往年今日", "On This Day")}
                 {#if onThisDayDocs.length > 0}
                     <span class="ix-bento-badge">{onThisDayDocs.length}</span>
                 {/if}
@@ -143,9 +144,9 @@
                 type="button"
                 class="sr-review-cta"
                 on:click={() => openNativeFlashcardReview(app)}
-                title="进入思源原生闪卡复习流"
+                title={ht("进入思源原生闪卡复习流", "Start native SiYuan flashcard review")}
             >
-                ▶ 开始复习
+                ▶ {ht("开始复习", "Study")}
             </button>
         {:else}
             <button
@@ -153,9 +154,9 @@
                 class="sr-refresh"
                 disabled={loading}
                 on:click={() => void loadActive()}
-                title={activeTab === "random" ? "换一批随机笔记" : activeTab === "onthisday" ? "刷新往年今日" : "刷新闪卡统计"}
+                title={activeTab === "random" ? ht("换一批随机笔记", "Shuffle notes") : activeTab === "onthisday" ? ht("刷新往年今日", "Refresh") : ht("刷新闪卡统计", "Refresh flashcards")}
             >
-                {activeTab === "random" ? "↻ 换一批" : "↻ 刷新"}
+                {activeTab === "random" ? ht("↻ 换一批", "↻ Shuffle") : ht("↻ 刷新", "↻ Refresh")}
             </button>
         {/if}
     </div>
@@ -165,27 +166,27 @@
             <div class="ix-bento-pane">
                 {#if activeTab === "flashcards"}
                     {#if loading && !flashcardOverview}
-                        <div class="ix-bento-empty">正在读取闪卡进度…</div>
+                        <div class="ix-bento-empty">{ht("正在读取闪卡进度…", "Loading flashcards…")}</div>
                     {:else if !flashcardOverview || flashcardOverview.totalCards === 0}
-                        <div class="ix-bento-empty">暂无闪卡，可在「随机漫游」中悬停旧笔记一键制卡</div>
+                        <div class="ix-bento-empty">{ht("暂无闪卡，可在「随机漫游」中悬停旧笔记一键制卡", "No flashcards yet — hover any note in Random to add")}</div>
                     {:else}
                         <div class="fc-summary">
                             <span class="fc-stat">
                                 <span class="fc-stat-num" class:accent={flashcardOverview.totalDue > 0}>{flashcardOverview.totalDue}</span>
-                                <span class="fc-stat-label">待复习</span>
+                                <span class="fc-stat-label">{ht("待复习", "Due")}</span>
                             </span>
                             <span class="fc-sep">·</span>
                             <span class="fc-stat">
                                 <span class="fc-stat-num">{flashcardOverview.reviewedToday}</span>
-                                <span class="fc-stat-label">今日已学</span>
+                                <span class="fc-stat-label">{ht("今日已学", "Reviewed")}</span>
                             </span>
                             <span class="fc-sep">·</span>
                             <span class="fc-stat">
                                 <span class="fc-stat-num">{flashcardOverview.totalCards}</span>
-                                <span class="fc-stat-label">总卡片</span>
+                                <span class="fc-stat-label">{ht("总卡片", "Total")}</span>
                             </span>
                             {#if flashcardOverview.totalDue === 0}
-                                <span class="fc-clear-tag">今日已清零 ✓</span>
+                                <span class="fc-clear-tag">{ht("今日已清零 ✓", "All caught up ✓")}</span>
                             {/if}
                         </div>
 
@@ -196,15 +197,15 @@
                                         type="button"
                                         class="ix-bento-item"
                                         on:click={() => openNativeFlashcardReview(app, rs)}
-                                        title={`打开「${rs.name}」复习流`}
+                                        title={ht(`打开「${rs.name}」复习流`, `Study "${rs.name}"`)}
                                     >
                                         <span class="ix-bento-glyph">🃏</span>
                                         <span class="ix-bento-main">
                                             <span class="ix-bento-item-title">{rs.name}</span>
-                                            <span class="ix-bento-item-meta">共 {rs.total} 张卡片</span>
+                                            <span class="ix-bento-item-meta">{ht(`共 ${rs.total} 张卡片`, `${rs.total} cards`)}</span>
                                         </span>
                                         <span class="fc-due-pill" class:has-due={rs.due > 0}>
-                                            {rs.due > 0 ? `${rs.due} 待复习` : "已清零"}
+                                            {rs.due > 0 ? ht(`${rs.due} 待复习`, `${rs.due} due`) : ht("已清零", "Done")}
                                         </span>
                                     </button>
                                 {/each}

@@ -1,12 +1,14 @@
 <script lang="ts">
     import { createEventDispatcher, onMount } from "svelte";
     import { isDevInitSysEnabled } from "../../command/registration";
+    import { supertagStore } from "../../unified-attributes/store/supertag-store";
     import {
         fetchWorkspaceBookmarks,
         fetchWorkspaceSiYuanTags,
+        ROOT_SUPERTAG_NAME,
         type WorkspaceNamedCount
     } from "../home-queries";
-    import { onModalEscape, portalToBody } from "../home-ui";
+    import { ht, onModalEscape, portalToBody } from "../home-ui";
     import {
         BOOKMARKS_TAB,
         DEFAULT_RECENT_TAB,
@@ -25,11 +27,13 @@
         add: FocusTabItem;
     }>();
 
-    let pickerMode: "bookmark" | "tag" | "builtin" = "bookmark";
+    const devEnabled = isDevInitSysEnabled();
+    let pickerMode: "bookmark" | "tag" | "supertag" | "builtin" = "bookmark";
     let pickerFilter = "";
     let pickerLoading = true;
     let bookmarkOptions: WorkspaceNamedCount[] = [];
     let tagPickerOptions: WorkspaceNamedCount[] = [];
+    let supertagOptions: Array<{ name: string; desc: string }> = [];
 
     $: filteredBookmarks = pickerFilter.trim()
         ? bookmarkOptions.filter(b => b.name.toLowerCase().includes(pickerFilter.trim().toLowerCase()))
@@ -38,6 +42,13 @@
     $: filteredTags = pickerFilter.trim()
         ? tagPickerOptions.filter(t => t.name.toLowerCase().includes(pickerFilter.trim().toLowerCase()))
         : tagPickerOptions;
+
+    $: filteredSupertags = pickerFilter.trim()
+        ? supertagOptions.filter(s =>
+            s.name.toLowerCase().includes(pickerFilter.trim().toLowerCase()) ||
+            s.desc.toLowerCase().includes(pickerFilter.trim().toLowerCase())
+        )
+        : supertagOptions;
 
     function close(): void {
         dispatch("close");
@@ -55,6 +66,13 @@
             ]);
             bookmarkOptions = bms;
             tagPickerOptions = tags;
+            if (devEnabled) {
+                await supertagStore.init();
+                supertagOptions = supertagStore
+                    .getAll()
+                    .filter(s => s.enabled && s.name.toLowerCase() !== ROOT_SUPERTAG_NAME)
+                    .map(s => ({ name: s.name, desc: s.description || "" }));
+            }
         } finally {
             pickerLoading = false;
         }
@@ -77,14 +95,14 @@
             <button type="button" class="indexos-home-modal-close" on:click={close} aria-label="关闭">×</button>
         </div>
 
-        <div class="indexos-seg-tabs tri">
+        <div class="indexos-seg-tabs" class:tri={!devEnabled} class:quad={devEnabled}>
             <button
                 type="button"
                 class="indexos-seg-tab"
                 class:active={pickerMode === "bookmark"}
                 on:click={() => { pickerMode = "bookmark"; pickerFilter = ""; }}
             >
-                🔖 书签
+                🔖 {ht("书签", "Bookmarks")}
             </button>
             <button
                 type="button"
@@ -92,29 +110,62 @@
                 class:active={pickerMode === "tag"}
                 on:click={() => { pickerMode = "tag"; pickerFilter = ""; }}
             >
-                🏷️ 标签
+                🏷️ {ht("标签", "Tags")}
             </button>
+            {#if devEnabled}
+                <button
+                    type="button"
+                    class="indexos-seg-tab"
+                    class:active={pickerMode === "supertag"}
+                    on:click={() => { pickerMode = "supertag"; pickerFilter = ""; }}
+                >
+                    ✦ Supertag
+                </button>
+            {/if}
             <button
                 type="button"
                 class="indexos-seg-tab"
                 class:active={pickerMode === "builtin"}
                 on:click={() => { pickerMode = "builtin"; pickerFilter = ""; }}
             >
-                ⚡ 内置
+                ⚡ {ht("内置", "Built-in")}
             </button>
         </div>
 
-        {#if pickerMode === "bookmark" || pickerMode === "tag"}
+        {#if pickerMode === "bookmark" || pickerMode === "tag" || pickerMode === "supertag"}
             <input
                 type="search"
                 class="indexos-glass-input"
                 autocomplete="off"
-                placeholder={pickerMode === "bookmark" ? "筛选工作区书签…" : "筛选工作区标签…"}
+                placeholder={pickerMode === "bookmark"
+                    ? ht("筛选工作区书签…", "Filter bookmarks…")
+                    : pickerMode === "supertag"
+                        ? ht("筛选 Supertag…", "Filter supertags…")
+                        : ht("筛选工作区标签…", "Filter tags…")}
                 bind:value={pickerFilter}
             />
             <div class="picker-list">
                 {#if pickerLoading}
-                    <div class="picker-empty">正在读取…</div>
+                    <div class="picker-empty">{ht("正在读取…", "Loading…")}</div>
+                {:else if pickerMode === "supertag"}
+                    {#if filteredSupertags.length === 0}
+                        <div class="picker-empty">{ht("暂无可用 Supertag", "No supertags found")}</div>
+                    {:else}
+                        {#each filteredSupertags as st (st.name)}
+                            {@const tabId = `supertag:${st.name}`}
+                            {@const exists = existingTabIds.has(tabId)}
+                            <button
+                                type="button"
+                                class="picker-option"
+                                disabled={exists}
+                                on:click={() => pick(makeSpecificTab("supertag", st.name))}
+                                title={st.desc || `#${st.name}`}
+                            >
+                                <span class="opt-label">✦ #{st.name}</span>
+                                <span class="opt-meta">{exists ? ht("已添加", "Added") : (st.desc ? st.desc.slice(0, 16) : "Supertag")}</span>
+                            </button>
+                        {/each}
+                    {/if}
                 {:else if pickerMode === "bookmark"}
                     {#if !pickerFilter.trim()}
                         {@const allBmExists = existingTabIds.has("bookmarks")}

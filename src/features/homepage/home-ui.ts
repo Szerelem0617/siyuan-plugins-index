@@ -47,6 +47,7 @@ let liveHeroShortcuts: HomeShortcut[] = [];
 let liveHeroSearchEngine: OmniSearchEngine = "siyuan";
 let leaveHomepageHandler: (() => void) | null = null;
 let openHomepageHandler: (() => void) | null = null;
+let addHeroUrlShortcutHandler: ((url: string, label: string) => "added" | "exists") | null = null;
 
 const globalListeners = new Set<(settings: HomeGlobalSettings) => void>();
 
@@ -68,6 +69,17 @@ export function hasOpenHomepageHandler(): boolean {
 
 export function triggerOpenHomepage(): void {
     openHomepageHandler?.();
+}
+
+export function registerAddHeroUrlShortcutHandler(
+    fn: ((url: string, label: string) => "added" | "exists") | null
+): void {
+    addHeroUrlShortcutHandler = fn;
+}
+
+export function addUrlShortcutToHomepage(url: string, label: string): "added" | "exists" | "unavailable" {
+    if (!addHeroUrlShortcutHandler) return "unavailable";
+    return addHeroUrlShortcutHandler(url, label);
 }
 
 export function setLiveHomeThemeStyle(style: HomeThemeStyle): void {

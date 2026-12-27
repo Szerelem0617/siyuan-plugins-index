@@ -13,6 +13,7 @@ export type FocusTabKind =
     | "tags"
     | "bookmark"
     | "tag"
+    | "supertag"
     | "spaces";
 
 export interface FocusTabItem {
@@ -44,6 +45,7 @@ const VALID_KINDS = new Set<FocusTabKind>([
     "tags",
     "bookmark",
     "tag",
+    "supertag",
     "spaces"
 ]);
 
@@ -126,14 +128,15 @@ export function getTabIcon(tab: FocusTabItem): string {
     if (tab.kind === "todos") return "☑";
     if (tab.kind === "bookmarks" || tab.kind === "bookmark") return "🔖";
     if (tab.kind === "tags" || tab.kind === "tag") return "🏷️";
+    if (tab.kind === "supertag") return "✦";
     return "◈";
 }
 
-export function makeSpecificTab(kind: "bookmark" | "tag", name: string): FocusTabItem {
+export function makeSpecificTab(kind: "bookmark" | "tag" | "supertag", name: string): FocusTabItem {
     return {
         id: `${kind}:${name}`,
         kind,
-        label: kind === "tag" ? `#${name}` : name,
+        label: kind === "bookmark" ? name : `#${name}`,
         value: name
     };
 }
@@ -161,5 +164,6 @@ export function statusTone(status: string): string {
     const s = status.trim();
     if (s === "活跃" || /active/i.test(s)) return "active";
     if (s === "规划" || /plan/i.test(s)) return "plan";
+    if (s === "归档" || /archiv/i.test(s)) return "archived";
     return "neutral";
 }

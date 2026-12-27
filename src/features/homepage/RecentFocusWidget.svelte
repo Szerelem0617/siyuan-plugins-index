@@ -8,6 +8,7 @@
     import {
         fetchBlocksByBookmark,
         fetchBlocksBySiYuanTag,
+        fetchSupertagBlocks,
         fetchPendingTodos,
         fetchRecentDocuments,
         fetchRootDocuments,
@@ -157,6 +158,9 @@
         } else if (tab.kind === "tag" && tab.value) {
             const list = await fetchBlocksBySiYuanTag(tab.value, 24);
             blockItemsByTabId = { ...blockItemsByTabId, [tab.id]: list };
+        } else if (tab.kind === "supertag" && tab.value) {
+            const list = await fetchSupertagBlocks(tab.value, 24);
+            blockItemsByTabId = { ...blockItemsByTabId, [tab.id]: list };
         }
     }
 
@@ -175,7 +179,7 @@
         persistConfig();
         const target = tabs.find(t => t.id === id);
         if (!target) return;
-        if ((target.kind === "bookmark" || target.kind === "tag") && !blockItemsByTabId[id]) {
+        if ((target.kind === "bookmark" || target.kind === "tag" || target.kind === "supertag") && !blockItemsByTabId[id]) {
             void loadTabData(target);
         } else if (target.kind === "bookmarks" && allBookmarks.length === 0) {
             void loadTabData(target);
@@ -755,12 +759,16 @@
                         onDragStart={(name, ev) => handleOverviewDragStart(itemKind, name, ev)}
                         onDragEnd={(ev) => void handleOverviewDragEnd(ev)}
                     />
-                {:else if activeTabObj && (activeTabObj.kind === "bookmark" || activeTabObj.kind === "tag")}
+                {:else if activeTabObj && (activeTabObj.kind === "bookmark" || activeTabObj.kind === "tag" || activeTabObj.kind === "supertag")}
                     <FocusBlockGrid
                         {app}
                         items={activeBlockItems}
                         {loading}
-                        emptyText={`暂无属于 ${activeTabObj.kind === "bookmark" ? `书签「${activeTabObj.value}」` : `标签 #${activeTabObj.value}#`} 的块`}
+                        emptyText={activeTabObj.kind === "bookmark"
+                            ? `暂无属于书签「${activeTabObj.value}」的块`
+                            : activeTabObj.kind === "supertag"
+                                ? `暂无带有 #${activeTabObj.value} 超级标签的内容`
+                                : `暂无属于标签 #${activeTabObj.value}# 的块`}
                     />
                 {/if}
             </div>

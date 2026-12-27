@@ -2,11 +2,12 @@
     import { onDestroy } from "svelte";
     import { showMessage, type App } from "siyuan";
     import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
-    import { openShortcutTarget } from "./home-actions";
+    import { openShortcutTarget, normalizeExternalUrl } from "./home-actions";
     import {
         getLiveHomeGlobalSettings,
         ht,
         parseSearchEngine,
+        registerAddHeroUrlShortcutHandler,
         resolveUrlOpenBehavior,
         setLiveHeroSearchConfig,
         subscribeHomeGlobalSettings,
@@ -54,7 +55,30 @@
         dailyNotebookId = next.dailyNotebookId;
         urlOpenMode = next.urlOpenMode;
     });
-    onDestroy(() => unsubGlobal());
+    registerAddHeroUrlShortcutHandler((rawUrl, rawLabel) => {
+        const cleanUrl = normalizeExternalUrl(rawUrl);
+        if (!cleanUrl) return "exists";
+        if (shortcuts.some(s => s.kind === "url" && normalizeExternalUrl(s.target) === cleanUrl)) {
+            return "exists";
+        }
+        const label = (rawLabel || cleanUrl).trim().slice(0, 28);
+        shortcuts = [
+            ...shortcuts,
+            {
+                id: `sc-web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                kind: "url",
+                label,
+                target: cleanUrl,
+                icon: "🌐"
+            }
+        ];
+        persistConfig();
+        return "added";
+    });
+    onDestroy(() => {
+        unsubGlobal();
+        registerAddHeroUrlShortcutHandler(null);
+    });
 
     let settingsModalOpen = false;
     let shortcutModalOpen = false;

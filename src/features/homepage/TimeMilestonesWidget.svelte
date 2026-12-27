@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
+    import { ht, onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
     import { decodeDocIcon } from "./home-queries";
 
     type ActiveTab = "progress" | "milestones";
@@ -122,7 +122,7 @@
             const pct = clampPct(((now.getTime() - start) / (end - start)) * 100);
             const remH = Math.max(0, Math.floor((end - now.getTime()) / 3600000));
             const remM = Math.max(0, Math.floor(((end - now.getTime()) % 3600000) / 60000));
-            list.push({ key: "day", label: "今日", percent: pct, detail: `余 ${remH}h ${remM}m` });
+            list.push({ key: "day", label: ht("今日", "Today"), percent: pct, detail: ht(`余 ${remH}h ${remM}m`, `${remH}h ${remM}m left`) });
         }
         if (showWeek) {
             const dayIdx = (now.getDay() + 6) % 7;
@@ -130,28 +130,28 @@
             const end = start + 7 * 86400000;
             const pct = clampPct(((now.getTime() - start) / (end - start)) * 100);
             const remD = Math.max(0, Math.ceil((end - now.getTime()) / 86400000));
-            list.push({ key: "week", label: "本周", percent: pct, detail: `余 ${remD} 天` });
+            list.push({ key: "week", label: ht("本周", "Week"), percent: pct, detail: ht(`余 ${remD} 天`, `${remD}d left`) });
         }
         if (showMonth) {
             const start = new Date(y, m, 1).getTime();
             const end = new Date(y, m + 1, 1).getTime();
             const pct = clampPct(((now.getTime() - start) / (end - start)) * 100);
             const remD = Math.max(0, Math.ceil((end - now.getTime()) / 86400000));
-            list.push({ key: "month", label: `${m + 1} 月`, percent: pct, detail: `余 ${remD} 天` });
+            list.push({ key: "month", label: ht(`${m + 1} 月`, `Month ${m + 1}`), percent: pct, detail: ht(`余 ${remD} 天`, `${remD}d left`) });
         }
         if (showYear) {
             const start = new Date(y, 0, 1).getTime();
             const end = new Date(y + 1, 0, 1).getTime();
             const pct = clampPct(((now.getTime() - start) / (end - start)) * 100);
             const remD = Math.max(0, Math.ceil((end - now.getTime()) / 86400000));
-            list.push({ key: "year", label: `${y} 年`, percent: pct, detail: `余 ${remD} 天` });
+            list.push({ key: "year", label: ht(`${y} 年`, String(y)), percent: pct, detail: ht(`余 ${remD} 天`, `${remD}d left`) });
         }
         if (showLife) {
             const start = new Date(birthYear, 0, 1).getTime();
             const end = new Date(birthYear + lifeExpectancy, 0, 1).getTime();
             const pct = clampPct(((now.getTime() - start) / (end - start)) * 100);
             const age = Math.max(0, y - birthYear);
-            list.push({ key: "life", label: "人生", percent: pct, detail: `${age} / ${lifeExpectancy} 岁` });
+            list.push({ key: "life", label: ht("人生", "Life"), percent: pct, detail: ht(`${age} / ${lifeExpectancy} 岁`, `${age} / ${lifeExpectancy} yr`) });
         }
         return list;
     })();
@@ -285,7 +285,7 @@
                 class:active={activeTab === "progress"}
                 on:click={() => switchTab("progress")}
             >
-                ⏳ 时光进度
+                ⏳ {ht("时光进度", "Progress")}
             </button>
             <button
                 type="button"
@@ -293,7 +293,7 @@
                 class:active={activeTab === "milestones"}
                 on:click={() => switchTab("milestones")}
             >
-                📅 里程碑
+                📅 {ht("里程碑", "Milestones")}
                 {#if items.length > 0}
                     <span class="ix-bento-badge">{items.length}</span>
                 {/if}
@@ -305,8 +305,8 @@
                 type="button"
                 class="ix-bento-icon-btn indexos-home-edit-only"
                 on:click={openProgressSettings}
-                title="配置显示的进度维度"
-                aria-label="配置时光进度"
+                title={ht("配置显示的进度维度", "Configure progress bars")}
+                aria-label={ht("配置时光进度", "Configure time progress")}
             >
                 ✎
             </button>
@@ -315,9 +315,9 @@
                 type="button"
                 class="tm-add-btn"
                 on:click={openAddMilestone}
-                title="添加重要日期或里程碑"
+                title={ht("添加重要日期或里程碑", "Add milestone")}
             >
-                + 添加节点
+                {ht("+ 添加节点", "+ Add")}
             </button>
         {/if}
     </header>
@@ -344,7 +344,7 @@
                     </div>
                 {:else if decoratedItems.length === 0}
                     <div class="ix-bento-empty">
-                        暂无里程碑节点，点击右上角「+ 添加节点」
+                        {ht("暂无里程碑节点，点击右上角「+ 添加节点」", "No milestones yet — click '+ Add' above")}
                     </div>
                 {:else}
                     <div class="ix-bento-grid">
@@ -362,15 +362,15 @@
                                 </div>
                                 <div class="cd-badge">
                                     {#if item.diff === 0}
-                                        <span class="cd-num">今天</span>
+                                        <span class="cd-num">{ht("今天", "Today")}</span>
                                     {:else if item.diff > 0}
-                                        <span class="cd-prefix">还有</span>
+                                        <span class="cd-prefix">{ht("还有", "in")}</span>
                                         <span class="cd-num">{item.diff}</span>
-                                        <span class="cd-unit">天</span>
+                                        <span class="cd-unit">{ht("天", "d")}</span>
                                     {:else}
-                                        <span class="cd-prefix">已过</span>
+                                        <span class="cd-prefix">{ht("已过", "")}</span>
                                         <span class="cd-num">{Math.abs(item.diff)}</span>
-                                        <span class="cd-unit">天</span>
+                                        <span class="cd-unit">{ht("天", "d ago")}</span>
                                     {/if}
                                 </div>
                                 <div class="cd-actions">

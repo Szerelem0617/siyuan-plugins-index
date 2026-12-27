@@ -302,6 +302,10 @@ export class NativeHomeController {
             }
         });
         instance.$on("close", () => this.closePageSettings());
+        instance.$on("unbind", () => {
+            this.closePageSettings();
+            void this.unbindHome();
+        });
         instance.$on("save", (ev) => {
             const d = ev.detail;
             this.config.openOnStartup = d.openOnStartup;
@@ -485,12 +489,6 @@ export class NativeHomeController {
             langText: ht("将当前空白文档设为主页", "Bind Current Empty Document as Homepage"),
             hotkey: "",
             callback: () => { if (this.active) void this.bindCurrentDocAsHome(); }
-        });
-        this.plugin.addCommand({
-            langKey: "unbindIndexOSHome",
-            langText: ht("解除主页绑定", "Unbind Homepage"),
-            hotkey: "",
-            callback: () => { if (this.active) void this.unbindHome(); }
         });
 
         this.syncHomeThemeMark();

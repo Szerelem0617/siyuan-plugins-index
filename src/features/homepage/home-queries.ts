@@ -385,6 +385,48 @@ export async function fetchBlocksBySiYuanTag(tagName: string, limit = 24): Promi
     return rows.filter(r => r?.id).map(r => mapBlockJumpRow(r, notebookMap));
 }
 
+/** 按 Supertag（含 #tag.* / #tag/* 子标签）聚合全库实体文档与块 */
+export async function fetchSupertagBlocks(tagName: string, limit = 24): Promise<BlockJumpItem[]> {
+    const clean = tagName.replace(/^#+/, "").trim().toLowerCase();
+    if (!clean) return [];
+    const safeLimit = Math.max(4, Math.min(limit, 48));
+    const [sqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT b.id, b.root_id, b.box, b.type, b.hpath, b.fcontent, b.content, b.updated, b.ial, a.value AS supertags_raw
+                   FROM attributes a
+                   JOIN blocks b ON a.block_id = b.id
+                   WHERE a.name = 'custom-supertags'
+                   ORDER BY b.updated DESC
+                   LIMIT 500`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    const out: BlockJumpItem[] = [];
+    for (const row of rows) {
+        if (!row?.id || isVaultNotebook(notebookMap, row.box)) continue;
+        const tags = parseSupertags(row.supertags_raw);
+        const matched = tags.some((t) => {
+            const l = t.toLowerCase();
+            return l === clean || l.startsWith(`${clean}.`) || l.startsWith(`${clean}/`);
+        });
+        if (!matched) continue;
+        const item = mapBlockJumpRow(row, notebookMap);
+        const ial = String(row.ial || "");
+        const statusVal =
+            extractAttrFromIAL(ial, `custom-tag--${clean}--status`) ||
+            extractAttrFromIAL(ial, `custom-tag--${clean}--maturity`) ||
+            extractAttrFromIAL(ial, `custom-tag--${clean}--domain`);
+        if (statusVal) {
+            item.hpath = `${statusVal} · ${item.hpath}`;
+        }
+        out.push(item);
+        if (out.length >= safeLimit) break;
+    }
+    return out;
+}
+
 export async function fetchPendingTodos(limit = 24): Promise<BlockJumpItem[]> {
     const safeLimit = Math.max(1, Math.min(limit, 50));
     const [sqlRes, notebookMap] = await Promise.all([

@@ -11,7 +11,9 @@
         key: WidgetPreviewKind;
         widgetId: string;
         name: string;
+        nameEn: string;
         desc: string;
+        descEn: string;
         content: string;
     }
 
@@ -32,42 +34,54 @@
             key: "recent-focus",
             widgetId: "recent-focus",
             name: "最近编辑与展示板",
-            desc: "最近编辑、今日任务、待办、书签、标签与核心空间自由组合",
+            nameEn: "Recent & Focus Board",
+            desc: "最近编辑、今日任务、待办、书签、标签、Supertag 与核心空间自由组合",
+            descEn: "Combine recent docs, today's tasks, todos, bookmarks, tags, and spaces",
             content: "{}"
         },
         {
             key: "activity-heatmap",
             widgetId: "activity-heatmap",
             name: "创作热力图",
+            nameEn: "Activity Heatmap",
             desc: "全年创作活跃度热力网格与连续打卡统计",
+            descEn: "Annual writing activity heatmap and streak stats",
             content: "{}"
         },
         {
             key: "habit-strip",
             widgetId: "habit-strip",
             name: "每日习惯打卡",
+            nameEn: "Daily Habits",
             desc: "打卡数据写入当日日记属性，支持计次与真实连续统计",
+            descEn: "Check-ins saved to daily note attributes with real SQL streaks",
             content: "{}"
         },
         {
             key: "time-milestones",
             widgetId: "time-milestones",
             name: "时间与里程碑",
+            nameEn: "Time & Milestones",
             desc: "年/月/周/日时光进度与重要节点倒计时合一",
+            descEn: "Year/month/week/day progress bars and milestone countdowns",
             content: "{}"
         },
         {
             key: "serendipity",
             widgetId: "serendipity",
             name: "知识回顾与闪卡",
+            nameEn: "Review & Flashcards",
             desc: "思源闪卡待复习总览、随机漫步旧笔记（可一键制卡）与往年今日回顾",
+            descEn: "SiYuan flashcard due summary, random note walk, and On This Day",
             content: "{}"
         },
         {
             key: "home-hero",
             widgetId: "home-hero",
             name: "起始页头与搜索",
+            nameEn: "Hero & OmniSearch",
             desc: "时钟、天光云影控制器、全能搜索与快捷方式",
+            descEn: "Clock, Sky & Cloud controls, OmniSearch, and shortcuts",
             content: DEFAULT_HERO_WIDGET_CONTENT
         }
     ];
@@ -194,8 +208,8 @@
                     </div>
 
                     <div class="widget-info">
-                        <span class="widget-name">{item.name}</span>
-                        <span class="widget-desc">{item.desc}</span>
+                        <span class="widget-name">{ht(item.name, item.nameEn)}</span>
+                        <span class="widget-desc">{ht(item.desc, item.descEn)}</span>
                     </div>
                 </button>
             {/each}

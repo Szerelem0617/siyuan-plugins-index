@@ -19,6 +19,7 @@
 
     const dispatch = createEventDispatcher<{
         close: void;
+        unbind: void;
         save: {
             openOnStartup: boolean;
             hideTabBarInHome: boolean;
@@ -33,9 +34,18 @@
     let draftThemeStyle: HomeThemeStyle = themeStyle;
     let draftUrlOpenMode: UrlOpenMode = urlOpenMode;
     let draftDailyNotebookId = dailyNotebookId;
+    let confirmUnbind = false;
 
     function close(): void {
         dispatch("close");
+    }
+
+    function requestUnbind(): void {
+        if (!confirmUnbind) {
+            confirmUnbind = true;
+            return;
+        }
+        dispatch("unbind");
     }
 
     function save(): void {
@@ -149,9 +159,19 @@
             </div>
         {/if}
 
-        <div class="indexos-home-modal-footer end">
-            <button type="button" class="indexos-pill-btn" on:click={close}>{ht("取消", "Cancel")}</button>
-            <button type="button" class="indexos-pill-btn primary" on:click={save}>{ht("保存", "Save")}</button>
+        <div class="indexos-home-modal-footer">
+            <button
+                type="button"
+                class="indexos-pill-btn danger hps-unbind-btn"
+                on:click={requestUnbind}
+                title={ht("解除当前主页绑定（会自动备份布局快照）", "Unbind homepage (auto-saves layout snapshot)")}
+            >
+                {confirmUnbind ? ht("确认解除绑定？", "Confirm Unbind?") : ht("解除主页绑定", "Unbind Homepage")}
+            </button>
+            <div class="indexos-home-actions">
+                <button type="button" class="indexos-pill-btn" on:click={close}>{ht("取消", "Cancel")}</button>
+                <button type="button" class="indexos-pill-btn primary" on:click={save}>{ht("保存", "Save")}</button>
+            </div>
         </div>
     </div>
 </div>

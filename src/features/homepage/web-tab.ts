@@ -11,9 +11,9 @@
  */
 
 import { fetchSyncPost, getFrontend, openTab, showMessage, type App, type Plugin } from "siyuan";
-import { extractDisplayHost, normalizeExternalUrl } from "./home-actions";
+import { extractDisplayHost, normalizeExternalUrl, openSiYuanAgentWithPrompt } from "./home-actions";
 import { ensureTodayDailyNoteId } from "./home-habits";
-import { getLiveHeroSearchConfig, notifyLeaveHomepage } from "./home-ui";
+import { addUrlShortcutToHomepage, getLiveHeroSearchConfig, ht, notifyLeaveHomepage } from "./home-ui";
 import { looksLikeExternalUrl } from "./omni-options";
 import { recordWebVisit } from "./web-history";
 
@@ -119,6 +119,15 @@ const EXTRACT_CLIP_HTML_SCRIPT = `(() => {
     return { clipType: "all", dom: clone.innerHTML };
 })()`;
 
+const EXTRACT_AGENT_TEXT_SCRIPT = `(() => {
+    const sel = window.getSelection && window.getSelection();
+    const selText = sel ? sel.toString().trim() : "";
+    if (selText) return { mode: "selection", text: selText.slice(0, 3500) };
+    const mainEl = document.querySelector("article, main, [role='main']") || document.body;
+    const raw = (mainEl && mainEl.innerText ? mainEl.innerText : "").replace(/\\n{3,}/g, "\\n\\n").trim();
+    return { mode: "page", text: raw.slice(0, 3500) };
+})()`;
+
 /**
  * 调用思源原生 `/api/extension/copy` 将 HTML 转为思源 Markdown，
  * 并在今日日记下方创建子文档。
@@ -200,35 +209,45 @@ export function registerHomepageWebTab(plugin: Plugin): void {
             const openTabPrefix = `__INDEXOS_WEB_OPEN_TAB_${token}__:`;
             const openFindSignal = `__INDEXOS_WEB_FIND_${token}__`;
             const clipTextPrefix = `__INDEXOS_WEB_CLIP_${token}__:`;
+            const agentTextPrefix = `__INDEXOS_WEB_AGENT_${token}__:`;
             let lastOpenTabAt = 0;
             let isLoading = false;
             let findOpen = false;
             let lastFindText = "";
+            let clipBannerTimer: ReturnType<typeof setTimeout> | null = null;
+            let lastClippedDocId = "";
 
             this.element.classList.add("indexos-web-tab");
             this.element.innerHTML = `
                 <div class="indexos-web-tab__bar">
                     <div class="indexos-web-tab__nav">
-                        <button type="button" class="indexos-web-tab__btn" data-act="back" title="后退" disabled>←</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="forward" title="前进" disabled>→</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="reload" title="刷新">↻</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="back" title="${ht("后退", "Back")}" disabled>←</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="forward" title="${ht("前进", "Forward")}" disabled>→</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="reload" title="${ht("刷新", "Reload")}">↻</button>
                     </div>
-                    <input type="text" class="indexos-web-tab__url-input" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索关键词..." />
+                    <input type="text" class="indexos-web-tab__url-input" spellcheck="false" autocomplete="off" placeholder="${ht("输入网址或搜索关键词...", "Enter URL or search...")}" />
                     <div class="indexos-web-tab__actions">
-                        <button type="button" class="indexos-web-tab__btn" data-act="find" title="页内查找 (⌘F / Ctrl+F)">🔍</button>
-                        <button type="button" class="indexos-web-tab__chip" data-act="clip" title="剪藏选中内容（无选中则整页剪藏）为今日日记子文档">✂ 剪藏</button>
-                        <button type="button" class="indexos-web-tab__chip" data-act="split" title="右侧分屏打开今日日记对照笔记（Shift+点击分屏复制当前网页）">◫ 分屏</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="external" title="在系统默认浏览器中打开">↗</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="bookmark" title="${ht("收藏当前网址到主页快捷方式", "Add URL to Homepage Shortcuts")}">☆</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="find" title="${ht("页内查找 (⌘F / Ctrl+F)", "Find in page (⌘F / Ctrl+F)")}">🔍</button>
+                        <button type="button" class="indexos-web-tab__chip" data-act="agent" title="${ht("将选中内容（无选中则当前正文）发送给右侧思源 Agent 总结或拆解", "Send selection or article to SiYuan Agent")}">✦ ${ht("问 Agent", "Ask Agent")}</button>
+                        <button type="button" class="indexos-web-tab__chip" data-act="clip" title="${ht("剪藏选中内容（无选中则整页剪藏）为今日日记子文档", "Clip selection or page as today's daily note sub-doc")}">✂ ${ht("剪藏", "Clip")}</button>
+                        <button type="button" class="indexos-web-tab__chip" data-act="split" title="${ht("右侧分屏打开今日日记对照笔记（Shift+点击分屏复制当前网页）", "Split right with today's daily note (Shift+click duplicates web tab)")}">◫ ${ht("分屏", "Split")}</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="external" title="${ht("在系统默认浏览器中打开", "Open in default browser")}">↗</button>
                     </div>
                     <div class="indexos-web-tab__progress"></div>
                 </div>
                 <div class="indexos-web-tab__stage">
                     <div class="indexos-web-tab__find fn__none">
-                        <input type="text" class="indexos-web-tab__find-input" placeholder="页内查找..." spellcheck="false" />
+                        <input type="text" class="indexos-web-tab__find-input" placeholder="${ht("页内查找...", "Find in page...")}" spellcheck="false" />
                         <span class="indexos-web-tab__find-count"></span>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find-prev" title="上一个 (Shift+Enter)">↑</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find-next" title="下一个 (Enter)">↓</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find-close" title="关闭 (Esc)">×</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="find-prev" title="${ht("上一个 (Shift+Enter)", "Previous (Shift+Enter)")}">↑</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="find-next" title="${ht("下一个 (Enter)", "Next (Enter)")}">↓</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="find-close" title="${ht("关闭 (Esc)", "Close (Esc)")}">×</button>
+                    </div>
+                    <div class="indexos-web-tab__clip-toast fn__none">
+                        <span class="indexos-web-tab__clip-msg"></span>
+                        <button type="button" class="indexos-web-tab__clip-open" data-act="clip-open">${ht("打开文档", "Open")}</button>
+                        <button type="button" class="indexos-web-tab__btn" data-act="clip-dismiss" title="${ht("关闭", "Close")}">×</button>
                     </div>
                     <webview
                         class="indexos-web-tab__view"
@@ -248,6 +267,8 @@ export function registerHomepageWebTab(plugin: Plugin): void {
             const findBar = this.element.querySelector<HTMLElement>(".indexos-web-tab__find");
             const findInput = this.element.querySelector<HTMLInputElement>(".indexos-web-tab__find-input");
             const findCount = this.element.querySelector<HTMLElement>(".indexos-web-tab__find-count");
+            const clipToast = this.element.querySelector<HTMLElement>(".indexos-web-tab__clip-toast");
+            const clipToastMsg = this.element.querySelector<HTMLElement>(".indexos-web-tab__clip-msg");
 
             const syncNavButtons = () => {
                 if (!webview) return;
@@ -311,17 +332,72 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 }
             };
 
+            const hideClipToast = () => {
+                if (clipBannerTimer) { clearTimeout(clipBannerTimer); clipBannerTimer = null; }
+                clipToast?.classList.add("fn__none");
+                lastClippedDocId = "";
+            };
+
+            const showClipToast = (docId: string, docTitle: string, clipType: "part" | "all") => {
+                if (!clipToast || !clipToastMsg) return;
+                if (clipBannerTimer) clearTimeout(clipBannerTimer);
+                lastClippedDocId = docId;
+                clipToastMsg.textContent = clipType === "part"
+                    ? ht(`已剪藏选区「${docTitle}」`, `Clipped selection "${docTitle}"`)
+                    : ht(`已整页剪藏「${docTitle}」`, `Clipped page "${docTitle}"`);
+                clipToast.classList.remove("fn__none");
+                clipBannerTimer = setTimeout(() => hideClipToast(), 6500);
+            };
+
+            const sendTextToAgent = async (excerpt: string, isSelection: boolean) => {
+                const title = currentTitle || extractDisplayHost(currentUrl) || currentUrl;
+                const prompt = isSelection
+                    ? ht(
+                        `请帮我解读/提炼以下摘录要点（来源：《${title}》 ${currentUrl}）：\n\n${excerpt}`,
+                        `Please summarize and explain this excerpt (from "${title}" ${currentUrl}):\n\n${excerpt}`
+                    )
+                    : ht(
+                        `请帮我总结这篇网页的核心观点与要点（《${title}》 ${currentUrl}）：\n\n${excerpt}`,
+                        `Please summarize the key takeaways from this web page ("${title}" ${currentUrl}):\n\n${excerpt}`
+                    );
+                const opened = await openSiYuanAgentWithPrompt(prompt);
+                if (!opened) {
+                    showMessage(ht("未找到思源 Agent 面板，请确认当前版本已启用 Agent", "SiYuan Agent panel not found"), 2800, "error");
+                }
+            };
+
+            const askAgentFromToolbar = async () => {
+                try {
+                    const res = await webview?.executeJavaScript?.(EXTRACT_AGENT_TEXT_SCRIPT);
+                    const text = typeof res?.text === "string" ? res.text.trim() : "";
+                    if (!text) {
+                        showMessage(ht("未提取到可发送的文本内容", "No readable text found"), 2400, "error");
+                        return;
+                    }
+                    await sendTextToAgent(text, res?.mode === "selection");
+                } catch {
+                    showMessage(ht("当前页面无法提取文本内容", "Unable to extract text from this page"), 2400, "error");
+                }
+            };
+
+            const bookmarkToHomepage = () => {
+                const label = currentTitle || extractDisplayHost(currentUrl) || currentUrl;
+                const status = addUrlShortcutToHomepage(currentUrl, label);
+                if (status === "added") {
+                    showMessage(ht(`已收藏「${label}」到主页快捷方式`, `Added "${label}" to Homepage Shortcuts`), 2200);
+                } else if (status === "exists") {
+                    showMessage(ht("该网址已在主页快捷方式中", "URL is already in Homepage Shortcuts"), 2000, "info");
+                } else {
+                    showMessage(ht("请先打开一次主页，再收藏到快捷方式", "Open Homepage once before bookmarking"), 2600, "info");
+                }
+            };
+
             const runClipToChildDoc = async (dom: string, clipType: "part" | "all") => {
                 const res = await clipHtmlToDailyNoteChildDoc(dom, clipType, currentUrl, currentTitle);
-                if (res.ok) {
-                    showMessage(
-                        clipType === "part"
-                            ? `已剪藏选区为今日日记子文档「${res.docTitle}」`
-                            : `已整页剪藏为今日日记子文档「${res.docTitle}」`,
-                        2400
-                    );
+                if (res.ok && res.docId) {
+                    showClipToast(res.docId, res.docTitle || ht("网页剪藏", "Web Clip"), clipType);
                 } else {
-                    showMessage(res.error || "剪藏失败", 3000, "error");
+                    showMessage(res.error || ht("剪藏失败", "Clip failed"), 3000, "error");
                 }
             };
 
@@ -410,6 +486,18 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 }
             });
 
+            clipToast?.addEventListener("click", (ev) => {
+                const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-act]");
+                if (!btn) return;
+                if (btn.dataset.act === "clip-open" && lastClippedDocId) {
+                    const targetId = lastClippedDocId;
+                    hideClipToast();
+                    void openTab({ app: plugin.app, doc: { id: targetId }, position: "right" });
+                } else if (btn.dataset.act === "clip-dismiss") {
+                    hideClipToast();
+                }
+            });
+
             bar?.addEventListener("click", (ev) => {
                 const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button[data-act]");
                 if (!btn) return;
@@ -419,9 +507,13 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 else if (act === "reload") {
                     if (isLoading) webview?.stop?.();
                     else webview?.reload?.();
+                } else if (act === "bookmark") {
+                    bookmarkToHomepage();
                 } else if (act === "find") {
                     if (findOpen) closeFindBar();
                     else openFindBar();
+                } else if (act === "agent") {
+                    void askAgentFromToolbar();
                 } else if (act === "clip") {
                     void clipToDailyNote();
                 } else if (act === "split") {
@@ -499,19 +591,18 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     const openPrefix = ${JSON.stringify(openTabPrefix)};
                     const findSig = ${JSON.stringify(openFindSignal)};
                     const clipPrefix = ${JSON.stringify(clipTextPrefix)};
+                    const agentPrefix = ${JSON.stringify(agentTextPrefix)};
 
-                    const pop = document.createElement("button");
-                    pop.type = "button";
+                    const pop = document.createElement("div");
                     pop.setAttribute("data-indexos-clip-pop", "true");
-                    pop.textContent = "✂ 剪藏到今日日记";
                     Object.assign(pop.style, {
                         position: "fixed",
                         zIndex: "2147483647",
                         display: "none",
                         alignItems: "center",
-                        gap: "4px",
-                        height: "28px",
-                        padding: "0 11px",
+                        gap: "2px",
+                        height: "30px",
+                        padding: "0 4px",
                         borderRadius: "999px",
                         border: "1px solid rgba(74, 144, 217, 0.45)",
                         background: "rgba(255, 255, 255, 0.96)",
@@ -520,16 +611,42 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                         fontWeight: "600",
                         fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
                         boxShadow: "0 6px 20px rgba(15, 23, 42, 0.18)",
-                        cursor: "pointer",
                         userSelect: "none",
                         backdropFilter: "blur(8px)"
                     });
+
+                    const makePopBtn = (label) => {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.textContent = label;
+                        Object.assign(b.style, {
+                            height: "24px",
+                            padding: "0 9px",
+                            borderRadius: "999px",
+                            border: "none",
+                            background: "transparent",
+                            color: "#1e293b",
+                            fontSize: "12px",
+                            fontWeight: "600",
+                            cursor: "pointer",
+                            whiteSpace: "nowrap"
+                        });
+                        b.addEventListener("mouseenter", () => { b.style.background = "rgba(74, 144, 217, 0.12)"; });
+                        b.addEventListener("mouseleave", () => { b.style.background = "transparent"; });
+                        return b;
+                    };
+
+                    const clipBtn = makePopBtn(${JSON.stringify(`✂ ${ht("剪藏", "Clip")}`)});
+                    const sep = document.createElement("span");
+                    Object.assign(sep.style, { width: "1px", height: "14px", background: "rgba(15, 23, 42, 0.14)" });
+                    const agentBtn = makePopBtn(${JSON.stringify(`✦ ${ht("问 Agent", "Ask Agent")}`)});
+                    pop.append(clipBtn, sep, agentBtn);
                     document.documentElement.appendChild(pop);
 
                     let pendingText = "";
                     const hidePop = () => { pop.style.display = "none"; pendingText = ""; };
 
-                    pop.addEventListener("mousedown", (ev) => {
+                    clipBtn.addEventListener("mousedown", (ev) => {
                         ev.preventDefault();
                         ev.stopPropagation();
                         const sel = window.getSelection && window.getSelection();
@@ -551,6 +668,15 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                         if (html) console.debug(clipPrefix + encodeURIComponent(html));
                     }, true);
 
+                    agentBtn.addEventListener("mousedown", (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const text = pendingText.slice(0, 3500);
+                        hidePop();
+                        try { window.getSelection()?.removeAllRanges(); } catch {}
+                        if (text) console.debug(agentPrefix + encodeURIComponent(text));
+                    }, true);
+
                     let selTimer = 0;
                     const syncSelectionPop = () => {
                         clearTimeout(selTimer);
@@ -562,9 +688,9 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                             if (!rect || (rect.width === 0 && rect.height === 0)) { hidePop(); return; }
                             pendingText = text;
                             pop.style.display = "inline-flex";
-                            const pw = pop.offsetWidth || 128;
+                            const pw = pop.offsetWidth || 168;
                             const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.left + rect.width / 2 - pw / 2));
-                            const top = rect.top > 40 ? rect.top - 36 : Math.min(window.innerHeight - 36, rect.bottom + 8);
+                            const top = rect.top > 40 ? rect.top - 38 : Math.min(window.innerHeight - 38, rect.bottom + 8);
                             pop.style.left = left + "px";
                             pop.style.top = top + "px";
                         }, 60);
@@ -574,7 +700,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     document.addEventListener("keyup", syncSelectionPop, true);
                     document.addEventListener("scroll", hidePop, true);
                     document.addEventListener("mousedown", (ev) => {
-                        if (ev.target !== pop) hidePop();
+                        if (!pop.contains(ev.target)) hidePop();
                     }, true);
 
                     const origOpen = window.open;
@@ -633,6 +759,13 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     try {
                         const html = decodeURIComponent(msg.slice(clipTextPrefix.length)).trim();
                         if (html) void runClipToChildDoc(html, "part");
+                    } catch {
+                        // ignore malformed payload
+                    }
+                } else if (msg.startsWith(agentTextPrefix)) {
+                    try {
+                        const text = decodeURIComponent(msg.slice(agentTextPrefix.length)).trim();
+                        if (text) void sendTextToAgent(text, true);
                     } catch {
                         // ignore malformed payload
                     }
