@@ -54,6 +54,8 @@ uniform vec4 u_seasonWeights;
 uniform vec4 u_treePhenology;
 // xy = 云层平滑漂移（已周期包裹）, zw = 高空卷云漂移（已周期包裹）
 uniform vec4 u_windDrift;
+// 屏幕空间统一实时单位风向向量（+x 向右，+y 向下）：统一驱动云流、湖面阵风、波纹漂移、斜雨与悬枝摇曳
+uniform vec2 u_windDir;
 // xy = 阵风团偏移（已周期包裹）, z = 阵风波相位（0..2PI）, w = 连续时间（已周期包裹）
 uniform vec4 u_breezeTime;
 // 四季动态系数：x = 高空卷云浓度增益, y = 夜间星辉亮度增益, z = 湖面微风强度增益, w = 寒冬微霜/极光强度
@@ -397,7 +399,8 @@ void evalClickWavePackets(
         float squash = mix(0.38, 0.65, clamp(d.y, 0.0, 1.0));
 
         // 1. 适度顺风平流漂移（随表层风向柔和微漂，同时稳住点击波主体）
-        vec2 windAdvect = vec2(0.016, -0.004) * windState * age;
+        // 统一实时风向驱动波包随风漂移与轻微拉斜
+        vec2 windAdvect = u_windDir * 0.0165 * windState * age;
         vec2 rawDelta = vec2((uv.x - d.x) * aspect - windAdvect.x, -(uv.y - d.y - windAdvect.y) / squash) / depthScale;
 
         // 2. 适度风剪切各向异性（阵风/雨天沿风向轻柔拉伸）
@@ -488,7 +491,7 @@ vec3 evalAirborneRain(vec2 uv, float aspect, float dayVis, float nightVis, float
     float storm = u_weatherFx.x;
     float t = u_weatherFx.w;
     float windSlant = clamp(u_seasonFx.z, 0.15, 2.2);
-    float slant = mix(0.08, 0.20, storm) * mix(0.35, 1.55, clamp(windSlant * 0.52, 0.0, 1.0));
+    float slant = -u_windDir.x * mix(0.08, 0.21, storm) * mix(0.35, 1.55, clamp(windSlant * 0.52, 0.0, 1.0));
 
     float farStreaks = evalAirborneRainLayer(uv, aspect, 52.0, 5.4, 2.5, slant * 0.86, clamp(rain * 0.40, 0.0, 0.48), 0.078, 11.3, t);
     float nearStreaks = evalAirborneRainLayer(uv, aspect, 30.0, 3.2, 3.5, slant, clamp(rain * 0.30, 0.0, 0.38), 0.052, 27.9, t);
@@ -966,25 +969,6 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
     vec2 baseUv = vec2(uv.x * aspect / 0.64, uv.y / 0.60);
     if (baseUv.x > 1.08 || baseUv.y > 1.08) return baseWater;
 
-    // 外梢随湖风轻柔摇曳（精确整周期频率 0.65 / 0.50 永无回绕跳变，且对角相位差令两棵树各自自然微摆）
-    float tipReach = clamp(length(baseUv), 0.0, 1.35);
-    float treePhaseBias = (baseUv.x - baseUv.y) * 2.2;
-    vec2 sway = vec2(
-        sin(u_breezeTime.w * 0.65 + baseUv.y * 2.4 + treePhaseBias + u_seed.x * 6.28),
-        cos(u_breezeTime.w * 0.50 + baseUv.x * 2.2 - treePhaseBias + u_seed.y * 6.28)
-    ) * (0.0052 * tipReach * tipReach * u_seasonFx.z);
-
-    vec2 treeUv = baseUv + sway + vec2(nTotal.x * 0.25, -nTotal.y * 0.34);
-    if (treeUv.x <= 0.002 || treeUv.y <= 0.002 || treeUv.x >= 0.996 || treeUv.y >= 0.996) {
-        return baseWater;
-    }
-
-    vec4 tr = texture2D(u_treeTex, treeUv);
-    float woodA = tr.r;
-    float leafPrio = tr.g;
-    float leafHue = tr.b;
-    float snowRaw = tr.a;
-
     float sp = u_seasonWeights.x;
     float su = u_seasonWeights.y;
     float au = u_seasonWeights.z;
@@ -996,9 +980,93 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
     float witherAmt = u_treePhenology.z;
     float phenSnow = u_treePhenology.w;
 
+    // 寒冬厚雪压枝时枝条略沉稳（轻度阻尼，既保留清晰可见的摇曳又带雪枝分量）
+    float snowCover = max(phenSnow, u_weather.z * 0.92);
+    float tipReach = clamp(length(baseUv), 0.0, 1.35);
+
+    // =========================================================================
+    // 克制自然的三级物理风动树冠（粗干稳固锚定、外梢细枝顺风弯折回弹、有叶季节叠加叶柄微颤与翻叶光泽）：
+    // =========================================================================
+    float windStrength = clamp(u_seasonFx.z, 0.30, 3.0);
+    float windNorm = clamp((windStrength - 0.30) / 1.70, 0.0, 1.0);
+    float stormExtra = max(0.0, windStrength - 2.0) * 0.35;
+    float wt = u_breezeTime.w;
+
+    vec2 wpTree = vec2(uv.x * aspect, uv.y);
+    vec2 treeGustUv = wpTree * 0.32 - vec2(u_breezeTime.x * 0.5, u_breezeTime.y * 0.25) + u_seed.xy * 1.9;
+    float treeGustRaw = texture2D(u_noiseTex, treeGustUv).a;
+    float treeGust = smoothstep(mix(0.40, 0.16, windNorm), mix(0.78, 0.58, windNorm), treeGustRaw);
+
+    vec2 eddyUv = baseUv * 1.05 - vec2(u_breezeTime.x * 1.5, u_breezeTime.y * 0.75) + u_seed.zw * 2.3;
+    vec4 eddyN = texture2D(u_noiseTex, eddyUv);
+
+    vec2 wBase = normalize(u_windDir + vec2(0.0001, 0.0));
+    float veerAng = (eddyN.g - 0.5) * (0.24 + 0.14 * windNorm);
+    float vc = cos(veerAng);
+    float vs = sin(veerAng);
+    vec2 windDir = vec2(wBase.x * vc - wBase.y * vs, wBase.x * vs + wBase.y * vc);
+    vec2 windPerp = vec2(-windDir.y, windDir.x);
+
+    vec2 fromRoot = baseUv - vec2(0.03, 0.03);
+    float dRoot = length(fromRoot);
+    vec2 radDir = fromRoot / max(0.04, dRoot);
+    vec2 tanDir = vec2(-radDir.y, radDir.x);
+
+    float coarseWood = texture2D(u_treeTex, clamp(baseUv, vec2(0.002), vec2(0.996)), 3.2).r;
+    float rootFree = smoothstep(0.10, 0.34, dRoot);
+    float boughFlex = rootFree * clamp(dRoot * dRoot * 0.95, 0.0, 1.0) * (1.0 - smoothstep(0.48, 0.86, coarseWood) * 0.82);
+    float twigFlex = smoothstep(0.18, 0.48, dRoot) * (1.0 - smoothstep(0.36, 0.76, coarseWood));
+    float snowDamp = mix(1.0, 0.82, snowCover);
+
+    // Tier 1：主枝克制顺风弯折（全部频率为 0.05 精确整数倍）
+    float boughWave = sin(wt * 0.95 + (baseUv.x - baseUv.y) * 2.2 + eddyN.r * 2.0 + u_seed.x * 6.28);
+    float boughGustPush = (0.40 + 0.75 * treeGust) * (windNorm * 0.78 + stormExtra * 0.45);
+    float boughOsc = boughWave * (0.32 + 0.58 * windNorm + 0.30 * treeGust) * (0.42 + 0.58 * windNorm);
+    vec2 boughDir = dot(windDir, tanDir) * tanDir + windDir * 0.20;
+    vec2 boughDisp = boughDir * ((boughGustPush * 0.0085 + boughOsc * 0.0065) * boughFlex);
+
+    // Tier 2：外梢细枝自然顺风倾斜 + 柔韧回弹
+    float twigPh1 = wt * 1.85 + baseUv.x * 3.8 + baseUv.y * 3.2 + eddyN.r * 3.0 + u_seed.y * 6.28;
+    float twigPh2 = wt * 2.85 - baseUv.x * 4.8 + baseUv.y * 5.2 + eddyN.b * 3.4 + u_seed.z * 6.28;
+    float twigSwing = sin(twigPh1) * 0.66 + sin(twigPh2) * 0.34;
+    float twigCross = cos(twigPh1 + 0.9) * 0.60 + sin(twigPh2 + 1.4) * 0.40;
+    float twigMeanBend = (0.35 + 0.80 * treeGust) * (0.0025 + 0.0120 * windNorm + 0.0060 * stormExtra);
+    float twigOscAmp = (0.0030 + 0.0095 * windNorm + 0.0045 * stormExtra) * (0.60 + 0.62 * treeGust) * snowDamp;
+    vec2 fineTwigDisp = (
+        windDir * (twigMeanBend + twigSwing * twigOscAmp) +
+        windPerp * (twigCross * twigOscAmp * 0.40)
+    ) * twigFlex;
+
+    vec2 branchUv = baseUv - (boughDisp + fineTwigDisp) + vec2(nTotal.x * 0.25, -nTotal.y * 0.34);
+    if (branchUv.x <= 0.002 || branchUv.y <= 0.002 || branchUv.x >= 0.996 || branchUv.y >= 0.996) {
+        return baseWater;
+    }
+
+    vec4 trBranch = texture2D(u_treeTex, branchUv);
+    float woodA = trBranch.r;
+    float barkHue = trBranch.b;
+    float snowRaw = trBranch.a;
+
+    // Tier 3：叶片高频微颤 + 迎风翻叶微光（冬季自动跳过）
+    float leafPrio = 0.0;
+    float leafHue = barkHue;
+    float leafShimmer = 0.0;
+    bool hasFoliage = (sp + su + au) > 0.005 && (matureCut < 0.84 || budShow > 0.005);
+    if (hasFoliage) {
+        float lf1 = sin(wt * 4.80 + baseUv.x * 19.0 - baseUv.y * 16.0 + eddyN.a * 4.6);
+        float lf2 = cos(wt * 6.80 - baseUv.x * 23.0 + baseUv.y * 21.0 + eddyN.g * 5.0);
+        float leafFlex = smoothstep(0.14, 0.40, dRoot) * (1.0 - smoothstep(0.45, 0.82, coarseWood) * 0.55);
+        float leafAmp = (0.0014 + 0.0042 * windNorm + 0.0020 * stormExtra) * (0.55 + 0.78 * treeGust) * leafFlex;
+        vec2 leafFlutterDisp = (windDir * (0.35 + lf1 * 0.65) + windPerp * (lf2 * 0.80)) * leafAmp;
+        vec2 leafUv = clamp(branchUv - leafFlutterDisp, vec2(0.002), vec2(0.996));
+        vec4 trLeaf = texture2D(u_treeTex, leafUv);
+        leafPrio = trLeaf.g;
+        leafHue = trLeaf.b;
+        leafShimmer = (lf1 * 0.55 + lf2 * 0.45) * (0.032 + 0.075 * windNorm + 0.050 * treeGust) * leafFlex;
+    }
+
     // 物理积雪与融雪形态（自然物候 + 手动「飘雪」天气联动）：
     // 初雪与化雪时优先在平缓粗枝脊上凝积/残留，细梢与薄边先融化，大雪时全冠厚实覆雪！
-    float snowCover = max(phenSnow, u_weather.z * 0.92);
     float snowCut = mix(0.90, 0.06, snowCover);
     float snowA = smoothstep(snowCut - 0.14, snowCut + 0.14, snowRaw) * smoothstep(0.0, 0.18, snowCover) * mix(0.72, 1.0, snowCover);
 
@@ -1019,35 +1087,37 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
     float fireWeight = u_cloudMood.x;
     float blueAfterglow = u_cloudMood.y;
 
-    // 解码双树种与真 3D 圆柱/景深明暗（枝干与叶片共用 [0.04..0.44] / [0.56..0.96]，彻底零串色）
+    // 枝干与叶片分别独立解码树种与 3D 光影，微颤错位时红枫与银杏依然零串色
+    float isTree2Bark = smoothstep(0.44, 0.56, barkHue);
+    float barkTone = isTree2Bark > 0.5 ? clamp((barkHue - 0.56) / 0.40, 0.0, 1.0) : clamp((barkHue - 0.04) / 0.40, 0.0, 1.0);
     float isTree2 = smoothstep(0.44, 0.56, leafHue);
     float localTone = isTree2 > 0.5 ? clamp((leafHue - 0.56) / 0.40, 0.0, 1.0) : clamp((leafHue - 0.04) / 0.40, 0.0, 1.0);
 
     // 1. 真 3D 圆柱体树皮光影与前后景景深差（红枫树皮略暖深褐，银杏树皮略冷灰褐；近景明晰、远景沉敛）
     vec3 barkShadDay = mix(
-        u_dark > 0.5 ? vec3(0.06, 0.05, 0.07) : mix(vec3(0.14, 0.11, 0.10), vec3(0.12, 0.13, 0.15), isTree2),
+        u_dark > 0.5 ? vec3(0.06, 0.05, 0.07) : mix(vec3(0.14, 0.11, 0.10), vec3(0.12, 0.13, 0.15), isTree2Bark),
         vec3(0.10, 0.14, 0.22),
         wi
     );
     vec3 barkLitDay = mix(
-        u_dark > 0.5 ? vec3(0.18, 0.16, 0.19) : mix(vec3(0.36, 0.30, 0.26), vec3(0.33, 0.34, 0.37), isTree2),
+        u_dark > 0.5 ? vec3(0.18, 0.16, 0.19) : mix(vec3(0.36, 0.30, 0.26), vec3(0.33, 0.34, 0.37), isTree2Bark),
         vec3(0.28, 0.34, 0.44),
         wi
     );
-    vec3 barkDay = mix(barkShadDay, barkLitDay, smoothstep(0.08, 0.92, localTone));
+    vec3 barkDay = mix(barkShadDay, barkLitDay, smoothstep(0.08, 0.92, barkTone));
     if (fireWeight > 0.01) {
-        barkDay = mix(barkDay, barkDay * vec3(1.22, 0.88, 0.74) + vec3(0.08, 0.03, 0.01) * localTone, fireWeight * 0.58);
+        barkDay = mix(barkDay, barkDay * vec3(1.22, 0.88, 0.74) + vec3(0.08, 0.03, 0.01) * barkTone, fireWeight * 0.58);
     }
     if (blueAfterglow > 0.01) {
-        barkDay = mix(barkDay, mix(vec3(0.12, 0.15, 0.28), vec3(0.26, 0.29, 0.46), localTone), blueAfterglow * 0.44);
+        barkDay = mix(barkDay, mix(vec3(0.12, 0.15, 0.28), vec3(0.26, 0.29, 0.46), barkTone), blueAfterglow * 0.44);
     }
     if (sunShade > 0.004) {
-        barkDay = mix(barkDay, barkDay * vec3(0.76, 0.82, 0.92), sunShade * (0.45 + 0.30 * localTone));
+        barkDay = mix(barkDay, barkDay * vec3(0.76, 0.82, 0.92), sunShade * (0.45 + 0.30 * barkTone));
     }
     vec3 barkNight = mix(
         u_dark > 0.5 ? vec3(0.014, 0.022, 0.044) : vec3(0.055, 0.084, 0.155),
         u_dark > 0.5 ? vec3(0.040, 0.060, 0.104) : vec3(0.132, 0.178, 0.275),
-        localTone
+        barkTone
     );
     vec3 barkCol = mix(barkDay, barkNight, nightVis);
     // 雨天湿润树皮色泽更深沉润泽
@@ -1091,7 +1161,8 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
 
     // 3. 24 小时全连续真实天光响应（正午透亮 → 晨曦/暮金暖染 → 蓝调暮紫 → 月宵冷蓝 + 云遮日时向阳高光柔和转冷暗）
     float sunLift = mix(0.92, 1.05, smoothstep(0.24, 0.52, u_sunDir.y)) * dayVis + (1.0 - dayVis);
-    leafCol *= sunLift;
+    float shimmerVis = (0.32 + 0.68 * dayVis * (1.0 - sunShade * 0.55)) * (1.0 - nightVis * 0.65);
+    leafCol *= sunLift * (1.0 + leafShimmer * shimmerVis);
     if (sunShade > 0.004) {
         vec3 shadedLeaf = leafCol * vec3(0.76, 0.83, 0.93);
         leafCol = mix(leafCol, shadedLeaf, sunShade * (0.48 + 0.36 * localTone));
@@ -1117,10 +1188,10 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
     }
 
     // 4. 严格与 135° 刚体旋转后的真实朝天轴 REFLECTION_SKY_DIR = (+0.7071, +0.7071) 一致的寒冬积雪立体着色：
-    // 朝天雪顶（+skyDir 侧）明亮洁白，紧贴枝干的背天面（-skyDir 侧）带冷冰蓝阴影
+    // 朝天雪顶（+skyDir 侧）明亮洁白，紧贴枝干的背天面（-skyDir 侧）带冷冰蓝阴影（随 branchUv 同步摆动）
     vec3 snowCol = vec3(0.96, 0.98, 1.00);
     if (snowA > 0.01) {
-        float snowSkySide = texture2D(u_treeTex, treeUv + vec2(0.0038, 0.0038)).a;
+        float snowSkySide = texture2D(u_treeTex, clamp(branchUv + vec2(0.0038, 0.0038), vec2(0.002), vec2(0.996))).a;
         float snowShade = clamp(0.46 + (snowRaw - snowSkySide) * 1.55, 0.0, 1.0);
         vec3 snowLitDay = u_dark > 0.5 ? vec3(0.78, 0.86, 0.96) : vec3(0.995, 0.998, 1.00);
         vec3 snowShadDay = u_dark > 0.5 ? vec3(0.36, 0.48, 0.66) : vec3(0.70, 0.81, 0.94);
@@ -1160,6 +1231,8 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
         coverA = max(coverA, snowA * 0.96);
     }
 
+    if (coverA <= 0.005) return baseWater;
+
     // 夜晚树影在水面降亮基础上再额外叠一层沉敛压暗，避免夜湖左上角树冠/雪枝发亮抢镜
     float treeNightLayer = smoothstep(0.05, 0.85, nightVis);
     if (treeNightLayer > 0.005) {
@@ -1167,7 +1240,7 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
         treeCol = mix(treeCol * (u_dark > 0.5 ? 0.72 : 0.74), nightTreeSink, treeNightLayer * (u_dark > 0.5 ? 0.28 : 0.24));
     }
 
-    float edgeFade = smoothstep(0.99, 0.82, max(treeUv.x, treeUv.y));
+    float edgeFade = smoothstep(0.99, 0.82, max(branchUv.x, branchUv.y));
     float treeFogStr = clamp(u_weather.w - max(u_weather.y, u_weather.z) * 0.65, 0.0, 1.0);
     // 树影仅保留极其轻柔的高空远景雾气柔化（树冠到水面的空气衰减）；主要前景遮挡统一交由水面之上的 applyLakeFogVeil 负责，确保水/树/波三者 Z 轴严格一致！
     float reflOpacity = mix(0.84, 0.66, clamp(waveEnergy * 0.9, 0.0, 1.0)) * (u_dark > 0.5 ? 0.90 : 0.85) * (1.0 - treeFogStr * mix(0.16, 0.22, isTree2));
@@ -1239,7 +1312,7 @@ void main() {
     float topScreenMist = smoothstep(0.11, 0.0, v_uv.y) * 0.45;
     vec3 reflected = traceSkyDome(R, I, windGrad + rainGrad * 0.55, dropGrad, totalSlope, topScreenMist, sunShade, moonShade);
 
-    // 4. 左上角四季临水悬枝树影（自然受统一合成波面法线折断 + 同步响应云遮日/云遮月受光变化，随后与水面一起进入统一前景雾层！）
+    // 4. 左上角四季双树倒影合成
     float combinedEnergy = clamp(superposedEnergy * 0.85 + gust * 0.26, 0.0, 1.0);
     reflected = compositeTreeReflection(reflected, v_uv, aspect, nTotal, combinedEnergy, sunShade, moonShade);
 

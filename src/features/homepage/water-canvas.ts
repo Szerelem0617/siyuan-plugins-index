@@ -47,7 +47,7 @@ function windAmpToSpeed(amp: number): number {
     return 0.52 + t * 1.26;
 }
 
-/** 连续自然风力（大部分时间在微风 ~0.85..1.15 轻柔起伏，大雾趋向 0.42 轻澜，骤雨趋向 1.72 大风） */
+/** 连续自然风力（大部分时间在微风 ~0.85..1.15 轻柔起伏，大雾趋向 0.42 轻澜，骤雨趋向 1.76 大风） */
 function evaluateAutoWind(dayOfYear: number, dayHour: number, year: number, weather: WeatherKind): number {
     if (weather === "storm") return 1.76;
     if (weather === "fog") return 0.42;
@@ -56,6 +56,15 @@ function evaluateAutoWind(dayOfYear: number, dayHour: number, year: number, weat
     // 中心 1.0（微风），偶有静谧轻澜（~0.42）或阵风增强（~1.62）
     const base = 1.0 + wave * 0.42 + (wave > 0.62 ? (wave - 0.62) * 0.85 : 0) - (wave < -0.58 ? (-0.58 - wave) * 0.55 : 0);
     return Math.max(WIND_MIN, Math.min(WIND_MAX, base));
+}
+
+/** 连续自然风向角（rad，0 = 屏幕左→右，π = 屏幕右→左）：全湖云流、阵风、雨斜、波漂与树梢弯向统一受其驱动 */
+function evaluateAutoWindDir(dayOfYear: number, dayHour: number, year: number): number {
+    const p = dayOfYear * 0.37 + dayHour * 0.14 + (year % 11) * 1.7;
+    const sway = Math.sin(p) * 0.68 + Math.cos(p * 0.43 + 1.3) * 0.32;
+    // 约 65% 为偏西/西北/西南风（左→右），35% 切换为偏东/东北/东南风（右→左），保持横向掠湖张力
+    const flip = Math.sin(dayOfYear * 0.19 + (year % 5) * 1.4) < -0.35 ? Math.PI : 0;
+    return flip + sway * 0.48;
 }
 
 interface ValueGlide {
@@ -108,6 +117,7 @@ interface ShaderUniforms {
     seasonWeights: WebGLUniformLocation | null;
     treePhenology: WebGLUniformLocation | null;
     windDrift: WebGLUniformLocation | null;
+    windDir: WebGLUniformLocation | null;
     breezeTime: WebGLUniformLocation | null;
     seasonFx: WebGLUniformLocation | null;
     weather: WebGLUniformLocation | null;
@@ -165,7 +175,15 @@ export class HomeWaterSurface {
     private windSpeedMul = 1.0;
     private windTargetAmp = 1.0;
     private windTargetSpeed = 1.0;
+    private windDirAngle = 0.16;
+    private windTargetDirAngle = 0.16;
     private windTimeSec = Math.random() * 120;
+    private cloudDriftX = 0;
+    private cloudDriftY = 0;
+    private cirrusDriftX = 0;
+    private cirrusDriftY = 0;
+    private gustPosX = Math.random() * 4;
+    private gustPosY = Math.random() * 4;
     private lastWindStepMs = 0;
     private width = 0;
     private height = 0;
@@ -197,8 +215,14 @@ export class HomeWaterSurface {
         this.windSpeedMul = windAmpToSpeed(this.resolvedWind);
         this.windTargetAmp = this.resolvedWind;
         this.windTargetSpeed = this.windSpeedMul;
+        this.windDirAngle = evaluateAutoWindDir(this.animDay, this.animHour, new Date().getFullYear());
+        this.windTargetDirAngle = this.windDirAngle;
         this.onWeatherChange = options?.onWeatherChange;
         this.seed = [Math.random(), Math.random(), Math.random(), Math.random()];
+        this.cloudDriftX = ((this.seed[0] * 2.3) % 20 + 20) % 20;
+        this.cloudDriftY = ((this.seed[1] * 2.3) % 20 + 20) % 20;
+        this.cirrusDriftX = ((this.seed[2] * 4.1) % 20 + 20) % 20;
+        this.cirrusDriftY = ((this.seed[3] * 4.1) % 20 + 20) % 20;
         this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
         this.reducedMotion = this.reducedMotionQuery.matches;
 
@@ -396,6 +420,7 @@ export class HomeWaterSurface {
             seasonWeights: gl.getUniformLocation(prog, "u_seasonWeights"),
             treePhenology: gl.getUniformLocation(prog, "u_treePhenology"),
             windDrift: gl.getUniformLocation(prog, "u_windDrift"),
+            windDir: gl.getUniformLocation(prog, "u_windDir"),
             breezeTime: gl.getUniformLocation(prog, "u_breezeTime"),
             seasonFx: gl.getUniformLocation(prog, "u_seasonFx"),
             weather: gl.getUniformLocation(prog, "u_weather"),
@@ -646,24 +671,42 @@ export class HomeWaterSurface {
         {
             const targetH = this.lastTargetHour ?? getLocalDayHour();
             const targetD = this.lastTargetDay ?? getLocalDayOfYear();
-            const nextWind = evaluateAutoWind(targetD, targetH, new Date().getFullYear(), this.weather.target);
+            const year = new Date().getFullYear();
+            const nextWind = evaluateAutoWind(targetD, targetH, year, this.weather.target);
             if (Math.abs(nextWind - this.resolvedWind) > 0.015) {
                 this.resolvedWind = nextWind;
                 this.windTargetAmp = nextWind;
                 this.windTargetSpeed = windAmpToSpeed(nextWind);
             }
+            this.windTargetDirAngle = evaluateAutoWindDir(targetD, targetH, year);
         }
         if (this.reducedMotion) {
             this.weather.setTarget(this.weather.target, true);
             this.windAmpMul = this.windTargetAmp;
             this.windSpeedMul = this.windTargetSpeed;
+            this.windDirAngle = this.windTargetDirAngle;
         } else {
             this.weather.step(nowMs);
             const dtWind = this.lastWindStepMs > 0 ? Math.min(0.12, Math.max(0, (nowMs - this.lastWindStepMs) / 1000)) : 0.016;
             const wAlpha = 1 - Math.exp(-dtWind * 0.72);
             this.windAmpMul += (this.windTargetAmp - this.windAmpMul) * wAlpha;
             this.windSpeedMul += (this.windTargetSpeed - this.windSpeedMul) * wAlpha;
-            this.windTimeSec += dtWind * this.windSpeedMul;
+            const dirDiff = Math.atan2(
+                Math.sin(this.windTargetDirAngle - this.windDirAngle),
+                Math.cos(this.windTargetDirAngle - this.windDirAngle)
+            );
+            this.windDirAngle += dirDiff * (1 - Math.exp(-dtWind * 0.65));
+            const windStep = dtWind * this.windSpeedMul;
+            const wxStep = Math.cos(this.windDirAngle);
+            const wyStep = Math.sin(this.windDirAngle);
+            this.windTimeSec += windStep;
+            // 云流、阵风团沿统一实时风向平滑积分，整周期包裹零跳变
+            this.cloudDriftX = ((this.cloudDriftX - windStep * 0.011 * wxStep) % 20 + 20) % 20;
+            this.cloudDriftY = ((this.cloudDriftY + windStep * 0.005 * wyStep) % 20 + 20) % 20;
+            this.cirrusDriftX = ((this.cirrusDriftX - windStep * 0.018 * wxStep) % 20 + 20) % 20;
+            this.cirrusDriftY = ((this.cirrusDriftY + windStep * 0.006 * wyStep) % 20 + 20) % 20;
+            this.gustPosX = ((this.gustPosX + windStep * 0.024 * wxStep) % 4 + 4) % 4;
+            this.gustPosY = ((this.gustPosY + windStep * 0.048 * wyStep) % 4 + 4) % 4;
             this.lastWindStepMs = nowMs;
         }
         const sky = applyWeatherToSky(
@@ -673,14 +716,16 @@ export class HomeWaterSurface {
         );
         const t = this.ambientPhaseSec + (nowMs - this.ambientOriginMs) / 1000;
         const wt = this.windTimeSec;
+        const windDirX = Math.cos(this.windDirAngle);
+        const windDirY = Math.sin(this.windDirAngle);
 
-        // 精确整周期包裹漂移与相位（风力平滑积分，无风/微风/大风切换零跳变）
-        const cloudDriftX = ((wt * 0.011 + this.seed[0] * 2.3) % 20 + 20) % 20;
-        const cloudDriftY = ((-wt * 0.002 + this.seed[1] * 2.3) % 20 + 20) % 20;
-        const cirrusDriftX = ((wt * 0.018) % 20 + 20) % 20;
-        const cirrusDriftY = ((wt * 0.002) % 20 + 20) % 20;
-        const gustX = ((wt * 0.024) % 4 + 4) % 4;
-        const gustY = ((wt * 0.008) % 4 + 4) % 4;
+        // 精确整周期包裹漂移与相位（风力/风向平滑积分，切换零跳变）
+        const cloudDriftX = this.cloudDriftX;
+        const cloudDriftY = this.cloudDriftY;
+        const cirrusDriftX = this.cirrusDriftX;
+        const cirrusDriftY = this.cirrusDriftY;
+        const gustX = this.gustPosX;
+        const gustY = this.gustPosY;
         const breezePhase = (wt * 1.95) % (Math.PI * 2);
         const swayPeriod = (Math.PI * 2) / 0.05;
         const swayTime = ((wt % swayPeriod) + swayPeriod) % swayPeriod;
@@ -710,6 +755,7 @@ export class HomeWaterSurface {
         gl.uniform4f(u.seasonWeights, sky.seasonWeights[0], sky.seasonWeights[1], sky.seasonWeights[2], sky.seasonWeights[3]);
         gl.uniform4f(u.treePhenology, sky.treePhenology[0], sky.treePhenology[1], sky.treePhenology[2], sky.treePhenology[3]);
         gl.uniform4f(u.windDrift, cloudDriftX, cloudDriftY, cirrusDriftX, cirrusDriftY);
+        gl.uniform2f(u.windDir, windDirX, windDirY);
         gl.uniform4f(u.breezeTime, gustX, gustY, breezePhase, swayTime);
         gl.uniform4f(u.seasonFx, sky.cirrusGain, sky.starGain, sky.breezeGain * this.windAmpMul, sky.winterFrost);
         const wb = this.weather.blend;
@@ -733,8 +779,22 @@ export class HomeWaterSurface {
         this.rafId = null;
         if (!this.isVisibleActive() || this.reducedMotion) return;
 
-        const skyGliding = this.hourGlide !== null || this.dayGlide !== null || Math.abs(this.windTargetAmp - this.windAmpMul) > 0.01;
-        if (this.dropsActive || skyGliding || this.weather.needsHighFps() || now - this.lastPaintMs >= CALM_FRAME_MS) {
+        const windDirDelta = Math.abs(Math.atan2(
+            Math.sin(this.windTargetDirAngle - this.windDirAngle),
+            Math.cos(this.windTargetDirAngle - this.windDirAngle)
+        ));
+        const skyGliding =
+            this.hourGlide !== null ||
+            this.dayGlide !== null ||
+            Math.abs(this.windTargetAmp - this.windAmpMul) > 0.01 ||
+            windDirDelta > 0.01 ||
+            this.windAmpMul > 1.05;
+        if (
+            this.dropsActive ||
+            skyGliding ||
+            this.weather.needsHighFps() ||
+            now - this.lastPaintMs >= CALM_FRAME_MS
+        ) {
             this.renderOnce(now);
             this.lastPaintMs = now;
         }
