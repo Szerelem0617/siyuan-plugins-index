@@ -1,24 +1,81 @@
 /**
  * water/tree-atlas.ts
  *
- * 0KB 磁盘体积的过程化真 3D 植物学临水双树资产生成器（模块级一次性预烘焙，耗时 ~18ms）：
+ * 0KB 磁盘体积的过程化真 3D 植物学临水双树资产生成器（零 Canvas2D 枝干烘焙，耗时 < 4ms）：
  *
- * 架构核心——「正立 3D 世界空间真实生长 → 135° 对角刚体投射 + 枝雪/动态叶片彻底解耦」：
- * 1. 静态枝干与积雪图集（`woodAtlas`, 1024×1024）：
- *    - R 通道：枝干与细梢轮廓不透明度
- *    - B 通道：双树种与真 3D 圆柱树皮光影（0.04~0.44=红枫，0.56~0.96=银杏，绝不被叶片像素覆写串色）
- *    - A 通道：寒冬 C1 连续真重力积雪脊
- * 2. 独立高清叶片模板图集（`leafSpriteAtlas`, 512×256，4×2 网格，每格 128×128，零黑边抗锯齿）：
- *    - (0, 0)：饱满五裂红枫叶     (0, 1)：焦枯蜷缩干枫叶
- *    - (1, 0)：饱满双裂银杏扇叶   (1, 1)：焦枯折皱干银杏叶
- *    - (2, 0)：早春细长新芽       (3, 0)：画外飘落春樱花瓣
- * 3. 全量独立 3D 叶片记录（`leaves`, 按 z 深度由远及近排序）：
- *    - 每片叶子的叶柄锚点严格生长在真实细枝线段上（零悬空孤叶），并附带本地树干刚度与独立发芽/落叶日。
+ * 架构核心——「正立 3D 世界空间真实生长 → 135° 对角刚体投射 → 纯几何骨架与叶片记录」：
+ * 1. 全量 3D 枝干段记录（`branchSegments`, 按 z 深度由远及近排序）：
+ *    - 固定种子 PRNG（20270214）一次性生成 100% 成年双树完整骨架，每段携带单调递增的植物学出生树龄 `birth0..birth1`；
+ *    - 交由 `BranchMeshRenderer` 按需在 GPU 离屏 FBO（1024×1024）实时渲染：平时 0.00ms 开销，大幅调年份时 60fps 丝滑抽枝、变粗与雪脊同步贴合！
+ * 2. 独立高清叶片模板图集（`leafSpriteAtlas`, 512×256，4×2 网格）：
+ *    - (0, 0) 红枫 / (0, 1) 枯枫 / (1, 0) 银杏 / (1, 1) 枯银杏 / (2, 0) 春芽 / (3, 0) 春樱
+ * 3. 全量独立 3D 叶片记录（`leaves`, 按 z 深度排序）：
+ *    - 每片叶严格贴枝（≤ 枝半径 + 0.9px），并携带所属细枝的 `branchBirth`，确保幼树到古树生长过程中零悬空孤叶。
  */
+
+import { clamp, smoothstep } from "./gl-utils";
 
 export const TREE_ATLAS_SIZE = 1024;
 export const LEAF_SPRITE_W = 512;
 export const LEAF_SPRITE_H = 256;
+export const MIN_TREE_YEAR = 2020;
+
+/**
+ * 连续年份 → 双树植物学成熟度 [0.55..1.00]：
+ * - 2020 年初基准为 0.55 纤雅幼树；
+ * - 2026 年（+6 年）已达 ~0.78 丰盈青壮双树（即原 2032 年状态）；
+ * - 随年份继续增长至 2040~2099 趋近 1.00 苍劲古树上限。
+ */
+export function evaluateTreeGrowth(continuousYear: number): number {
+    const ageYears = Math.max(0, continuousYear - MIN_TREE_YEAR);
+    const t = 1 - Math.exp(-ageYears / 8.5);
+    return 0.55 + 0.45 * t;
+}
+
+/**
+ * 连续年份 → 树皮沧桑老化度 [0.24..1.00]（跨越 2020 → 2099 持续演化）：
+ * - 2020 年：0.24（年轻树木即具细腻真实有机木纹）
+ * - 2026 年：~0.46（清晰自然的真实木皮质感）
+ * - 2040 年：~0.75（深邃成熟树皮，初现古木苍苔与木节）
+ * - 2070~2099 年：0.95 → 0.99（百年古木深壑粗皮、根基盘结加粗、自然木节与风霜银灰皮脊）
+ */
+export function evaluateTreeAge(continuousYear: number): number {
+    const ageYears = Math.max(0, continuousYear - MIN_TREE_YEAR);
+    return 0.24 + 0.76 * (1 - Math.exp(-ageYears / 18.0));
+}
+
+export interface TreeBranchSegmentRecord {
+    readonly px0: number;
+    readonly py0: number;
+    readonly px1: number;
+    readonly py1: number;
+    readonly pr0: number;
+    readonly pr1: number;
+    /** 垂直于枝干且指向真实朝天侧的单位法向（dot(n, sky) >= 0） */
+    readonly nx: number;
+    readonly ny: number;
+    /** 积雪脊偏移方向（法向与纯朝天方向融合） */
+    readonly ux: number;
+    readonly uy: number;
+    readonly zFactor: number;
+    readonly treeId: 0 | 1;
+    readonly depth: number;
+    readonly birth0: number;
+    readonly birth1: number;
+    /** 沿枝干连续累积像素弧长与独有树皮随机相（令纵裂树皮纹理顺枝自然蜿蜒且跨段无缝） */
+    readonly arcStart: number;
+    readonly barkSeed: number;
+    /** 积雪脊参数（顶点着色器依据实时生长半径实时计算积雪厚度与偏移，幼树粗树均零悬空！） */
+    readonly snowMode: 0 | 1 | 2; // 0 = 无雪, 1 = 1~3 级 C1 连续重力雪脊, 2 = 4 级末梢轻霜
+    readonly w0: number;
+    readonly w1: number;
+    readonly snowWave0: number;
+    readonly snowWave1: number;
+    readonly snowAlpha: number;
+    readonly edgeGuard: number;
+    readonly crotchInset: number;
+    readonly startScale: number;
+}
 
 export interface TreeLeafRecord {
     readonly anchorU: number;
@@ -32,12 +89,13 @@ export interface TreeLeafRecord {
     readonly isBud: boolean;
     readonly sproutDay: number;
     readonly dropDay: number;
+    readonly branchBirth: number;
     readonly rand1: number;
     readonly rand2: number;
 }
 
 export interface TreeAssets {
-    readonly woodAtlas: Uint8Array;
+    readonly branchSegments: readonly TreeBranchSegmentRecord[];
     readonly leafSpriteAtlas: Uint8Array;
     readonly leaves: readonly TreeLeafRecord[];
 }
@@ -75,6 +133,10 @@ interface WorldBranchSeg {
     snowWave0: number;
     snowWave1: number;
     crotchBoost0: number;
+    birth0: number;
+    birth1: number;
+    arcStart: number;
+    barkSeed: number;
     isTip: boolean;
 }
 
@@ -89,22 +151,9 @@ interface ProjectedTwigSeg {
     zAvg: number;
     depth: number;
     treeId: 0 | 1;
+    birth0: number;
+    birth1: number;
     isTip: boolean;
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-    return v < lo ? lo : v > hi ? hi : v;
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-    return t * t * (3 - 2 * t);
-}
-
-function encodeToneByte(treeId: 0 | 1, tone01: number): number {
-    const t = clamp(tone01, 0, 1);
-    const mapped = treeId === 0 ? 0.04 + t * 0.40 : 0.56 + t * 0.40;
-    return Math.round(mapped * 255);
 }
 
 function evalSnowWave(arcDist: number, phase: number): number {
@@ -115,7 +164,6 @@ function drawMapleLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: numb
     ctx.save();
     ctx.translate(ox, oy);
 
-    // 纤细叶柄
     ctx.strokeStyle = "#d8d8d8";
     ctx.lineWidth = size * 0.045;
     ctx.lineCap = "round";
@@ -124,7 +172,6 @@ function drawMapleLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: numb
     ctx.lineTo(size * 0.04, 0);
     ctx.stroke();
 
-    // 五裂掌状红枫轮廓 + 柔和叶片通透渐变（高亮度底色配合抗锯齿零黑边）
     const grad = ctx.createRadialGradient(size * 0.24, 0, size * 0.04, size * 0.48, 0, size * 0.68);
     grad.addColorStop(0, "#d8d8d8");
     grad.addColorStop(0.55, "#f2f2f2");
@@ -149,7 +196,6 @@ function drawMapleLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: numb
     ctx.closePath();
     ctx.fill();
 
-    // 柔和放射叶脉明暗细节
     ctx.strokeStyle = "rgba(186, 186, 186, 0.55)";
     ctx.lineWidth = size * 0.024;
     for (let i = 0; i < lobes.length; i++) {
@@ -167,7 +213,6 @@ function drawGinkgoLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: num
     ctx.save();
     ctx.translate(ox, oy);
 
-    // 真实银杏标志性纤长叶柄
     ctx.strokeStyle = "#d4d4d4";
     ctx.lineWidth = size * 0.040;
     ctx.lineCap = "round";
@@ -176,7 +221,6 @@ function drawGinkgoLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: num
     ctx.lineTo(size * 0.14, 0);
     ctx.stroke();
 
-    // 真实宽阔舒展的银杏扇面（~112° 宽扇、微波浪圆润外缘、中央仅极浅微凹，绝非双耳/蝴蝶翅膀！）
     const grad = ctx.createRadialGradient(size * 0.18, 0, size * 0.04, size * 0.56, 0, size * 0.80);
     grad.addColorStop(0, "#d4d4d4");
     grad.addColorStop(0.56, "#f2f2f2");
@@ -187,14 +231,12 @@ function drawGinkgoLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: num
     const fanRad = size * 0.82;
     ctx.beginPath();
     ctx.moveTo(fanStart, 0);
-    // 两侧平滑舒展的楔形叶基
-    const halfSpan = 0.94; // ~54° 每侧，总展角 ~108°
+    const halfSpan = 0.94;
     const steps = 28;
     for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const a = -halfSpan + t * halfSpan * 2;
         const absA = Math.abs(a);
-        // 真实银杏扇缘：圆润宽扇 + 极浅自然中凹（仅 7% 深度）+ 微弱波浪起伏
         const centerDimple = 0.075 * Math.exp(-absA * absA * 28.0);
         const edgeWave = 0.022 * Math.sin(a * 9.0) * (1.0 - absA / halfSpan);
         const sideTaper = 0.055 * (absA / halfSpan);
@@ -204,7 +246,6 @@ function drawGinkgoLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: num
     ctx.closePath();
     ctx.fill();
 
-    // 细腻扇形放射叶脉
     ctx.strokeStyle = "rgba(184, 184, 184, 0.45)";
     ctx.lineWidth = size * 0.018;
     for (let i = -4; i <= 4; i++) {
@@ -243,14 +284,10 @@ function drawSpringBudSprite(ctx: CanvasRenderingContext2D, ox: number, oy: numb
     ctx.restore();
 }
 
-/**
- * 焦枯蜷缩干枫叶（Cell (0, 1)）：叶片失水向内不对称卷缩、裂尖干枯钩曲、深暗中脉褶皱，彻底告别鲜活饱满轮廓
- */
 function drawWitheredMapleSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
     ctx.save();
     ctx.translate(ox, oy);
 
-    // 干脆细弯叶柄
     ctx.strokeStyle = "#b8b8b8";
     ctx.lineWidth = size * 0.042;
     ctx.lineCap = "round";
@@ -259,7 +296,6 @@ function drawWitheredMapleSprite(ctx: CanvasRenderingContext2D, ox: number, oy: 
     ctx.quadraticCurveTo(-size * 0.04, -size * 0.03, size * 0.06, 0);
     ctx.stroke();
 
-    // 不对称失水蜷缩五裂（两侧叶裂严重内卷变窄、上下不对称干瘪）
     const grad = ctx.createLinearGradient(0, -size * 0.32, size * 0.85, size * 0.34);
     grad.addColorStop(0, "#a8a8a8");
     grad.addColorStop(0.42, "#dcdcdc");
@@ -295,7 +331,6 @@ function drawWitheredMapleSprite(ctx: CanvasRenderingContext2D, ox: number, oy: 
     ctx.closePath();
     ctx.fill();
 
-    // 深刻枯裂褶皱与暗色干脉
     ctx.strokeStyle = "rgba(116, 116, 116, 0.82)";
     ctx.lineWidth = size * 0.032;
     for (let i = 0; i < curledLobes.length; i++) {
@@ -309,199 +344,82 @@ function drawWitheredMapleSprite(ctx: CanvasRenderingContext2D, ox: number, oy: 
     ctx.restore();
 }
 
-/**
- * 失水枯萎干银杏叶（Cell (1, 1)）：完整保留真实宽扇轮廓（绝不撕成两片虫翅！），
- * 仅扇缘微微干皱波卷、一侧略微失水收窄、放射褶皱加深，与参考图真实枯银杏一致
- */
 function drawWitheredGinkgoSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
     ctx.save();
     ctx.translate(ox, oy);
 
     ctx.strokeStyle = "#b8b8b8";
-    ctx.lineWidth = size * 0.038;
+    ctx.lineWidth = size * 0.036;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-size * 0.22, -size * 0.02);
-    ctx.quadraticCurveTo(-size * 0.04, size * 0.02, size * 0.12, 0);
+    ctx.moveTo(-size * 0.22, size * 0.03);
+    ctx.quadraticCurveTo(-size * 0.05, -size * 0.03, size * 0.12, 0);
     ctx.stroke();
 
-    const grad = ctx.createRadialGradient(size * 0.20, 0, size * 0.04, size * 0.54, 0, size * 0.76);
-    grad.addColorStop(0, "#bababa");
-    grad.addColorStop(0.55, "#e0e0e0");
-    grad.addColorStop(0.84, "#c4c4c4");
-    grad.addColorStop(1, "#a8a8a8");
+    const grad = ctx.createRadialGradient(size * 0.24, 0, size * 0.05, size * 0.56, 0, size * 0.76);
+    grad.addColorStop(0, "#bdbdbd");
+    grad.addColorStop(0.55, "#dcdcdc");
+    grad.addColorStop(0.84, "#a6a6a6");
+    grad.addColorStop(1, "#7c7c7c");
     ctx.fillStyle = grad;
 
     const fanStart = size * 0.08;
-    const fanRad = size * 0.80;
-    const minA = -0.82;
-    const maxA = 0.74; // 一侧轻微失水微卷，保留饱满扇形识别度
-    const steps = 26;
+    const fanRad = size * 0.78;
     ctx.beginPath();
     ctx.moveTo(fanStart, 0);
+    const minAng = -0.88;
+    const maxAng = 0.78;
+    const steps = 28;
     for (let i = 0; i <= steps; i++) {
         const t = i / steps;
-        const a = minA + t * (maxA - minA);
+        const a = minAng + t * (maxAng - minAng);
         const absA = Math.abs(a);
-        const dimple = 0.11 * Math.exp(-absA * absA * 22.0);
-        const crinkle = 0.045 * Math.sin(a * 11.5 + 0.6) + 0.025 * Math.cos(a * 17.0);
-        const r = fanRad * (1.0 - dimple - 0.05 * absA + crinkle);
+        const centerDimple = 0.095 * Math.exp(-absA * absA * 24.0);
+        const crinkle = 0.042 * Math.sin(a * 13.0 + 0.6) + 0.025 * Math.cos(a * 21.0);
+        const sideShrink = 0.065 * (absA / 0.88);
+        const r = fanRad * (1.0 - centerDimple - sideShrink + crinkle);
         ctx.lineTo(fanStart + Math.cos(a) * r, Math.sin(a) * r);
     }
     ctx.closePath();
     ctx.fill();
 
-    // 干枯放射褶皱暗纹
-    ctx.strokeStyle = "rgba(120, 120, 120, 0.72)";
-    ctx.lineWidth = size * 0.024;
-    const creases = [-0.52, -0.26, -0.05, 0.18, 0.44];
-    for (let i = 0; i < creases.length; i++) {
-        const a = creases[i];
+    ctx.strokeStyle = "rgba(118, 118, 118, 0.72)";
+    ctx.lineWidth = size * 0.020;
+    for (let i = -3; i <= 3; i++) {
+        const a = i * 0.21;
         ctx.beginPath();
         ctx.moveTo(fanStart + size * 0.04, 0);
-        ctx.lineTo(fanStart + Math.cos(a) * fanRad * 0.80, Math.sin(a) * fanRad * 0.80);
+        ctx.quadraticCurveTo(
+            fanStart + Math.cos(a + 0.05) * fanRad * 0.45,
+            Math.sin(a + 0.05) * fanRad * 0.45,
+            fanStart + Math.cos(a) * fanRad * 0.78,
+            Math.sin(a) * fanRad * 0.78
+        );
         ctx.stroke();
     }
     ctx.restore();
 }
 
-/**
- * 画外飘落春樱花瓣（Cell (3, 0)）：以单元中心为重心，顶端带精致樱瓣缺口，轻透柔和渐变
- */
-function drawSakuraPetalSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number): void {
-    ctx.save();
-    ctx.translate(cx, cy);
-
-    const grad = ctx.createRadialGradient(-radius * 0.35, 0, radius * 0.06, radius * 0.15, 0, radius * 1.15);
-    grad.addColorStop(0, "#dedede");
-    grad.addColorStop(0.55, "#f5f5f5");
-    grad.addColorStop(1, "#ffffff");
-    ctx.fillStyle = grad;
-
-    ctx.beginPath();
-    ctx.moveTo(-radius * 0.88, 0);
-    ctx.bezierCurveTo(-radius * 0.42, -radius * 0.74, radius * 0.56, -radius * 0.80, radius * 0.92, -radius * 0.24);
-    ctx.quadraticCurveTo(radius * 0.64, -radius * 0.04, radius * 0.58, 0);
-    ctx.quadraticCurveTo(radius * 0.64, radius * 0.04, radius * 0.92, radius * 0.24);
-    ctx.bezierCurveTo(radius * 0.56, radius * 0.80, -radius * 0.42, radius * 0.74, -radius * 0.88, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    // 极轻花瓣基部柔脉
-    ctx.strokeStyle = "rgba(205, 205, 205, 0.42)";
-    ctx.lineWidth = radius * 0.045;
-    ctx.beginPath();
-    ctx.moveTo(-radius * 0.74, 0);
-    ctx.lineTo(radius * 0.42, 0);
-    ctx.stroke();
-    ctx.restore();
-}
-
-/**
- * 预烘焙 512×256（4×2 单元，每格 128×128）高清植物叶片与樱瓣模板图集：
- * - 透明背景 RGB 统一预填充为中性亮灰（236），彻底消除 WebGL 双线性/Mipmap 过滤边缘黑晕！
- * - 上排 (0..2, 0) 与下排 (0..1, 1) 叶柄锚点严格对齐 (0.22, 0.50)，支持鲜叶↔枯叶像素级形态融合；
- * - Cell (3, 0) 为画外春樱花瓣（以单元中心 (0.50, 0.50) 为重心）。
- */
 function buildLeafSpriteAtlas(): Uint8Array {
-    const w = LEAF_SPRITE_W;
-    const h = LEAF_SPRITE_H;
+    const c = document.createElement("canvas");
+    c.width = LEAF_SPRITE_W;
+    c.height = LEAF_SPRITE_H;
+    const ctx = c.getContext("2d");
+    if (!ctx) return new Uint8Array(LEAF_SPRITE_W * LEAF_SPRITE_H * 4);
+    ctx.clearRect(0, 0, LEAF_SPRITE_W, LEAF_SPRITE_H);
+
     const cell = 128;
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    if (!ctx) throw new Error("[Homepage Water] 2D canvas unavailable for leaf sprite atlas.");
-    ctx.clearRect(0, 0, w, h);
+    const anchorX = cell * 0.22;
+    const anchorY = cell * 0.50;
+    drawMapleLeafSprite(ctx, anchorX, anchorY, 84);
+    drawGinkgoLeafSprite(ctx, cell + anchorX, anchorY, 82);
+    drawSpringBudSprite(ctx, cell * 2 + anchorX, anchorY, 76);
 
-    const ox = cell * 0.22;
-    const oy = cell * 0.50;
-    const leafSpan = cell * 0.68;
+    drawWitheredMapleSprite(ctx, anchorX, cell + anchorY, 82);
+    drawWitheredGinkgoSprite(ctx, cell + anchorX, cell + anchorY, 80);
 
-    // Row 0：饱满鲜叶 + 早春嫩芽 + 画外春樱花瓣
-    drawMapleLeafSprite(ctx, ox, oy, leafSpan);
-    drawGinkgoLeafSprite(ctx, cell + ox, oy, leafSpan);
-    drawSpringBudSprite(ctx, cell * 2 + ox, oy, leafSpan * 0.94);
-    drawSakuraPetalSprite(ctx, cell * 3 + cell * 0.50, oy, cell * 0.38);
-
-    // Row 1：失水焦枯卷缩干枫叶 + 干银杏叶（与 Row 0 严格同列，着色器直接 v + 0.5 形态融合）
-    drawWitheredMapleSprite(ctx, ox, cell + oy, leafSpan);
-    drawWitheredGinkgoSprite(ctx, cell + ox, cell + oy, leafSpan);
-
-    const src = ctx.getImageData(0, 0, w, h).data;
-    const out = new Uint8Array(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-        const off = i * 4;
-        const a = src[off + 3];
-        // 保留焦枯暗褶皱（下限允许到 110），透明背景填中性亮灰避免 Mipmap 黑边
-        const shade = a > 12 ? clamp(Math.round(src[off]), 110, 255) : 236;
-        out[off] = shade;
-        out[off + 1] = shade;
-        out[off + 2] = shade;
-        out[off + 3] = a;
-    }
-    return out;
-}
-
-/**
- * 模拟 WebGL `texture2D(u_treeTex, uv, 3.2).r` 的局部模糊树干覆盖度，
- * 令挂在粗干旁与细梢端的每片叶子拥有与主着色器一致的风动柔韧刚度。
- */
-function sampleCoarseWoodAlpha(woodImg: Uint8ClampedArray, size: number, px: number, py: number): number {
-    const cx = clamp(Math.round(px), 0, size - 1);
-    const cy = clamp(Math.round(py), 0, size - 1);
-    let sum = 0;
-    let count = 0;
-    for (let dy = -6; dy <= 6; dy += 3) {
-        const sy = clamp(cy + dy, 0, size - 1);
-        const row = sy * size;
-        for (let dx = -6; dx <= 6; dx += 3) {
-            const sx = clamp(cx + dx, 0, size - 1);
-            sum += woodImg[(row + sx) * 4 + 3];
-            count++;
-        }
-    }
-    return sum / (count * 255);
-}
-
-function makeLayerCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-    const c = document.createElement("canvas");
-    c.width = size;
-    c.height = size;
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    if (!ctx) throw new Error("[Homepage Water] 2D canvas unavailable for tree atlas.");
-    ctx.clearRect(0, 0, size, size);
-    return [c, ctx];
-}
-
-function traceTaperedCapsule(
-    ctx: CanvasRenderingContext2D,
-    x0: number,
-    y0: number,
-    r0: number,
-    x1: number,
-    y1: number,
-    r1: number
-): void {
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const len = Math.hypot(dx, dy);
-    if (len < 0.01) {
-        ctx.beginPath();
-        ctx.arc(x0, y0, Math.max(0.40, r0), 0, Math.PI * 2);
-        ctx.fill();
-        return;
-    }
-    const nx = -dy / len;
-    const ny = dx / len;
-    ctx.beginPath();
-    ctx.moveTo(x0 + nx * r0, y0 + ny * r0);
-    ctx.lineTo(x1 + nx * r1, y1 + ny * r1);
-    ctx.arc(x1, y1, r1, Math.atan2(ny, nx), Math.atan2(-ny, -nx), true);
-    ctx.lineTo(x0 - nx * r0, y0 - ny * r0);
-    ctx.arc(x0, y0, r0, Math.atan2(-ny, -nx), Math.atan2(ny, nx), true);
-    ctx.closePath();
-    ctx.fill();
+    const raw = ctx.getImageData(0, 0, LEAF_SPRITE_W, LEAF_SPRITE_H).data;
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
 }
 
 function projectWorldPoint(wx: number, wy: number, wz: number): [number, number, number] {
@@ -528,14 +446,9 @@ export function getOrBuildTreeAssets(): TreeAssets {
     const size = TREE_ATLAS_SIZE;
     const rand = createPrng(20270214);
 
-    const [, woodCtx] = makeLayerCanvas(size);
-    const [, hueCtx] = makeLayerCanvas(size);
-    const [, snowCtx] = makeLayerCanvas(size);
-
     const segments: WorldBranchSeg[] = [];
     let branchCount = 0;
 
-    // 135° 映射下，自然树冠圆锥 |wx| <= wy + 52 与主页左上角 90° 画框完美重合，无任何生硬截枝
     function inNaturalCrown(wx: number, wy: number): boolean {
         if (wy < 40 || wy > 790) return false;
         if (Math.abs(wx) > Math.min(415, wy + 52)) return false;
@@ -553,7 +466,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
         radius: number,
         depth: number,
         treeId: 0 | 1,
-        crotchFlare: number
+        crotchFlare: number,
+        startBirth: number
     ): void {
         if (branchCount > 1450 || radius < 0.36 || length < 9) return;
         branchCount++;
@@ -570,15 +484,16 @@ export function getOrBuildTreeAssets(): TreeAssets {
         let cy = y;
         let cz = z;
         let curR = radius;
+        let curBirth = startBirth;
         let arcDist = 0;
         const wavePhase = rand() * Math.PI * 2;
         let prevFlat = Math.abs(vx) / Math.max(0.001, Math.hypot(vx, vy));
         let prevWave = evalSnowWave(0, wavePhase);
 
-        // 优雅的平滑曲率惯性：形成苍劲自然的长弧线，绝不机械笔直或尖锐折角
         let bendVelX = (rand() - 0.5) * (depth === 0 ? 0.028 : depth === 1 ? 0.058 : 0.095);
         let bendVelZ = (rand() - 0.5) * (depth === 0 ? 0.022 : 0.075);
         let sideAlt = rand() < 0.5 ? 1 : -1;
+        const birthRate = (depth === 0 ? 0.52 : depth === 1 ? 0.80 : depth === 2 ? 1.25 : depth === 3 ? 1.85 : 2.40) / 860;
 
         for (let s = 0; s < steps; s++) {
             const t1 = (s + 1) / steps;
@@ -593,9 +508,6 @@ export function getOrBuildTreeAssets(): TreeAssets {
             vy = Math.sin(planarAng) * planarMag;
             vz = clamp(vz + bendVelZ, -0.72, 0.72);
 
-            // 真实落叶乔木姿态：
-            // - 大横枝中段略显重力沉坠感、末梢优雅向天轻挑（形成极具雕塑感的承雪弧线）
-            // - 细梢温和向光上扬，围合成丰盈圆润的穹顶树冠
             if (depth === 1) {
                 vy += t1 < 0.55 ? -0.026 : 0.032;
             } else if (depth === 2) {
@@ -604,7 +516,6 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 vy += 0.032;
             }
 
-            // 防止枝条过低撞出 135° 安全区，温柔引导顺势舒展
             if (depth >= 1 && Math.abs(cx) > cy + 12) {
                 vy += 0.14;
                 vx -= Math.sign(cx) * 0.08;
@@ -620,9 +531,10 @@ export function getOrBuildTreeAssets(): TreeAssets {
             const nx = cx + vx * stepLen;
             const ny = cy + vy * stepLen;
             const nz = clamp(cz + vz * stepLen, -165, 165);
+            const segArcStart = arcDist;
             arcDist += stepLen;
 
-            // 自然根基微张 + 流畅达芬奇渐细收束
+            const nextBirth = curBirth + stepLen * birthRate;
             const rootFlare = depth === 0 && s < 4 ? 1 + (4 - s) * 0.065 : 1;
             const taperRate = depth === 0 ? 0.36 : depth === 1 ? 0.46 : depth === 2 ? 0.52 : 0.60;
             const nextR = Math.max(0.36, radius * (1 - taperRate * t1));
@@ -645,13 +557,15 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 snowWave0: prevWave,
                 snowWave1: curWave,
                 crotchBoost0: s === 0 ? crotchFlare : 0,
+                birth0: curBirth,
+                birth1: nextBirth,
+                arcStart: segArcStart,
+                barkSeed: wavePhase,
                 isTip: false
             });
 
-            // 中段不规则侧枝萌发（既有宽展主侧枝，也有从粗干直接生出的苍劲短节枝）
             const ok = inNaturalCrown(nx, ny);
             if (depth === 0 && s === 8 && ok) {
-                // 主干前段干净挺拔，后段向外展出一根有力的大横展枝（呈现完美水平承雪姿态）
                 const outSign = treeId === 0 ? 1 : -1;
                 const ang = Math.PI * 0.5 - outSign * (0.86 + rand() * 0.18);
                 growUprightBranch3D(
@@ -665,7 +579,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
                     nextR * 0.58,
                     1,
                     treeId,
-                    0.35
+                    0.35,
+                    nextBirth + 0.04
                 );
             } else if (depth >= 1 && depth < 4 && s >= 2 && s < steps - 1 && ok) {
                 const prob = depth === 1 ? 0.56 : depth === 2 ? 0.54 : 0.48;
@@ -692,7 +607,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
                         childR,
                         childDepth,
                         treeId,
-                        depth === 1 && !isSpur ? 0.28 : 0.10
+                        depth === 1 && !isSpur ? 0.28 : 0.10,
+                        nextBirth + (isSpur ? 0.09 : 0.03)
                     );
                 }
             }
@@ -701,20 +617,17 @@ export function getOrBuildTreeAssets(): TreeAssets {
             cy = ny;
             cz = nz;
             curR = nextR;
+            curBirth = nextBirth;
             prevFlat = curFlat;
             prevWave = curWave;
         }
 
-        // 末端自然多叉展开（主干舒展三主枝构建丰盈自然穹顶；细枝密集蕾丝分叉）
         const canFork = depth < 4 && inNaturalCrown(cx, cy) && curR > 0.50;
         if (depth === 0) {
             const baseAng = Math.atan2(vy, vx);
             const outSign = treeId === 0 ? 1 : -1;
-            // 1) 主导中央略偏外高展大枝
             const leaderAng = baseAng - outSign * (0.16 + rand() * 0.10);
-            // 2) 向内侧轻柔弓展的伴生交织大枝（令红枫与银杏树冠在 3D 空间自然相拥）
             const innerAng = baseAng + outSign * (0.64 + rand() * 0.14);
-            // 3) 向外侧大跨度平展的优雅横枝（冬季承托丰厚弧形雪脊、深秋铺展饱满宽阔树冠！）
             const outerAng = baseAng - outSign * (0.68 + rand() * 0.16);
 
             growUprightBranch3D(
@@ -728,7 +641,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 curR * 0.70,
                 1,
                 treeId,
-                1
+                1,
+                curBirth
             );
             growUprightBranch3D(
                 cx,
@@ -741,7 +655,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 curR * 0.56,
                 1,
                 treeId,
-                1
+                1,
+                curBirth + 0.02
             );
             growUprightBranch3D(
                 cx,
@@ -754,12 +669,12 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 curR * 0.54,
                 1,
                 treeId,
-                1
+                1,
+                curBirth + 0.03
             );
         } else if (canFork) {
             const baseAng = Math.atan2(vy, vx);
             const domSide = rand() < 0.5 ? 1 : -1;
-            // 不对称宽角度舒展，外梢逐级缩短杜绝长天线感，形成细腻饱满的真实冬树穹顶
             const domAng = clamp(baseAng + domSide * (0.20 + rand() * 0.24), -0.20, Math.PI + 0.20);
             const minorAng = clamp(baseAng - domSide * (0.46 + rand() * 0.42), -0.22, Math.PI + 0.22);
 
@@ -778,7 +693,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 curR * (0.66 + rand() * 0.09),
                 depth + 1,
                 treeId,
-                0
+                0,
+                curBirth
             );
             growUprightBranch3D(
                 cx,
@@ -791,10 +707,10 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 curR * (0.42 + rand() * 0.15),
                 depth + 1,
                 treeId,
-                0
+                0,
+                curBirth + 0.04
             );
 
-            // 丰富的外层纤细游丝分杈（赋予真实冬树枝冠细腻蓬松的剪影密度）
             if (depth >= 2 && rand() < 0.64) {
                 const wispAng = clamp(baseAng + (rand() - 0.5) * 1.28, -0.06, Math.PI + 0.06);
                 growUprightBranch3D(
@@ -808,7 +724,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
                     Math.max(0.38, curR * 0.36),
                     Math.min(4, depth + 2),
                     treeId,
-                    0
+                    0,
+                    curBirth + 0.09
                 );
             }
         } else if (segments.length > 0 && inNaturalCrown(cx, cy)) {
@@ -816,20 +733,21 @@ export function getOrBuildTreeAssets(): TreeAssets {
         }
     }
 
-    // =========================================================================
-    // 正立 3D 世界空间双树生长（+wy 竖直朝天）：
-    // - 右树红枫（Tree 1，前景 z=+24）：根部稳扎地面 (+58, -36)，宽展优雅微倾 ~11°
-    // - 左树银杏（Tree 2，后景 z=-24）：紧邻其左 (-56, -36)，挺拔高挑 ~10% 形成高低错落的自然双树构图
-    // =========================================================================
-    growUprightBranch3D(58, -36, 24, 0.18, 0.984, 0.09, 198, 20.5, 0, 0, 0);
-    growUprightBranch3D(-56, -36, -24, -0.11, 0.994, -0.08, 218, 19.0, 0, 1, 0);
+    // 正立 3D 世界空间双树生长（完全保留既定种子与形态）
+    growUprightBranch3D(58, -36, 24, 0.18, 0.984, 0.09, 198, 20.5, 0, 0, 0, 0);
+    growUprightBranch3D(-56, -36, -24, -0.11, 0.994, -0.08, 218, 19.0, 0, 1, 0, 0);
+
+    // 按 98 分位归一化出生树龄至 0.96，避免个别极深末梢挤压整体跨年成长曲线
+    const sortedBirths = segments.map((s) => s.birth1).sort((a, b) => a - b);
+    const p98Birth = Math.max(0.01, sortedBirths[Math.min(sortedBirths.length - 1, Math.floor(sortedBirths.length * 0.98))]);
+    const birthScale = 0.96 / p98Birth;
 
     const [skyX, skyY] = projectWorldDir(0, 1);
 
-    // =========================================================================
-    // 画家算法：按 3D 深度 z 由远及近绘制枝干、3D 圆柱树皮光影与 C1 连续真重力积雪脊
-    // =========================================================================
+    // 画家算法：按 3D 深度 z 由远及近排序
     segments.sort((a, b) => (a.z0 + a.z1) - (b.z0 + b.z1));
+
+    const branchSegments: TreeBranchSegmentRecord[] = [];
     const twigSegs: ProjectedTwigSeg[] = [];
 
     for (let i = 0; i < segments.length; i++) {
@@ -840,6 +758,8 @@ export function getOrBuildTreeAssets(): TreeAssets {
         const pr1 = Math.max(0.38, seg.r1 * s1);
         const zAvg = (seg.z0 + seg.z1) * 0.5;
         const zFactor = clamp((zAvg + 140) / 280, 0, 1);
+        const birth0 = clamp(seg.birth0 * birthScale, 0, 0.96);
+        const birth1 = clamp(Math.max(birth0 + 0.004, seg.birth1 * birthScale), 0.004, 0.975);
 
         if (seg.depth >= 2) {
             twigSegs.push({
@@ -853,15 +773,12 @@ export function getOrBuildTreeAssets(): TreeAssets {
                 zAvg,
                 depth: seg.depth,
                 treeId: seg.treeId,
+                birth0,
+                birth1,
                 isTip: seg.isTip
             });
         }
 
-        // 1. 枝干轮廓掩膜（R 通道）
-        woodCtx.fillStyle = "#ffffff";
-        traceTaperedCapsule(woodCtx, px0, py0, pr0, px1, py1, pr1);
-
-        // 2. 枝干垂直于轴向且指向真实朝天侧（dot(n, sky) >= 0）的单位法向
         const dx = px1 - px0;
         const dy = py1 - py0;
         const len = Math.hypot(dx, dy) || 1;
@@ -872,121 +789,70 @@ export function getOrBuildTreeAssets(): TreeAssets {
             ny = -ny;
         }
 
-        // 3. 真 3D 遮挡：前景枝干背天暗面优先遮挡后景积雪
-        snowCtx.save();
-        snowCtx.globalCompositeOperation = "destination-out";
-        snowCtx.fillStyle = "#000000";
-        traceTaperedCapsule(
-            snowCtx,
-            px0 - nx * pr0 * 0.20,
-            py0 - ny * pr0 * 0.20,
-            pr0 * 0.80,
-            px1 - nx * pr1 * 0.20,
-            py1 - ny * pr1 * 0.20,
-            pr1 * 0.80
-        );
-        snowCtx.restore();
+        const oxDir = nx * 0.68 + skyX * 0.32;
+        const oyDir = ny * 0.68 + skyY * 0.32;
+        const oNorm = Math.hypot(oxDir, oyDir) || 1;
+        const ux = oxDir / oNorm;
+        const uy = oyDir / oNorm;
 
-        // 4. 3D 圆柱体树皮光影 + 前后景景深（B 通道）
         const mx = (px0 + px1) * 0.5;
         const my = (py0 + py1) * 0.5;
-        const mr = (pr0 + pr1) * 0.5;
-        if (mr >= 1.8) {
-            const darkTone = encodeToneByte(seg.treeId, 0.08 + zFactor * 0.24);
-            const midTone = encodeToneByte(seg.treeId, 0.30 + zFactor * 0.34);
-            const litTone = encodeToneByte(seg.treeId, 0.58 + zFactor * 0.38);
-            const grad = hueCtx.createLinearGradient(
-                mx - nx * mr,
-                my - ny * mr,
-                mx + nx * mr,
-                my + ny * mr
-            );
-            grad.addColorStop(0, `rgb(${darkTone},${darkTone},${darkTone})`);
-            grad.addColorStop(0.54, `rgb(${midTone},${midTone},${midTone})`);
-            grad.addColorStop(1, `rgb(${litTone},${litTone},${litTone})`);
-            hueCtx.fillStyle = grad;
-        } else {
-            const flatTone = encodeToneByte(seg.treeId, 0.26 + zFactor * 0.48);
-            hueCtx.fillStyle = `rgb(${flatTone},${flatTone},${flatTone})`;
-        }
-        traceTaperedCapsule(hueCtx, px0, py0, pr0, px1, py1, pr1);
-
-        // 5. C1 连续真重力积雪脊：
-        // - 竖直主干（depth===0）不挂侧雪；
-        // - 1~3 级分枝按两端连续水平度 flat0/flat1 与连续波浪 snowWave0/snowWave1 无缝衔接成自然雪脊，
-        //   分杈起点（crotchBoost0）自然微隆汇入谷底，彻底告别孤立棉花圆球；
-        // - 4 级平缓末梢顶面轻覆一层细腻冰霜，在日间与暗夜都勾勒出通透立体雪冠。
         const edgeGuard = Math.min((size - 44 - mx) / 64, (size - 44 - my) / 64);
-        if (edgeGuard <= 0.08) continue;
-
         const w0 = smoothstep(0.24, 0.88, seg.flat0);
         const w1 = smoothstep(0.24, 0.88, seg.flat1);
         const wAvg = (w0 + w1) * 0.5;
 
-        if (seg.depth >= 1 && seg.depth <= 3 && wAvg > 0.04) {
-            const baseBonus = seg.depth === 1 ? 4.6 : seg.depth === 2 ? 2.5 : 1.15;
-            // 从主干分出的首段（crotchBoost0 > 0）起点略向子枝内侧收进，避免雪帽反向溢出到直立主干外侧！
-            const startScale = seg.crotchBoost0 > 0 ? 0.56 : 1.0;
-            const sr0 = (pr0 * (0.48 + 0.52 * w0) + baseBonus * w0) * seg.snowWave0 * startScale * Math.min(1, edgeGuard);
-            const sr1 = (pr1 * (0.48 + 0.52 * w1) + baseBonus * w1) * seg.snowWave1 * Math.min(1, edgeGuard);
+        let snowMode: 0 | 1 | 2 = 0;
+        let snowAlpha = 0;
+        let startScale = 1.0;
+        let crotchInset = 0;
 
-            if (sr0 > 0.35 || sr1 > 0.35) {
-                // 积雪严格稳坐于枝干朝天顶面（法向与纯朝天方向融合），背天底面留出清晰深色树皮
-                const oxDir = nx * 0.68 + skyX * 0.32;
-                const oyDir = ny * 0.68 + skyY * 0.32;
-                const oNorm = Math.hypot(oxDir, oyDir) || 1;
-                const ux = oxDir / oNorm;
-                const uy = oyDir / oNorm;
-
-                const off0 = pr0 * 0.56 + sr0 * 0.24 + 0.50;
-                const off1 = pr1 * 0.56 + sr1 * 0.24 + 0.50;
-                const inset = seg.crotchBoost0 > 0 ? Math.min(0.42, (pr0 * 0.72) / len) : 0;
-                const sx0 = px0 + dx * inset + ux * off0;
-                const sy0 = py0 + dy * inset + uy * off0;
-                const sx1 = px1 + ux * off1;
-                const sy1 = py1 + uy * off1;
-
-                const snowAlpha = clamp((0.36 + 0.64 * smoothstep(0.04, 0.55, wAvg)) * (0.78 + 0.22 * zFactor) * Math.min(1, edgeGuard), 0, 1);
-                snowCtx.fillStyle = `rgba(255, 255, 255, ${snowAlpha.toFixed(2)})`;
-                traceTaperedCapsule(snowCtx, sx0, sy0, Math.max(0.35, sr0), sx1, sy1, Math.max(0.35, sr1));
+        if (edgeGuard > 0.08) {
+            const eg = Math.min(1, edgeGuard);
+            if (seg.depth >= 1 && seg.depth <= 3 && wAvg > 0.04) {
+                snowMode = 1;
+                startScale = seg.crotchBoost0 > 0 ? 0.56 : 1.0;
+                crotchInset = seg.crotchBoost0 > 0 ? Math.min(0.42, (pr0 * 0.72) / len) : 0;
+                snowAlpha = clamp((0.36 + 0.64 * smoothstep(0.04, 0.55, wAvg)) * (0.78 + 0.22 * zFactor) * eg, 0, 1);
+            } else if (seg.depth === 4 && wAvg > 0.32) {
+                snowMode = 2;
+                const frostW = smoothstep(0.32, 0.85, wAvg);
+                snowAlpha = clamp(0.72 * frostW * eg, 0, 1);
             }
-        } else if (seg.depth === 4 && wAvg > 0.32) {
-            const frostW = smoothstep(0.32, 0.85, wAvg);
-            const off0 = pr0 * 0.72 + 0.55;
-            const off1 = pr1 * 0.72 + 0.55;
-            snowCtx.fillStyle = `rgba(255, 255, 255, ${(0.72 * frostW * Math.min(1, edgeGuard)).toFixed(2)})`;
-            traceTaperedCapsule(
-                snowCtx,
-                px0 + nx * off0,
-                py0 + ny * off0,
-                Math.max(0.45, pr0 * 1.15 * frostW),
-                px1 + nx * off1,
-                py1 + ny * off1,
-                Math.max(0.40, pr1 * 1.05 * frostW)
-            );
         }
-    }
 
-    // 提取纯净静态枝干与积雪图集（不再混入叶片像素，树皮 3D 圆柱光影保持 100% 锐利无串色）
-    const woodImg = woodCtx.getImageData(0, 0, size, size).data;
-    const hueImg = hueCtx.getImageData(0, 0, size, size).data;
-    const snowImg = snowCtx.getImageData(0, 0, size, size).data;
-
-    const total = size * size;
-    const woodAtlas = new Uint8Array(total * 4);
-    for (let i = 0; i < total; i++) {
-        const off = i * 4;
-        const wood = woodImg[off + 3];
-        woodAtlas[off] = wood;
-        woodAtlas[off + 1] = 0;
-        woodAtlas[off + 2] = wood > 4 ? hueImg[off] : 128;
-        woodAtlas[off + 3] = snowImg[off + 3];
+        branchSegments.push({
+            px0,
+            py0,
+            px1,
+            py1,
+            pr0,
+            pr1,
+            nx,
+            ny,
+            ux,
+            uy,
+            zFactor,
+            treeId: seg.treeId,
+            depth: seg.depth,
+            birth0,
+            birth1,
+            arcStart: seg.arcStart * ((s0 + s1) * 0.5),
+            barkSeed: seg.barkSeed,
+            snowMode,
+            w0,
+            w1,
+            snowWave0: seg.snowWave0,
+            snowWave1: seg.snowWave1,
+            snowAlpha,
+            edgeGuard: clamp(edgeGuard, 0, 1),
+            crotchInset,
+            startScale
+        });
     }
 
     // =========================================================================
-    // 真 3D 贴枝独立叶片生成（叶柄原点 100% 落在真实细枝线段边缘 ≤1.5px 内，彻底根治孤立悬空叶！）：
-    // - 落叶时间线严格与初雪错开：9/22(265) 渐疏 → 11月底主冠落尽 → 11/28~12/12(332..346) 仅余 ~11% 蜷缩枯叶 →
-    //   12/12~12/18 净空裸枝 → 12/18(352) 后才开始积雪（零“枯叶叠雪”冲突！）
+    // 真 3D 贴枝独立叶片生成（每片叶携带所属细枝的 branchBirth，随树龄同步萌发与退回，零悬空孤叶！）
     // =========================================================================
     const leaves: TreeLeafRecord[] = [];
     const invSpanScale = 1 / (0.68 * size);
@@ -1019,14 +885,12 @@ export function getOrBuildTreeAssets(): TreeAssets {
             const tx = tw.px0 + dx * tAlong;
             const ty = tw.py0 + dy * tAlong;
             const tr = tw.pr0 + (tw.pr1 - tw.pr0) * tAlong;
-            // 叶柄起点严格贴合细枝轮廓（偏差 ≤ 枝半径 + 0.9px），彻底杜绝半空悬叶
             const stemOff = sideSign * (tr * 0.65 + rand() * 0.90);
             const lx = tx + pnx * stemOff;
             const ly = ty + pny * stemOff;
             if (lx < 14 || ly < 14 || lx > size - 22 || ly > size - 22) return;
 
             const lz = tw.zAvg + (rand() - 0.5) * (isBud ? 12 : 24);
-            // 叶片沿细枝两侧自然斜展（叶柄贴枝、叶片本身向外伸展构建丰盈树冠）
             const fanSpread = isBud
                 ? sideSign * (0.28 + rand() * 0.58)
                 : sideSign * (0.38 + rand() * 1.05);
@@ -1054,37 +918,41 @@ export function getOrBuildTreeAssets(): TreeAssets {
             } else {
                 sproutDay = isOuter ? 74 + rand() * 24 : 80 + rand() * 26;
                 const clingRoll = rand();
-                // ~11% 干枯残叶挂枝至 12/12(day 346)，与 12/18(day 352) 初雪留出 6 天纯净裸枝缓冲带
                 dropDay = isOuter
                     ? (clingRoll < 0.08 ? 332 + rand() * 14 : 292 + rand() * 34)
                     : (clingRoll < 0.22 ? 332 + rand() * 14 : 304 + rand() * 28);
             }
 
+            const uNorm = lx / size;
+            const vNorm = ly / size;
+            const dRoot = Math.hypot(uNorm - 0.03, vNorm - 0.03);
+            const coarseWood = clamp((tr / 7.5) * 0.55 + (1 - smoothstep(0.12, 0.36, dRoot)) * 0.52, 0, 0.85);
+            const branchBirth = clamp(tw.birth0 + (tw.birth1 - tw.birth0) * tAlong, 0, 0.975);
+
             leaves.push({
-                anchorU: lx / size,
-                anchorV: ly / size,
+                anchorU: uNorm,
+                anchorV: vNorm,
                 z: lz,
                 sizeUv: leafSize * invSpanScale,
                 angle: leafAng,
                 treeId: tw.treeId,
                 tone,
-                coarseWood: sampleCoarseWoodAlpha(woodImg, size, lx, ly),
+                coarseWood,
                 isBud,
                 sproutDay,
                 dropDay,
+                branchBirth,
                 rand1: rand(),
                 rand2: rand()
             });
         };
 
-        // Pass 1：盛夏外层丰盈贴枝叶（每 ~13px 细枝生 1 片，交替左右舒展）
         const suCount = sampleCount(segLen / (tw.depth === 2 ? 15.5 : 13.0));
         for (let k = 0; k < suCount; k++) {
             const side = ((k + i) & 1) === 0 ? 1 : -1;
             addTwigLeaf(false, "summer", side, 0.08 + rand() * 0.86);
         }
 
-        // Pass 2：夏秋主力贴枝叶 + 初冬蜷缩枯叶（每 ~11.5px 细枝生 1 片，梢端必带 1 片）
         const auCount = sampleCount(segLen / (tw.depth === 2 ? 14.5 : 11.5)) + (tw.isTip ? 1 : 0);
         for (let k = 0; k < auCount; k++) {
             const side = ((k + i + 1) & 1) === 0 ? 1 : -1;
@@ -1092,7 +960,6 @@ export function getOrBuildTreeAssets(): TreeAssets {
             addTwigLeaf(false, "autumn", side, tPos);
         }
 
-        // Pass 3：早春细梢嫩芽（3月3日~3月19日萌发，严格晚于2月24日积雪融尽）
         if (tw.depth >= 3) {
             const budCount = sampleCount(segLen / 32.0) + (tw.isTip && rand() < 0.55 ? 1 : 0);
             for (let k = 0; k < budCount; k++) {
@@ -1106,7 +973,7 @@ export function getOrBuildTreeAssets(): TreeAssets {
     leaves.sort((a, b) => a.z - b.z);
 
     cachedTreeAssets = {
-        woodAtlas,
+        branchSegments,
         leafSpriteAtlas: buildLeafSpriteAtlas(),
         leaves
     };

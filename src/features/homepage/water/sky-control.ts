@@ -6,11 +6,11 @@
  * - 无论主页锁定或解锁，点击 Hero 中的时钟、日期、天气即可静谧原地调节，由水面控制器在 10 秒内平滑过渡。
  */
 
+import { MIN_TREE_YEAR } from "./tree-atlas";
 import type { WeatherKind, WeatherMode } from "./weather-model";
 
 export const WIND_MIN = 0.30;
 export const WIND_MAX = 2.00;
-export type WaterEffectTestKind = "sakura" | "autumn" | "ice";
 
 export interface SkyControlState {
     weatherMode: WeatherMode;
@@ -23,7 +23,6 @@ export interface SkyControlState {
 
 type StateListener = (state: SkyControlState) => void;
 type WeatherSelectHandler = (mode: WeatherMode) => void;
-type EffectTestHandler = (kind: WaterEffectTestKind) => void;
 
 const state: SkyControlState = {
     weatherMode: "auto",
@@ -36,7 +35,6 @@ const state: SkyControlState = {
 
 const listeners = new Set<StateListener>();
 const weatherHandlers = new Set<WeatherSelectHandler>();
-const effectTestHandlers = new Set<EffectTestHandler>();
 
 function computeDayOfYear(date: Date): number {
     const start = new Date(date.getFullYear(), 0, 1);
@@ -67,19 +65,6 @@ export function registerSkyWeatherHandler(handler: WeatherSelectHandler): () => 
     return () => {
         weatherHandlers.delete(handler);
     };
-}
-
-export function registerEffectTestHandler(handler: EffectTestHandler): () => void {
-    effectTestHandlers.add(handler);
-    return () => {
-        effectTestHandlers.delete(handler);
-    };
-}
-
-export function triggerEffectTest(kind: WaterEffectTestKind): void {
-    for (const fn of effectTestHandlers) {
-        fn(kind);
-    }
 }
 
 export function syncSkyWeatherFromSurface(mode: WeatherMode, resolved: WeatherKind): void {
@@ -122,8 +107,11 @@ export function setSkyPreviewDate(date: Date | null): void {
         notify();
         return;
     }
-    const dayOfYear = ((computeDayOfYear(date) % 365) + 365) % 365;
-    state.previewDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const clamped = date.getFullYear() < MIN_TREE_YEAR
+        ? new Date(MIN_TREE_YEAR, 0, 1)
+        : new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const dayOfYear = ((computeDayOfYear(clamped) % 365) + 365) % 365;
+    state.previewDate = clamped;
     state.previewDayOfYear = dayOfYear;
     notify();
 }

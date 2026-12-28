@@ -13,8 +13,10 @@
  * - `water/sky-control.ts`：与 Hero 实时时钟/日期/天气内联控件共享的平滑过渡状态总线
  */
 
+import { BranchMeshRenderer } from "./water/branch-mesh";
 import { LakeDropPool } from "./water/drop-pool";
 import { LakeIcePool } from "./water/floating-ice";
+import { getUniformLocations, linkWebGLProgram } from "./water/gl-utils";
 import { LeafMeshRenderer } from "./water/leaf-mesh";
 import { NOISE_ATLAS_SIZE, evalBodyCloudOcclusionCPU, getOrBuildCloudAtlas } from "./water/noise-atlas";
 import { FRAG_SRC, VERT_SRC } from "./water/shaders";
@@ -22,15 +24,15 @@ import {
     WIND_MAX,
     WIND_MIN,
     getSkyControlState,
-    registerEffectTestHandler,
     registerSkyWeatherHandler,
     setSkySurfaceActive,
     subscribeSkyControl,
     syncSkyWeatherFromSurface
 } from "./water/sky-control";
-import { evaluateSkyUniforms, getLocalDayHour, getLocalDayOfYear } from "./water/sky-model";
+import { SkyDomeRenderer } from "./water/sky-dome";
+import { type SkyUniforms, evaluateSkyUniforms, getLocalDayHour, getLocalDayOfYear } from "./water/sky-model";
 import { SurfaceLeafPool } from "./water/surface-leaves";
-import { LEAF_SPRITE_H, LEAF_SPRITE_W, TREE_ATLAS_SIZE, getOrBuildTreeAssets } from "./water/tree-atlas";
+import { LEAF_SPRITE_H, LEAF_SPRITE_W, MIN_TREE_YEAR, evaluateTreeAge, evaluateTreeGrowth, getOrBuildTreeAssets } from "./water/tree-atlas";
 import {
     type WeatherKind,
     type WeatherMode,
@@ -39,10 +41,11 @@ import {
     evaluateAutoWeather
 } from "./water/weather-model";
 
-// 29ms 阈值避开 60Hz VSync 32.8ms 抖动拍频，平静态稳定流畅 ~30fps；波纹/降水/天气或时辰过渡态以 60fps 全速渲染
-const CALM_FRAME_MS = 29;
-// 限制 WebGL 内部像素上限（约 1280×720），在高分屏/外接 4K 屏下显著削减片元填充率，柔和云水无肉眼画质损失
-const MAX_CANVAS_PIXELS = 921_600;
+// 全局恒定 30fps（29ms 阈值避开 60Hz VSync 拍频抖动，彻底消除 30↔60fps 档位切帧与 Electron 毛玻璃高频重绘开销）
+const TARGET_FRAME_MS = 29;
+// 限制 WebGL 内部像素上限（约 1162×654），在高分屏下显著降低片元填充与毛玻璃重绘压力，云水画质零感知损失
+const MAX_CANVAS_PIXELS = 760_000;
+const BODY_OCC_REFRESH_MS = 62;
 const PRECIP_PERIOD_SEC = 120;
 const CLICK_IGNORE_SELECTOR = `.index-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .index-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
 
@@ -108,60 +111,50 @@ export interface HomeWaterSurfaceOptions {
     onWeatherChange?: (mode: WeatherMode) => void;
 }
 
-interface ShaderUniforms {
-    resolution: WebGLUniformLocation | null;
-    dark: WebGLUniformLocation | null;
-    dropActive: WebGLUniformLocation | null;
-    drops: WebGLUniformLocation | null;
-    seed: WebGLUniformLocation | null;
-    horizon: WebGLUniformLocation | null;
-    midSky: WebGLUniformLocation | null;
-    zenith: WebGLUniformLocation | null;
-    sunTint: WebGLUniformLocation | null;
-    cloudLit: WebGLUniformLocation | null;
-    cloudShadow: WebGLUniformLocation | null;
-    deepWater: WebGLUniformLocation | null;
-    skyParams: WebGLUniformLocation | null;
-    sunDir: WebGLUniformLocation | null;
-    moonDir: WebGLUniformLocation | null;
-    domLightDir: WebGLUniformLocation | null;
-    cloudMood: WebGLUniformLocation | null;
-    seasonWeights: WebGLUniformLocation | null;
-    treePhenology: WebGLUniformLocation | null;
-    windDrift: WebGLUniformLocation | null;
-    windDir: WebGLUniformLocation | null;
-    breezeTime: WebGLUniformLocation | null;
-    seasonFx: WebGLUniformLocation | null;
-    weather: WebGLUniformLocation | null;
-    weatherFx: WebGLUniformLocation | null;
-    bodyOcc: WebGLUniformLocation | null;
-    leafActive: WebGLUniformLocation | null;
-    leafBounds: WebGLUniformLocation | null;
-    surfLeafActive: WebGLUniformLocation | null;
-    sLeafA: WebGLUniformLocation | null;
-    sLeafB: WebGLUniformLocation | null;
-    sLeafC: WebGLUniformLocation | null;
-    sLeafD: WebGLUniformLocation | null;
-    iceActive: WebGLUniformLocation | null;
-    icePos: WebGLUniformLocation | null;
-    iceState: WebGLUniformLocation | null;
-}
+const MAIN_UNIFORM_SPEC = {
+    resolution: "u_resolution",
+    dark: "u_dark",
+    dropActive: "u_dropActive",
+    drops: "u_drops[0]",
+    seed: "u_seed",
+    horizon: "u_horizon",
+    midSky: "u_midSky",
+    sunTint: "u_sunTint",
+    deepWater: "u_deepWater",
+    skyParams: "u_skyParams",
+    sunDir: "u_sunDir",
+    moonDir: "u_moonDir",
+    domLightDir: "u_domLightDir",
+    cloudMood: "u_cloudMood",
+    seasonWeights: "u_seasonWeights",
+    treePhenology: "u_treePhenology",
+    windDrift: "u_windDrift",
+    windDir: "u_windDir",
+    breezeTime: "u_breezeTime",
+    seasonFx: "u_seasonFx",
+    weather: "u_weather",
+    weatherFx: "u_weatherFx",
+    bodyOcc: "u_bodyOcc",
+    leafActive: "u_leafActive",
+    leafBounds: "u_leafBounds",
+    treeAge: "u_treeAge",
+    surfLeafActive: "u_surfLeafActive",
+    surfFgBounds: "u_surfFgBounds",
+    surfReflBounds: "u_surfReflBounds",
+    surfRippleBounds: "u_surfRippleBounds",
+    sLeafA: "u_sLeafA[0]",
+    sLeafB: "u_sLeafB[0]",
+    sLeafC: "u_sLeafC[0]",
+    sLeafD: "u_sLeafD[0]",
+    iceActive: "u_iceActive",
+    icePos: "u_icePos[0]",
+    iceState: "u_iceState[0]"
+} as const;
+
+type ShaderUniforms = Record<keyof typeof MAIN_UNIFORM_SPEC, WebGLUniformLocation | null>;
 
 function isDarkTheme(): boolean {
     return document.documentElement.getAttribute("data-theme-mode") === "dark";
-}
-
-function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
-    const sh = gl.createShader(type);
-    if (!sh) return null;
-    gl.shaderSource(sh, src);
-    gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        console.error("[Homepage Water] Shader compile failed:", gl.getShaderInfoLog(sh));
-        gl.deleteShader(sh);
-        return null;
-    }
-    return sh;
 }
 
 export class HomeWaterSurface {
@@ -182,19 +175,36 @@ export class HomeWaterSurface {
     private program: WebGLProgram | null = null;
     private uniforms: ShaderUniforms | null = null;
     private noiseTex: WebGLTexture | null = null;
-    private treeTex: WebGLTexture | null = null;
+    private branchMesh: BranchMeshRenderer | null = null;
     private leafSpriteTex: WebGLTexture | null = null;
     private leafMesh: LeafMeshRenderer | null = null;
+    private skyDome: SkyDomeRenderer | null = null;
     private quadBuf: WebGLBuffer | null = null;
     private posLoc = 0;
     private leafSimTimeSec = 0;
     private contextLost = false;
 
+    private dark = isDarkTheme();
+    private todayYear = new Date().getFullYear();
+    private skyDirty = true;
+    private cachedSky: SkyUniforms | null = null;
+    private cachedSkyHour = -1;
+    private cachedSkyDay = -1;
+    private cachedSkyDark = false;
+    private cachedWbOvercast = -1;
+    private cachedWbRain = -1;
+    private cachedWbSnow = -1;
+    private cachedWbMist = -1;
+    private cachedWbStorm = -1;
+    private cachedSunOcc = 0;
+    private cachedMoonOcc = 0;
+    private lastBodyOccMs = 0;
+
     private unsubSkyControl: (() => void) | null = null;
     private unsubWeatherHandler: (() => void) | null = null;
-    private unsubEffectTestHandler: (() => void) | null = null;
     private animHour: number;
     private animDay: number;
+    private animAgeYear: number;
     private lastTargetHour: number | null;
     private lastTargetDay: number | null;
     private lastTargetYear: number | null;
@@ -227,7 +237,6 @@ export class HomeWaterSurface {
     private rafId: number | null = null;
     private dropsActive = false;
     private surfLeavesActive = false;
-    private surfLeavesNeedHighFps = false;
     private iceActive = false;
     private lastPaintMs = 0;
 
@@ -247,7 +256,8 @@ export class HomeWaterSurface {
         this.lastTargetYear = initState.previewDate?.getFullYear() ?? null;
         this.animHour = initState.previewHour ?? getLocalDayHour();
         this.animDay = initState.previewDayOfYear ?? getLocalDayOfYear();
-        const initYear = this.lastTargetYear ?? new Date().getFullYear();
+        const initYear = Math.max(MIN_TREE_YEAR, this.lastTargetYear ?? this.todayYear);
+        this.animAgeYear = initYear + this.animDay / 365;
         const initResolved = this.resolveWeather(this.animDay, this.animHour, initYear);
         this.weather = new WeatherTransitionController(initResolved);
         syncSkyWeatherFromSurface(this.weatherMode, initResolved);
@@ -307,7 +317,10 @@ export class HomeWaterSurface {
             if (this.reducedMotion) {
                 this.animHour = st.previewHour ?? getLocalDayHour();
                 this.animDay = st.previewDayOfYear ?? getLocalDayOfYear();
+                const snapYear = Math.max(MIN_TREE_YEAR, nextYear ?? this.todayYear);
+                this.animAgeYear = snapYear + this.animDay / 365;
                 this.skyChasing = false;
+                this.skyDirty = true;
                 if (this.isVisibleActive()) this.renderOnce();
                 return;
             }
@@ -320,38 +333,6 @@ export class HomeWaterSurface {
         this.unsubWeatherHandler = registerSkyWeatherHandler((mode) => {
             this.setWeather(mode);
             this.onWeatherChange?.(mode);
-        });
-        this.unsubEffectTestHandler = registerEffectTestHandler((kind) => {
-            if (!this.isVisibleActive() || this.reducedMotion) return;
-            const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-            const windDirX = Math.cos(this.windDirAngle);
-            const curWind = Math.max(0.30, Math.min(3.0, this.windAmpMul + this.gustSurge));
-            if (kind === "ice") {
-                this.icePool.spawnTestFloe(performance.now(), windDirX);
-                this.iceActive = true;
-            } else if (kind === "autumn") {
-                this.gustPeak = Math.max(this.gustPeak, 0.56);
-                this.gustHoldLeft = Math.max(this.gustHoldLeft, 0.95);
-                const handoffs = this.leafMesh?.triggerWindGustBurst(
-                    this.animDay,
-                    this.leafSimTimeSec,
-                    Math.max(curWind, 1.65),
-                    0.22,
-                    2
-                ) ?? [];
-                if (handoffs.length > 0) {
-                    this.surfaceLeaves.spawnFromTreeHandoffs(handoffs, Math.max(curWind, 1.35), windDirX, aspect, true);
-                }
-                this.surfaceLeaves.spawnTestWave("autumn", Math.max(curWind, 1.15), windDirX, aspect);
-                this.surfLeavesActive = true;
-                this.surfLeavesNeedHighFps = true;
-            } else {
-                this.surfaceLeaves.spawnTestWave("sakura", Math.max(curWind, 1.10), windDirX, aspect);
-                this.surfLeavesActive = true;
-                this.surfLeavesNeedHighFps = true;
-            }
-            this.lastPaintMs = 0;
-            this.ensureLoop();
         });
         setSkySurfaceActive(true);
         this.updateSize();
@@ -371,7 +352,12 @@ export class HomeWaterSurface {
         this.resizeObserver.observe(this.host);
 
         this.themeObserver = new MutationObserver(() => {
-            if (this.isVisibleActive()) this.renderOnce();
+            this.dark = isDarkTheme();
+            this.skyDirty = true;
+            if (this.isVisibleActive()) {
+                this.lastPaintMs = 0;
+                this.renderOnce();
+            }
         });
         this.themeObserver.observe(document.documentElement, {
             attributes: true,
@@ -380,30 +366,8 @@ export class HomeWaterSurface {
     }
 
     private initWebGL(gl: WebGLRenderingContext): boolean {
-        const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-        if (!vs) return false;
-        const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-        if (!fs) {
-            gl.deleteShader(vs);
-            return false;
-        }
-
-        const prog = gl.createProgram();
-        if (!prog) {
-            gl.deleteShader(vs);
-            gl.deleteShader(fs);
-            return false;
-        }
-        gl.attachShader(prog, vs);
-        gl.attachShader(prog, fs);
-        gl.linkProgram(prog);
-        gl.deleteShader(vs);
-        gl.deleteShader(fs);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-            console.error("[Homepage Water] Program link failed:", gl.getProgramInfoLog(prog));
-            gl.deleteProgram(prog);
-            return false;
-        }
+        const prog = linkWebGLProgram(gl, VERT_SRC, FRAG_SRC, "Main");
+        if (!prog) return false;
         this.program = prog;
         gl.useProgram(prog);
 
@@ -437,30 +401,14 @@ export class HomeWaterSurface {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         this.noiseTex = noiseTex;
 
-        // 纹理单元 1：1024×1024 静态枝干与积雪图集（叶片已解耦至独立动态网格 + FBO）
+        // 纹理单元 1：按需脏刷新的 GPU 枝干与雪脊骨架 FBO（平时 0ms 开销，跨年份丝滑抽枝变粗）
         const treeAssets = getOrBuildTreeAssets();
-        const treeTex = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, treeTex);
-        gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            gl.RGBA,
-            TREE_ATLAS_SIZE,
-            TREE_ATLAS_SIZE,
-            0,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            treeAssets.woodAtlas
-        );
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        this.treeTex = treeTex;
+        this.branchMesh = new BranchMeshRenderer(gl, treeAssets);
+        if (!this.branchMesh.ensureRendered(evaluateTreeGrowth(this.animAgeYear), evaluateTreeAge(this.animAgeYear))) {
+            return false;
+        }
 
-        // 共享 512×256 高清叶片/枯叶/春樱模板图集（供树冠叶片与双投影浮叶/春樱共用，零重复显存）
+        // 共享 512×256 高清叶片/枯叶/春樱模板图集（供树冠动态叶片网格使用）
         const leafSpriteTex = gl.createTexture();
         if (!leafSpriteTex) return false;
         gl.activeTexture(gl.TEXTURE0);
@@ -483,51 +431,20 @@ export class HomeWaterSurface {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         this.leafSpriteTex = leafSpriteTex;
 
-        // 纹理单元 2：独立动态树冠叶片离屏 FBO（双投影浮叶/春樱改走零 FBO 解析 SDF Uniform）
+        // 纹理单元 2：独立动态树冠叶片离屏 FBO（双投影浮叶/春樱走零 FBO 解析 SDF Uniform）
         this.leafMesh = new LeafMeshRenderer(gl, treeAssets, leafSpriteTex, this.animDay);
 
+        // 纹理单元 3：512×256 离线天穹体积云 FBO（15fps 平稳态刷新，将体积云算力直降 85%+）
+        this.skyDome = new SkyDomeRenderer(gl);
+        if (!this.skyDome.getTexture()) return false;
+        this.skyDirty = true;
+
         gl.useProgram(prog);
-        this.uniforms = {
-            resolution: gl.getUniformLocation(prog, "u_resolution"),
-            dark: gl.getUniformLocation(prog, "u_dark"),
-            dropActive: gl.getUniformLocation(prog, "u_dropActive"),
-            drops: gl.getUniformLocation(prog, "u_drops[0]"),
-            seed: gl.getUniformLocation(prog, "u_seed"),
-            horizon: gl.getUniformLocation(prog, "u_horizon"),
-            midSky: gl.getUniformLocation(prog, "u_midSky"),
-            zenith: gl.getUniformLocation(prog, "u_zenith"),
-            sunTint: gl.getUniformLocation(prog, "u_sunTint"),
-            cloudLit: gl.getUniformLocation(prog, "u_cloudLit"),
-            cloudShadow: gl.getUniformLocation(prog, "u_cloudShadow"),
-            deepWater: gl.getUniformLocation(prog, "u_deepWater"),
-            skyParams: gl.getUniformLocation(prog, "u_skyParams"),
-            sunDir: gl.getUniformLocation(prog, "u_sunDir"),
-            moonDir: gl.getUniformLocation(prog, "u_moonDir"),
-            domLightDir: gl.getUniformLocation(prog, "u_domLightDir"),
-            cloudMood: gl.getUniformLocation(prog, "u_cloudMood"),
-            seasonWeights: gl.getUniformLocation(prog, "u_seasonWeights"),
-            treePhenology: gl.getUniformLocation(prog, "u_treePhenology"),
-            windDrift: gl.getUniformLocation(prog, "u_windDrift"),
-            windDir: gl.getUniformLocation(prog, "u_windDir"),
-            breezeTime: gl.getUniformLocation(prog, "u_breezeTime"),
-            seasonFx: gl.getUniformLocation(prog, "u_seasonFx"),
-            weather: gl.getUniformLocation(prog, "u_weather"),
-            weatherFx: gl.getUniformLocation(prog, "u_weatherFx"),
-            bodyOcc: gl.getUniformLocation(prog, "u_bodyOcc"),
-            leafActive: gl.getUniformLocation(prog, "u_leafActive"),
-            leafBounds: gl.getUniformLocation(prog, "u_leafBounds"),
-            surfLeafActive: gl.getUniformLocation(prog, "u_surfLeafActive"),
-            sLeafA: gl.getUniformLocation(prog, "u_sLeafA[0]"),
-            sLeafB: gl.getUniformLocation(prog, "u_sLeafB[0]"),
-            sLeafC: gl.getUniformLocation(prog, "u_sLeafC[0]"),
-            sLeafD: gl.getUniformLocation(prog, "u_sLeafD[0]"),
-            iceActive: gl.getUniformLocation(prog, "u_iceActive"),
-            icePos: gl.getUniformLocation(prog, "u_icePos[0]"),
-            iceState: gl.getUniformLocation(prog, "u_iceState[0]")
-        };
+        this.uniforms = getUniformLocations(gl, prog, MAIN_UNIFORM_SPEC);
         gl.uniform1i(gl.getUniformLocation(prog, "u_noiseTex"), 0);
         gl.uniform1i(gl.getUniformLocation(prog, "u_treeTex"), 1);
         gl.uniform1i(gl.getUniformLocation(prog, "u_leafTex"), 2);
+        gl.uniform1i(gl.getUniformLocation(prog, "u_skyDomeTex"), 3);
         return true;
     }
 
@@ -542,7 +459,6 @@ export class HomeWaterSurface {
             this.dropsActive = false;
             this.drops.clear();
             this.surfLeavesActive = false;
-            this.surfLeavesNeedHighFps = false;
             this.surfaceLeaves.clear();
             this.iceActive = false;
             this.icePool.clear();
@@ -553,7 +469,7 @@ export class HomeWaterSurface {
         }
     }
 
-    private resolveWeather(dayOfYear: number, dayHour: number, year = this.lastTargetYear ?? new Date().getFullYear()): WeatherKind {
+    private resolveWeather(dayOfYear: number, dayHour: number, year = this.lastTargetYear ?? this.todayYear): WeatherKind {
         if (this.weatherMode === "auto") {
             return evaluateAutoWeather(dayOfYear, dayHour, year);
         }
@@ -563,13 +479,14 @@ export class HomeWaterSurface {
     public setWeather(mode: WeatherMode, immediate = false): void {
         const dayHour = this.lastTargetHour ?? getLocalDayHour();
         const dayOfYear = this.lastTargetDay ?? getLocalDayOfYear();
-        const year = this.lastTargetYear ?? new Date().getFullYear();
+        const year = this.lastTargetYear ?? this.todayYear;
         const resolved = mode === "auto"
             ? evaluateAutoWeather(dayOfYear, dayHour, year)
             : mode;
         if (this.weatherMode === mode && this.weather.target === resolved && !immediate) return;
         this.weatherMode = mode;
         this.weather.setTarget(resolved, immediate || this.reducedMotion, false);
+        this.skyDirty = true;
         syncSkyWeatherFromSurface(mode, resolved);
         if (this.isVisibleActive()) {
             this.lastPaintMs = 0;
@@ -607,23 +524,23 @@ export class HomeWaterSurface {
         this.unsubSkyControl = null;
         this.unsubWeatherHandler?.();
         this.unsubWeatherHandler = null;
-        this.unsubEffectTestHandler?.();
-        this.unsubEffectTestHandler = null;
 
+        this.branchMesh?.destroy(this.contextLost);
+        this.branchMesh = null;
         this.leafMesh?.destroy(this.contextLost);
         this.leafMesh = null;
+        this.skyDome?.destroy(this.contextLost);
+        this.skyDome = null;
         this.surfaceLeaves.clear();
         this.icePool.clear();
 
         if (this.gl && !this.contextLost) {
             if (this.noiseTex) this.gl.deleteTexture(this.noiseTex);
-            if (this.treeTex) this.gl.deleteTexture(this.treeTex);
             if (this.leafSpriteTex) this.gl.deleteTexture(this.leafSpriteTex);
             if (this.quadBuf) this.gl.deleteBuffer(this.quadBuf);
             if (this.program) this.gl.deleteProgram(this.program);
         }
         this.noiseTex = null;
-        this.treeTex = null;
         this.leafSpriteTex = null;
         this.quadBuf = null;
         this.program = null;
@@ -640,7 +557,6 @@ export class HomeWaterSurface {
             this.dropsActive = false;
             this.drops.clear();
             this.surfLeavesActive = false;
-            this.surfLeavesNeedHighFps = false;
             this.surfaceLeaves.clear();
             this.iceActive = false;
             this.icePool.clear();
@@ -654,14 +570,19 @@ export class HomeWaterSurface {
         ev.preventDefault();
         this.contextLost = true;
         this.stopLoop();
+        this.branchMesh?.destroy(true);
+        this.branchMesh = null;
         this.leafMesh?.destroy(true);
         this.leafMesh = null;
+        this.skyDome?.destroy(true);
+        this.skyDome = null;
+        this.cachedSky = null;
+        this.skyDirty = true;
         this.surfaceLeaves.clear();
         this.icePool.clear();
         this.program = null;
         this.uniforms = null;
         this.noiseTex = null;
-        this.treeTex = null;
         this.leafSpriteTex = null;
         this.quadBuf = null;
     };
@@ -677,6 +598,9 @@ export class HomeWaterSurface {
         if (document.hidden) {
             this.stopLoop();
         } else {
+            this.todayYear = new Date().getFullYear();
+            this.dark = isDarkTheme();
+            this.skyDirty = true;
             this.syncRunState();
         }
     };
@@ -688,6 +612,7 @@ export class HomeWaterSurface {
 
     private handleWindowFocus = (): void => {
         this.windowFocused = true;
+        this.todayYear = new Date().getFullYear();
         this.syncRunState();
     };
 
@@ -752,19 +677,21 @@ export class HomeWaterSurface {
             this.icePool.applyWaveImpulse(nx, ny);
         }
         this.dropsActive = true;
+        this.lastPaintMs = 0;
         this.ensureLoop();
     };
 
     private renderOnce(nowMs = performance.now()): void {
         const gl = this.gl;
         const u = this.uniforms;
-        if (!gl || !u || this.contextLost || !this.program || !this.noiseTex || !this.treeTex || this.canvas.width <= 0 || this.canvas.height <= 0) return;
+        if (!gl || !u || this.contextLost || !this.program || !this.noiseTex || !this.branchMesh || !this.skyDome || !this.quadBuf || this.canvas.width <= 0 || this.canvas.height <= 0) return;
 
         this.dropsActive = this.drops.sync(nowMs);
 
         const targetH = this.lastTargetHour ?? getLocalDayHour();
         const targetD = this.lastTargetDay ?? getLocalDayOfYear();
-        const targetYear = this.lastTargetYear ?? new Date().getFullYear();
+        const targetYear = Math.max(MIN_TREE_YEAR, this.lastTargetYear ?? this.todayYear);
+        const targetAgeYear = targetYear + targetD / 365;
         const dtSky = this.lastSkyStepMs > 0 ? Math.min(0.08, Math.max(0.004, (nowMs - this.lastSkyStepMs) / 1000)) : 0.016;
         this.lastSkyStepMs = nowMs;
 
@@ -772,6 +699,7 @@ export class HomeWaterSurface {
         if (this.reducedMotion) {
             this.animHour = targetH;
             this.animDay = targetD;
+            this.animAgeYear = targetAgeYear;
             this.skyChasing = false;
         } else {
             const hStep = stepChase(this.animHour, targetH, dtSky, {
@@ -787,16 +715,26 @@ export class HomeWaterSurface {
                 eps: 0.04,
                 wrapPeriod: 365
             });
+            const yStep = stepChase(this.animAgeYear, targetAgeYear, dtSky, {
+                maxSpan: 22,
+                fastRate: 0.72,
+                slowRate: 0.46,
+                eps: 0.004
+            });
             this.animHour = hStep.value;
             this.animDay = dStep.value;
-            this.skyChasing = hStep.moving || dStep.moving;
+            this.animAgeYear = yStep.value;
+            this.skyChasing = hStep.moving || dStep.moving || yStep.moving;
             this.leafSimTimeSec += dtSky;
         }
+
+        const treeGrowth = evaluateTreeGrowth(this.animAgeYear);
+        const treeAge = evaluateTreeAge(this.animAgeYear);
 
         const dayHour = ((this.animHour % 24) + 24) % 24;
         const dayOfYear = this.animDay;
         const dayDelta = shortestCircularDelta(prevAnimDay, dayOfYear, 365);
-        const dark = isDarkTheme();
+        const dark = this.dark;
         if (this.weatherMode === "auto") {
             const resolved = evaluateAutoWeather(targetD, targetH, targetYear);
             if (resolved !== this.weather.target) {
@@ -876,11 +814,34 @@ export class HomeWaterSurface {
             this.gustPosY = ((this.gustPosY + windStep * 0.048 * wyStep) % 4 + 4) % 4;
             this.lastWindStepMs = nowMs;
         }
-        const sky = applyWeatherToSky(
-            evaluateSkyUniforms(dayHour, dayOfYear, dark, Date.now()),
-            this.weather.blend,
-            dark
-        );
+        const wb = this.weather.blend;
+        const skyNeedsEval =
+            !this.cachedSky ||
+            this.skyDirty ||
+            dark !== this.cachedSkyDark ||
+            Math.abs(dayHour - this.cachedSkyHour) > 0.0005 ||
+            Math.abs(dayOfYear - this.cachedSkyDay) > 0.001 ||
+            Math.abs(wb.overcast - this.cachedWbOvercast) > 0.0005 ||
+            Math.abs(wb.rain - this.cachedWbRain) > 0.0005 ||
+            Math.abs(wb.snow - this.cachedWbSnow) > 0.0005 ||
+            Math.abs(wb.mist - this.cachedWbMist) > 0.0005 ||
+            Math.abs(wb.storm - this.cachedWbStorm) > 0.0005;
+        if (skyNeedsEval) {
+            this.cachedSky = applyWeatherToSky(
+                evaluateSkyUniforms(dayHour, dayOfYear, dark, Date.now()),
+                wb,
+                dark
+            );
+            this.cachedSkyHour = dayHour;
+            this.cachedSkyDay = dayOfYear;
+            this.cachedSkyDark = dark;
+            this.cachedWbOvercast = wb.overcast;
+            this.cachedWbRain = wb.rain;
+            this.cachedWbSnow = wb.snow;
+            this.cachedWbMist = wb.mist;
+            this.cachedWbStorm = wb.storm;
+        }
+        const sky = this.cachedSky!;
         const t = this.ambientPhaseSec + (nowMs - this.ambientOriginMs) / 1000;
         const wt = this.windTimeSec;
         const windDirX = Math.cos(this.windDirAngle);
@@ -898,7 +859,6 @@ export class HomeWaterSurface {
         const swayTime = ((wt % swayPeriod) + swayPeriod) % swayPeriod;
         // 120s 精确整周期包裹降水时间（着色器雨滴波包/雨丝/视差雪层均为其精确整数周期）
         const precipTime = ((t % PRECIP_PERIOD_SEC) + PRECIP_PERIOD_SEC) % PRECIP_PERIOD_SEC;
-        const wb = this.weather.blend;
 
         // 实时统一风力（基础季节风 × 天气风 × 阵风脉冲，枝干/湖波/落叶三端共享）
         const aspect = this.canvas.width / Math.max(1, this.canvas.height);
@@ -911,7 +871,8 @@ export class HomeWaterSurface {
                     this.leafSimTimeSec,
                     windStrength,
                     sky.treePhenology[2],
-                    3
+                    3,
+                    treeGrowth
                 ) ?? [];
                 if (handoffs.length > 0) {
                     this.surfaceLeaves.spawnFromTreeHandoffs(handoffs, windStrength, windDirX, aspect);
@@ -937,7 +898,6 @@ export class HomeWaterSurface {
             dropsActive: this.dropsActive
         });
         this.surfLeavesActive = surfSync.active;
-        this.surfLeavesNeedHighFps = surfSync.needsHighFps;
 
         // 步进物理浮冰池（寒冬自然自上风侧漂入 / 测试生成，支持点击波推动与冰封止波）
         this.iceActive = this.icePool.sync({
@@ -953,7 +913,11 @@ export class HomeWaterSurface {
             reducedMotion: this.reducedMotion
         });
 
-        // Pass 1：离屏树冠叶片 FBO（仅渲染挂枝/高空树叶，无叶期自动跳过）
+        // Pass 1A：按需脏刷新枝干与积雪骨架 FBO（平时 0ms，跨年份 60fps 丝滑生长、变粗与树皮纵裂演化）
+        const treeTex = this.branchMesh.ensureRendered(treeGrowth, treeAge);
+        if (!treeTex) return;
+
+        // Pass 1B：离屏树冠叶片 FBO（仅渲染已长成枝梢上的挂枝/高空树叶，无叶期自动跳过）
         const snowCover = Math.max(sky.treePhenology[3], wb.snow * 0.92);
         const leafActive = this.leafMesh
             ? this.leafMesh.render({
@@ -970,11 +934,57 @@ export class HomeWaterSurface {
                   windDirY,
                   seed: this.seed,
                   seasonWeights: sky.seasonWeights,
-                  witherAmt: sky.treePhenology[2]
+                  witherAmt: sky.treePhenology[2],
+                  treeGrowth
               })
             : false;
 
-        // Pass 2：主镜湖水面着色器（绑定主全屏四边形与 3 张纹理 + 零 FBO 解析 SDF 双投影落叶 Uniform）
+        // Pass 1C：512×256 天穹体积云离屏 FBO（平稳态 ~15fps 刷新，过渡/闪电/换肤即时更新；同步缓存云遮日/月）
+        const skyForceRefresh =
+            this.skyDirty ||
+            this.skyChasing ||
+            this.weather.needsHighFps() ||
+            this.weather.lightning > 0.005 ||
+            this.reducedMotion;
+        if (skyForceRefresh || this.lastBodyOccMs === 0 || nowMs - this.lastBodyOccMs >= BODY_OCC_REFRESH_MS) {
+            const fogStrMain = Math.max(0, Math.min(1, wb.mist - Math.max(wb.rain, wb.snow) * 0.65));
+            const weatherClear = 1.0 - Math.max(0, Math.min(0.92, wb.overcast * 0.72 + Math.max(wb.rain, wb.snow) * 0.85 + fogStrMain * 0.82));
+            this.cachedSunOcc = sky.dayVis * weatherClear > 0.005
+                ? evalBodyCloudOcclusionCPU(sky.sunDir, sky.cloudCover, cloudDriftX, cloudDriftY)
+                : 0;
+            this.cachedMoonOcc = sky.nightVis * weatherClear > 0.005
+                ? evalBodyCloudOcclusionCPU(sky.moonDir, sky.cloudCover, cloudDriftX, cloudDriftY)
+                : 0;
+            this.lastBodyOccMs = nowMs;
+        }
+        const skyDomeTex = this.skyDome.ensureRendered({
+            nowMs,
+            forceRefresh: skyForceRefresh,
+            quadBuf: this.quadBuf,
+            noiseTex: this.noiseTex,
+            dark,
+            seed: this.seed,
+            horizon: sky.horizon,
+            midSky: sky.midSky,
+            zenith: sky.zenith,
+            sunTint: sky.sunTint,
+            cloudLit: sky.cloudLit,
+            cloudShadow: sky.cloudShadow,
+            skyParams: [sky.sunGlow, sky.cloudCover, sky.dayVis, sky.nightVis],
+            sunDir: sky.sunDir,
+            moonDir: sky.moonDir,
+            domLightDir: sky.domLightDir,
+            cloudMood: [sky.cloudMood[0], sky.cloudMood[1], sky.cloudMood[2], sky.moonIllum],
+            windDrift: [cloudDriftX, cloudDriftY, cirrusDriftX, cirrusDriftY],
+            seasonFx: [sky.cirrusGain, sky.starGain, windStrength, sky.winterFrost],
+            weather: [wb.overcast, wb.rain, wb.snow, wb.mist],
+            weatherFx: [wb.storm, this.weather.lightning, this.weather.lightningX, precipTime],
+            bodyOcc: [this.cachedSunOcc, this.cachedMoonOcc]
+        });
+        if (!skyDomeTex) return;
+        this.skyDirty = false;
+
+        // Pass 2：主镜湖水面着色器（绑定主全屏四边形与 4 张纹理 + 零 FBO 解析 SDF 双投影落叶与浮冰 Uniform）
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         gl.useProgram(this.program);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuf);
@@ -984,15 +994,24 @@ export class HomeWaterSurface {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.noiseTex);
         gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, this.treeTex);
+        gl.bindTexture(gl.TEXTURE_2D, treeTex);
         gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D, this.leafMesh?.getTexture() ?? this.treeTex);
+        gl.bindTexture(gl.TEXTURE_2D, this.leafMesh?.getTexture() ?? treeTex);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, skyDomeTex);
 
         const leafBounds = this.leafMesh ? this.leafMesh.getScreenBounds(aspect) : [0, 0, 0, 0];
         gl.uniform1f(u.leafActive, leafActive ? 1.0 : 0.0);
         gl.uniform4f(u.leafBounds, leafBounds[0], leafBounds[1], leafBounds[2], leafBounds[3]);
+        gl.uniform1f(u.treeAge, treeAge);
         gl.uniform1f(u.surfLeafActive, this.surfLeavesActive ? 1.0 : 0.0);
         if (this.surfLeavesActive) {
+            const fgB = this.surfaceLeaves.fgBounds;
+            const rfB = this.surfaceLeaves.reflBounds;
+            const rpB = this.surfaceLeaves.rippleBounds;
+            gl.uniform4f(u.surfFgBounds, fgB[0], fgB[1], fgB[2], fgB[3]);
+            gl.uniform4f(u.surfReflBounds, rfB[0], rfB[1], rfB[2], rfB[3]);
+            gl.uniform4f(u.surfRippleBounds, rpB[0], rpB[1], rpB[2], rpB[3]);
             gl.uniform4fv(u.sLeafA, this.surfaceLeaves.dataA);
             gl.uniform4fv(u.sLeafB, this.surfaceLeaves.dataB);
             gl.uniform4fv(u.sLeafC, this.surfaceLeaves.dataC);
@@ -1014,10 +1033,7 @@ export class HomeWaterSurface {
 
         gl.uniform3f(u.horizon, sky.horizon[0], sky.horizon[1], sky.horizon[2]);
         gl.uniform3f(u.midSky, sky.midSky[0], sky.midSky[1], sky.midSky[2]);
-        gl.uniform3f(u.zenith, sky.zenith[0], sky.zenith[1], sky.zenith[2]);
         gl.uniform3f(u.sunTint, sky.sunTint[0], sky.sunTint[1], sky.sunTint[2]);
-        gl.uniform3f(u.cloudLit, sky.cloudLit[0], sky.cloudLit[1], sky.cloudLit[2]);
-        gl.uniform3f(u.cloudShadow, sky.cloudShadow[0], sky.cloudShadow[1], sky.cloudShadow[2]);
         gl.uniform3f(u.deepWater, sky.deepWater[0], sky.deepWater[1], sky.deepWater[2]);
         gl.uniform4f(u.skyParams, sky.sunGlow, sky.cloudCover, sky.dayVis, sky.nightVis);
         gl.uniform3f(u.sunDir, sky.sunDir[0], sky.sunDir[1], sky.sunDir[2]);
@@ -1032,16 +1048,7 @@ export class HomeWaterSurface {
         gl.uniform4f(u.seasonFx, sky.cirrusGain, sky.starGain, windStrength, sky.winterFrost);
         gl.uniform4f(u.weather, wb.overcast, wb.rain, wb.snow, wb.mist);
         gl.uniform4f(u.weatherFx, wb.storm, this.weather.lightning, this.weather.lightningX, precipTime);
-
-        const fogStrMain = Math.max(0, Math.min(1, wb.mist - Math.max(wb.rain, wb.snow) * 0.65));
-        const weatherClear = 1.0 - Math.max(0, Math.min(0.92, wb.overcast * 0.72 + Math.max(wb.rain, wb.snow) * 0.85 + fogStrMain * 0.82));
-        const realSunOcc = sky.dayVis * weatherClear > 0.005
-            ? evalBodyCloudOcclusionCPU(sky.sunDir, sky.cloudCover, cloudDriftX, cloudDriftY)
-            : 0;
-        const realMoonOcc = sky.nightVis * weatherClear > 0.005
-            ? evalBodyCloudOcclusionCPU(sky.moonDir, sky.cloudCover, cloudDriftX, cloudDriftY)
-            : 0;
-        gl.uniform2f(u.bodyOcc, realSunOcc, realMoonOcc);
+        gl.uniform2f(u.bodyOcc, this.cachedSunOcc, this.cachedMoonOcc);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -1050,24 +1057,7 @@ export class HomeWaterSurface {
         this.rafId = null;
         if (!this.isVisibleActive() || this.reducedMotion) return;
 
-        const windDirDelta = Math.abs(Math.atan2(
-            Math.sin(this.windTargetDirAngle - this.windDirAngle),
-            Math.cos(this.windTargetDirAngle - this.windDirAngle)
-        ));
-        const skyGliding =
-            this.skyChasing ||
-            Boolean(this.leafMesh?.hasActiveAnimations()) ||
-            this.surfLeavesNeedHighFps ||
-            this.gustSurge > 0.02 ||
-            Math.abs(this.windTargetAmp - this.windAmpMul) > 0.01 ||
-            windDirDelta > 0.01 ||
-            this.windAmpMul > 1.05;
-        if (
-            this.dropsActive ||
-            skyGliding ||
-            this.weather.needsHighFps() ||
-            now - this.lastPaintMs >= CALM_FRAME_MS
-        ) {
+        if (this.lastPaintMs === 0 || now - this.lastPaintMs >= TARGET_FRAME_MS) {
             this.renderOnce(now);
             this.lastPaintMs = now;
         }

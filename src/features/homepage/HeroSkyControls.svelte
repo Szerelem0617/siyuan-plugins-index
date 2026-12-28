@@ -7,10 +7,10 @@
         setSkyPreviewDate,
         setSkyPreviewHour,
         subscribeSkyControl,
-        triggerEffectTest,
         type SkyControlState
     } from "./water/sky-control";
     import { formatHourClock, getLocalDayHour } from "./water/sky-model";
+    import { MIN_TREE_YEAR } from "./water/tree-atlas";
     import { AUTO_WEATHER_META, WEATHER_PRESETS, getWeatherPreset, type WeatherMode } from "./water/weather-model";
 
     export let titleMode: HeroTitleMode = "clock";
@@ -51,27 +51,100 @@
         return new Date(year, month1Based, 0).getDate();
     }
 
-    function stepPreviewDate(part: "year" | "month" | "day", delta: 1 | -1): void {
+    type DatePart = "year" | "month" | "day";
+    const MONTH_STEP_COOLDOWN_MS = 850;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let holdTicks = 0;
+    let holdGen = 0;
+    let lastMonthStepMs = 0;
+
+    function stopDateHold(): void {
+        holdGen++;
+        if (holdTimer !== null) {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+        }
+        holdTicks = 0;
+    }
+
+    function stepPreviewDate(part: DatePart, delta: 1 | -1): boolean {
+        if (part === "month") {
+            const now = performance.now();
+            if (now - lastMonthStepMs < MONTH_STEP_COOLDOWN_MS) return false;
+            lastMonthStepMs = now;
+        }
         const base = skyState.previewDate ?? new Date();
-        let y = base.getFullYear();
-        let m = base.getMonth() + 1;
-        let d = base.getDate();
+        const prevY = Math.max(MIN_TREE_YEAR, base.getFullYear());
+        const prevM = base.getMonth() + 1;
+        const prevD = base.getDate();
+        let y = prevY;
+        let m = prevM;
+        let d = prevD;
         let next: Date;
         if (part === "year") {
-            y = Math.max(1970, Math.min(2099, y + delta));
+            y = Math.max(MIN_TREE_YEAR, Math.min(2099, y + delta));
             next = new Date(y, m - 1, Math.min(d, daysInMonth(y, m)));
         } else if (part === "month") {
             m += delta;
-            if (m > 12) { m = 1; y = Math.min(2099, y + 1); }
-            else if (m < 1) { m = 12; y = Math.max(1970, y - 1); }
+            if (m > 12) {
+                if (y < 2099) { m = 1; y += 1; } else { m = 12; }
+            } else if (m < 1) {
+                if (y > MIN_TREE_YEAR) { m = 12; y -= 1; } else { m = 1; }
+            }
             next = new Date(y, m - 1, Math.min(d, daysInMonth(y, m)));
         } else {
             next = new Date(y, m - 1, d + delta);
+            if (next.getFullYear() < MIN_TREE_YEAR) {
+                next = new Date(MIN_TREE_YEAR, 0, 1);
+            } else if (next.getFullYear() > 2099) {
+                next = new Date(2099, 11, 31);
+            }
         }
+        const changed =
+            next.getFullYear() !== prevY ||
+            next.getMonth() + 1 !== prevM ||
+            next.getDate() !== prevD;
+        if (!changed) return false;
         setSkyPreviewDate(next);
+        return true;
     }
 
-    function handleDateColWheel(part: "year" | "month" | "day", ev: WheelEvent): void {
+    function startDateHold(part: DatePart, delta: 1 | -1, ev: PointerEvent): void {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        stopDateHold();
+        const gen = holdGen;
+        if (!stepPreviewDate(part, delta)) return;
+        const scheduleNext = () => {
+            if (gen !== holdGen) return;
+            // 月份单点与长按统一限速（~0.9s/月，不加速），防止跨季连跳引起画面闪烁；年/日维持清脆连跳节奏
+            const delay = part === "month"
+                ? 920
+                : part === "year"
+                    ? (holdTicks === 0 ? 320 : holdTicks < 6 ? 125 : 72)
+                    : (holdTicks === 0 ? 300 : holdTicks < 6 ? 105 : 55);
+            holdTimer = setTimeout(() => {
+                holdTimer = null;
+                if (gen !== holdGen) return;
+                holdTicks++;
+                if (!stepPreviewDate(part, delta)) {
+                    stopDateHold();
+                    return;
+                }
+                scheduleNext();
+            }, delay);
+        };
+        scheduleNext();
+    }
+
+    function handleDateBtnClick(part: DatePart, delta: 1 | -1, ev: MouseEvent): void {
+        // 鼠标与触控已在 pointerdown 步进并启动长按连跳，此处仅保留键盘 Enter/Space (detail === 0)
+        if (ev.detail === 0) {
+            stepPreviewDate(part, delta);
+        }
+    }
+
+    function handleDateColWheel(part: DatePart, ev: WheelEvent): void {
         if (Math.abs(ev.deltaY) < 2) return;
         stepPreviewDate(part, ev.deltaY < 0 ? 1 : -1);
     }
@@ -104,6 +177,7 @@
         ? formatDisplayDate(skyState.previewDate)
         : dateStr;
     $: resolvedWeatherPreset = getWeatherPreset(skyState.resolvedWeather);
+    $: if (openSkyPopover !== "date") stopDateHold();
 
     function toggleSkyPopover(kind: Exclude<SkyPopoverKind, null>, ev: MouseEvent): void {
         if (!skyState.skySurfaceActive) return;
@@ -172,14 +246,29 @@
         unsubSkyControl = subscribeSkyControl((st) => { skyState = st; });
         document.addEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
         document.addEventListener("keydown", handleGlobalKeyDown);
+        document.addEventListener("pointerup", stopDateHold, { capture: true });
+        document.addEventListener("pointercancel", stopDateHold, { capture: true });
+        document.addEventListener("mouseup", stopDateHold, { capture: true });
+        window.addEventListener("pointerup", stopDateHold, { capture: true });
+        window.addEventListener("pointercancel", stopDateHold, { capture: true });
+        window.addEventListener("mouseup", stopDateHold, { capture: true });
+        window.addEventListener("blur", stopDateHold);
     });
 
     onDestroy(() => {
+        stopDateHold();
         if (clockTimer) clearInterval(clockTimer);
         unsubSkyControl?.();
         unsubSkyControl = null;
         document.removeEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
         document.removeEventListener("keydown", handleGlobalKeyDown);
+        document.removeEventListener("pointerup", stopDateHold, { capture: true });
+        document.removeEventListener("pointercancel", stopDateHold, { capture: true });
+        document.removeEventListener("mouseup", stopDateHold, { capture: true });
+        window.removeEventListener("pointerup", stopDateHold, { capture: true });
+        window.removeEventListener("pointercancel", stopDateHold, { capture: true });
+        window.removeEventListener("mouseup", stopDateHold, { capture: true });
+        window.removeEventListener("blur", stopDateHold);
     });
 </script>
 
@@ -251,43 +340,102 @@
                     {#if openSkyPopover === "date"}
                         <div class="hero-sky-popover hero-sky-popover--date" role="dialog" aria-label={ht("日期", "Date")}>
                             <div class="date-stepper-col is-year" on:wheel|preventDefault={(ev) => handleDateColWheel("year", ev)}>
-                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("year", 1)} aria-label={ht("下一年", "Next year")}>
+                                <button
+                                    type="button"
+                                    class="date-step-btn"
+                                    disabled={activeDateObj.getFullYear() >= 2099}
+                                    on:pointerdown={(ev) => startDateHold("year", 1, ev)}
+                                    on:pointerup={stopDateHold}
+                                    on:pointercancel={stopDateHold}
+                                    on:pointerleave={stopDateHold}
+                                    on:click={(ev) => handleDateBtnClick("year", 1, ev)}
+                                    aria-label={ht("下一年", "Next year")}
+                                >
                                     <svg viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
                                 </button>
                                 <span class="date-step-val">{activeDateObj.getFullYear()}<small>{ht("年", "Y")}</small></span>
-                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("year", -1)} aria-label={ht("上一年", "Previous year")}>
+                                <button
+                                    type="button"
+                                    class="date-step-btn"
+                                    disabled={activeDateObj.getFullYear() <= MIN_TREE_YEAR}
+                                    on:pointerdown={(ev) => startDateHold("year", -1, ev)}
+                                    on:pointerup={stopDateHold}
+                                    on:pointercancel={stopDateHold}
+                                    on:pointerleave={stopDateHold}
+                                    on:click={(ev) => handleDateBtnClick("year", -1, ev)}
+                                    aria-label={ht("上一年", "Previous year")}
+                                >
                                     <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
                                 </button>
                             </div>
                             <span class="date-step-sep">/</span>
                             <div class="date-stepper-col" on:wheel|preventDefault={(ev) => handleDateColWheel("month", ev)}>
-                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("month", 1)} aria-label={ht("下一月", "Next month")}>
+                                <button
+                                    type="button"
+                                    class="date-step-btn"
+                                    disabled={activeDateObj.getFullYear() >= 2099 && activeDateObj.getMonth() >= 11}
+                                    on:pointerdown={(ev) => startDateHold("month", 1, ev)}
+                                    on:pointerup={stopDateHold}
+                                    on:pointercancel={stopDateHold}
+                                    on:pointerleave={stopDateHold}
+                                    on:click={(ev) => handleDateBtnClick("month", 1, ev)}
+                                    aria-label={ht("下一月", "Next month")}
+                                >
                                     <svg viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
                                 </button>
                                 <span class="date-step-val">{String(activeDateObj.getMonth() + 1).padStart(2, "0")}<small>{ht("月", "M")}</small></span>
-                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("month", -1)} aria-label={ht("上一月", "Previous month")}>
+                                <button
+                                    type="button"
+                                    class="date-step-btn"
+                                    disabled={activeDateObj.getFullYear() <= MIN_TREE_YEAR && activeDateObj.getMonth() === 0}
+                                    on:pointerdown={(ev) => startDateHold("month", -1, ev)}
+                                    on:pointerup={stopDateHold}
+                                    on:pointercancel={stopDateHold}
+                                    on:pointerleave={stopDateHold}
+                                    on:click={(ev) => handleDateBtnClick("month", -1, ev)}
+                                    aria-label={ht("上一月", "Previous month")}
+                                >
                                     <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
                                 </button>
                             </div>
                             <span class="date-step-sep">/</span>
                             <div class="date-stepper-col" on:wheel|preventDefault={(ev) => handleDateColWheel("day", ev)}>
-                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("day", 1)} aria-label={ht("下一天", "Next day")}>
+                                <button
+                                    type="button"
+                                    class="date-step-btn"
+                                    disabled={activeDateObj.getFullYear() >= 2099 && activeDateObj.getMonth() >= 11 && activeDateObj.getDate() >= 31}
+                                    on:pointerdown={(ev) => startDateHold("day", 1, ev)}
+                                    on:pointerup={stopDateHold}
+                                    on:pointercancel={stopDateHold}
+                                    on:pointerleave={stopDateHold}
+                                    on:click={(ev) => handleDateBtnClick("day", 1, ev)}
+                                    aria-label={ht("下一天", "Next day")}
+                                >
                                     <svg viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
                                 </button>
                                 <span class="date-step-val">{String(activeDateObj.getDate()).padStart(2, "0")}<small>{ht("日", "D")}</small></span>
-                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("day", -1)} aria-label={ht("上一天", "Previous day")}>
+                                <button
+                                    type="button"
+                                    class="date-step-btn"
+                                    disabled={activeDateObj.getFullYear() <= MIN_TREE_YEAR && activeDateObj.getMonth() === 0 && activeDateObj.getDate() <= 1}
+                                    on:pointerdown={(ev) => startDateHold("day", -1, ev)}
+                                    on:pointerup={stopDateHold}
+                                    on:pointercancel={stopDateHold}
+                                    on:pointerleave={stopDateHold}
+                                    on:click={(ev) => handleDateBtnClick("day", -1, ev)}
+                                    aria-label={ht("上一天", "Previous day")}
+                                >
                                     <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
                                 </button>
                             </div>
-                            {#if skyState.previewDate !== null}
-                                <button
-                                    type="button"
-                                    class="hero-sky-minimal-reset date-step-reset"
-                                    on:click={() => { setSkyPreviewDate(null); }}
-                                >
-                                    {ht("今天", "Today")}
-                                </button>
-                            {/if}
+                            <button
+                                type="button"
+                                class="hero-sky-minimal-reset date-step-reset"
+                                disabled={skyState.previewDate === null}
+                                on:click={() => { setSkyPreviewDate(null); }}
+                            >
+                                {ht("今天", "Today")}
+                            </button>
                         </div>
                     {/if}
                 </span>
@@ -320,11 +468,14 @@
                                     on:input={handleTimeSliderInput}
                                     on:change={handleTimeSliderCommit}
                                 />
-                                {#if skyState.previewHour !== null}
-                                    <button type="button" class="hero-sky-minimal-reset" on:click={resetPreviewHour}>
-                                        {ht("现在", "Now")}
-                                    </button>
-                                {/if}
+                                <button
+                                    type="button"
+                                    class="hero-sky-minimal-reset"
+                                    disabled={skyState.previewHour === null}
+                                    on:click={resetPreviewHour}
+                                >
+                                    {ht("现在", "Now")}
+                                </button>
                             </div>
                         {/if}
                     </span>
@@ -380,31 +531,6 @@
                     </div>
                 {/if}
             </span>
-            <span class="sub-dot">·</span>
-            <button
-                type="button"
-                class="hero-inline-btn hero-sky-trigger"
-                on:click={() => triggerEffectTest("sakura")}
-                title={ht("测试春樱飘落（从画外入画）", "Test sakura petals")}
-            >
-                🌸 {ht("春樱", "Sakura")}
-            </button>
-            <button
-                type="button"
-                class="hero-inline-btn hero-sky-trigger"
-                on:click={() => triggerEffectTest("autumn")}
-                title={ht("测试秋叶飘落（红枫与银杏）", "Test autumn leaves")}
-            >
-                🍁 {ht("秋叶", "Autumn")}
-            </button>
-            <button
-                type="button"
-                class="hero-inline-btn hero-sky-trigger"
-                on:click={() => triggerEffectTest("ice")}
-                title={ht("测试水面浮冰（点击可叠加多块并支持水波推动）", "Test floating ice floe")}
-            >
-                🧊 {ht("浮冰", "Ice")}
-            </button>
         {/if}
     </div>
 
@@ -422,11 +548,14 @@
                 on:input={handleTimeSliderInput}
                 on:change={handleTimeSliderCommit}
             />
-            {#if skyState.previewHour !== null}
-                <button type="button" class="hero-sky-minimal-reset" on:click={resetPreviewHour}>
-                    {ht("现在", "Now")}
-                </button>
-            {/if}
+            <button
+                type="button"
+                class="hero-sky-minimal-reset"
+                disabled={skyState.previewHour === null}
+                on:click={resetPreviewHour}
+            >
+                {ht("现在", "Now")}
+            </button>
         </div>
     {/if}
 </div>
@@ -625,6 +754,12 @@
         transform: scale(0.92);
     }
 
+    .date-step-btn:disabled {
+        opacity: 0.28;
+        cursor: default;
+        pointer-events: none;
+    }
+
     .date-step-val {
         font-size: 13.5px;
         font-weight: 600;
@@ -670,6 +805,12 @@
         background: var(--home-glass-soft);
         border-color: var(--home-glass-border-strong);
         color: var(--home-text-hero);
+    }
+
+    .hero-sky-minimal-reset:disabled {
+        opacity: 0.36;
+        cursor: default;
+        pointer-events: none;
     }
 
     .hero-sky-time-val {

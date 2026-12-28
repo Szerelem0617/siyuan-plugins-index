@@ -133,7 +133,6 @@
 
     async function runShortcut(sc: HomeShortcut, altKey = false): Promise<void> {
         if (altKey) {
-            console.log("[Index:Glance] shortcut Alt+Click", { kind: sc.kind, target: sc.target, label: sc.label });
             if (sc.kind === "cmd" && sc.target === "index.openDailyNote") {
                 const dailyId = await ensureTodayDailyNoteId();
                 if (dailyId) {

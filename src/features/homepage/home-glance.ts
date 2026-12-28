@@ -40,26 +40,15 @@ export function closeHomeGlance(): void {
 export function openHomeGlance(target: GlanceTarget): void {
     if (typeof document === "undefined") return;
 
-    console.log("[Index:Glance] openHomeGlance", {
-        kind: target.kind,
-        target: target.kind === "doc" ? target.blockId : target.url,
-        title: target.title
-    });
-
     if (target.kind === "url") {
         const cleanUrl = normalizeExternalUrl(target.url);
-        if (!cleanUrl) {
-            console.log("[Index:Glance] abort: invalid url", target.url);
-            return;
-        }
+        if (!cleanUrl) return;
         if (!supportsInAppWebview()) {
-            console.log("[Index:Glance] non-electron fallback to window.open", cleanUrl);
             window.open(cleanUrl, "_blank", "noopener,noreferrer");
             return;
         }
         target = { ...target, url: cleanUrl };
     } else if (!target.blockId) {
-        console.log("[Index:Glance] abort: empty blockId");
         return;
     }
 
@@ -76,7 +65,6 @@ export function openHomeGlance(target: GlanceTarget): void {
         });
         instance.$on("close", () => closeHomeGlance());
         activeMount = { instance, host };
-        console.log("[Index:Glance] modal mounted", { zIndex });
     } catch (err) {
         console.error("[Index:Glance] modal mount failed", err);
         host.remove();
@@ -87,16 +75,11 @@ export function handleGlanceClick(
     ev: MouseEvent,
     onGlance: () => void,
     onNormal: () => void,
-    source: string
+    _source?: string
 ): void {
-    const altPressed = Boolean(ev.altKey);
-    if (altPressed) {
+    if (ev.altKey) {
         ev.preventDefault();
         ev.stopPropagation();
-        console.log("[Index:Glance] Alt+Click captured", {
-            source,
-            altKey: ev.altKey
-        });
         onGlance();
         return;
     }

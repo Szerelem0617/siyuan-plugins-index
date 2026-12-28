@@ -116,7 +116,6 @@
                 },
                 typewriterMode: false
             });
-            console.log("[Index:Glance] Protyle mounted", { blockId, isRootDoc, zIndex });
         } catch (err) {
             console.error("[Index:Glance] Protyle mount failed", err);
         }

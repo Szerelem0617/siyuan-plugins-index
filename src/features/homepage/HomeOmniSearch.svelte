@@ -471,7 +471,6 @@
                             class:calc={opt.kind === "calc"}
                             on:mousedown|preventDefault={(ev) => {
                                 if (ev.altKey && opt.glance) {
-                                    console.log("[Index:Glance] omni Alt+Click", { key: opt.key, title: opt.title });
                                     opt.glance();
                                 } else {
                                     opt.action();
