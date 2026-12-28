@@ -3,7 +3,7 @@
     import { formatRelativeSiYuanTime, type BlockJumpItem } from "../home-queries";
     import { openJumpBlock } from "../home-actions";
     import { glanceBlock, handleGlanceClick } from "../home-glance";
-    import { getBlockTypeGlyph } from "./focus-types";
+    import { getBlockTypeGlyph } from "../deck/deck-types";
 
     export let app: App;
     export let items: BlockJumpItem[] = [];

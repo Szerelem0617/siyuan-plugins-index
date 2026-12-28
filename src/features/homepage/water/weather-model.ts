@@ -51,7 +51,7 @@ export const WEATHER_PRESETS: readonly WeatherPreset[] = [
     {
         id: "cloudy",
         icon: "☁️",
-        name: "阴天",
+        name: "多云",
         overcast: 0.74,
         rain: 0.0,
         snow: 0.0,

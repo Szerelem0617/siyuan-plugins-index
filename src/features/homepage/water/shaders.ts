@@ -49,6 +49,8 @@ uniform vec2 u_resolution;
 uniform float u_dark;
 uniform float u_dropActive;
 uniform vec4 u_drops[8];
+// 隐藏彩蛋：连点水面 5 次浮现的「十万三千册」淡金目录双环法阵（xy=屏幕坐标, z=已过秒数<0未激活, w=随机旋转相位）
+uniform vec4 u_grimoire;
 uniform vec4 u_seed;
 
 // CPU 预计算并周期包裹的天空与光照 Uniform（体积云与极光已移至 512×256 SkyDome FBO u_skyDomeTex）
@@ -1442,6 +1444,455 @@ vec3 compositeFloatingLeaves(
     return col;
 }
 
+/**
+ * 隐藏彩蛋共振水波（图案即水波浮雕 + 六芒星形宏大扩浪，直接汇入统一水面法线 nTotal）：
+ * 1. 图案 1:1 水面浮雕：直接用与法阵完全同源的外环、内环及双旋转正三角形解析距离场雕刻 3D 液态水脊，
+ *    让天空/云影/树影顺着金环与六芒星弦线真实折射；
+ * 2. 宏大六瓣星形涌浪：长波长（k=46）宽峰主涌浪 + 次级尾波自六芒星 6 个顶点强劲推向全湖，
+ *    随传播距离由张力平滑弛豫为宽阔圆涌，配合抬高的菲涅尔波谷/波脊动态范围呈现强烈 3D 浪涌感。
+ */
+void evalGrimoireWave(vec2 uv, float aspect, out vec2 grimGrad, out float grimHeight, out float grimEnergy) {
+    grimGrad = vec2(0.0);
+    grimHeight = 0.0;
+    grimEnergy = 0.0;
+    float age = u_grimoire.z;
+    if (age < 0.0 || age > 3.8) return;
+
+    float cx = u_grimoire.x;
+    float cy = u_grimoire.y;
+    float depthScale = mix(0.58, 1.18, clamp(cy, 0.0, 1.0));
+    float squash = mix(0.38, 0.65, clamp(cy, 0.0, 1.0));
+    vec2 raw = vec2((uv.x - cx) * aspect, -(uv.y - cy) / squash) / depthScale;
+    float r = length(raw);
+    float maxReach = 0.34 + age * 0.32;
+    if (r < 0.0012 || r > maxReach) return;
+
+    vec2 dir = raw / r;
+    vec2 tang = vec2(-dir.y, dir.x);
+    float rawAng = atan(raw.y, raw.x + 0.00001);
+    float ang = rawAng + u_grimoire.w;
+    float angCw = ang - age * 0.24;
+
+    float expand = 1.0 - exp(-age * 2.85);
+    float outerR = mix(0.036, 0.182, expand);
+    float innerR = outerR * 0.785;
+
+    // 统一在 raw 空间累加高度场梯度 gRaw = (dh/draw.x, dh/draw.y)，末尾一次性映射到湖面法线坐标 (-gRaw.x, +gRaw.y)
+    vec2 gRaw = vec2(0.0);
+    float hSum = 0.0;
+
+    // 0. 起手深凹水坑 → 弹起水柱回震（0 ~ 0.85s）
+    if (age < 0.88 && r < 0.20) {
+        float impLife = smoothstep(0.0, 0.03, age) * exp(-age * 3.8);
+        float wImp = 0.028 + age * 0.042;
+        float eImp = exp(-(r * r) / (2.0 * wImp * wImp));
+        float phImp = 72.0 * (r - age * 0.19);
+        float sImp = sin(phImp);
+        float cImp = cos(phImp);
+        float ampImp = 0.36 * impLife;
+        float slopeImp = eImp * (cImp - (r / (72.0 * wImp * wImp)) * sImp) * ampImp;
+        gRaw += dir * slopeImp;
+        hSum += eImp * sImp * 0.26 * impLife;
+    }
+
+    // 1. 图案 1:1 液态水脊浮雕（与淡金双环、内接旋转六芒星完全对齐，0 ~ 2.65s）
+    if (age < 2.75 && r < outerR * 1.42) {
+        float reliefLife = smoothstep(0.0, 0.12, age) * exp(-age * 0.52) * smoothstep(2.75, 1.55, age);
+
+        // 1a. 外环玻璃水棱（正高度脊，外侧陡降、内侧托起金环，形成清晰环形水壁折光）
+        float dOut = r - outerR;
+        float wOut = 0.0085 + age * 0.0032;
+        float hOutR = exp(-(dOut * dOut) / (2.0 * wOut * wOut));
+        float gOutR = -(dOut / (wOut * wOut)) * hOutR * 0.0029 * reliefLife;
+        gRaw += dir * gOutR;
+        hSum += hOutR * 0.24 * reliefLife;
+
+        // 1b. 内环柔润水棱
+        float dIn = r - innerR;
+        float wIn = 0.0068 + age * 0.0024;
+        float hInR = exp(-(dIn * dIn) / (2.0 * wIn * wIn));
+        float gInR = -(dIn / (wIn * wIn)) * hInR * 0.0015 * reliefLife;
+        gRaw += dir * gInR;
+        hSum += hInR * 0.13 * reliefLife;
+
+        // 1c. 双旋转正三角形（六芒星）水刻浮雕：闭式精确边法向，令天空倒影沿 6 条星弦产生清澈液态折光！
+        if (r < innerR * 1.08) {
+            float triR = innerR * 0.50;
+            float wTri = 0.0052 + age * 0.0014;
+            float triMask = smoothstep(innerR * 1.06, innerR * 0.90, r);
+            float triGain = 0.00105 * reliefLife * triMask;
+
+            float a1 = mod(angCw + PI / 3.0, 2.0 * PI / 3.0) - PI / 3.0;
+            float d1 = r * cos(a1) - triR;
+            float h1 = exp(-(d1 * d1) / (2.0 * wTri * wTri));
+            float nAng1 = rawAng - a1;
+            gRaw += vec2(cos(nAng1), sin(nAng1)) * (-(d1 / (wTri * wTri)) * h1 * triGain);
+
+            float angCcw = -ang - age * 0.20;
+            float a2 = mod(angCcw + PI / 3.0, 2.0 * PI / 3.0) - PI / 3.0;
+            float d2 = r * cos(a2) - triR;
+            float h2 = exp(-(d2 * d2) / (2.0 * wTri * wTri));
+            float nAng2 = rawAng + a2;
+            gRaw += vec2(cos(nAng2), sin(nAng2)) * (-(d2 / (wTri * wTri)) * h2 * triGain);
+
+            hSum += (h1 + h2) * 0.10 * reliefLife * triMask;
+        }
+    }
+
+    // 2. 宏大六瓣星形主涌浪 + 跟随次浪（长波长宽波肩，贴合六芒星 6 顶点迸发并推向全湖！）
+    float starAmp = 0.017 * exp(-age * 0.65);
+    float starCos = cos(6.0 * angCw);
+    float starSin = sin(6.0 * angCw);
+    // 精确含切向梯度的星形等效半径：6 条星瓣侧面皆有真实三维迎光/背光斜面
+    float rStar = r - starAmp * starCos;
+    vec2 rStarGrad = dir + tang * ((6.0 * starAmp / max(r, 0.035)) * starSin);
+    float hexBoost = 1.0 + 0.26 * starCos * exp(-age * 0.55);
+
+    // 2a. 宽幅强力主涌浪（前峰高耸亮脊 + 后方深沉暗谷，横扫全湖，约普通点击波 3.4× 体感冲击）
+    float rBore = 0.044 + age * 0.255;
+    float drB = rStar - rBore;
+    float sigB = 0.032 + age * 0.022;
+    float envB = exp(-(drB * drB) / (2.0 * sigB * sigB)) * smoothstep(0.0, 0.026 + age * 0.040, r);
+    float lifeB = smoothstep(0.0, 0.045, age) * exp(-age * 0.62) * smoothstep(3.8, 2.15, age) / sqrt(1.0 + r * 3.0);
+    float kB = 48.0;
+    float phB = kB * drB - 0.55;
+    float sB = sin(phB);
+    float cB = cos(phB);
+    float slopeB = envB * (cB - (drB / (kB * sigB * sigB)) * sB) * (0.42 * lifeB * hexBoost);
+    gRaw += rStarGrad * slopeB;
+    hSum += envB * sB * 0.36 * lifeB * hexBoost;
+
+    // 2b. 紧随主浪的第二道细腻色散尾波（层次饱满、不显单薄）
+    float rTrail = max(0.015, 0.024 + age * 0.192);
+    float drT = rStar - rTrail;
+    float sigT = 0.024 + age * 0.017;
+    float envT = exp(-(drT * drT) / (2.0 * sigT * sigT)) * smoothstep(0.0, 0.022 + age * 0.035, r);
+    float lifeT = smoothstep(0.06, 0.18, age) * exp(-age * 0.78) * smoothstep(3.5, 1.90, age) / sqrt(1.0 + r * 3.8);
+    float kT = 68.0;
+    float phT = kT * drT;
+    float sT = sin(phT);
+    float cT = cos(phT);
+    float slopeT = envT * (cT - (drT / (kT * sigT * sigT)) * sT) * (0.24 * lifeT);
+    gRaw += rStarGrad * slopeT;
+    hSum += envT * sT * 0.19 * lifeT;
+
+    // 3. 飞溅水珠落水后的真实二次微涟漪（主水滴与细碎水珠落地瞬间在各自落点激起轻盈微澜）
+    if (age >= 0.36 && age < 1.85) {
+        float gAccW = 0.62;
+        for (int k = 0; k < 10; k++) {
+            float fk = float(k);
+            vec2 rnd = hash22(vec2(fk * 3.17 + u_grimoire.w * 11.3, fk * 5.71 + cx * 19.0));
+            float t0 = k == 0 ? 0.015 : rnd.x * 0.075;
+            float vUp = (k == 0 ? 0.255 : (0.145 + rnd.y * 0.135)) * depthScale;
+            float tFlight = (2.0 * vUp) / gAccW;
+            float tLand = age - (t0 + tFlight);
+            if (tLand <= 0.002 || tLand > 0.80) continue;
+
+            float phi = k == 0 ? u_grimoire.w : ((fk - 1.0) / 9.0) * 2.0 * PI + u_grimoire.w + (rnd.y - 0.5) * 0.42;
+            float speedR = k == 0 ? 0.006 * depthScale : (0.095 + rnd.x * 0.125) * depthScale;
+            float radLand = (k == 0 ? 0.0 : 0.020 * depthScale) + speedR * tFlight;
+            vec2 landRaw = vec2(cos(phi), sin(phi)) * (radLand / max(0.2, depthScale));
+            vec2 dL = raw - landRaw;
+            float rL = length(dL);
+            if (rL < 0.001 || rL > 0.12) continue;
+
+            float r0L = 0.006 + tLand * 0.108;
+            float drL = rL - r0L;
+            float sigL = 0.008 + tLand * 0.010;
+            if (abs(drL) > sigL * 3.0) continue;
+            float envL = exp(-(drL * drL) / (2.0 * sigL * sigL)) * smoothstep(0.001, 0.008, rL);
+            float lifeL = smoothstep(0.0, 0.025, tLand) * exp(-tLand * 3.5) * smoothstep(0.80, 0.36, tLand);
+            float phL = 142.0 * (rL - tLand * 0.125);
+            float slL = envL * cos(phL) * (k == 0 ? 0.11 : 0.062) * lifeL;
+            gRaw += (dL / rL) * slL;
+            hSum += envL * sin(phL) * 0.036 * lifeL;
+        }
+    }
+
+    // 柔和饱和限幅，保持极强 3D 浪涌张力同时绝不翻转破面（纯 ESSL 1.00 代数软限幅）
+    float gLen = length(gRaw);
+    if (gLen > 0.56) {
+        float excess = (gLen - 0.56) * 2.5;
+        gRaw *= (0.56 + 0.16 * (excess / (1.0 + excess))) / gLen;
+    }
+
+    grimGrad = vec2(-gRaw.x, gRaw.y);
+    grimHeight = hSum;
+    grimEnergy = clamp(gLen * 2.6, 0.0, 1.0);
+}
+
+/**
+ * 隐藏彩蛋（连点水面 5 次触发）：「十万三千册」淡金魔道书目录双环 + 掠水星芒光斩 + 抛物线水花飞溅
+ * - 仅受环境水波柔和扰动（不被自身强涌浪撕裂），确保双金环与旋转六芒星 1:1 严密锁在上方水脊浮雕之上；
+ * - 起手 0.0~0.62s 沿法阵外缘疾掠对称月牙光斩与 4 芒星刃，同时自水冠迸射 14 颗真实 3D 抛物线晶莹水珠。
+ */
+vec3 applyGrimoireRipple(vec3 col, vec2 uv, float aspect, vec2 patternWarpGrad, float grimEnergy, float dayVis, float nightVis) {
+    float age = u_grimoire.z;
+    if (age < 0.0 || age > 3.2) return col;
+
+    float cx = u_grimoire.x;
+    float cy = u_grimoire.y;
+    float depthScale = mix(0.58, 1.18, clamp(cy, 0.0, 1.0));
+    float squash = mix(0.38, 0.65, clamp(cy, 0.0, 1.0));
+    vec2 rawBase = vec2((uv.x - cx) * aspect, -(uv.y - cy) / squash) / depthScale;
+    // 仅受环境波轻柔牵动（外加极微弱自波律动），避免被自身强浪撕裂，1:1 紧锁于水脊浮雕
+    vec2 raw = rawBase + vec2(patternWarpGrad.x * 0.12, -patternWarpGrad.y * 0.16);
+
+    float tNorm = age / 2.65;
+    float expand = 1.0 - exp(-age * 2.85);
+    float outerR = mix(0.036, 0.182, expand);
+    float r = length(raw);
+    float rBase = length(rawBase);
+
+    vec3 outCol = col;
+    float aa = 0.0020 / depthScale;
+    float ang = atan(raw.y, raw.x + 0.00001) + u_grimoire.w;
+    float angCw = ang - age * 0.24;
+
+    // 昼夜自适应淡金星辉（法阵与掠水光斩专用，绝不与假白色泡沫混淆）
+    vec3 goldDeep = u_dark > 0.5 ? vec3(0.95, 0.82, 0.48) : vec3(0.86, 0.66, 0.26);
+    vec3 goldBright = u_dark > 0.5 ? vec3(0.98, 0.91, 0.68) : vec3(0.96, 0.86, 0.54);
+    vec3 domeMid = texture2D(u_skyDomeTex, vec2(0.5, 0.62)).rgb;
+
+    // === A. 湖面法阵 + 起手淡金月牙光斩（Light-Slash，移除虚假白色海浪泡沫圈，保持静水镜湖清澈感）===
+    if (age < 2.70 && r < outerR * 1.48) {
+        float innerR = outerR * 0.785;
+        float midR = outerR * 0.892;
+        float coreR = outerR * 0.34;
+
+        // 1. 外主环 + 细伴环 + 内核心微环
+        float ringOut = smoothstep(aa * 1.70, aa * 0.24, abs(r - outerR));
+        float ringIn = smoothstep(aa * 1.42, aa * 0.22, abs(r - innerR)) * 0.88;
+        float ringCore = smoothstep(aa * 1.25, aa * 0.20, abs(r - coreR)) * 0.54;
+
+        // 2. 外环 24 等分精密索引刻度（顺时针极缓旋转）
+        float tickPhase = abs(fract((angCw / (2.0 * PI)) * 24.0 + 0.5) - 0.5) * (2.0 * PI / 24.0) * r;
+        float tickRadMask = smoothstep(aa, 0.0, abs(r - mix(innerR, outerR, 0.84)) - outerR * 0.048);
+        float ticks = smoothstep(aa * 1.15, aa * 0.18, tickPhase) * tickRadMask * 0.78;
+
+        // 3. 双环间 12 枚目录微符文点阵（带温和呼吸光波）
+        float angRune = ang + age * 0.16;
+        float runeSector = (angRune / (2.0 * PI)) * 12.0;
+        float runeArc = abs(fract(runeSector + 0.5) - 0.5) * (2.0 * PI / 12.0) * midR;
+        float runeDist = length(vec2(r - midR, runeArc));
+        float runePulse = 0.55 + 0.45 * sin(floor(runeSector) * 1.7 + age * 4.2);
+        float runes = smoothstep(aa * 2.15, aa * 0.42, runeDist) * runePulse * 0.90;
+
+        // 4. 内接旋转六芒几何细弦（与上方水脊浮雕严格同角度、同尺寸）
+        float hexLine = 0.0;
+        if (r < innerR + aa * 2.0) {
+            float triR = innerR * 0.50;
+            float a1 = mod(angCw + PI / 3.0, 2.0 * PI / 3.0) - PI / 3.0;
+            float dTri1 = abs(r * cos(a1) - triR);
+            float a2 = mod(-ang - age * 0.20 + PI / 3.0, 2.0 * PI / 3.0) - PI / 3.0;
+            float dTri2 = abs(r * cos(a2) - triR);
+            float triMask = smoothstep(innerR + aa, innerR - aa, r);
+            hexLine = max(
+                smoothstep(aa * 1.38, aa * 0.22, dTri1),
+                smoothstep(aa * 1.38, aa * 0.22, dTri2)
+            ) * triMask * 0.66;
+        }
+
+        // 5. 对称月牙掠水光斩（Light-Slash，0.0 ~ 0.62s 沿外环高速疾掠，纯正淡金星辉不发死白）
+        float slashCore = 0.0;
+        float slashGlow = 0.0;
+        if (age < 0.64) {
+            float sT = age / 0.62;
+            float sEnv = smoothstep(0.0, 0.06, sT) * smoothstep(1.0, 0.26, sT);
+            float slashR = outerR * (1.02 + sT * 0.16);
+            float headAng = u_grimoire.w + 0.65 + sT * 2.85;
+            float dA1 = mod(headAng - ang + 2.0 * PI, 2.0 * PI);
+            float dA2 = mod(headAng + PI - ang + 2.0 * PI, 2.0 * PI);
+            float dArc = min(dA1, dA2);
+            float arcLen = mix(1.10, 2.20, sT);
+            if (dArc < arcLen) {
+                float tail = 1.0 - dArc / arcLen;
+                float crescentProfile = sin(pow(max(tail, 0.0001), 0.60) * PI);
+                float halfW = (0.0022 + 0.0076 * crescentProfile) * (1.0 - sT * 0.32);
+                float dRad = abs(r - slashR - (1.0 - tail) * 0.010);
+                slashCore = smoothstep(halfW + aa, halfW * 0.14, dRad) * pow(max(tail, 0.0001), 0.42) * sEnv;
+                slashGlow = exp(-dRad / max(0.0035, halfW * 2.6)) * crescentProfile * sEnv * 0.52;
+            }
+        }
+
+        // 6. 起手瞬闪 4 芒星刃（0.0 ~ 0.36s）
+        float starFlash = 0.0;
+        if (age < 0.38) {
+            float fEnv = smoothstep(0.0, 0.03, age) * exp(-age * 7.8);
+            float c4 = cos(u_grimoire.w * 0.5);
+            float s4 = sin(u_grimoire.w * 0.5);
+            vec2 sp = vec2(raw.x * c4 - raw.y * s4, raw.x * s4 + raw.y * c4);
+            float beamH = exp(-abs(sp.y) / 0.0026) * exp(-abs(sp.x) / (0.068 + age * 0.14));
+            float beamV = exp(-abs(sp.x) / 0.0026) * exp(-abs(sp.y) / (0.068 + age * 0.14));
+            float corePt = exp(-r / 0.018);
+            starFlash = clamp((beamH + beamV) * 0.66 + corePt * 0.80, 0.0, 1.0) * fEnv;
+        }
+
+        // 生命周期包络：优雅浮现 → 舒展停留 → 从内向外柔光消融进水
+        float fadeIn = smoothstep(0.0, 0.18, age);
+        float dissolveWave = smoothstep(tNorm * 1.18 - 0.34, tNorm * 1.18 + 0.18, r / max(outerR, 0.001));
+        float fadeOut = smoothstep(2.65, 1.55, age) * mix(1.0, dissolveWave, smoothstep(0.45, 0.95, tNorm));
+        float env = fadeIn * fadeOut;
+
+        float glyph = clamp(max(max(ringOut, ringIn), max(max(ringCore, ticks), max(runes, hexLine))), 0.0, 1.0);
+        float halo = exp(-abs(r - outerR) / max(0.004, outerR * 0.095)) * 0.20 * env;
+        float alpha = clamp(glyph * env * (u_dark > 0.5 ? 0.70 : 0.60) + halo * (u_dark > 0.5 ? 0.55 : 0.38), 0.0, 0.78);
+
+        vec3 goldCol = mix(goldDeep, goldBright, clamp(ringOut + runes, 0.0, 1.0));
+        goldCol = mix(goldCol, vec3(0.96, 0.92, 0.76), nightVis * 0.25);
+
+        if (alpha > 0.002) {
+            outCol = mix(outCol, goldCol, alpha * (u_dark > 0.5 ? 0.76 : 0.84));
+            outCol += goldCol * (glyph * env * (u_dark > 0.5 ? 0.30 : 0.16) + halo * (u_dark > 0.5 ? 0.24 : 0.11));
+        }
+
+        if (slashCore > 0.002 || slashGlow > 0.002) {
+            vec3 slashCol = mix(goldBright, domeMid * 1.15 + vec3(0.14, 0.12, 0.06), 0.22);
+            outCol = mix(outCol, slashCol, clamp(slashCore * (u_dark > 0.5 ? 0.76 : 0.66), 0.0, 0.80));
+            outCol += goldBright * (slashCore * (u_dark > 0.5 ? 0.26 : 0.14) + slashGlow * (u_dark > 0.5 ? 0.22 : 0.10));
+        }
+        if (starFlash > 0.002) {
+            outCol += goldBright * starFlash * (u_dark > 0.5 ? 0.42 : 0.24);
+        }
+    }
+
+    // === B. 自然有机水滴群 + 细碎微珠（24 颗幂律分级：1 颗中心细柱珠 + 7 颗有机泪滴 + 16 颗细碎飞沫微珠）：
+    //     彻底告别“大号正圆玻璃弹珠”感：
+    //     - 速度方向前圆后尖的真实泪滴轮廓 + 表面张力高频微颤形变；
+    //     - 保留已验收通过的凸透镜上暗下亮折射配色，同时收柔外描边黑圈，搭配大量细碎微珠营造轻盈真实水花！===
+    if (age >= 0.012 && age < 1.12 && rBase < 0.48) {
+        vec2 scrD = vec2((uv.x - cx) * aspect, -(uv.y - cy));
+        float gAcc = 0.62;
+        vec3 Ldrop = normalize(vec3(u_domLightDir.x, max(0.38, u_domLightDir.y), 0.68));
+        vec3 Hdrop = normalize(Ldrop + vec3(0.0, 0.0, 1.0));
+        vec3 specTint = mix(mix(domeMid * 1.32, vec3(1.0), 0.62), u_sunTint, 0.38 * dayVis);
+
+        for (int k = 0; k < 24; k++) {
+            float fk = float(k);
+            bool isMain = k < 8;
+            vec2 rnd = hash22(vec2(fk * 3.17 + u_grimoire.w * 11.3, fk * 5.71 + cx * 19.0));
+            vec2 rnd2 = hash22(vec2(fk * 7.43 + cy * 13.7, fk * 2.19 + u_grimoire.w * 5.1));
+
+            float t0 = k == 0 ? 0.015 : (isMain ? rnd.x * 0.075 : 0.010 + rnd.x * 0.13);
+            float tDrop = age - t0;
+            if (tDrop <= 0.0) continue;
+
+            // 前 8 颗沿波冠飞溅，后 16 颗作为细碎小水珠成簇向四周轻快散开
+            float phi = k == 0
+                ? u_grimoire.w
+                : isMain
+                    ? ((fk - 1.0) / 7.0) * 2.0 * PI + u_grimoire.w + (rnd.y - 0.5) * 0.46
+                    : (rnd2.x * 2.0 * PI + u_grimoire.w + sin(fk * 1.9) * 0.25);
+            float speedR = k == 0
+                ? 0.006 * depthScale
+                : isMain
+                    ? (0.095 + rnd.x * 0.125) * depthScale
+                    : (0.070 + rnd2.y * 0.175) * depthScale;
+            float vUp = k == 0
+                ? 0.255 * depthScale
+                : isMain
+                    ? (0.145 + rnd.y * 0.135) * depthScale
+                    : (0.105 + rnd.y * 0.175) * depthScale;
+
+            float zUp = vUp * tDrop - 0.5 * gAcc * tDrop * tDrop;
+            if (zUp < 0.0) continue;
+
+            float startR = k == 0 ? 0.0 : (isMain ? 0.020 : (0.018 + rnd2.x * 0.036)) * depthScale;
+            float radXY = startR + speedR * tDrop;
+            vec2 posGround = vec2(cos(phi), sin(phi) * squash) * radXY;
+            vec2 posAir = posGround + vec2(0.0, zUp);
+
+            // 强幂律尺寸分级：主滴纤巧（~0.0026..0.0044），16 颗细碎小水珠仅 ~0.0011..0.0023！
+            float dropR = k == 0
+                ? 0.0044 * depthScale
+                : isMain
+                    ? (0.0024 + rnd.y * 0.0018) * depthScale
+                    : (0.0011 + pow(rnd2.y, 1.8) * 0.0014) * depthScale;
+
+            vec2 vel2D = vec2(cos(phi) * speedR, sin(phi) * squash * speedR + (vUp - gAcc * tDrop));
+            float velMag = length(vel2D);
+            vec2 vDir = velMag > 0.001 ? vel2D / velMag : vec2(0.0, 1.0);
+            vec2 vPerp = vec2(-vDir.y, vDir.x);
+
+            // 飞溅初段轻拉丝，最高点变柔圆，下落再拉成水滴形
+            float stretch = 1.12 + clamp(velMag * 3.8, 0.0, 1.25);
+            vec2 dAir = scrD - posAir;
+            float maxBound = dropR * (stretch + 0.55);
+
+            // 主滴才投射极柔的湖面微影（细碎小水珠不画黑点影，保持干净）
+            if (isMain) {
+                vec2 dSh = (scrD - posGround) / vec2(dropR * 1.45, dropR * 0.85);
+                float shD2 = dot(dSh, dSh);
+                if (shD2 < 1.7) {
+                    float hAtten = exp(-zUp * 8.5);
+                    float shA = smoothstep(1.7, 0.18, shD2) * hAtten * smoothstep(0.0, 0.03, tDrop) * 0.16;
+                    outCol = mix(outCol, u_deepWater * 0.68, shA);
+                }
+            }
+
+            if (abs(dAir.x) > maxBound || abs(dAir.y) > maxBound) continue;
+
+            // 有机泪滴坐标变换：前端圆润（along > 0）、尾端随飞行速度自然收尖（along < 0），再叠加轻微表面张力微颤！
+            float along = dot(dAir, vDir) / (dropR * stretch);
+            float acrossRaw = dot(dAir, vPerp) / dropR;
+            float taper = clamp(1.0 + along * (0.28 + clamp(velMag * 1.4, 0.0, 0.24)), 0.48, 1.18);
+            float wobble = 1.0 + (isMain ? 0.14 : 0.10) * sin(tDrop * 26.0 + fk * 3.7) * (along * along - 0.5);
+            float across = acrossRaw / max(0.35, taper * wobble);
+            float d2 = along * along + across * across;
+            if (d2 >= 1.0) continue;
+
+            float lifeD = smoothstep(0.0, 0.028, tDrop) * smoothstep(0.0, 0.010, zUp);
+            float rNorm = sqrt(d2);
+
+            // 细碎微珠（k >= 8）走极简通透折射路径，既省算力又呈现自然灵动的晶莹水点
+            if (!isMain) {
+                vec2 lpS = clamp(dAir / max(0.0005, dropR * 1.2), vec2(-1.0), vec2(1.0));
+                vec3 snS = normalize(vec3(lpS.x, lpS.y, sqrt(max(0.04, 1.0 - d2))));
+                float fresS = 0.08 + 0.92 * pow(max(0.0, 1.0 - snS.z), 3.0);
+                float upperS = smoothstep(-0.05, 0.72, lpS.y);
+                float lowerS = smoothstep(0.12, -0.70, lpS.y);
+                vec3 colS = mix(outCol * 0.94, u_deepWater * (u_dark > 0.5 ? 0.58 : 0.70), upperS * 0.45);
+                colS = mix(colS, domeMid * (u_dark > 0.5 ? 1.32 : 1.14), lowerS * 0.68 + fresS * 0.45);
+                float specS = pow(max(dot(snS, Hdrop), 0.0), 36.0);
+                colS += specTint * specS * (u_dark > 0.5 ? 0.95 : 0.80);
+                colS += goldBright * lowerS * exp(-zUp * 8.0) * 0.18;
+                float aaS = smoothstep(1.0, 0.48, rNorm) * lifeD;
+                outCol = mix(outCol, clamp(colS, 0.0, 1.0), aaS * 0.78);
+                continue;
+            }
+
+            // 8 颗主水滴：完整有机泪滴凸透镜折射（大幅柔化生硬黑描边，保留通透上暗下亮透镜质感）
+            vec2 lp = clamp(dAir / max(0.0005, dropR * mix(1.0, stretch, 0.45)), vec2(-1.0), vec2(1.0));
+            vec3 sn = normalize(vec3(lp.x, lp.y, sqrt(max(0.03, 1.0 - d2))));
+
+            float fres = 0.05 + 0.95 * pow(max(0.0, 1.0 - sn.z), 3.4);
+            vec2 refrDomeUv = clamp(vec2(0.5 - sn.x * 0.34, 0.56 - sn.y * 0.42), vec2(0.02), vec2(0.98));
+            vec3 refrSky = texture2D(u_skyDomeTex, refrDomeUv).rgb;
+            vec2 reflDomeUv = clamp(vec2(0.5 + sn.x * 0.30, 0.50 + sn.y * 0.36), vec2(0.02), vec2(0.98));
+            vec3 reflSky = texture2D(u_skyDomeTex, reflDomeUv).rgb;
+
+            float upperDark = smoothstep(-0.08, 0.78, lp.y);
+            float lowerCaustic = smoothstep(0.10, -0.76, lp.y) * smoothstep(1.0, 0.22, rNorm);
+            vec3 interior = mix(outCol * 0.94, u_deepWater * (u_dark > 0.5 ? 0.58 : 0.68), upperDark * 0.58);
+            interior = mix(interior, refrSky * (u_dark > 0.5 ? 1.36 : 1.16), lowerCaustic * 0.76);
+
+            // 极克制的液面边缘折射（去掉生硬黑轮廓描边，让液滴轻盈柔软）
+            float glassRimDark = smoothstep(0.70, 0.96, rNorm) * (1.0 - smoothstep(0.93, 1.0, rNorm));
+            vec3 dropCol = mix(interior, u_deepWater * 0.56, glassRimDark * (u_dark > 0.5 ? 0.22 : 0.28));
+            dropCol = mix(dropCol, reflSky * (u_dark > 0.5 ? 1.24 : 1.08), fres * 0.58);
+
+            float spec = pow(max(dot(sn, Hdrop), 0.0), 48.0);
+            dropCol += specTint * spec * (u_dark > 0.5 ? 1.05 : 0.88);
+            dropCol += goldBright * lowerCaustic * exp(-zUp * 9.0) * 0.24;
+
+            float edgeAA = smoothstep(1.0, 0.62, rNorm) * lifeD;
+            outCol = mix(outCol, clamp(dropCol, 0.0, 1.0), edgeAA * 0.84);
+        }
+    }
+
+    return outCol;
+}
+
 void main() {
     float aspect = u_resolution.x / max(1.0, u_resolution.y);
     float sunGlow = u_skyParams.x;
@@ -1475,16 +1926,21 @@ void main() {
     float hC;
     evalClickWavePackets(v_uv, aspect, windGrad, windHeight, gust, rainGrad, rainHeight, rainEnergy, dropGrad, hC);
 
-    // 真实水体矢量叠加（所有水波一律只经由统一表面法线 N 与高度 hTotal 驱动，含落叶触水微涟漪与浮冰冰封止波）
+    // 真实水体矢量叠加（所有水波一律只经由统一表面法线 N 与高度 hTotal 驱动，含落叶触水微涟漪、彩蛋共振波与浮冰冰封止波）
     vec2 leafWaveGrad;
     float leafWaveH;
     evalLeafLandingRipples(v_uv, aspect, leafWaveGrad, leafWaveH);
+    vec2 grimWaveGrad;
+    float grimWaveH;
+    float grimWaveEnergy;
+    evalGrimoireWave(v_uv, aspect, grimWaveGrad, grimWaveH, grimWaveEnergy);
     vec2 bgWaveGrad = windGrad + rainGrad + leafWaveGrad;
-    float alignBoost = 1.0 + clamp(dot(dropGrad, bgWaveGrad) * 32.0, -0.22, 0.28);
+    vec2 clickAndGrimGrad = dropGrad + grimWaveGrad;
+    float alignBoost = 1.0 + clamp(dot(clickAndGrimGrad, bgWaveGrad) * 32.0, -0.22, 0.28);
     float iceDamp = u_iceActive > 0.5 ? evalIceWaveDamping(v_uv, aspect) : 0.0;
     float waveKeep = 1.0 - iceDamp * 0.88;
-    vec2 nTotal = (dropGrad + bgWaveGrad) * alignBoost * waveKeep;
-    float hTotal = (windHeight + rainHeight + leafWaveH + hC) * waveKeep;
+    vec2 nTotal = (clickAndGrimGrad + bgWaveGrad) * alignBoost * waveKeep;
+    float hTotal = (windHeight + rainHeight + leafWaveH + hC + grimWaveH) * waveKeep;
     float totalSlope = length(nTotal);
     float superposedEnergy = clamp(totalSlope * 4.2, 0.0, 1.0);
 
@@ -1504,7 +1960,7 @@ void main() {
     // 3. 物理镜面反射 R = reflect(I, N)：从 512×256 SkyDome FBO 1-tap 采样体积云天穹并按需实时叠星月
     vec3 R = reflect(I, N);
     float topScreenMist = smoothstep(0.11, 0.0, v_uv.y) * 0.45;
-    vec3 reflected = sampleSkyDome(R, I, windGrad + rainGrad * 0.55, dropGrad, totalSlope, topScreenMist, moonShade);
+    vec3 reflected = sampleSkyDome(R, I, windGrad + rainGrad * 0.55, dropGrad + grimWaveGrad * 0.68, totalSlope, topScreenMist, moonShade);
 
     // 4. 左上角四季双树倒影 + 双投影空中落叶/春樱水中镜像合成
     float combinedEnergy = clamp(superposedEnergy * 0.85 + gust * 0.26, 0.0, 1.0);
@@ -1519,10 +1975,12 @@ void main() {
     float slopeDelta = cosWave - cosCalm;
     float bodyShade = max(sunShade, moonShade);
 
-    float waterReveal = clamp(slopeDelta * 1.30 + max(0.0, -hTotal) * 0.25, 0.0, 0.33);
-    vec3 col = mix(reflected, u_deepWater, waterReveal * (u_dark > 0.5 ? 0.68 : 0.44));
-    float crestLift = clamp(-slopeDelta * 0.84, 0.0, 0.12) * mix(1.0, 0.52, bodyShade);
-    col += mix(u_midSky, u_horizon, 0.55) * crestLift * (u_dark > 0.5 ? 0.54 : 0.36);
+    float revealCap = mix(0.33, 0.56, grimWaveEnergy);
+    float liftCap = mix(0.12, 0.20, grimWaveEnergy);
+    float waterReveal = clamp(slopeDelta * mix(1.30, 1.92, grimWaveEnergy) + max(0.0, -hTotal) * 0.28, 0.0, revealCap);
+    vec3 col = mix(reflected, u_deepWater, waterReveal * (u_dark > 0.5 ? 0.72 : 0.50));
+    float crestLift = clamp(-slopeDelta * mix(0.84, 1.15, grimWaveEnergy), 0.0, liftCap) * mix(1.0, 0.58, bodyShade);
+    col += mix(u_midSky, u_horizon, 0.38) * crestLift * (u_dark > 0.5 ? 0.52 : 0.32);
 
     // 夜晚水面整体柔和降亮并随近景水深轻柔沉入深蓝镜水（保留月光/星辉与树影层级感）
     if (nightVis > 0.01) {
@@ -1620,6 +2078,11 @@ void main() {
         vec3 glintCol = mix(vec3(0.95, 0.985, 1.0), vec3(0.82, 0.91, 1.0), nightVis);
         col += glintCol * ridgeSpec * (u_dark > 0.5 ? 0.39 : 0.25);
         col += glintCol * splashGlint * (u_dark > 0.5 ? 0.42 : 0.30);
+    }
+
+    // 7.2. 隐藏彩蛋：连点 5 次浮现的「十万三千册」淡金魔道书目录双环 + 掠水光斩 + 抛物线水花
+    if (u_grimoire.z >= 0.0) {
+        col = applyGrimoireRipple(col, v_uv, aspect, bgWaveGrad + dropGrad + grimWaveGrad * 0.06, grimWaveEnergy, dayVis, nightVis);
     }
 
     // 7.5. 水面物理浮冰（冰封止波 + 低眩光立体冰壁）与双投影解析 SDF 落叶/春樱（严格位于水波高光之上、前景雾雨雪之下）

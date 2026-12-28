@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { createEventDispatcher, onMount } from "svelte";
     import { showMessage } from "siyuan";
-    import HomeModalShell from "./HomeModalShell.svelte";
-    import { openNativeEmojiPicker } from "./home-ui";
-    import { decodeDocIcon } from "./home-queries";
+    import HomeModalShell from "../HomeModalShell.svelte";
+    import { ht, openNativeEmojiPicker } from "../home-ui";
+    import { decodeDocIcon } from "../home-queries";
     import {
         computeHabitStreak,
         ensureTodayDailyNoteId,
@@ -12,14 +12,13 @@
         saveDailyHabitCounts,
         type DailyHabitRecord,
         type HabitDefinition
-    } from "./home-habits";
+    } from "../home-habits";
+    import type { HabitsTabConfig } from "./deck-types";
 
-    interface HabitStripConfig {
-        habits?: HabitDefinition[];
-    }
+    export let config: HabitsTabConfig = {};
+    export let badgeText = "";
 
-    export let content = "{}";
-    export let setContent: ((next: string) => boolean) | undefined = undefined;
+    const dispatch = createEventDispatcher<{ change: HabitsTabConfig }>();
 
     const DEFAULT_HABITS: HabitDefinition[] = [
         { id: "hb-water", label: "喝水", icon: "💧", target: 8 },
@@ -27,7 +26,21 @@
         { id: "hb-move", label: "运动", icon: "🏃", target: 1 }
     ];
 
-    let habits: HabitDefinition[] = DEFAULT_HABITS.map(h => ({ ...h }));
+    function normalizeHabits(raw?: HabitDefinition[]): HabitDefinition[] {
+        if (Array.isArray(raw)) {
+            return raw
+                .filter(h => h && h.id && h.label)
+                .map(h => ({
+                    id: String(h.id),
+                    label: String(h.label),
+                    icon: String(h.icon || "💧"),
+                    target: Math.max(1, Math.min(99, Number(h.target) || 1))
+                }));
+        }
+        return DEFAULT_HABITS.map(h => ({ ...h }));
+    }
+
+    let habits: HabitDefinition[] = normalizeHabits(config.habits);
     let history = new Map<string, DailyHabitRecord>();
     let savingIds = new Set<string>();
 
@@ -38,28 +51,8 @@
     let formTarget = 1;
     let formError = "";
 
-    function parseConfig(raw: string): void {
-        try {
-            const p = JSON.parse(raw || "{}") as HabitStripConfig;
-            if (p && Array.isArray(p.habits)) {
-                habits = p.habits
-                    .filter(h => h && h.id && h.label)
-                    .map(h => ({
-                        id: String(h.id),
-                        label: String(h.label),
-                        icon: String(h.icon || "💧"),
-                        target: Math.max(1, Math.min(99, Number(h.target) || 1))
-                    }));
-                return;
-            }
-        } catch {
-            // keep defaults
-        }
-        habits = DEFAULT_HABITS.map(h => ({ ...h }));
-    }
-
-    function persistConfig(): void {
-        setContent?.(JSON.stringify({ habits }));
+    function emitChange(): void {
+        dispatch("change", { habits });
     }
 
     async function loadHistory(): Promise<void> {
@@ -122,8 +115,9 @@
         return { item: h, count, done, pct, streak };
     });
     $: doneTotal = habitViews.filter(v => v.done).length;
+    $: badgeText = habits.length > 0 ? `${doneTotal}/${habits.length}` : "";
 
-    function openAddModal(): void {
+    export function openAddModal(): void {
         editingId = null;
         formLabel = "";
         formIcon = "💧";
@@ -145,7 +139,7 @@
     function saveHabit(): void {
         const label = formLabel.trim();
         if (!label) {
-            formError = "请输入习惯名称";
+            formError = ht("请输入习惯名称", "Please enter a habit name");
             return;
         }
         const target = Math.max(1, Math.min(99, Number(formTarget) || 1));
@@ -166,14 +160,14 @@
                 }
             ];
         }
-        persistConfig();
+        emitChange();
         modalOpen = false;
     }
 
     function deleteEditing(): void {
         if (!editingId) return;
         habits = habits.filter(h => h.id !== editingId);
-        persistConfig();
+        emitChange();
         modalOpen = false;
     }
 
@@ -183,36 +177,20 @@
         }, true);
     }
 
-    export function refresh(): void {
-        void loadHistory();
+    export async function refresh(): Promise<void> {
+        await loadHistory();
     }
-
-    parseConfig(content);
 
     onMount(() => {
         void loadHistory();
     });
 </script>
 
-<div class="ix-bento index-glass-panel">
-    <div class="ix-bento-head">
-        <div class="hb-title-row">
-            <span class="ix-bento-title">💧 每日打卡</span>
-            {#if habits.length > 0}
-                <span class="ix-bento-badge">{doneTotal} / {habits.length}</span>
-            {/if}
-        </div>
-        <button
-            type="button"
-            class="ix-bento-icon-btn hb-add-btn"
-            on:click={openAddModal}
-            title="添加每日习惯或计数器"
-            aria-label="添加每日习惯"
-        >
-            +
-        </button>
+{#if habitViews.length === 0}
+    <div class="ix-bento-empty">
+        {ht("暂无每日习惯，点击右上角「+ 添加习惯」", "No daily habits yet — click '+ Add' above")}
     </div>
-
+{:else}
     <div class="hb-grid">
         {#each habitViews as view (view.item.id)}
             <div class="hb-slot">
@@ -224,8 +202,8 @@
                     on:click={() => void stepHabit(view.item, 1)}
                     on:contextmenu|preventDefault={() => void stepHabit(view.item, -1)}
                     title={view.item.target > 1
-                        ? "左键 +1，右键 -1（数据写入今日日记属性）"
-                        : "点击切换今日完成状态（数据写入今日日记属性）"}
+                        ? ht("左键 +1，右键 -1（数据写入今日日记属性）", "Left click +1, right click -1")
+                        : ht("点击切换今日完成状态（数据写入今日日记属性）", "Click to toggle today's check-in")}
                 >
                     <span class="hb-progress-fill" style={`width:${view.pct}%;`}></span>
                     <span class="hb-icon">{view.item.icon || "💧"}</span>
@@ -238,14 +216,14 @@
                         {/if}
                     </span>
                     {#if view.streak >= 1}
-                        <span class="hb-streak" title={`连续打卡 ${view.streak} 天`}>🔥{view.streak}</span>
+                        <span class="hb-streak" title={ht(`连续打卡 ${view.streak} 天`, `${view.streak}-day streak`)}>🔥{view.streak}</span>
                     {/if}
                 </button>
                 <button
                     type="button"
                     class="hb-edit-btn"
                     on:click={(ev) => openEditModal(view.item, ev)}
-                    title="编辑或移除习惯"
+                    title={ht("编辑或移除习惯", "Edit or remove habit")}
                     aria-label={`编辑 ${view.item.label}`}
                 >
                     ⋯
@@ -253,31 +231,31 @@
             </div>
         {/each}
     </div>
-</div>
+{/if}
 
 {#if modalOpen}
-    <HomeModalShell title={editingId ? "编辑每日习惯" : "添加每日习惯"} compact on:close={() => { modalOpen = false; }}>
+    <HomeModalShell title={editingId ? ht("编辑每日习惯", "Edit Habit") : ht("添加每日习惯", "Add Habit")} compact on:close={() => { modalOpen = false; }}>
         <div class="index-home-field-row">
             <div class="index-home-field">
-                <span class="index-home-label">图标</span>
+                <span class="index-home-label">{ht("图标", "Icon")}</span>
                 <button
                     type="button"
                     class="index-icon-pick-btn"
                     on:click={pickHabitIcon}
-                    title="选择图标"
-                    aria-label="选择图标"
+                    title={ht("选择图标", "Pick icon")}
+                    aria-label={ht("选择图标", "Pick icon")}
                 >
                     {formIcon || "💧"}
                 </button>
             </div>
             <div class="index-home-field grow">
-                <label class="index-home-label" for="hb-label">习惯名称</label>
-                <input id="hb-label" type="text" class="index-glass-input" placeholder="如 喝水 / 阅读 / 运动" bind:value={formLabel} />
+                <label class="index-home-label" for="hb-label">{ht("习惯名称", "Habit name")}</label>
+                <input id="hb-label" type="text" class="index-glass-input" placeholder={ht("如 喝水 / 阅读 / 运动", "e.g. Water / Reading")} bind:value={formLabel} />
             </div>
         </div>
 
         <div class="index-home-field">
-            <label class="index-home-label" for="hb-target">每日目标次数（1 为单次打卡，>1 为计次器）</label>
+            <label class="index-home-label" for="hb-target">{ht("每日目标次数（1 为单次打卡，>1 为计次器）", "Daily target (1 = check-in, >1 = counter)")}</label>
             <input id="hb-target" type="number" class="index-glass-input" min="1" max="99" bind:value={formTarget} />
         </div>
 
@@ -287,37 +265,20 @@
 
         <div class="index-home-modal-footer">
             {#if editingId}
-                <button type="button" class="index-pill-btn danger" on:click={deleteEditing}>删除</button>
+                <button type="button" class="index-pill-btn danger" on:click={deleteEditing}>{ht("删除", "Delete")}</button>
             {:else}
                 <div></div>
             {/if}
             <div class="index-home-actions">
-                <button type="button" class="index-pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
-                <button type="button" class="index-pill-btn primary" on:click={saveHabit}>保存</button>
+                <button type="button" class="index-pill-btn" on:click={() => { modalOpen = false; }}>{ht("取消", "Cancel")}</button>
+                <button type="button" class="index-pill-btn primary" on:click={saveHabit}>{ht("保存", "Save")}</button>
             </div>
         </div>
     </HomeModalShell>
 {/if}
 
 <style>
-    .hb-title-row {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .hb-add-btn {
-        border-style: dashed;
-        border-color: var(--home-glass-border-strong);
-        font-size: 15px;
-    }
-
-    .hb-add-btn:hover {
-        border-style: solid;
-    }
-
     .hb-grid {
-        padding: var(--home-bento-body-pad);
         display: flex;
         flex-wrap: wrap;
         gap: 8px;

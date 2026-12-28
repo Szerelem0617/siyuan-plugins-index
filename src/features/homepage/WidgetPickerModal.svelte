@@ -1,11 +1,7 @@
 <script context="module" lang="ts">
-    export type WidgetPreviewKind =
-        | "recent-focus"
-        | "activity-heatmap"
-        | "habit-strip"
-        | "time-milestones"
-        | "serendipity"
-        | "home-hero";
+    import { DECK_DEFINITIONS, DECK_ORDER, type DeckId } from "./deck/deck-types";
+
+    export type WidgetPreviewKind = DeckId | "home-hero";
 
     export interface WidgetCatalogItem {
         key: WidgetPreviewKind;
@@ -30,51 +26,18 @@
     });
 
     export const HOMEPAGE_WIDGET_CATALOG: readonly WidgetCatalogItem[] = [
-        {
-            key: "recent-focus",
-            widgetId: "recent-focus",
-            name: "最近编辑与展示板",
-            nameEn: "Recent & Focus Board",
-            desc: "最近编辑、今日任务、待办、书签、标签、Supertag 与核心空间自由组合",
-            descEn: "Combine recent docs, today's tasks, todos, bookmarks, tags, and spaces",
-            content: "{}"
-        },
-        {
-            key: "activity-heatmap",
-            widgetId: "activity-heatmap",
-            name: "创作热力图",
-            nameEn: "Activity Heatmap",
-            desc: "全年创作活跃度热力网格与连续打卡统计",
-            descEn: "Annual writing activity heatmap and streak stats",
-            content: "{}"
-        },
-        {
-            key: "habit-strip",
-            widgetId: "habit-strip",
-            name: "每日习惯打卡",
-            nameEn: "Daily Habits",
-            desc: "打卡数据写入当日日记属性，支持计次与真实连续统计",
-            descEn: "Check-ins saved to daily note attributes with real SQL streaks",
-            content: "{}"
-        },
-        {
-            key: "time-milestones",
-            widgetId: "time-milestones",
-            name: "时间与里程碑",
-            nameEn: "Time & Milestones",
-            desc: "年/月/周/日时光进度与重要节点倒计时合一",
-            descEn: "Year/month/week/day progress bars and milestone countdowns",
-            content: "{}"
-        },
-        {
-            key: "serendipity",
-            widgetId: "serendipity",
-            name: "知识回顾与闪卡",
-            nameEn: "Review & Flashcards",
-            desc: "思源闪卡待复习总览、随机漫步旧笔记（可一键制卡）与往年今日回顾",
-            descEn: "SiYuan flashcard due summary, random note walk, and On This Day",
-            content: "{}"
-        },
+        ...DECK_ORDER.map((id) => {
+            const def = DECK_DEFINITIONS[id];
+            return {
+                key: id as WidgetPreviewKind,
+                widgetId: id,
+                name: def.name,
+                nameEn: def.nameEn,
+                desc: def.desc,
+                descEn: def.descEn,
+                content: "{}"
+            };
+        }),
         {
             key: "home-hero",
             widgetId: "home-hero",
@@ -88,7 +51,7 @@
 </script>
 
 <script lang="ts">
-    import { createEventDispatcher } from "svelte";
+    import { createEventDispatcher, onDestroy, onMount } from "svelte";
     import HomeModalShell from "./HomeModalShell.svelte";
     import { ht } from "./home-ui";
 
@@ -98,10 +61,14 @@
     const dispatch = createEventDispatcher<{ close: void }>();
 
     let busy = false;
+    let selectedIndex = 0;
 
     $: visibleCatalog = HOMEPAGE_WIDGET_CATALOG.filter(
         item => !(item.key === "home-hero" && existingKeys.has("home-hero"))
     );
+    $: if (selectedIndex >= visibleCatalog.length) {
+        selectedIndex = Math.max(0, visibleCatalog.length - 1);
+    }
 
     function close(): void {
         if (busy) return;
@@ -118,26 +85,67 @@
             busy = false;
         }
     }
+
+    function handleKeyDown(ev: KeyboardEvent): void {
+        const len = visibleCatalog.length;
+        if (len === 0 || busy) return;
+        const cols = typeof window !== "undefined" && window.innerWidth <= 560 ? 1 : 2;
+        if (ev.key === "ArrowRight") {
+            ev.preventDefault();
+            selectedIndex = (selectedIndex + 1) % len;
+        } else if (ev.key === "ArrowLeft") {
+            ev.preventDefault();
+            selectedIndex = (selectedIndex - 1 + len) % len;
+        } else if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            selectedIndex = selectedIndex + cols < len ? selectedIndex + cols : selectedIndex % cols;
+        } else if (ev.key === "ArrowUp") {
+            ev.preventDefault();
+            if (selectedIndex - cols >= 0) {
+                selectedIndex -= cols;
+            } else {
+                const col = selectedIndex % cols;
+                let lastInCol = col;
+                while (lastInCol + cols < len) lastInCol += cols;
+                selectedIndex = lastInCol;
+            }
+        } else if (ev.key === "Enter") {
+            ev.preventDefault();
+            const item = visibleCatalog[selectedIndex];
+            if (item) void handleCardClick(item);
+        }
+    }
+
+    onMount(() => {
+        window.addEventListener("keydown", handleKeyDown, true);
+    });
+
+    onDestroy(() => {
+        window.removeEventListener("keydown", handleKeyDown, true);
+    });
 </script>
 
 <HomeModalShell
     title={ht("添加主页组件", "Add Homepage Widget")}
-    subtitle={ht("点击组件卡片添加到主页，可用思源拖拽自由分栏排版", "Click a widget card to insert; drag blocks natively in SiYuan for columns")}
+    subtitle={ht("方向键选取、回车或点击添加，可用思源拖拽自由分栏排版", "Use arrow keys + Enter or click to insert; drag blocks natively for columns")}
     cardClass="wide"
     on:close={close}
 >
 
         <div class="picker-grid">
-            {#each visibleCatalog as item (item.key)}
+            {#each visibleCatalog as item, idx (item.key)}
                 {@const alreadyInHome = existingKeys.has(item.key)}
                 <button
                     type="button"
                     class="widget-card"
+                    class:is-selected={idx === selectedIndex}
                     disabled={busy}
+                    on:mouseenter={() => { selectedIndex = idx; }}
+                    on:focus={() => { selectedIndex = idx; }}
                     on:click={() => void handleCardClick(item)}
                 >
                     <div class="widget-thumb" aria-hidden="true">
-                        {#if item.key === "recent-focus"}
+                        {#if item.key === "quick-jump"}
                             <div class="mini-stack">
                                 <div class="mini-tabs"><span class="mini-tab active"></span><span class="mini-tab"></span></div>
                                 <div class="mini-cards-2x2">
@@ -147,34 +155,33 @@
                                     <span class="mini-tile"></span>
                                 </div>
                             </div>
-                        {:else if item.key === "activity-heatmap"}
-                            <div class="mini-heat">
-                                {#each [1, 3, 2, 0, 2, 4, 3, 1, 2, 0, 3, 4, 2, 1, 0, 2, 4, 3, 2, 1, 3, 2, 4, 1] as lvl}
-                                    <span class={`mini-cell l${lvl}`}></span>
-                                {/each}
+                        {:else if item.key === "today-focus"}
+                            <div class="mini-stack">
+                                <div class="mini-tabs"><span class="mini-tab active"></span><span class="mini-tab"></span></div>
+                                <div class="mini-habits">
+                                    <div class="mini-habit"><span class="mini-dot done"></span><span class="mini-line sm"></span><span class="mini-dot done"></span></div>
+                                    <div class="mini-habit"><span class="mini-dot done"></span><span class="mini-line md"></span><span class="mini-dot"></span></div>
+                                </div>
                             </div>
-                        {:else if item.key === "habit-strip"}
-                            <div class="mini-habits">
-                                <div class="mini-habit"><span class="mini-dot done"></span><span class="mini-line sm"></span><span class="mini-dot done"></span></div>
-                                <div class="mini-habit"><span class="mini-dot done"></span><span class="mini-line md"></span><span class="mini-dot"></span></div>
-                                <div class="mini-habit"><span class="mini-dot"></span><span class="mini-line sm"></span><span class="mini-dot done"></span></div>
-                            </div>
-                        {:else if item.key === "time-milestones"}
+                        {:else if item.key === "visual-board"}
                             <div class="mini-tm">
+                                <div class="mini-heat">
+                                    {#each [1, 3, 2, 0, 2, 4, 3, 1, 2, 0, 3, 4] as lvl}
+                                        <span class={`mini-cell l${lvl}`}></span>
+                                    {/each}
+                                </div>
                                 <div class="mini-bars">
                                     <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 78%"></span></div>
                                     <div class="mini-bar-track"><span class="mini-bar-fill" style="width: 54%"></span></div>
                                 </div>
-                                <div class="mini-cd-box">
-                                    <span class="mini-cd-num">12</span>
-                                    <span class="mini-line xs"></span>
-                                </div>
                             </div>
-                        {:else if item.key === "serendipity"}
-                            <div class="mini-seren">
-                                <span class="mini-line md"></span>
-                                <span class="mini-line lg muted"></span>
-                                <span class="mini-line sm muted"></span>
+                        {:else if item.key === "knowledge-review"}
+                            <div class="mini-stack">
+                                <div class="mini-tabs"><span class="mini-tab active"></span><span class="mini-tab"></span></div>
+                                <div class="mini-seren">
+                                    <span class="mini-line md"></span>
+                                    <span class="mini-line lg muted"></span>
+                                </div>
                             </div>
                         {:else}
                             <div class="mini-hero">
@@ -232,10 +239,11 @@
         transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
-    .widget-card:hover:not(:disabled) {
+    .widget-card:hover:not(:disabled),
+    .widget-card.is-selected:not(:disabled) {
         border-color: var(--index-accent-primary);
         background: var(--home-glass-hover);
-        box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
+        box-shadow: var(--home-glass-specular), 0 0 0 2px var(--index-accent-glow), var(--home-glass-shadow-hover);
         transform: translateY(-1.5px);
     }
 
@@ -344,14 +352,15 @@
 
     .mini-heat {
         display: grid;
-        grid-template-columns: repeat(8, 1fr);
-        gap: 4px;
-        width: 86%;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 3px;
+        width: 44%;
+        flex-shrink: 0;
     }
 
     .mini-cell {
-        height: 10px;
-        border-radius: 2.5px;
+        height: 9px;
+        border-radius: 2px;
         background: var(--home-glass-divider);
     }
 
@@ -390,27 +399,6 @@
         align-items: center;
         gap: 10px;
         width: 90%;
-    }
-
-    .mini-cd-box {
-        width: 46px;
-        flex-shrink: 0;
-        padding: 5px 6px;
-        border-radius: 6px;
-        background: var(--home-glass-strong);
-        border: 1px solid var(--home-glass-border);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 3px;
-    }
-
-    .mini-cd-num {
-        font-size: 15px;
-        font-weight: 700;
-        line-height: 1;
-        color: var(--index-accent-primary);
-        font-variant-numeric: tabular-nums;
     }
 
     .mini-bars {

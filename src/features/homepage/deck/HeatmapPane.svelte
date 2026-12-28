@@ -1,17 +1,16 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import { fetchActivityHeatmap, type ActivityHeatmapData } from "./home-queries";
+    import { createEventDispatcher, onMount } from "svelte";
+    import { fetchActivityHeatmap, type ActivityHeatmapData } from "../home-queries";
+    import { ht } from "../home-ui";
+    import type { HeatmapTabConfig } from "./deck-types";
 
     type RangeMode = "half" | "year";
 
-    interface HeatmapPersistedConfig {
-        range?: RangeMode;
-    }
+    export let config: HeatmapTabConfig = {};
 
-    export let content = "{}";
-    export let setContent: ((next: string) => boolean) | undefined = undefined;
+    const dispatch = createEventDispatcher<{ change: HeatmapTabConfig }>();
 
-    let range: RangeMode = "half";
+    let range: RangeMode = config.range === "year" ? "year" : "half";
     let loading = true;
     let data: ActivityHeatmapData = {
         countsByDate: {},
@@ -29,21 +28,10 @@
         isFuture: boolean;
     }
 
-    function parseConfig(raw: string): void {
-        try {
-            const parsed = JSON.parse(raw || "{}") as HeatmapPersistedConfig;
-            if (parsed?.range === "half" || parsed?.range === "year") {
-                range = parsed.range;
-            }
-        } catch {
-            // keep default
-        }
-    }
-
     function setRange(next: RangeMode): void {
         if (range === next) return;
         range = next;
-        setContent?.(JSON.stringify({ range }));
+        dispatch("change", { range });
         void loadHeatmap(true);
     }
 
@@ -68,7 +56,6 @@
         today.setHours(0, 0, 0, 0);
         const todayMs = today.getTime();
 
-        // 对齐到包含今天的最后一周周六，往前推 totalWeeks 周
         const end = new Date(today);
         end.setDate(end.getDate() + (6 - end.getDay()));
 
@@ -122,49 +109,45 @@
         }
     }
 
-    export async function refresh(): Promise<void> {
-        await loadHeatmap(false);
+    export async function refresh(force = false): Promise<void> {
+        await loadHeatmap(force);
     }
-
-    parseConfig(content);
 
     onMount(() => {
         void loadHeatmap(true);
     });
 </script>
 
-<div class="ix-bento index-glass-panel">
-    <header class="ix-bento-head heatmap-header">
-        <div class="title-group">
-            <span class="title-icon" aria-hidden="true">❖</span>
-            <span class="ix-bento-title">创作热力图</span>
-            <span class="hover-readout">
-                {#if hoveredCell}
-                    {hoveredCell.dateKey} · <strong>{hoveredCell.count}</strong> 个更新块
-                {:else}
-                    近 {range === "year" ? "一年" : "半年"}共 <strong>{data.totalEdits}</strong> 次块更新
-                {/if}
-            </span>
-        </div>
+<div class="hm-wrap">
+    <div class="hm-toolbar">
+        <span class="hover-readout">
+            {#if hoveredCell}
+                {hoveredCell.dateKey} · <strong>{hoveredCell.count}</strong> {ht("个更新块", "blocks")}
+            {:else if loading && lastLoadedAt === 0}
+                {ht("正在统计活跃度…", "Loading activity…")}
+            {:else}
+                {ht(`近${range === "year" ? "一年" : "半年"}共`, range === "year" ? "Past year:" : "Past 6m:")} <strong>{data.totalEdits}</strong> {ht("次块更新", "edits")}
+            {/if}
+        </span>
 
-        <div class="header-right">
+        <div class="hm-controls">
             <div class="stat-pills">
-                <span class="stat-pill" title="累计活跃天数">
-                    活跃 <strong>{data.activeDays}</strong> 天
+                <span class="stat-pill" title={ht("累计活跃天数", "Active days")}>
+                    {ht("活跃", "Active")} <strong>{data.activeDays}</strong>{ht("天", "d")}
                 </span>
-                <span class="stat-pill streak" title="当前连续活跃天数">
-                    连续 <strong>{data.currentStreak}</strong> 天
+                <span class="stat-pill streak" title={ht("当前连续活跃天数", "Current streak")}>
+                    {ht("连续", "Streak")} <strong>{data.currentStreak}</strong>{ht("天", "d")}
                 </span>
             </div>
 
-            <div class="range-switch" role="group" aria-label="时间范围">
+            <div class="range-switch" role="group" aria-label={ht("时间范围", "Range")}>
                 <button
                     type="button"
                     class="range-btn"
                     class:active={range === "half"}
                     on:click={() => setRange("half")}
                 >
-                    半年
+                    {ht("半年", "6M")}
                 </button>
                 <button
                     type="button"
@@ -172,22 +155,11 @@
                     class:active={range === "year"}
                     on:click={() => setRange("year")}
                 >
-                    全年
+                    {ht("全年", "1Y")}
                 </button>
             </div>
-
-            <button
-                type="button"
-                class="ix-bento-icon-btn"
-                on:click={() => void refresh()}
-                disabled={loading}
-                title="刷新统计"
-                aria-label="刷新统计"
-            >
-                {loading ? "…" : "↻"}
-            </button>
         </div>
-    </header>
+    </div>
 
     <div class="heatmap-scroll">
         <div class="heatmap-canvas">
@@ -229,35 +201,33 @@
         </div>
     </div>
 
-    <footer class="heatmap-footer">
-        <span class="legend-note">按每日更新块数统计</span>
+    <div class="heatmap-footer">
+        <span class="legend-note">{ht("按每日更新块数统计", "Daily updated blocks")}</span>
         <div class="legend-scale">
-            <span>少</span>
+            <span>{ht("少", "Less")}</span>
             <span class="heat-cell lvl-0"></span>
             <span class="heat-cell lvl-1"></span>
             <span class="heat-cell lvl-2"></span>
             <span class="heat-cell lvl-3"></span>
             <span class="heat-cell lvl-4"></span>
-            <span>多</span>
+            <span>{ht("多", "More")}</span>
         </div>
-    </footer>
+    </div>
 </div>
 
 <style>
-    .heatmap-header {
-        flex-wrap: wrap;
+    .hm-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
     }
 
-    .title-group {
+    .hm-toolbar {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         flex-wrap: wrap;
         gap: 8px;
-    }
-
-    .title-icon {
-        font-size: 13px;
-        color: var(--index-accent-primary);
     }
 
     .hover-readout {
@@ -270,7 +240,7 @@
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
-    .header-right {
+    .hm-controls {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
@@ -333,8 +303,8 @@
     }
 
     .heatmap-scroll {
-        padding: 14px 16px 8px;
         overflow-x: auto;
+        padding-bottom: 2px;
     }
 
     .heatmap-canvas {
@@ -409,7 +379,6 @@
         pointer-events: none;
     }
 
-    /* 水滴冰蓝 5 级热力色阶（同时适配深浅双主题） */
     .heat-cell.lvl-0 {
         background: var(--home-glass-soft);
     }
@@ -435,7 +404,6 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 6px 16px 12px;
         font-size: 10.5px;
         color: var(--home-text-sub);
     }

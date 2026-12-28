@@ -58,11 +58,10 @@ import {
 
 export { INDEX_HOME_ICON_ID };
 export const HOME_HERO_WIDGET_ID = "home-hero";
-export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
-export const ACTIVITY_HEATMAP_WIDGET_ID = "activity-heatmap";
-export const TIME_MILESTONES_WIDGET_ID = "time-milestones";
-export const SERENDIPITY_WIDGET_ID = "serendipity";
-export const HABIT_STRIP_WIDGET_ID = "habit-strip";
+export const QUICK_JUMP_WIDGET_ID = "quick-jump";
+export const TODAY_FOCUS_WIDGET_ID = "today-focus";
+export const VISUAL_BOARD_WIDGET_ID = "visual-board";
+export const KNOWLEDGE_REVIEW_WIDGET_ID = "knowledge-review";
 
 const HOME_CONFIG_STORAGE = "index-home.json";
 const HOME_COMMAND_KEYS = new Set([
@@ -107,7 +106,8 @@ export class NativeHomeController {
     private suppressAutoHideUntil = 0;
     private fileTreeClickHandler: ((ev: MouseEvent) => void) | null = null;
     private tabBarClickHandler: ((ev: MouseEvent) => void) | null = null;
-    private homeEscHandler: ((ev: KeyboardEvent) => void) | null = null;
+    private homeKeydownHandler: ((ev: KeyboardEvent) => void) | null = null;
+    private emptyCenterObserver: MutationObserver | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
     private onHomeActiveChange?: (isHomeActive: boolean) => void;
 
@@ -219,19 +219,31 @@ export class NativeHomeController {
             document.addEventListener("mousedown", this.tabBarClickHandler, true);
         }
 
-        if (!this.homeEscHandler) {
-            this.homeEscHandler = (ev: KeyboardEvent) => {
-                if (!this.homeOverlayVisible || ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing) return;
+        if (!this.homeKeydownHandler) {
+            this.homeKeydownHandler = (ev: KeyboardEvent) => {
+                if (!this.homeOverlayVisible || ev.defaultPrevented) return;
                 if (this.pageSettingsMount || this.widgetPickerMount || this.floatingSearchMount) return;
-                if (document.querySelector(".index-home-modal-backdrop, .hero-sky-popover, .b3-dialog--open, .b3-menu:not(.fn__none)")) return;
+                if (document.querySelector(".index-home-modal-backdrop, .glance-backdrop, .hero-sky-popover, .b3-dialog--open, .b3-menu:not(.fn__none)")) return;
                 const active = document.activeElement as HTMLElement | null;
                 if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable)) {
                     return;
                 }
-                ev.preventDefault();
-                this.hideHomeOverlay();
+                if (ev.key === "Escape") {
+                    if (ev.isComposing) return;
+                    ev.preventDefault();
+                    this.hideHomeOverlay();
+                    return;
+                }
+                // 锁定态「打字即搜索」：直接敲字符或中文输入法起手，自动聚焦到 OmniSearch 并将本次按键自然送入输入框
+                if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+                const isPrintableOrIme = (ev.key.length === 1 && ev.key !== " ") || ev.key === "Process";
+                if (!isPrintableOrIme) return;
+                const protyleEl = this.homeOverlayEl?.querySelector<HTMLElement>(`.protyle[${HOME_ATTR}="true"]`);
+                if (protyleEl?.getAttribute(HOME_LOCKED_ATTR) !== "true") return;
+                const input = protyleEl.querySelector<HTMLInputElement>(".index-home-omni-input");
+                input?.focus();
             };
-            document.addEventListener("keydown", this.homeEscHandler);
+            document.addEventListener("keydown", this.homeKeydownHandler);
         }
 
         this.homeOverlayVisible = true;
@@ -271,9 +283,9 @@ export class NativeHomeController {
             document.removeEventListener("mousedown", this.tabBarClickHandler, true);
             this.tabBarClickHandler = null;
         }
-        if (this.homeEscHandler) {
-            document.removeEventListener("keydown", this.homeEscHandler);
-            this.homeEscHandler = null;
+        if (this.homeKeydownHandler) {
+            document.removeEventListener("keydown", this.homeKeydownHandler);
+            this.homeKeydownHandler = null;
         }
         if (this.homeProtyleHostEl) {
             this.cleanupHomeDecorations(this.homeProtyleHostEl);
@@ -458,6 +470,32 @@ export class NativeHomeController {
         this.topBarObserver.observe(toolbar, { childList: true });
     }
 
+    /** 监听主编辑区空页签（关闭最后一个页签后思源插入 .layout__empty），自动切回主页；浅层观察零打字开销 */
+    private attachEmptyCenterObserver(): void {
+        if (this.emptyCenterObserver || typeof document === "undefined") return;
+        const centerEl = document.querySelector<HTMLElement>(".layout__center");
+        if (!centerEl) return;
+        this.emptyCenterObserver = new MutationObserver((records) => {
+            if (!this.active || !this.config.homeDocId || this.homeOverlayVisible) return;
+            for (const rec of records) {
+                for (const node of Array.from(rec.addedNodes)) {
+                    if (!(node instanceof HTMLElement)) continue;
+                    if (node.classList.contains("index-home-overlay")) continue;
+                    if (node.classList.contains("layout__empty") || node.querySelector(".layout__empty")) {
+                        queueMicrotask(() => {
+                            if (!this.active || !this.config.homeDocId || this.homeOverlayVisible) return;
+                            if (centerEl.querySelector(".layout__empty")) {
+                                this.showHomeOverlay(this.config.homeDocId);
+                            }
+                        });
+                        return;
+                    }
+                }
+            }
+        });
+        this.emptyCenterObserver.observe(centerEl, { childList: true });
+    }
+
     public async init(): Promise<void> {
         this.active = true;
         this.plugin.addIcons(INDEX_HOME_ICON_SVG);
@@ -528,6 +566,7 @@ export class NativeHomeController {
             pinTopBarLeftmost(this.topBarEl);
         }
         this.attachTopBarObserver();
+        this.attachEmptyCenterObserver();
         if (!this.topBarSyncHandler && typeof window !== "undefined") {
             this.topBarSyncHandler = () => queueMicrotask(() => pinTopBarLeftmost(this.topBarEl));
             window.addEventListener("siyuan-entry-visibility", this.topBarSyncHandler);
@@ -556,7 +595,7 @@ export class NativeHomeController {
 
         this.syncHomeThemeMark();
 
-        if (this.config.openOnStartup && this.config.homeDocId) {
+        if (this.config.homeDocId && (this.config.openOnStartup || Boolean(document.querySelector(".layout__center .layout__empty")))) {
             this.startupTimer = setTimeout(() => {
                 this.startupTimer = null;
                 if (!this.active || !this.config.homeDocId || this.isHomeCurrentlyActive()) return;
@@ -609,6 +648,8 @@ export class NativeHomeController {
         }
         this.topBarObserver?.disconnect();
         this.topBarObserver = null;
+        this.emptyCenterObserver?.disconnect();
+        this.emptyCenterObserver = null;
         if (this.topBarSyncHandler && typeof window !== "undefined") {
             window.removeEventListener("siyuan-entry-visibility", this.topBarSyncHandler);
             window.removeEventListener("siyuan-topbar-change", this.topBarSyncHandler);

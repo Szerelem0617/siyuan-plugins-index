@@ -10,22 +10,18 @@
 import { fetchSyncPost, showMessage, type Plugin } from "siyuan";
 import { HomepageWidgetManager } from "./widget-registry";
 import {
-    ACTIVITY_HEATMAP_WIDGET_ID,
-    HABIT_STRIP_WIDGET_ID,
     HOME_HERO_WIDGET_ID,
+    KNOWLEDGE_REVIEW_WIDGET_ID,
     NativeHomeController,
-    RECENT_FOCUS_WIDGET_ID,
-    SERENDIPITY_WIDGET_ID,
-    TIME_MILESTONES_WIDGET_ID
+    QUICK_JUMP_WIDGET_ID,
+    TODAY_FOCUS_WIDGET_ID,
+    VISUAL_BOARD_WIDGET_ID
 } from "./native-home-controller";
 import { ht } from "./home-ui";
 import { registerHomepageWebTab, unregisterHomepageWebTab } from "./web-tab";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
-import RecentFocusWidget from "./RecentFocusWidget.svelte";
-import ActivityHeatmapWidget from "./ActivityHeatmapWidget.svelte";
-import TimeMilestonesWidget from "./TimeMilestonesWidget.svelte";
-import SerendipityWidget from "./SerendipityWidget.svelte";
-import HabitStripWidget from "./HabitStripWidget.svelte";
+import HomeDeckWidget from "./HomeDeckWidget.svelte";
+import { DECK_DEFINITIONS, type DeckId } from "./deck/deck-types";
 import { DEFAULT_HERO_WIDGET_CONTENT } from "./WidgetPickerModal.svelte";
 
 let activePlugin: Plugin | null = null;
@@ -56,7 +52,7 @@ async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string, resto
         ? restoreKramdown
         : [
             widgetManager.buildWidgetMarkdown(HOME_HERO_WIDGET_ID),
-            widgetManager.buildWidgetMarkdown(RECENT_FOCUS_WIDGET_ID)
+            widgetManager.buildWidgetMarkdown(QUICK_JUMP_WIDGET_ID)
         ].join("\n\n");
 
     const res = await fetchSyncPost("/api/block/prependBlock", {
@@ -109,106 +105,38 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
         }
     });
 
-    widgetManager.register({
-        id: RECENT_FOCUS_WIDGET_ID,
-        name: ht("最近编辑与今日任务板", "Recent & Today Tasks Board"),
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new RecentFocusWidget({
-                target: container,
-                props: {
-                    app: ctx.app,
-                    blockId: ctx.blockId,
-                    pluginName: plugin.name,
-                    content: ctx.content,
-                    setContent: ctx.setContent,
-                    getHomeDocId: () => homeController?.getHomeDocId() || ""
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
-        id: ACTIVITY_HEATMAP_WIDGET_ID,
-        name: ht("创作热力图", "Activity Heatmap"),
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new ActivityHeatmapWidget({
-                target: container,
-                props: {
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
-        id: TIME_MILESTONES_WIDGET_ID,
-        name: ht("时间与里程碑", "Time & Milestones"),
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new TimeMilestonesWidget({
-                target: container,
-                props: {
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
-        id: SERENDIPITY_WIDGET_ID,
-        name: ht("知识回顾与闪卡", "Review & Flashcards"),
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new SerendipityWidget({
-                target: container,
-                props: {
-                    app: ctx.app,
-                    content: ctx.content,
-                    setContent: ctx.setContent,
-                    getHomeDocId: () => homeController?.getHomeDocId() || ""
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
-
-    widgetManager.register({
-        id: HABIT_STRIP_WIDGET_ID,
-        name: ht("每日习惯打卡", "Daily Habits"),
-        defaultContent: "{}",
-        mount: (container, ctx) => {
-            const instance = new HabitStripWidget({
-                target: container,
-                props: {
-                    content: ctx.content,
-                    setContent: ctx.setContent
-                }
-            });
-            return {
-                refresh: () => instance.refresh(),
-                destroy: () => instance.$destroy()
-            };
-        }
-    });
+    const deckIds: DeckId[] = [
+        QUICK_JUMP_WIDGET_ID,
+        TODAY_FOCUS_WIDGET_ID,
+        VISUAL_BOARD_WIDGET_ID,
+        KNOWLEDGE_REVIEW_WIDGET_ID
+    ];
+    for (const deckId of deckIds) {
+        const def = DECK_DEFINITIONS[deckId];
+        widgetManager.register({
+            id: deckId,
+            name: ht(def.name, def.nameEn),
+            defaultContent: "{}",
+            mount: (container, ctx) => {
+                const instance = new HomeDeckWidget({
+                    target: container,
+                    props: {
+                        app: ctx.app,
+                        deckId,
+                        blockId: ctx.blockId,
+                        pluginName: plugin.name,
+                        content: ctx.content,
+                        setContent: ctx.setContent,
+                        getHomeDocId: () => homeController?.getHomeDocId() || ""
+                    }
+                });
+                return {
+                    refresh: () => instance.refresh(),
+                    destroy: () => instance.$destroy()
+                };
+            }
+        });
+    }
 
     let wasHomeActive = false;
     let dirtyWhileHidden = true;

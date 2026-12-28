@@ -47,6 +47,8 @@ const TARGET_FRAME_MS = 29;
 const MAX_CANVAS_PIXELS = 760_000;
 const BODY_OCC_REFRESH_MS = 62;
 const PRECIP_PERIOD_SEC = 120;
+const GRIMOIRE_CLICK_WINDOW_MS = 650;
+const GRIMOIRE_DURATION_SEC = 3.8;
 const CLICK_IGNORE_SELECTOR = `.index-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .index-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
 
 function windAmpToSpeed(amp: number): number {
@@ -116,6 +118,7 @@ const MAIN_UNIFORM_SPEC = {
     dark: "u_dark",
     dropActive: "u_dropActive",
     drops: "u_drops[0]",
+    grimoire: "u_grimoire",
     seed: "u_seed",
     horizon: "u_horizon",
     midSky: "u_midSky",
@@ -238,6 +241,12 @@ export class HomeWaterSurface {
     private dropsActive = false;
     private surfLeavesActive = false;
     private iceActive = false;
+    private clickStreak = 0;
+    private lastClickMs = 0;
+    private grimoireX = 0;
+    private grimoireY = 0;
+    private grimoireStartMs = -1;
+    private grimoireSeed = 0;
     private lastPaintMs = 0;
 
     private reducedMotion = false;
@@ -672,11 +681,30 @@ export class HomeWaterSurface {
         const ny = (ev.clientY - rect.top) / rect.height;
         if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return;
 
-        this.drops.spawn(nx, ny, performance.now());
-        if (this.iceActive) {
-            this.icePool.applyWaveImpulse(nx, ny);
+        const now = performance.now();
+        if (now - this.lastClickMs <= GRIMOIRE_CLICK_WINDOW_MS) {
+            this.clickStreak++;
+        } else {
+            this.clickStreak = 1;
         }
-        this.dropsActive = true;
+        this.lastClickMs = now;
+        if (this.clickStreak >= 5) {
+            this.clickStreak = 0;
+            this.grimoireX = nx;
+            this.grimoireY = ny;
+            this.grimoireStartMs = now;
+            this.grimoireSeed = Math.random() * Math.PI * 2;
+            if (this.iceActive) {
+                this.icePool.applyWaveImpulse(nx, ny);
+                this.icePool.applyWaveImpulse(nx, ny);
+            }
+        } else {
+            this.drops.spawn(nx, ny, now);
+            if (this.iceActive) {
+                this.icePool.applyWaveImpulse(nx, ny);
+            }
+            this.dropsActive = true;
+        }
         this.lastPaintMs = 0;
         this.ensureLoop();
     };
@@ -1029,6 +1057,16 @@ export class HomeWaterSurface {
         if (this.dropsActive) {
             gl.uniform4fv(u.drops, this.drops.uniformData);
         }
+        let grimoireAge = -1.0;
+        if (this.grimoireStartMs >= 0) {
+            const elapsed = (nowMs - this.grimoireStartMs) / 1000;
+            if (elapsed <= GRIMOIRE_DURATION_SEC) {
+                grimoireAge = elapsed;
+            } else {
+                this.grimoireStartMs = -1;
+            }
+        }
+        gl.uniform4f(u.grimoire, this.grimoireX, this.grimoireY, grimoireAge, this.grimoireSeed);
         gl.uniform4f(u.seed, this.seed[0], this.seed[1], this.seed[2], this.seed[3]);
 
         gl.uniform3f(u.horizon, sky.horizon[0], sky.horizon[1], sky.horizon[2]);
