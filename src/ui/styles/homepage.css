@@ -178,10 +178,6 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     height: 0 !important;
 }
 
-.protyle[data-indexos-home="true"][data-indexos-home-theme="crystal"] > .protyle-content > .protyle-top {
-    background: transparent !important;
-}
-
 /* 跟随当前思源主题（native）：画布归还思源主题，所有组件/弹窗/悬浮搜索自动映射为思源原生变量 */
 .protyle[data-indexos-home="true"][data-indexos-home-theme="native"],
 [data-indexos-home-theme="native"] {
@@ -254,16 +250,17 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     background: transparent !important;
 }
 
-/* 主页永久屏蔽文档级题头图、文档图标、标签栏与添加入口（无论锁定还是解锁都不展示，减少心智干扰） */
-.protyle[data-indexos-home="true"] .protyle-background {
+/* 主页永久屏蔽文档级题头图、文档图标、标签栏与文档标题（无论锁定还是解锁都不展示；重命名直接在文档树操作） */
+.protyle[data-indexos-home="true"] > .protyle-content > .protyle-top,
+.protyle[data-indexos-home="true"] .protyle-background,
+.protyle[data-indexos-home="true"] .protyle-title {
     display: none !important;
 }
 
-/* 主页锁定态（默认）：自动隐藏标题、块标、面包屑与辅助滚动条，仅保留纯净工作台画布与右上角控制胶囊 */
+/* 主页锁定态（默认）：自动隐藏块标、面包屑与辅助滚动条，仅保留纯净工作台画布与右上角控制胶囊 */
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-breadcrumb,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-gutters,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] > .protyle-scroll,
-.protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-title,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .protyle-attr,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .protyle-wysiwyg .protyle-icons,
 .protyle[data-indexos-home="true"][data-indexos-home-locked="true"] .indexos-home-edit-only {
@@ -425,21 +422,9 @@ html[data-theme-mode="dark"] #toolbar .indexos-home-topbar-btn[data-indexos-home
     fill: currentColor !important;
 }
 
-/* 解锁编辑态下文档标题仍保持轻量化呈现 */
-.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-content .protyle-title {
-    max-width: 1080px !important;
-    margin: 14px auto 4px !important;
-    padding-left: clamp(20px, 4vw, 52px) !important;
-    padding-right: clamp(20px, 4vw, 52px) !important;
-    background: transparent !important;
-}
-
-.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-content .protyle-title__input {
-    font-size: 16px !important;
-    font-weight: 600 !important;
-    letter-spacing: 0.02em;
-    color: var(--home-text-hero) !important;
-    background: transparent !important;
+/* 解锁编辑态下顶栏已隐藏文档标题，正文画布在面包屑下方保持清晰呼吸间距 */
+.protyle[data-indexos-home="true"][data-indexos-home-locked="false"] > .protyle-content > .protyle-wysiwyg {
+    padding-top: 24px !important;
 }
 
 /* 多栏超级块保留思源原生 .sb__resize 间距计算，同时让并排自定义块等高对齐 */

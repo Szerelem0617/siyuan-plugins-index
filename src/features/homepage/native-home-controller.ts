@@ -7,7 +7,7 @@
  * - 水面 Canvas 实例、组件库弹窗与悬浮搜索的挂载管理。
  */
 
-import { fetchSyncPost, Protyle, showMessage, type Plugin } from "siyuan";
+import { fetchSyncPost, getAllModels, Protyle, showMessage, type Plugin } from "siyuan";
 import {
     ht,
     parseHeroSearchConfigFromKramdown,
@@ -104,6 +104,8 @@ export class NativeHomeController {
     private homeProtyle: Protyle | null = null;
     private homeOverlayDocId = "";
     private homeOverlayVisible = false;
+    private suppressAutoHideUntil = 0;
+    private fileTreeClickHandler: ((ev: MouseEvent) => void) | null = null;
     private tabBarClickHandler: ((ev: MouseEvent) => void) | null = null;
     private homeEscHandler: ((ev: KeyboardEvent) => void) | null = null;
     private onSeedHome?: (docId: string, emptyBlockId?: string, restoreKramdown?: string) => Promise<void>;
@@ -123,6 +125,25 @@ export class NativeHomeController {
 
     public getHomeDocId(): string {
         return this.config.homeDocId;
+    }
+
+    public isAutoHideSuppressed(): boolean {
+        return Date.now() < this.suppressAutoHideUntil;
+    }
+
+    public closeHomeTabs(showAfter = false): void {
+        const homeId = this.active ? this.config.homeDocId : "";
+        if (!homeId || !document.getElementById("toolbar")) return;
+        for (const item of getAllModels().editor as any[]) {
+            if (item.editor?.protyle?.block?.rootID === homeId && item.parent?.parent?.removeTab) {
+                if (showAfter) this.suppressAutoHideUntil = Date.now() + 400;
+                item.parent.parent.removeTab(item.parent.id, false, false);
+            }
+        }
+        if (showAfter) {
+            this.showHomeOverlay(homeId);
+            requestAnimationFrame(() => this.syncHomeOverlayOffset());
+        }
     }
 
     public isHomeCurrentlyActive(): boolean {
@@ -470,9 +491,24 @@ export class NativeHomeController {
             });
         }
 
+        if (!this.fileTreeClickHandler && typeof document !== "undefined") {
+            this.fileTreeClickHandler = (ev: MouseEvent) => {
+                const homeId = this.active ? this.config.homeDocId : "";
+                if (!homeId || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+                const target = ev.target as HTMLElement | null;
+                const li = target?.closest<HTMLElement>(`.sy__file li[data-node-id="${homeId}"]`);
+                if (!li || target?.closest(".b3-list-item__toggle, [data-pin-toggle], .b3-list-item__action, [data-pin-more], [data-pin-new], .b3-list-item__icon")) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                this.showHomeOverlay(homeId);
+            };
+            document.addEventListener("click", this.fileTreeClickHandler, true);
+        }
+
         if (this.config.homeDocId) {
             if (!this.config.snapshot) this.scheduleSnapshotBackup();
             void this.ensureBoundHomeIcon(this.config.homeDocId);
+            this.closeHomeTabs(false);
         }
         registerLeaveHomepageHandler(() => this.hideHomeOverlay());
         registerOpenHomepageHandler(() => {
@@ -545,6 +581,10 @@ export class NativeHomeController {
 
     public destroy(): void {
         this.active = false;
+        if (this.fileTreeClickHandler) {
+            document.removeEventListener("click", this.fileTreeClickHandler, true);
+            this.fileTreeClickHandler = null;
+        }
         registerLeaveHomepageHandler(null);
         registerOpenHomepageHandler(null);
         setLiveHomeGlobalSettings({ themeStyle: "crystal", urlOpenMode: "external", dailyNotebookId: "" });
@@ -814,7 +854,7 @@ export class NativeHomeController {
         };
         await fetchSyncPost("/api/attr/setBlockAttrs", { id: doc.id, attrs });
 
-        this.showHomeOverlay(doc.id);
+        this.closeHomeTabs(true);
         this.scheduleSnapshotBackup();
         showMessage(
             restoreKramdown ? `已将「${doc.title}」设为主页并恢复上次配置` : `已将「${doc.title}」设为主页`,

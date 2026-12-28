@@ -245,13 +245,21 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     };
     protyleThemeHandler = (ev?: any) => {
         const protyleEl = ev?.detail?.protyle?.element as HTMLElement | undefined;
-        // 仅主编辑区 (.layout__center) 内切换真实文档时才收起主页；忽略 Glance 预览浮窗、块浮窗、侧栏等 Protyle 加载事件
+        // 仅处理主编辑区 (.layout__center) 内文档事件；忽略 Glance 预览浮窗、块浮窗、侧栏等 Protyle 加载事件
         if (protyleEl && (protyleEl.closest(".glance-backdrop") || !protyleEl.closest(".layout__center"))) {
             return;
         }
+        const homeId = homeController?.getHomeDocId();
         const switchedRootId = ev?.detail?.protyle?.block?.rootID;
-        if (switchedRootId && homeController?.getHomeDocId() && switchedRootId !== homeController.getHomeDocId()) {
-            homeController.hideHomeOverlay();
+        const inHomeOverlay = Boolean(protyleEl?.closest(".indexos-home-overlay"));
+
+        // 任何路径在主工作区页签栏内打开/切回主页文档时，立即关闭该页签并转交无页签悬浮主页展示
+        if (!inHomeOverlay && homeId && switchedRootId === homeId) {
+            homeController?.closeHomeTabs(true);
+            return;
+        }
+        if (switchedRootId && homeId && switchedRootId !== homeId && !homeController?.isAutoHideSuppressed()) {
+            homeController?.hideHomeOverlay();
         }
         homeController?.syncHomeThemeMark();
     };
