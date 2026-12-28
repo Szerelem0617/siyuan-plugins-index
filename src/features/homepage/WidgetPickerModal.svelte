@@ -89,7 +89,8 @@
 
 <script lang="ts">
     import { createEventDispatcher } from "svelte";
-    import { ht, onModalEscape, portalToBody } from "./home-ui";
+    import HomeModalShell from "./HomeModalShell.svelte";
+    import { ht } from "./home-ui";
 
     export let existingKeys: Set<string> = new Set();
     export let onInsert: (item: WidgetCatalogItem) => Promise<boolean>;
@@ -119,27 +120,12 @@
     }
 </script>
 
-<div
-    use:portalToBody
-    class="indexos-home-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label={ht("添加主页组件", "Add Homepage Widget")}
-    tabindex="-1"
-    on:click|self={close}
-    on:keydown={(ev) => onModalEscape(ev, close)}
+<HomeModalShell
+    title={ht("添加主页组件", "Add Homepage Widget")}
+    subtitle={ht("点击组件卡片添加到主页，可用思源拖拽自由分栏排版", "Click a widget card to insert; drag blocks natively in SiYuan for columns")}
+    cardClass="wide"
+    on:close={close}
 >
-    <div class="widget-picker-card indexos-home-modal-card indexos-glass-panel">
-        <div class="picker-head">
-            <div class="picker-head-text">
-                <span class="indexos-home-modal-title">{ht("添加主页组件", "Add Homepage Widget")}</span>
-                <span class="picker-subtitle">
-                    {ht("点击组件卡片添加到主页，可用思源拖拽自由分栏排版", "Click a widget card to insert; drag blocks natively in SiYuan for columns")}
-                </span>
-            </div>
-
-            <button type="button" class="indexos-home-modal-close" on:click={close} aria-label={ht("关闭", "Close")}>×</button>
-        </div>
 
         <div class="picker-grid">
             {#each visibleCatalog as item (item.key)}
@@ -214,36 +200,9 @@
                 </button>
             {/each}
         </div>
-    </div>
-</div>
+</HomeModalShell>
 
 <style>
-    .widget-picker-card {
-        width: min(650px, 100%);
-        max-height: min(84vh, 680px);
-        padding: 18px 20px;
-        gap: 14px;
-    }
-
-    .picker-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-    }
-
-    .picker-head-text {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        min-width: 0;
-    }
-
-    .picker-subtitle {
-        font-size: 11.5px;
-        color: var(--home-text-sub);
-    }
-
     .picker-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -267,14 +226,14 @@
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         text-align: left;
         cursor: pointer;
         transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
     .widget-card:hover:not(:disabled) {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         background: var(--home-glass-hover);
         box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover);
         transform: translateY(-1.5px);
@@ -366,7 +325,7 @@
     }
 
     .mini-tab.active {
-        background: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
         opacity: 0.72;
     }
 
@@ -399,7 +358,7 @@
     .mini-cell.l1 { background: rgba(74, 144, 217, 0.25); }
     .mini-cell.l2 { background: rgba(74, 144, 217, 0.48); }
     .mini-cell.l3 { background: rgba(74, 144, 217, 0.72); }
-    .mini-cell.l4 { background: var(--indexos-accent-primary); }
+    .mini-cell.l4 { background: var(--index-accent-primary); }
 
     .mini-habits {
         width: 100%;
@@ -422,8 +381,8 @@
     }
 
     .mini-dot.done {
-        background: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
+        border-color: var(--index-accent-primary);
     }
 
     .mini-tm {
@@ -450,7 +409,7 @@
         font-size: 15px;
         font-weight: 700;
         line-height: 1;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-variant-numeric: tabular-nums;
     }
 
@@ -473,7 +432,7 @@
         display: block;
         height: 100%;
         border-radius: 999px;
-        background: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
         opacity: 0.78;
     }
 

@@ -2,7 +2,7 @@
  * web-tab.ts
  *
  * 高可用思源内置对照阅读器（仅 Electron 桌面本地端可用，复用思源自带 Chromium <webview>）：
- * - 持久化登录态（partition="persist:indexos-web"）+ 净化 Chromium UA，登录一次持久有效；
+ * - 持久化登录态（partition="persist:index-web"）+ 净化 Chromium UA，登录一次持久有效；
  * - 可编辑地址栏（支持直接输入网址或关键词搜索）+ 加载进度条 + 前进/后退/停止刷新；
  * - 页内查找（⌘F / Ctrl+F，基于 Electron webview.findInPage）；
  * - 一键剪藏选中文字（或当前网页链接）到今日日记；
@@ -17,7 +17,7 @@ import { addUrlShortcutToHomepage, getLiveHeroSearchConfig, ht, notifyLeaveHomep
 import { looksLikeExternalUrl } from "./omni-options";
 import { recordWebVisit } from "./web-history";
 
-export const INDEXOS_WEB_TAB_TYPE = "_indexos_web_tab";
+export const INDEX_WEB_TAB_TYPE = "_index_web_tab";
 
 let registeredPluginName = "";
 
@@ -41,7 +41,7 @@ export function openInSiYuanWebTab(
     void openTab({
         app,
         custom: {
-            id: `${registeredPluginName}${INDEXOS_WEB_TAB_TYPE}`,
+            id: `${registeredPluginName}${INDEX_WEB_TAB_TYPE}`,
             icon: "iconLanguage",
             title: displayTitle,
             data: { url, title: displayTitle }
@@ -102,7 +102,7 @@ const EXTRACT_CLIP_HTML_SCRIPT = `(() => {
         root.querySelectorAll("img[src]").forEach((el) => {
             try { el.setAttribute("src", new URL(el.getAttribute("src"), location.href).href); } catch {}
         });
-        root.querySelectorAll("script, style, noscript, [data-indexos-clip-pop]").forEach((el) => el.remove());
+        root.querySelectorAll("script, style, noscript, [data-index-clip-pop]").forEach((el) => el.remove());
     };
     const sel = window.getSelection && window.getSelection();
     if (sel && sel.rangeCount > 0 && sel.toString().trim()) {
@@ -195,21 +195,21 @@ export function registerHomepageWebTab(plugin: Plugin): void {
     const cleanUA = buildCleanChromeUserAgent();
 
     plugin.addTab({
-        type: INDEXOS_WEB_TAB_TYPE,
+        type: INDEX_WEB_TAB_TYPE,
         init() {
             const tabData = (this.data || {}) as { url?: string; title?: string };
             let currentUrl = normalizeExternalUrl(tabData.url || "");
             let currentTitle = (tabData.title || "").trim();
             if (!currentUrl) {
-                this.element.innerHTML = `<div class="indexos-web-tab__empty">无效的网页地址</div>`;
+                this.element.innerHTML = `<div class="index-web-tab__empty">无效的网页地址</div>`;
                 return;
             }
 
             const token = generateInstanceToken();
-            const openTabPrefix = `__INDEXOS_WEB_OPEN_TAB_${token}__:`;
-            const openFindSignal = `__INDEXOS_WEB_FIND_${token}__`;
-            const clipTextPrefix = `__INDEXOS_WEB_CLIP_${token}__:`;
-            const agentTextPrefix = `__INDEXOS_WEB_AGENT_${token}__:`;
+            const openTabPrefix = `__INDEX_WEB_OPEN_TAB_${token}__:`;
+            const openFindSignal = `__INDEX_WEB_FIND_${token}__`;
+            const clipTextPrefix = `__INDEX_WEB_CLIP_${token}__:`;
+            const agentTextPrefix = `__INDEX_WEB_AGENT_${token}__:`;
             let lastOpenTabAt = 0;
             let isLoading = false;
             let findOpen = false;
@@ -217,58 +217,58 @@ export function registerHomepageWebTab(plugin: Plugin): void {
             let clipBannerTimer: ReturnType<typeof setTimeout> | null = null;
             let lastClippedDocId = "";
 
-            this.element.classList.add("indexos-web-tab");
+            this.element.classList.add("index-web-tab");
             this.element.innerHTML = `
-                <div class="indexos-web-tab__bar">
-                    <div class="indexos-web-tab__nav">
-                        <button type="button" class="indexos-web-tab__btn" data-act="back" title="${ht("后退", "Back")}" disabled>←</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="forward" title="${ht("前进", "Forward")}" disabled>→</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="reload" title="${ht("刷新", "Reload")}">↻</button>
+                <div class="index-web-tab__bar">
+                    <div class="index-web-tab__nav">
+                        <button type="button" class="index-web-tab__btn" data-act="back" title="${ht("后退", "Back")}" disabled>←</button>
+                        <button type="button" class="index-web-tab__btn" data-act="forward" title="${ht("前进", "Forward")}" disabled>→</button>
+                        <button type="button" class="index-web-tab__btn" data-act="reload" title="${ht("刷新", "Reload")}">↻</button>
                     </div>
-                    <input type="text" class="indexos-web-tab__url-input" spellcheck="false" autocomplete="off" placeholder="${ht("输入网址或搜索关键词...", "Enter URL or search...")}" />
-                    <div class="indexos-web-tab__actions">
-                        <button type="button" class="indexos-web-tab__btn" data-act="bookmark" title="${ht("收藏当前网址到主页快捷方式", "Add URL to Homepage Shortcuts")}">☆</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find" title="${ht("页内查找 (⌘F / Ctrl+F)", "Find in page (⌘F / Ctrl+F)")}">🔍</button>
-                        <button type="button" class="indexos-web-tab__chip" data-act="agent" title="${ht("将选中内容（无选中则当前正文）发送给右侧思源 Agent 总结或拆解", "Send selection or article to SiYuan Agent")}">✦ ${ht("问 Agent", "Ask Agent")}</button>
-                        <button type="button" class="indexos-web-tab__chip" data-act="clip" title="${ht("剪藏选中内容（无选中则整页剪藏）为今日日记子文档", "Clip selection or page as today's daily note sub-doc")}">✂ ${ht("剪藏", "Clip")}</button>
-                        <button type="button" class="indexos-web-tab__chip" data-act="split" title="${ht("右侧分屏打开今日日记对照笔记（Shift+点击分屏复制当前网页）", "Split right with today's daily note (Shift+click duplicates web tab)")}">◫ ${ht("分屏", "Split")}</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="external" title="${ht("在系统默认浏览器中打开", "Open in default browser")}">↗</button>
+                    <input type="text" class="index-web-tab__url-input" spellcheck="false" autocomplete="off" placeholder="${ht("输入网址或搜索关键词...", "Enter URL or search...")}" />
+                    <div class="index-web-tab__actions">
+                        <button type="button" class="index-web-tab__btn" data-act="bookmark" title="${ht("收藏当前网址到主页快捷方式", "Add URL to Homepage Shortcuts")}">☆</button>
+                        <button type="button" class="index-web-tab__btn" data-act="find" title="${ht("页内查找 (⌘F / Ctrl+F)", "Find in page (⌘F / Ctrl+F)")}">🔍</button>
+                        <button type="button" class="index-web-tab__chip" data-act="agent" title="${ht("将选中内容（无选中则当前正文）发送给右侧思源 Agent 总结或拆解", "Send selection or article to SiYuan Agent")}">✦ ${ht("问 Agent", "Ask Agent")}</button>
+                        <button type="button" class="index-web-tab__chip" data-act="clip" title="${ht("剪藏选中内容（无选中则整页剪藏）为今日日记子文档", "Clip selection or page as today's daily note sub-doc")}">✂ ${ht("剪藏", "Clip")}</button>
+                        <button type="button" class="index-web-tab__chip" data-act="split" title="${ht("右侧分屏打开今日日记对照笔记（Shift+点击分屏复制当前网页）", "Split right with today's daily note (Shift+click duplicates web tab)")}">◫ ${ht("分屏", "Split")}</button>
+                        <button type="button" class="index-web-tab__btn" data-act="external" title="${ht("在系统默认浏览器中打开", "Open in default browser")}">↗</button>
                     </div>
-                    <div class="indexos-web-tab__progress"></div>
+                    <div class="index-web-tab__progress"></div>
                 </div>
-                <div class="indexos-web-tab__stage">
-                    <div class="indexos-web-tab__find fn__none">
-                        <input type="text" class="indexos-web-tab__find-input" placeholder="${ht("页内查找...", "Find in page...")}" spellcheck="false" />
-                        <span class="indexos-web-tab__find-count"></span>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find-prev" title="${ht("上一个 (Shift+Enter)", "Previous (Shift+Enter)")}">↑</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find-next" title="${ht("下一个 (Enter)", "Next (Enter)")}">↓</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="find-close" title="${ht("关闭 (Esc)", "Close (Esc)")}">×</button>
+                <div class="index-web-tab__stage">
+                    <div class="index-web-tab__find fn__none">
+                        <input type="text" class="index-web-tab__find-input" placeholder="${ht("页内查找...", "Find in page...")}" spellcheck="false" />
+                        <span class="index-web-tab__find-count"></span>
+                        <button type="button" class="index-web-tab__btn" data-act="find-prev" title="${ht("上一个 (Shift+Enter)", "Previous (Shift+Enter)")}">↑</button>
+                        <button type="button" class="index-web-tab__btn" data-act="find-next" title="${ht("下一个 (Enter)", "Next (Enter)")}">↓</button>
+                        <button type="button" class="index-web-tab__btn" data-act="find-close" title="${ht("关闭 (Esc)", "Close (Esc)")}">×</button>
                     </div>
-                    <div class="indexos-web-tab__clip-toast fn__none">
-                        <span class="indexos-web-tab__clip-msg"></span>
-                        <button type="button" class="indexos-web-tab__clip-open" data-act="clip-open">${ht("打开文档", "Open")}</button>
-                        <button type="button" class="indexos-web-tab__btn" data-act="clip-dismiss" title="${ht("关闭", "Close")}">×</button>
+                    <div class="index-web-tab__clip-toast fn__none">
+                        <span class="index-web-tab__clip-msg"></span>
+                        <button type="button" class="index-web-tab__clip-open" data-act="clip-open">${ht("打开文档", "Open")}</button>
+                        <button type="button" class="index-web-tab__btn" data-act="clip-dismiss" title="${ht("关闭", "Close")}">×</button>
                     </div>
                     <webview
-                        class="indexos-web-tab__view"
-                        partition="persist:indexos-web"
+                        class="index-web-tab__view"
+                        partition="persist:index-web"
                         allowpopups
                     ></webview>
                 </div>
             `;
 
             const webview = this.element.querySelector("webview") as any;
-            const bar = this.element.querySelector<HTMLElement>(".indexos-web-tab__bar");
-            const urlInput = this.element.querySelector<HTMLInputElement>(".indexos-web-tab__url-input");
+            const bar = this.element.querySelector<HTMLElement>(".index-web-tab__bar");
+            const urlInput = this.element.querySelector<HTMLInputElement>(".index-web-tab__url-input");
             const backBtn = this.element.querySelector<HTMLButtonElement>('button[data-act="back"]');
             const fwdBtn = this.element.querySelector<HTMLButtonElement>('button[data-act="forward"]');
             const reloadBtn = this.element.querySelector<HTMLButtonElement>('button[data-act="reload"]');
-            const progressEl = this.element.querySelector<HTMLElement>(".indexos-web-tab__progress");
-            const findBar = this.element.querySelector<HTMLElement>(".indexos-web-tab__find");
-            const findInput = this.element.querySelector<HTMLInputElement>(".indexos-web-tab__find-input");
-            const findCount = this.element.querySelector<HTMLElement>(".indexos-web-tab__find-count");
-            const clipToast = this.element.querySelector<HTMLElement>(".indexos-web-tab__clip-toast");
-            const clipToastMsg = this.element.querySelector<HTMLElement>(".indexos-web-tab__clip-msg");
+            const progressEl = this.element.querySelector<HTMLElement>(".index-web-tab__progress");
+            const findBar = this.element.querySelector<HTMLElement>(".index-web-tab__find");
+            const findInput = this.element.querySelector<HTMLInputElement>(".index-web-tab__find-input");
+            const findCount = this.element.querySelector<HTMLElement>(".index-web-tab__find-count");
+            const clipToast = this.element.querySelector<HTMLElement>(".index-web-tab__clip-toast");
+            const clipToastMsg = this.element.querySelector<HTMLElement>(".index-web-tab__clip-msg");
 
             const syncNavButtons = () => {
                 if (!webview) return;
@@ -586,15 +586,15 @@ export function registerHomepageWebTab(plugin: Plugin): void {
             webview.addEventListener("dom-ready", () => {
                 syncNavButtons();
                 const hookScript = `(() => {
-                    if (window.__indexosWebHooked) return;
-                    window.__indexosWebHooked = true;
+                    if (window.__indexWebHooked) return;
+                    window.__indexWebHooked = true;
                     const openPrefix = ${JSON.stringify(openTabPrefix)};
                     const findSig = ${JSON.stringify(openFindSignal)};
                     const clipPrefix = ${JSON.stringify(clipTextPrefix)};
                     const agentPrefix = ${JSON.stringify(agentTextPrefix)};
 
                     const pop = document.createElement("div");
-                    pop.setAttribute("data-indexos-clip-pop", "true");
+                    pop.setAttribute("data-index-clip-pop", "true");
                     Object.assign(pop.style, {
                         position: "fixed",
                         zIndex: "2147483647",
@@ -661,7 +661,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                         box.querySelectorAll("img[src]").forEach((el) => {
                             try { el.setAttribute("src", new URL(el.getAttribute("src"), location.href).href); } catch {}
                         });
-                        box.querySelectorAll("script, style, noscript, [data-indexos-clip-pop]").forEach((el) => el.remove());
+                        box.querySelectorAll("script, style, noscript, [data-index-clip-pop]").forEach((el) => el.remove());
                         const html = box.innerHTML.trim();
                         hidePop();
                         try { sel.removeAllRanges(); } catch {}

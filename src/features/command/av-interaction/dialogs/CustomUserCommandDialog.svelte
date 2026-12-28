@@ -109,8 +109,8 @@
             ? validOutputs.map(o => `  - ${o.key.trim()} (${o.label || o.key})`).join("\n")
             : "  - （当前未声明出参）";
 
-        return `你是一个思源笔记 IndexOS 插件的自动化脚本专家。
-请帮我编写一段在 IndexOS 沙箱中执行的异步 JavaScript 脚本。
+        return `你是一个思源笔记 Index 插件的自动化脚本专家。
+请帮我编写一段在 Index 沙箱中执行的异步 JavaScript 脚本。
 
 【需求】：[在此描述你的需求]
 
@@ -197,15 +197,15 @@ ${outputLines}
             <span class="header-badge">USER.*</span>
             <span class="header-title">{isEditMode ? "编辑自定义命令" : "创建自定义命令"}</span>
         </div>
-        <button type="button" class="close-btn" title="关闭" on:click={() => dialog?.destroy()}>✕</button>
+        <button type="button" class="index-icon-btn" title="关闭" on:click={() => dialog?.destroy()}>✕</button>
     </div>
 
     <!-- 顶部双 Tab 导航 -->
     <div class="tabbar-wrap">
-        <div class="indexos-tabbar">
+        <div class="index-tabbar">
             <button
                 type="button"
-                class="indexos-tab-item"
+                class="index-tab-item"
                 class:active={activeTab === "script"}
                 on:click={() => { activeTab = "script"; }}
             >
@@ -213,13 +213,13 @@ ${outputLines}
             </button>
             <button
                 type="button"
-                class="indexos-tab-item"
+                class="index-tab-item"
                 class:active={activeTab === "io"}
                 on:click={() => { activeTab = "io"; }}
             >
                 <span>🔌 入参 / 出参 (I/O)</span>
                 {#if ioCount > 0}
-                    <span class="indexos-tab-badge">{validParams.length}/{validOutputs.length}</span>
+                    <span class="index-tab-badge">{validParams.length}/{validOutputs.length}</span>
                 {/if}
             </button>
         </div>
@@ -238,7 +238,7 @@ ${outputLines}
                         </div>
                         <input
                             type="text"
-                            class="indexos-input mono"
+                            class="index-input mono"
                             class:is-disabled={isEditMode}
                             disabled={isEditMode}
                             bind:value={rawId}
@@ -252,7 +252,7 @@ ${outputLines}
                         </div>
                         <input
                             type="text"
-                            class="indexos-input"
+                            class="index-input"
                             bind:value={name}
                             placeholder="例如：🤖 AI 智能摘要"
                         />
@@ -263,7 +263,7 @@ ${outputLines}
                     <span class="field-label">备注说明（可选）</span>
                     <input
                         type="text"
-                        class="indexos-input"
+                        class="index-input"
                         bind:value={description}
                         placeholder="简述命令用途，便于工作台检索"
                     />
@@ -274,7 +274,7 @@ ${outputLines}
             <div class="section-card script-card">
                 <div class="script-toolbar">
                     <div class="script-title-wrap">
-                        <span class="field-label">执行脚本（JS / IndexOS DSL）</span>
+                        <span class="field-label">执行脚本（JS / Index DSL）</span>
                         <div class="snippet-pills">
                             {#each validParams as p}
                                 <button type="button" class="mini-pill param-pill" title={`插入入参 params.${p.key}`} on:click={() => insertSnippet(`const ${p.key.trim()} = params.${p.key.trim()};`)}>
@@ -328,11 +328,11 @@ ${outputLines}
                         </div>
                         {#each paramsList as param, idx}
                             <div class="io-row param-grid">
-                                <input type="text" class="indexos-input mono compact" bind:value={param.key} placeholder="id" />
-                                <input type="text" class="indexos-input compact" bind:value={param.label} placeholder="目标块" />
+                                <input type="text" class="index-input mono compact" bind:value={param.key} placeholder="id" />
+                                <input type="text" class="index-input compact" bind:value={param.label} placeholder="目标块" />
                                 <button
                                     type="button"
-                                    class="indexos-select-btn compact"
+                                    class="index-select-btn compact"
                                     on:click={(e) => openIndexDropdown({
                                         event: e,
                                         options: PARAM_TYPE_OPTIONS,
@@ -343,7 +343,7 @@ ${outputLines}
                                     <span>{getParamTypeLabel(param.type)}</span>
                                     <svg class="dropdown-arrow"><use xlink:href="#iconDown"></use></svg>
                                 </button>
-                                <input type="text" class="indexos-input mono compact" bind:value={param.defaultVal} placeholder="&#123;&#123;self.id&#125;&#125;" />
+                                <input type="text" class="index-input mono compact" bind:value={param.defaultVal} placeholder="&#123;&#123;self.id&#125;&#125;" />
                                 <button type="button" class="del-btn" title="删除入参" on:click={() => removeParam(idx)}>✕</button>
                             </div>
                         {/each}
@@ -375,8 +375,8 @@ ${outputLines}
                         </div>
                         {#each outputsList as out, idx}
                             <div class="io-row output-grid">
-                                <input type="text" class="indexos-input mono compact" bind:value={out.key} placeholder="result" />
-                                <input type="text" class="indexos-input compact" bind:value={out.label} placeholder="处理结果" />
+                                <input type="text" class="index-input mono compact" bind:value={out.key} placeholder="result" />
+                                <input type="text" class="index-input compact" bind:value={out.label} placeholder="处理结果" />
                                 <span class="token-preview">{out.key.trim() ? `{{var.${out.key.trim()}}}` : "—"}</span>
                                 <button type="button" class="del-btn" title="删除出参" on:click={() => removeOutput(idx)}>✕</button>
                             </div>
@@ -401,8 +401,8 @@ ${outputLines}
         display: flex;
         flex-direction: column;
         height: 100%;
-        background: var(--indexos-bg-base);
-        color: var(--indexos-text-main);
+        background: var(--index-bg-base);
+        color: var(--index-text-main);
         box-sizing: border-box;
         overflow: hidden;
     }
@@ -412,8 +412,8 @@ ${outputLines}
         align-items: center;
         justify-content: space-between;
         padding: 11px 16px;
-        background: var(--indexos-bg-container);
-        border-bottom: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-container);
+        border-bottom: 1px solid var(--index-border-light);
         flex-shrink: 0;
     }
 
@@ -429,31 +429,15 @@ ${outputLines}
         font-weight: 700;
         padding: 2px 7px;
         border-radius: 3px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
         letter-spacing: 0.04em;
     }
 
     .header-title {
         font-size: 14px;
         font-weight: 700;
-        color: var(--indexos-text-main);
-    }
-
-    .close-btn {
-        background: transparent;
-        border: none;
-        color: var(--indexos-text-muted);
-        font-size: 14px;
-        cursor: pointer;
-        padding: 2px 6px;
-        border-radius: 4px;
-        line-height: 1;
-    }
-
-    .close-btn:hover {
-        background: var(--indexos-bg-highlight);
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
     }
 
     .tabbar-wrap {
@@ -472,8 +456,8 @@ ${outputLines}
     }
 
     .section-card {
-        background: var(--indexos-bg-container);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-container);
+        border: 1px solid var(--index-border-light);
         border-radius: 4px;
         padding: 12px 14px;
         display: flex;
@@ -509,18 +493,18 @@ ${outputLines}
     .field-label {
         font-size: 11px;
         font-weight: 600;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
     }
 
     .req {
-        color: var(--indexos-status-error);
+        color: var(--index-status-error);
     }
 
     .id-preview {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 10px;
-        color: var(--indexos-accent-primary);
-        background: var(--indexos-accent-badge-bg);
+        color: var(--index-accent-primary);
+        background: var(--index-accent-badge-bg);
         padding: 1px 6px;
         border-radius: 3px;
         max-width: 150px;
@@ -529,43 +513,43 @@ ${outputLines}
         white-space: nowrap;
     }
 
-    .indexos-input,
-    .indexos-select-btn {
+    .index-input,
+    .index-select-btn {
         width: 100%;
         height: 30px;
         padding: 0 9px;
         font-size: 12px;
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-text-main);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-surface);
+        color: var(--index-text-main);
+        border: 1px solid var(--index-border-light);
         border-radius: 4px;
         box-sizing: border-box;
         outline: none;
         transition: border-color 0.15s, box-shadow 0.15s;
     }
 
-    .indexos-input.compact,
-    .indexos-select-btn.compact {
+    .index-input.compact,
+    .index-select-btn.compact {
         height: 27px;
         padding: 0 7px;
         font-size: 11.5px;
     }
 
-    .indexos-input.mono {
+    .index-input.mono {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
-    .indexos-input.is-disabled {
+    .index-input.is-disabled {
         opacity: 0.65;
         cursor: not-allowed;
     }
 
-    .indexos-input:focus {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
+    .index-input:focus {
+        border-color: var(--index-accent-primary);
+        box-shadow: 0 0 0 2px var(--index-accent-glow);
     }
 
-    .indexos-select-btn {
+    .index-select-btn {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -573,8 +557,8 @@ ${outputLines}
         text-align: left;
     }
 
-    .indexos-select-btn:hover {
-        border-color: var(--indexos-accent-primary);
+    .index-select-btn:hover {
+        border-color: var(--index-accent-primary);
     }
 
     .dropdown-arrow {
@@ -610,24 +594,24 @@ ${outputLines}
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         padding: 2px 7px;
         border-radius: 3px;
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-text-muted);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-surface);
+        color: var(--index-text-muted);
+        border: 1px solid var(--index-border-light);
         cursor: pointer;
         transition: all 0.12s;
     }
 
     .mini-pill:hover {
-        color: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
-        background: var(--indexos-bg-highlight);
+        color: var(--index-accent-primary);
+        border-color: var(--index-accent-primary);
+        background: var(--index-bg-highlight);
     }
 
     .mini-pill.param-pill,
     .mini-pill.accent {
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        border-color: var(--indexos-border-light);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
+        border-color: var(--index-border-light);
         font-weight: 600;
     }
 
@@ -636,16 +620,16 @@ ${outputLines}
         font-weight: 600;
         padding: 3px 9px;
         border-radius: 4px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
+        border: 1px solid var(--index-border-light);
         cursor: pointer;
         transition: all 0.15s;
     }
 
     .prompt-btn:hover {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 1px 4px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: 0 1px 4px var(--index-accent-glow);
     }
 
     .code-editor {
@@ -657,9 +641,9 @@ ${outputLines}
         font-family: var(--b3-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
         font-size: 12px;
         line-height: 1.5;
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-text-main);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-surface);
+        color: var(--index-text-main);
+        border: 1px solid var(--index-border-light);
         border-radius: 4px;
         resize: none;
         outline: none;
@@ -668,13 +652,13 @@ ${outputLines}
     }
 
     .code-editor:focus {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: 0 0 0 2px var(--index-accent-glow);
     }
 
     .script-hint {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         line-height: 1.4;
     }
 
@@ -682,10 +666,10 @@ ${outputLines}
     .io-sub code {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 10.5px;
-        background: var(--indexos-bg-surface);
+        background: var(--index-bg-surface);
         padding: 1px 4px;
         border-radius: 3px;
-        border: 1px solid var(--indexos-border-divider);
+        border: 1px solid var(--index-border-divider);
     }
 
     .io-header {
@@ -707,12 +691,12 @@ ${outputLines}
     .io-title {
         font-size: 12.5px;
         font-weight: 700;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
     }
 
     .io-sub {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         line-height: 1.4;
     }
 
@@ -725,10 +709,10 @@ ${outputLines}
     .io-empty {
         text-align: center;
         font-size: 11.5px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 14px 0;
-        background: var(--indexos-bg-surface);
-        border: 1px dashed var(--indexos-border-light);
+        background: var(--index-bg-surface);
+        border: 1px dashed var(--index-border-light);
         border-radius: 4px;
     }
 
@@ -755,18 +739,18 @@ ${outputLines}
     .io-row-head {
         font-size: 10.5px;
         font-weight: 600;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 0 2px;
     }
 
     .token-preview {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 11px;
-        color: var(--indexos-accent-primary);
-        background: var(--indexos-bg-surface);
+        color: var(--index-accent-primary);
+        background: var(--index-bg-surface);
         padding: 4px 7px;
         border-radius: 4px;
-        border: 1px solid var(--indexos-border-divider);
+        border: 1px solid var(--index-border-divider);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -777,7 +761,7 @@ ${outputLines}
         height: 24px;
         border: none;
         background: transparent;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         border-radius: 4px;
         cursor: pointer;
         font-size: 11px;
@@ -787,7 +771,7 @@ ${outputLines}
     }
 
     .del-btn:hover {
-        color: var(--indexos-status-error);
+        color: var(--index-status-error);
         background: rgba(239, 68, 68, 0.12);
     }
 
@@ -797,8 +781,8 @@ ${outputLines}
         justify-content: flex-end;
         gap: 8px;
         padding: 10px 16px;
-        background: var(--indexos-bg-container);
-        border-top: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-container);
+        border-top: 1px solid var(--index-border-light);
         flex-shrink: 0;
     }
 </style>

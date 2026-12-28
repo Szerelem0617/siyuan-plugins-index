@@ -1,37 +1,34 @@
 /**
  * effect/visual-effect.ts
  *
- * 现代高质感视觉特效引擎（Canvas 2D / 60FPS 物理动力学）：
- * 1. fireworks: 🎆 庆贺烟花（360° 重力全向爆炸，用于任务完成 / Milestone 庆贺）
- * 2. meteor:    🌌 流星跃迁（45° 银白/冰蓝长拖尾流星群 + 宇宙星尘，用于灵感捕获 / 思想闪光）
- * 3. neon_scan: 💫 霓虹扫描（极细青紫激光沿块矩形边框瞬间疾驰环绕 + 尾迹辉光，用于 Pipeline 自动化成功）
- * 4. bubble:    🫧 琉璃气泡（带彩虹折射与双光斑的通透浮空气泡 + 微物理晃动，用于随笔日记 / 碎片想法）
- * 5. breeze:    🍃 禅意流风（翡翠绿叶优雅抛物线波浪摇曳与 3D 翻转，用于笔记归档 / 番茄钟收工）
- * 6. rain:      🌧️ 沉浸细雨（倾斜透亮湖蓝雨丝 + 涟漪扩散与水珠飞溅，用于深度思考 / 静心阅读）
- * 7. flame:     🔥 温暖篝火（底沿汇聚篝火 + 随风摇曳升腾与盘旋飞舞火星，用于冲刺攻坚 / 番茄钟结算）
+ * Canvas 2D / 60FPS 块级视觉特效引擎（7 种特效共用单一画布与 rAF 生命周期）：
+ * fireworks / meteor / neon_scan / bubble / breeze / rain / flame
  */
 
 import type { CommandContext } from "../dispatcher";
 import { resolveTargetId, resolveTargetElement } from "../utils/command-helpers";
 
-export async function triggerVisualEffect(
-    params: { id?: string; targetId?: string; type?: string },
-    context: CommandContext
-) {
-    const effectType = String(params?.type || "fireworks").toLowerCase().trim();
+interface EffectGeo {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    centerX: number;
+    centerY: number;
+}
 
-    if (document.hidden) {
-        return { success: true, method: "skipped", detail: `Visual effect [${effectType}] skipped while window hidden.` };
-    }
+type FrameStepper = (ctx: CanvasRenderingContext2D) => boolean;
+type EffectFactory = (geo: EffectGeo) => FrameStepper;
 
-    // 1. 优先实时解析活跃编辑器中的目标块坐标，避免多页签/离屏元素导致的 0x0 或屏幕中央错位
-    let geo = context.geometry;
+const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
+function resolveEffectGeo(params: { id?: string; targetId?: string }, context: CommandContext): EffectGeo {
     const targetId = resolveTargetId(params as Record<string, unknown>, context);
     const liveEl = targetId ? resolveTargetElement(targetId, context) : null;
     if (liveEl && liveEl !== document.body && typeof liveEl.getBoundingClientRect === "function") {
         const rect = liveEl.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
-            geo = {
+            return {
                 x: Math.round(rect.left),
                 y: Math.round(rect.top),
                 width: Math.round(rect.width),
@@ -41,916 +38,471 @@ export async function triggerVisualEffect(
             };
         }
     }
+    return context.geometry ?? {
+        x: Math.round(window.innerWidth / 2 - 80),
+        y: Math.round(window.innerHeight / 2 - 20),
+        width: 160,
+        height: 40,
+        centerX: Math.round(window.innerWidth / 2),
+        centerY: Math.round(window.innerHeight / 2)
+    };
+}
 
-    if (!geo) {
-        geo = {
-            x: Math.round(window.innerWidth / 2 - 80),
-            y: Math.round(window.innerHeight / 2 - 20),
-            width: 160,
-            height: 40,
-            centerX: Math.round(window.innerWidth / 2),
-            centerY: Math.round(window.innerHeight / 2)
-        };
-    }
-
-    const startX = geo.centerX;
-    const startY = geo.centerY;
-    const rectLeft = geo.x;
-    const rectTop = geo.y;
-    const targetWidth = geo.width;
-    const targetHeight = geo.height;
-
-    // 2. 创建高层级全屏透明 Canvas
+function runCanvasEffect(step: FrameStepper): void {
     const canvas = document.createElement("canvas");
-    canvas.style.position = "fixed";
-    canvas.style.left = "0";
-    canvas.style.top = "0";
-    canvas.style.width = "100vw";
-    canvas.style.height = "100vh";
-    canvas.style.pointerEvents = "none";
-    canvas.style.zIndex = "99999";
+    canvas.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:99999";
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
     document.body.appendChild(canvas);
 
     const ctx = canvas.getContext("2d")!;
-    
-    let isCleanedUp = false;
-    const cleanup = () => {
-        if (isCleanedUp) return;
-        isCleanedUp = true;
-        window.removeEventListener("resize", handleResize);
-        canvas.remove();
-    };
-
+    let cleaned = false;
     const handleResize = () => {
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
     };
+    const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        clearTimeout(safetyTimer);
+        window.removeEventListener("resize", handleResize);
+        canvas.remove();
+    };
     window.addEventListener("resize", handleResize);
-
-    // 全局防卡死最大生命周期守护定时器 (3 秒强制安全垃圾回收)
     const safetyTimer = setTimeout(cleanup, 3000);
 
-    // =========================================================================
-    // 模式 1: 🌌 流星跃迁 (Meteor / Shooting Stars with Stardust)
-    // =========================================================================
-    if (effectType === "meteor" || effectType === "shooting_star") {
-        interface Meteor {
-            x: number;
-            y: number;
-            startX: number;
-            startY: number;
-            length: number;
-            speed: number;
-            angle: number;
-            thickness: number;
-            alpha: number;
-            decay: number;
-            delay: number; // 错落发射延迟（帧数）
-            colorHead: string;
-            colorTail: string;
-        }
-
-        interface Stardust {
-            x: number;
-            y: number;
-            size: number;
-            alpha: number;
-            decay: number;
-            color: string;
-        }
-
-        const meteors: Meteor[] = [];
-        const dustList: Stardust[] = [];
-
-        // 生成 5 道具有自然角度散布与时序错落的流星
-        const meteorCount = 5;
-        // 基础角度约 135° (3/4 PI)，各流星在 120° ~ 150° 之间自然发散
-        const angles = [
-            Math.PI * 0.72, // ~130°
-            Math.PI * 0.78, // ~140°
-            Math.PI * 0.68, // ~122°
-            Math.PI * 0.82, // ~148°
-            Math.PI * 0.75  // ~135°
-        ];
-
-        // 不同的起始散布点，避免全在同一条直线上
-        const spawnOffsets = [
-            { dx: 60, dy: -120, delay: 0 },
-            { dx: 140, dy: -90, delay: 6 },
-            { dx: -20, dy: -150, delay: 14 },
-            { dx: 180, dy: -160, delay: 20 },
-            { dx: 90, dy: -200, delay: 28 }
-        ];
-
-        for (let i = 0; i < meteorCount; i++) {
-            const offset = spawnOffsets[i];
-            const baseAngle = angles[i] + (Math.random() - 0.5) * 0.06;
-            const initX = startX + offset.dx + (Math.random() - 0.5) * 40;
-            const initY = startY + offset.dy + (Math.random() - 0.5) * 30;
-
-            meteors.push({
-                x: initX,
-                y: initY,
-                startX: initX,
-                startY: initY,
-                length: 100 + Math.random() * 70,
-                speed: 7.5 + Math.random() * 3.5, // 速度适中舒适 (原先 14~20 太快)
-                angle: baseAngle,
-                thickness: 2.0 + Math.random() * 1.5,
-                alpha: 1.0,
-                decay: 0.012 + Math.random() * 0.008, // 柔和衰减
-                delay: offset.delay,
-                colorHead: i % 2 === 0 ? "#FFFFFF" : "#E3FAFC",
-                colorTail: i % 2 === 0 ? "rgba(92, 124, 250, 0)" : "rgba(34, 184, 207, 0)"
-            });
-        }
-
-        const animateMeteor = () => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            let alive = false;
-
-            // 1. 绘制星尘微光粒子
-            for (const d of dustList) {
-                if (d.alpha > 0) {
-                    alive = true;
-                    d.alpha -= d.decay;
-                    ctx.save();
-                    ctx.globalAlpha = Math.max(0, d.alpha);
-                    ctx.beginPath();
-                    ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-                    ctx.fillStyle = d.color;
-                    ctx.shadowBlur = 6;
-                    ctx.shadowColor = d.color;
-                    ctx.fill();
-                    ctx.restore();
-                }
-            }
-
-            // 2. 绘制各道错落发散流星本体与渐变长拖尾
-            for (const m of meteors) {
-                if (m.delay > 0) {
-                    m.delay--;
-                    alive = true;
-                    continue;
-                }
-
-                if (m.alpha > 0) {
-                    alive = true;
-                    const vx = Math.cos(m.angle) * m.speed;
-                    const vy = Math.sin(m.angle) * m.speed;
-                    m.x += vx;
-                    m.y += vy;
-                    m.alpha -= m.decay;
-
-                    const tailX = m.x - Math.cos(m.angle) * m.length;
-                    const tailY = m.y - Math.sin(m.angle) * m.length;
-
-                    // 沿途持续抛洒星尘微粒
-                    if (Math.random() > 0.35 && m.alpha > 0.15) {
-                        dustList.push({
-                            x: m.x + (Math.random() - 0.5) * 8,
-                            y: m.y + (Math.random() - 0.5) * 8,
-                            size: 1.2 + Math.random() * 2.2,
-                            alpha: m.alpha * 0.85,
-                            decay: 0.02 + Math.random() * 0.02,
-                            color: "#A5D8FF"
-                        });
-                    }
-
-                    ctx.save();
-                    ctx.globalAlpha = Math.max(0, m.alpha);
-
-                    const grad = ctx.createLinearGradient(m.x, m.y, tailX, tailY);
-                    grad.addColorStop(0, m.colorHead);
-                    grad.addColorStop(0.25, "rgba(116, 192, 252, 0.85)");
-                    grad.addColorStop(0.65, "rgba(74, 144, 226, 0.45)");
-                    grad.addColorStop(1, m.colorTail);
-
-                    ctx.beginPath();
-                    ctx.moveTo(m.x, m.y);
-                    ctx.lineTo(tailX, tailY);
-                    ctx.strokeStyle = grad;
-                    ctx.lineWidth = m.thickness;
-                    ctx.lineCap = "round";
-                    ctx.shadowBlur = 12;
-                    ctx.shadowColor = "#4DABF7";
-                    ctx.stroke();
-
-                    // 流星头部耀眼光核与光晕
-                    ctx.beginPath();
-                    ctx.arc(m.x, m.y, m.thickness * 1.3, 0, Math.PI * 2);
-                    ctx.fillStyle = "#FFFFFF";
-                    ctx.shadowBlur = 16;
-                    ctx.shadowColor = "#FFFFFF";
-                    ctx.fill();
-
-                    ctx.restore();
-                }
-            }
-
-            if (alive) {
-                requestAnimationFrame(animateMeteor);
-            } else {
-                window.removeEventListener("resize", handleResize);
-                canvas.remove();
-            }
-        };
-
-        animateMeteor();
-        return { success: true, method: "custom", detail: "Visual effect [meteor] played." };
-    }
-
-    // =========================================================================
-    // 模式 2: 💫 霓虹扫描 (Neon Border Scan Wipe)
-    // =========================================================================
-    if (effectType === "neon_scan" || effectType === "neon" || effectType === "scan") {
-        const padding = 4;
-        const x = rectLeft - padding;
-        const y = rectTop - padding;
-        const w = targetWidth + padding * 2;
-        const h = targetHeight + padding * 2;
-        const r = 6; // 圆角半径
-
-        const perimeter = (w + h) * 2;
-        let progress = 0; // 0 -> 1
-        const speed = 0.032;
-        let alpha = 1.0;
-
-        const animateNeon = () => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            progress += speed;
-
-            if (progress <= 1.25) {
-                const currentLen = progress * perimeter;
-                const headLen = Math.min(currentLen, perimeter);
-                const tailLen = Math.max(0, currentLen - perimeter * 0.4);
-
-                ctx.save();
-                if (progress > 0.85) {
-                    alpha = Math.max(0, (1.25 - progress) / 0.4);
-                }
-                ctx.globalAlpha = alpha;
-
-                // 绘制圆角矩形路径
-                ctx.beginPath();
-                ctx.roundRect(x, y, w, h, r);
-                
-                ctx.strokeStyle = "#4DABF7";
-                ctx.lineWidth = 2.5;
-                ctx.shadowBlur = 12;
-                ctx.shadowColor = "#339AF0";
-                ctx.setLineDash([perimeter * 0.35, perimeter]);
-                ctx.lineDashOffset = -tailLen;
-                ctx.stroke();
-
-                // 亮白流光头部光斑
-                ctx.strokeStyle = "#FFFFFF";
-                ctx.lineWidth = 3.5;
-                ctx.shadowBlur = 16;
-                ctx.shadowColor = "#FFFFFF";
-                ctx.setLineDash([16, perimeter]);
-                ctx.lineDashOffset = -headLen;
-                ctx.stroke();
-
-                ctx.restore();
-
-                requestAnimationFrame(animateNeon);
-            } else {
-                window.removeEventListener("resize", handleResize);
-                canvas.remove();
-            }
-        };
-
-        animateNeon();
-        return { success: true, method: "custom", detail: "Visual effect [neon_scan] played." };
-    }
-
-    // =========================================================================
-    // 模式 3: 🫧 琉璃微气泡 (Iridescent Floating Bubbles)
-    // =========================================================================
-    if (effectType === "bubble" || effectType === "bubbles") {
-        interface Bubble {
-            x: number;
-            y: number;
-            vx: number;
-            vy: number;
-            radius: number;
-            wobbleOffset: number;
-            wobbleSpeed: number;
-            alpha: number;
-            decay: number;
-            hue: number;
-        }
-
-        const bubbles: Bubble[] = [];
-        const bubbleCount = 20;
-
-        for (let i = 0; i < bubbleCount; i++) {
-            bubbles.push({
-                x: rectLeft + Math.random() * targetWidth,
-                y: rectTop + targetHeight + Math.random() * 15,
-                vx: (Math.random() - 0.5) * 0.6,
-                vy: -(1.5 + Math.random() * 2.2), // 向上轻盈浮升
-                radius: 6 + Math.random() * 11,
-                wobbleOffset: Math.random() * Math.PI * 2,
-                wobbleSpeed: 0.04 + Math.random() * 0.04,
-                alpha: 0.85,
-                decay: 0.008 + Math.random() * 0.007,
-                hue: 180 + Math.random() * 90 // 青色至天蓝彩虹折射
-            });
-        }
-
-        const drawGlassBubble = (b: Bubble) => {
-            ctx.save();
-            ctx.globalAlpha = Math.max(0, b.alpha);
-
-            // 1. 气泡彩虹外晕与薄膜渐变
-            const grad = ctx.createRadialGradient(
-                b.x - b.radius * 0.3, b.y - b.radius * 0.3, b.radius * 0.1,
-                b.x, b.y, b.radius
-            );
-            grad.addColorStop(0, "rgba(255, 255, 255, 0.2)");
-            grad.addColorStop(0.7, `hsla(${b.hue}, 90%, 75%, 0.15)`);
-            grad.addColorStop(1, `hsla(${b.hue + 40}, 95%, 65%, 0.65)`);
-
-            ctx.beginPath();
-            ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
-            ctx.fillStyle = grad;
-            ctx.fill();
-
-            // 2. 气泡细边缘
-            ctx.strokeStyle = `hsla(${b.hue}, 100%, 85%, 0.8)`;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            // 3. 晶莹高光反光点 (Highlight)
-            ctx.beginPath();
-            ctx.ellipse(
-                b.x - b.radius * 0.38,
-                b.y - b.radius * 0.38,
-                b.radius * 0.3,
-                b.radius * 0.18,
-                -Math.PI / 4,
-                0,
-                Math.PI * 2
-            );
-            ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-            ctx.fill();
-
-            ctx.restore();
-        };
-
-        const animateBubble = () => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            let alive = false;
-
-            for (const b of bubbles) {
-                if (b.alpha > 0) {
-                    alive = true;
-                    b.wobbleOffset += b.wobbleSpeed;
-                    b.x += b.vx + Math.sin(b.wobbleOffset) * 0.6;
-                    b.y += b.vy;
-                    b.alpha -= b.decay;
-
-                    if (b.alpha > 0) {
-                        drawGlassBubble(b);
-                    }
-                }
-            }
-
-            if (alive) {
-                requestAnimationFrame(animateBubble);
-            } else {
-                window.removeEventListener("resize", handleResize);
-                canvas.remove();
-            }
-        };
-
-        animateBubble();
-        return { success: true, method: "custom", detail: "Visual effect [bubble] played." };
-    }
-
-    // =========================================================================
-    // 模式 4: 🍃 禅意流风 (Breeze / Emerald Leaf Floating)
-    // =========================================================================
-    if (effectType === "breeze") {
-        interface LeafParticle {
-            x: number;
-            y: number;
-            vx: number;
-            vy: number;
-            swaySpeed: number;
-            swayOffset: number;
-            rotation: number;
-            rotationSpeed: number;
-            scaleX: number;
-            size: number;
-            alpha: number;
-            decay: number;
-            color: string;
-        }
-
-        const leaves: LeafParticle[] = [];
-        const leafColors = ["#51CF66", "#40C057", "#2F9E44", "#37B24D", "#69DB7C", "#8CE99A", "#96F2D7"];
-        const count = 28;
-        const originLeft = startX - targetWidth / 2 - 20;
-
-        for (let i = 0; i < count; i++) {
-            leaves.push({
-                x: originLeft + Math.random() * (targetWidth + 40),
-                y: startY + (Math.random() - 0.5) * targetHeight,
-                vx: 2.2 + Math.random() * 3.5,
-                vy: (Math.random() - 0.5) * 1.5 - 0.5,
-                swaySpeed: 0.03 + Math.random() * 0.04,
-                swayOffset: Math.random() * Math.PI * 2,
-                rotation: Math.random() * Math.PI * 2,
-                rotationSpeed: (Math.random() - 0.5) * 0.06,
-                scaleX: 1,
-                size: 7 + Math.random() * 6,
-                alpha: 1.0,
-                decay: 0.008 + Math.random() * 0.008,
-                color: leafColors[Math.floor(Math.random() * leafColors.length)]
-            });
-        }
-
-        const drawLeaf = (leaf: LeafParticle) => {
-            ctx.save();
-            ctx.globalAlpha = Math.max(0, leaf.alpha);
-            ctx.translate(leaf.x, leaf.y);
-            ctx.rotate(leaf.rotation);
-            ctx.scale(leaf.scaleX, 1);
-
-            ctx.beginPath();
-            ctx.moveTo(-leaf.size, 0);
-            ctx.quadraticCurveTo(0, -leaf.size * 0.65, leaf.size, 0);
-            ctx.quadraticCurveTo(0, leaf.size * 0.65, -leaf.size, 0);
-            ctx.fillStyle = leaf.color;
-            ctx.shadowBlur = 4;
-            ctx.shadowColor = "rgba(64, 192, 87, 0.4)";
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.moveTo(-leaf.size * 0.7, 0);
-            ctx.lineTo(leaf.size * 0.7, 0);
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            ctx.restore();
-        };
-
-        const animateBreeze = () => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            let alive = false;
-
-            for (const leaf of leaves) {
-                if (leaf.alpha > 0) {
-                    alive = true;
-                    leaf.swayOffset += leaf.swaySpeed;
-                    leaf.x += leaf.vx;
-                    leaf.y += leaf.vy + Math.sin(leaf.swayOffset) * 0.8;
-                    leaf.rotation += leaf.rotationSpeed;
-                    leaf.scaleX = Math.cos(leaf.swayOffset);
-                    leaf.alpha -= leaf.decay;
-
-                    if (leaf.alpha > 0) {
-                        drawLeaf(leaf);
-                    }
-                }
-            }
-
-            if (alive) {
-                requestAnimationFrame(animateBreeze);
-            } else {
-                window.removeEventListener("resize", handleResize);
-                canvas.remove();
-            }
-        };
-
-        animateBreeze();
-        return { success: true, method: "custom", detail: "Visual effect [breeze] played." };
-    }
-
-    // =========================================================================
-    // 模式 6: 🌧️ 沉浸细雨 (Rain / Raindrop & Ripple Splash) - 日夜双清晰水润质感
-    // =========================================================================
-    if (effectType === "rain" || effectType === "raindrop") {
-        interface Raindrop {
-            x: number;
-            y: number;
-            length: number;
-            speed: number;
-            thickness: number;
-            alpha: number;
-            targetY: number;
-            angle: number;
-            delay: number;
-        }
-
-        interface Ripple {
-            x: number;
-            y: number;
-            radius: number;
-            maxRadius: number;
-            alpha: number;
-            decay: number;
-        }
-
-        interface Splash {
-            x: number;
-            y: number;
-            vx: number;
-            vy: number;
-            size: number;
-            alpha: number;
-            decay: number;
-        }
-
-        const raindrops: Raindrop[] = [];
-        const ripples: Ripple[] = [];
-        const splashes: Splash[] = [];
-
-        const rainCount = 42;
-        const spreadWidth = Math.max(300, targetWidth + 180);
-        const startLeft = startX - spreadWidth / 2;
-
-        for (let i = 0; i < rainCount; i++) {
-            const dropX = startLeft + Math.random() * spreadWidth;
-            const hitTargetY = rectTop + targetHeight * 0.2 + Math.random() * (targetHeight * 0.7 + 45);
-
-            raindrops.push({
-                x: dropX,
-                y: Math.max(0, rectTop - 220 - Math.random() * 180),
-                length: 16 + Math.random() * 20,
-                speed: 13 + Math.random() * 7,
-                thickness: 1.4 + Math.random() * 0.8,
-                alpha: 0.75 + Math.random() * 0.25,
-                targetY: hitTargetY,
-                angle: Math.PI * 0.44, // ~79° 倾斜
-                delay: Math.floor(Math.random() * 26)
-            });
-        }
-
-        const animateRain = () => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            let alive = false;
-
-            // 1. 更新与绘制雨丝 (高对比深湖天蓝，白底清澈透亮，黑底荧光流转)
-            for (const drop of raindrops) {
-                if (drop.delay > 0) {
-                    drop.delay--;
-                    alive = true;
-                    continue;
-                }
-
-                if (drop.y < drop.targetY) {
-                    alive = true;
-                    drop.x += Math.cos(drop.angle) * drop.speed;
-                    drop.y += Math.sin(drop.angle) * drop.speed;
-
-                    ctx.save();
-                    ctx.strokeStyle = `rgba(28, 120, 242, ${drop.alpha * 0.88})`;
-                    ctx.lineWidth = drop.thickness;
-                    ctx.lineCap = "round";
-                    ctx.beginPath();
-                    ctx.moveTo(drop.x, drop.y);
-                    ctx.lineTo(
-                        drop.x - Math.cos(drop.angle) * drop.length,
-                        drop.y - Math.sin(drop.angle) * drop.length
-                    );
-                    ctx.stroke();
-                    ctx.restore();
-
-                    if (drop.y >= drop.targetY) {
-                        ripples.push({
-                            x: drop.x,
-                            y: drop.targetY,
-                            radius: 2,
-                            maxRadius: 13 + Math.random() * 8,
-                            alpha: 0.8,
-                            decay: 0.028
-                        });
-                        const splashCount = 2 + Math.floor(Math.random() * 2);
-                        for (let s = 0; s < splashCount; s++) {
-                            const splashAngle = -Math.PI * (0.2 + Math.random() * 0.6);
-                            const splashSpeed = 1.4 + Math.random() * 2.2;
-                            splashes.push({
-                                x: drop.x,
-                                y: drop.targetY,
-                                vx: Math.cos(splashAngle) * splashSpeed,
-                                vy: Math.sin(splashAngle) * splashSpeed,
-                                size: 1.2 + Math.random() * 0.8,
-                                alpha: 0.85,
-                                decay: 0.038
-                            });
-                        }
-                    }
-                }
-            }
-
-            // 2. 绘制水环涟漪 (深水蓝边框)
-            for (let i = ripples.length - 1; i >= 0; i--) {
-                const r = ripples[i];
-                if (r.alpha > 0.01) {
-                    alive = true;
-                    r.radius += 0.55;
-                    r.alpha -= r.decay;
-
-                    ctx.save();
-                    ctx.beginPath();
-                    ctx.ellipse(r.x, r.y, r.radius, r.radius * 0.45, 0, 0, Math.PI * 2);
-                    ctx.strokeStyle = `rgba(24, 115, 235, ${Math.max(0, r.alpha)})`;
-                    ctx.lineWidth = 1.5;
-                    ctx.stroke();
-                    ctx.restore();
-                } else {
-                    ripples.splice(i, 1);
-                }
-            }
-
-            // 3. 绘制飞溅水珠
-            for (let i = splashes.length - 1; i >= 0; i--) {
-                const sp = splashes[i];
-                if (sp.alpha > 0.01) {
-                    alive = true;
-                    sp.vy += 0.12;
-                    sp.x += sp.vx;
-                    sp.y += sp.vy;
-                    sp.alpha -= sp.decay;
-
-                    ctx.save();
-                    ctx.globalAlpha = Math.max(0, sp.alpha);
-                    ctx.fillStyle = "rgba(32, 130, 250, 0.9)";
-                    ctx.beginPath();
-                    ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.restore();
-                } else {
-                    splashes.splice(i, 1);
-                }
-            }
-
-            if (alive) {
-                requestAnimationFrame(animateRain);
-            } else {
-                clearTimeout(safetyTimer);
-                cleanup();
-            }
-        };
-
-        animateRain();
-        return { success: true, method: "custom", detail: "Visual effect [rain] played." };
-    }
-
-    // =========================================================================
-    // 模式 7: 🔥 温暖篝火 (Bonfire / Wind Sway & Flying Embers)
-    // =========================================================================
-    if (effectType === "flame" || effectType === "fire") {
-        interface BonfireFlame {
-            x: number;
-            y: number;
-            baseX: number;
-            vx: number;
-            vy: number;
-            size: number;
-            initialSize: number;
-            alpha: number;
-            decay: number;
-            hue: number; // 52 (金黄) ➔ 18 (暖橙) ➔ 0 (火红)
-            age: number;
-            swayFreq: number;
-        }
-
-        interface BonfireEmber {
-            x: number;
-            y: number;
-            vx: number;
-            vy: number;
-            size: number;
-            alpha: number;
-            decay: number;
-            hue: number;
-            age: number;
-            swayFreq: number;
-        }
-
-        const flames: BonfireFlame[] = [];
-        const embers: BonfireEmber[] = [];
-
-        const bonfireCenterX = startX;
-        const bonfireBaseY = rectTop + targetHeight + 2;
-        const bonfireBaseWidth = 60; // 聚拢为一团篝火
-
-        let spawnFrames = 42; // 持续生成形成生动篝火
-        let frameCount = 0;
-
-        const spawnBonfire = () => {
-            if (spawnFrames <= 0) return;
-            spawnFrames--;
-
-            // 1. 每帧喷涌 3~5 团篝火火舌粒子 (聚拢在篝火堆中心)
-            const count = 3 + Math.floor(Math.random() * 3);
-            for (let i = 0; i < count; i++) {
-                const offset = (Math.random() - 0.5 + (Math.random() - 0.5)) * bonfireBaseWidth * 0.5;
-                const pSize = 15 + Math.random() * 16;
-                flames.push({
-                    x: bonfireCenterX + offset,
-                    y: bonfireBaseY + (Math.random() - 0.5) * 6,
-                    baseX: bonfireCenterX + offset,
-                    vx: 0.6 + Math.random() * 0.8, // 随风向右倾斜
-                    vy: -(2.8 + Math.random() * 3.2), // 向上升腾
-                    size: pSize,
-                    initialSize: pSize,
-                    alpha: 0.9,
-                    decay: 0.018 + Math.random() * 0.012,
-                    hue: 52 + Math.random() * 8, // 初始明亮金黄
-                    age: 0,
-                    swayFreq: 0.09 + Math.random() * 0.05
-                });
-            }
-
-            // 2. 每帧喷射 1~3 颗随风高扬的飞舞火星 (Flying Embers)
-            const emberCount = 1 + Math.floor(Math.random() * 2);
-            for (let e = 0; e < emberCount; e++) {
-                const offset = (Math.random() - 0.5) * bonfireBaseWidth * 0.6;
-                embers.push({
-                    x: bonfireCenterX + offset,
-                    y: bonfireBaseY - Math.random() * 8,
-                    vx: 1.2 + Math.random() * 1.6, // 被风吹向右方
-                    vy: -(3.5 + Math.random() * 4.0), // 高速飘升
-                    size: 1.5 + Math.random() * 1.8,
-                    alpha: 1.0,
-                    decay: 0.014 + Math.random() * 0.012,
-                    hue: 35 + Math.random() * 25,
-                    age: 0,
-                    swayFreq: 0.07 + Math.random() * 0.06
-                });
-            }
-        };
-
-        const animateFlame = () => {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            let alive = spawnFrames > 0;
-            frameCount++;
-
-            spawnBonfire();
-
-            // 风力动态摆动函数 (吹向右上方)
-            const wind = 1.0 + Math.sin(frameCount * 0.08) * 0.5;
-
-            // 1. 绘制篝火火焰等离子体
-            ctx.save();
-            ctx.globalCompositeOperation = "lighter";
-
-            for (let i = flames.length - 1; i >= 0; i--) {
-                const p = flames[i];
-                if (p.alpha > 0.03 && p.size > 0.8) {
-                    alive = true;
-                    p.age++;
-                    // 随风向右摇曳并上升
-                    p.x += p.vx * wind + Math.sin(p.age * p.swayFreq) * 1.2;
-                    p.y += p.vy;
-                    p.vy *= 0.97;
-                    p.alpha -= p.decay;
-                    p.size = Math.max(0.5, p.initialSize * (p.alpha / 0.9));
-                    p.hue = Math.max(0, p.hue - 1.3); // 金黄 ➔ 烈橙 ➔ 赤红
-
-                    const lightness = 48 + (p.hue / 60) * 22;
-                    const color = `hsla(${p.hue}, 100%, ${lightness}%, ${Math.max(0, p.alpha * 0.8)})`;
-
-                    const safeRadius = Math.max(0.8, p.size);
-                    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, safeRadius);
-                    grad.addColorStop(0, `hsla(${Math.min(60, p.hue + 14)}, 100%, 88%, ${p.alpha})`);
-                    grad.addColorStop(0.35, color);
-                    grad.addColorStop(1, `hsla(${p.hue}, 100%, 25%, 0)`);
-
-                    ctx.fillStyle = grad;
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, safeRadius, 0, Math.PI * 2);
-                    ctx.fill();
-                } else {
-                    flames.splice(i, 1);
-                }
-            }
-            ctx.restore();
-
-            // 2. 绘制随风盘旋飞舞的火星 (Flying Embers)
-            for (let i = embers.length - 1; i >= 0; i--) {
-                const em = embers[i];
-                if (em.alpha > 0.02) {
-                    alive = true;
-                    em.age++;
-                    // 随风摇曳上升
-                    em.x += em.vx * wind + Math.sin(em.age * em.swayFreq) * 1.5;
-                    em.y += em.vy;
-                    em.vy *= 0.985;
-                    em.alpha -= em.decay;
-
-                    ctx.save();
-                    ctx.globalAlpha = Math.max(0, em.alpha);
-                    ctx.fillStyle = `hsl(${em.hue}, 100%, 75%)`;
-                    ctx.shadowBlur = 6;
-                    ctx.shadowColor = `hsl(${em.hue}, 100%, 60%)`;
-                    ctx.beginPath();
-                    ctx.arc(em.x, em.y, Math.max(0.5, em.size), 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.restore();
-                } else {
-                    embers.splice(i, 1);
-                }
-            }
-
-            if (alive) {
-                requestAnimationFrame(animateFlame);
-            } else {
-                clearTimeout(safetyTimer);
-                cleanup();
-            }
-        };
-
-        animateFlame();
-        return { success: true, method: "custom", detail: "Visual effect [flame] played." };
-    }
-
-    // =========================================================================
-    // 模式 5: 🎆 庆贺烟花 (Fireworks, 默认)
-    // =========================================================================
-    interface FireworkParticle {
-        x: number;
-        y: number;
-        vx: number;
-        vy: number;
-        alpha: number;
-        decay: number;
-        color: string;
-        size: number;
-    }
-
-    const particles: FireworkParticle[] = [];
-    const colors = [
-        "hsl(0, 100%, 65%)", "hsl(30, 100%, 65%)", "hsl(50, 100%, 65%)",
-        "hsl(120, 100%, 65%)", "hsl(180, 100%, 65%)", "hsl(240, 100%, 65%)",
-        "hsl(280, 100%, 65%)", "hsl(330, 100%, 65%)"
-    ];
-
-    const particleCount = 80;
-    for (let i = 0; i < particleCount; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 2 + Math.random() * 6;
-        particles.push({
-            x: startX,
-            y: startY,
-            vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed,
-            alpha: 1.0,
-            decay: 0.01 + Math.random() * 0.015,
-            color: colors[Math.floor(Math.random() * colors.length)],
-            size: 2.5 + Math.random() * 2.5
-        });
-    }
-
-    const animateFireworks = () => {
-        if (document.hidden || !canvas.isConnected) {
+    const tick = () => {
+        if (cleaned || document.hidden || !canvas.isConnected) {
             cleanup();
             return;
         }
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (step(ctx)) requestAnimationFrame(tick);
+        else cleanup();
+    };
+    tick();
+}
+
+const createMeteor: EffectFactory = ({ centerX, centerY }) => {
+    const angles = [0.72, 0.78, 0.68, 0.82, 0.75];
+    const spawns = [
+        [60, -120, 0], [140, -90, 6], [-20, -150, 14], [180, -160, 20], [90, -200, 28]
+    ];
+    const meteors = spawns.map(([dx, dy, delay], i) => ({
+        x: centerX + dx + rand(-20, 20),
+        y: centerY + dy + rand(-15, 15),
+        len: rand(100, 170),
+        speed: rand(7.5, 11),
+        angle: Math.PI * angles[i] + rand(-0.03, 0.03),
+        w: rand(2, 3.5),
+        alpha: 1,
+        decay: rand(0.012, 0.02),
+        delay,
+        head: i % 2 === 0 ? "#FFFFFF" : "#E3FAFC",
+        tail: i % 2 === 0 ? "rgba(92,124,250,0)" : "rgba(34,184,207,0)"
+    }));
+    const dust: Array<{ x: number; y: number; size: number; alpha: number; decay: number }> = [];
+
+    return (ctx) => {
         let alive = false;
+        for (const d of dust) {
+            if (d.alpha <= 0) continue;
+            alive = true;
+            d.alpha -= d.decay;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, d.alpha);
+            ctx.fillStyle = "#A5D8FF";
+            ctx.shadowBlur = 6;
+            ctx.shadowColor = "#A5D8FF";
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        for (const m of meteors) {
+            if (m.delay > 0) { m.delay--; alive = true; continue; }
+            if (m.alpha <= 0) continue;
+            alive = true;
+            const ca = Math.cos(m.angle), sa = Math.sin(m.angle);
+            m.x += ca * m.speed;
+            m.y += sa * m.speed;
+            m.alpha -= m.decay;
+            if (Math.random() > 0.35 && m.alpha > 0.15) {
+                dust.push({ x: m.x + rand(-4, 4), y: m.y + rand(-4, 4), size: rand(1.2, 3.4), alpha: m.alpha * 0.85, decay: rand(0.02, 0.04) });
+            }
+            const tx = m.x - ca * m.len, ty = m.y - sa * m.len;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, m.alpha);
+            const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+            grad.addColorStop(0, m.head);
+            grad.addColorStop(0.25, "rgba(116,192,252,0.85)");
+            grad.addColorStop(0.65, "rgba(74,144,226,0.45)");
+            grad.addColorStop(1, m.tail);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = m.w;
+            ctx.lineCap = "round";
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#4DABF7";
+            ctx.beginPath();
+            ctx.moveTo(m.x, m.y);
+            ctx.lineTo(tx, ty);
+            ctx.stroke();
+            ctx.fillStyle = "#FFFFFF";
+            ctx.shadowBlur = 16;
+            ctx.shadowColor = "#FFFFFF";
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, m.w * 1.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        return alive;
+    };
+};
 
-        for (const p of particles) {
-            if (p.alpha > 0) {
-                alive = true;
-                p.vx *= 0.98;
-                p.vy *= 0.98;
-                p.vy += 0.15; // 重力下坠
-                p.x += p.vx;
-                p.y += p.vy;
-                p.alpha -= p.decay;
+const createNeonScan: EffectFactory = ({ x, y, width, height }) => {
+    const pad = 4, rx = x - pad, ry = y - pad, rw = width + pad * 2, rh = height + pad * 2;
+    const perimeter = (rw + rh) * 2;
+    let progress = 0;
 
-                if (p.alpha > 0) {
-                    ctx.save();
-                    ctx.globalAlpha = Math.max(0, p.alpha);
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-                    ctx.fillStyle = p.color;
-                    ctx.shadowBlur = 6;
-                    ctx.shadowColor = p.color;
-                    ctx.fill();
-                    ctx.restore();
+    return (ctx) => {
+        progress += 0.032;
+        if (progress > 1.25) return false;
+        const cur = progress * perimeter;
+        const head = Math.min(cur, perimeter);
+        const tail = Math.max(0, cur - perimeter * 0.4);
+        ctx.save();
+        ctx.globalAlpha = progress > 0.85 ? Math.max(0, (1.25 - progress) / 0.4) : 1;
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, rw, rh, 6);
+        ctx.strokeStyle = "#4DABF7";
+        ctx.lineWidth = 2.5;
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = "#339AF0";
+        ctx.setLineDash([perimeter * 0.35, perimeter]);
+        ctx.lineDashOffset = -tail;
+        ctx.stroke();
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 3.5;
+        ctx.shadowBlur = 16;
+        ctx.shadowColor = "#FFFFFF";
+        ctx.setLineDash([16, perimeter]);
+        ctx.lineDashOffset = -head;
+        ctx.stroke();
+        ctx.restore();
+        return true;
+    };
+};
+
+const createBubble: EffectFactory = ({ x, y, width, height }) => {
+    const items = Array.from({ length: 20 }, () => ({
+        x: x + rand(0, width),
+        y: y + height + rand(0, 15),
+        vx: rand(-0.3, 0.3),
+        vy: -rand(1.5, 3.7),
+        r: rand(6, 17),
+        wobble: rand(0, Math.PI * 2),
+        wobbleSpeed: rand(0.04, 0.08),
+        alpha: 0.85,
+        decay: rand(0.008, 0.015),
+        hue: rand(180, 270)
+    }));
+
+    return (ctx) => {
+        let alive = false;
+        for (const b of items) {
+            if (b.alpha <= 0) continue;
+            alive = true;
+            b.wobble += b.wobbleSpeed;
+            b.x += b.vx + Math.sin(b.wobble) * 0.6;
+            b.y += b.vy;
+            b.alpha -= b.decay;
+            if (b.alpha <= 0) continue;
+            ctx.save();
+            ctx.globalAlpha = b.alpha;
+            const grad = ctx.createRadialGradient(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.1, b.x, b.y, b.r);
+            grad.addColorStop(0, "rgba(255,255,255,0.2)");
+            grad.addColorStop(0.7, `hsla(${b.hue},90%,75%,0.15)`);
+            grad.addColorStop(1, `hsla(${b.hue + 40},95%,65%,0.65)`);
+            ctx.fillStyle = grad;
+            ctx.strokeStyle = `hsla(${b.hue},100%,85%,0.8)`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "rgba(255,255,255,0.85)";
+            ctx.beginPath();
+            ctx.ellipse(b.x - b.r * 0.38, b.y - b.r * 0.38, b.r * 0.3, b.r * 0.18, -Math.PI / 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        return alive;
+    };
+};
+
+const createBreeze: EffectFactory = ({ centerX, centerY, width, height }) => {
+    const colors = ["#51CF66", "#40C057", "#2F9E44", "#37B24D", "#69DB7C", "#8CE99A", "#96F2D7"];
+    const leaves = Array.from({ length: 28 }, () => ({
+        x: centerX - width / 2 - 20 + rand(0, width + 40),
+        y: centerY + rand(-height / 2, height / 2),
+        vx: rand(2.2, 5.7),
+        vy: rand(-1.25, 0.25),
+        sway: rand(0, Math.PI * 2),
+        swaySpeed: rand(0.03, 0.07),
+        rot: rand(0, Math.PI * 2),
+        rotSpeed: rand(-0.03, 0.03),
+        size: rand(7, 13),
+        alpha: 1,
+        decay: rand(0.008, 0.016),
+        color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+
+    return (ctx) => {
+        let alive = false;
+        for (const l of leaves) {
+            if (l.alpha <= 0) continue;
+            alive = true;
+            l.sway += l.swaySpeed;
+            l.x += l.vx;
+            l.y += l.vy + Math.sin(l.sway) * 0.8;
+            l.rot += l.rotSpeed;
+            l.alpha -= l.decay;
+            if (l.alpha <= 0) continue;
+            ctx.save();
+            ctx.globalAlpha = l.alpha;
+            ctx.translate(l.x, l.y);
+            ctx.rotate(l.rot);
+            ctx.scale(Math.cos(l.sway), 1);
+            ctx.fillStyle = l.color;
+            ctx.shadowBlur = 4;
+            ctx.shadowColor = "rgba(64,192,87,0.4)";
+            ctx.beginPath();
+            ctx.moveTo(-l.size, 0);
+            ctx.quadraticCurveTo(0, -l.size * 0.65, l.size, 0);
+            ctx.quadraticCurveTo(0, l.size * 0.65, -l.size, 0);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(255,255,255,0.4)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(-l.size * 0.7, 0);
+            ctx.lineTo(l.size * 0.7, 0);
+            ctx.stroke();
+            ctx.restore();
+        }
+        return alive;
+    };
+};
+
+const createRain: EffectFactory = ({ y, width, height, centerX }) => {
+    const spread = Math.max(300, width + 180);
+    const angle = Math.PI * 0.44;
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const drops = Array.from({ length: 42 }, () => ({
+        x: centerX - spread / 2 + rand(0, spread),
+        y: Math.max(0, y - rand(220, 400)),
+        len: rand(16, 36),
+        speed: rand(13, 20),
+        w: rand(1.4, 2.2),
+        alpha: rand(0.75, 1),
+        targetY: y + height * 0.2 + rand(0, height * 0.7 + 45),
+        delay: Math.floor(rand(0, 26))
+    }));
+    const ripples: Array<{ x: number; y: number; r: number; alpha: number }> = [];
+    const splashes: Array<{ x: number; y: number; vx: number; vy: number; size: number; alpha: number }> = [];
+
+    return (ctx) => {
+        let alive = false;
+        for (const d of drops) {
+            if (d.delay > 0) { d.delay--; alive = true; continue; }
+            if (d.y >= d.targetY) continue;
+            alive = true;
+            d.x += ca * d.speed;
+            d.y += sa * d.speed;
+            ctx.strokeStyle = `rgba(28,120,242,${d.alpha * 0.88})`;
+            ctx.lineWidth = d.w;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(d.x, d.y);
+            ctx.lineTo(d.x - ca * d.len, d.y - sa * d.len);
+            ctx.stroke();
+            if (d.y >= d.targetY) {
+                ripples.push({ x: d.x, y: d.targetY, r: 2, alpha: 0.8 });
+                const n = 2 + Math.floor(Math.random() * 2);
+                for (let i = 0; i < n; i++) {
+                    const a = -Math.PI * rand(0.2, 0.8), sp = rand(1.4, 3.6);
+                    splashes.push({ x: d.x, y: d.targetY, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, size: rand(1.2, 2), alpha: 0.85 });
                 }
             }
         }
-
-        if (alive) {
-            requestAnimationFrame(animateFireworks);
-        } else {
-            window.removeEventListener("resize", handleResize);
-            canvas.remove();
+        for (let i = ripples.length - 1; i >= 0; i--) {
+            const r = ripples[i];
+            if (r.alpha <= 0.01) { ripples.splice(i, 1); continue; }
+            alive = true;
+            r.r += 0.55;
+            r.alpha -= 0.028;
+            ctx.strokeStyle = `rgba(24,115,235,${Math.max(0, r.alpha)})`;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.ellipse(r.x, r.y, r.r, r.r * 0.45, 0, 0, Math.PI * 2);
+            ctx.stroke();
         }
+        for (let i = splashes.length - 1; i >= 0; i--) {
+            const sp = splashes[i];
+            if (sp.alpha <= 0.01) { splashes.splice(i, 1); continue; }
+            alive = true;
+            sp.vy += 0.12;
+            sp.x += sp.vx;
+            sp.y += sp.vy;
+            sp.alpha -= 0.038;
+            ctx.fillStyle = `rgba(32,130,250,${Math.max(0, sp.alpha * 0.9)})`;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        return alive;
     };
+};
 
-    animateFireworks();
-    return { success: true, method: "custom", detail: "Visual effect [fireworks] played." };
+const createFlame: EffectFactory = ({ centerX, y, height }) => {
+    const baseY = y + height + 2;
+    const flames: Array<{ x: number; y: number; vx: number; vy: number; size: number; initSize: number; alpha: number; decay: number; hue: number; age: number; freq: number }> = [];
+    const embers: Array<{ x: number; y: number; vx: number; vy: number; size: number; alpha: number; decay: number; hue: number; age: number; freq: number }> = [];
+    let spawnFrames = 42, frame = 0;
+
+    return (ctx) => {
+        let alive = spawnFrames > 0;
+        frame++;
+        if (spawnFrames > 0) {
+            spawnFrames--;
+            for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) {
+                const size = rand(15, 31);
+                flames.push({
+                    x: centerX + (Math.random() - 0.5 + (Math.random() - 0.5)) * 30,
+                    y: baseY + rand(-3, 3),
+                    vx: rand(0.6, 1.4), vy: -rand(2.8, 6),
+                    size, initSize: size, alpha: 0.9, decay: rand(0.018, 0.03),
+                    hue: rand(52, 60), age: 0, freq: rand(0.09, 0.14)
+                });
+            }
+            for (let i = 0; i < 1 + Math.floor(Math.random() * 2); i++) {
+                embers.push({
+                    x: centerX + rand(-18, 18), y: baseY - rand(0, 8),
+                    vx: rand(1.2, 2.8), vy: -rand(3.5, 7.5),
+                    size: rand(1.5, 3.3), alpha: 1, decay: rand(0.014, 0.026),
+                    hue: rand(35, 60), age: 0, freq: rand(0.07, 0.13)
+                });
+            }
+        }
+        const wind = 1 + Math.sin(frame * 0.08) * 0.5;
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = flames.length - 1; i >= 0; i--) {
+            const p = flames[i];
+            if (p.alpha <= 0.03 || p.size <= 0.8) { flames.splice(i, 1); continue; }
+            alive = true;
+            p.age++;
+            p.x += p.vx * wind + Math.sin(p.age * p.freq) * 1.2;
+            p.y += p.vy;
+            p.vy *= 0.97;
+            p.alpha -= p.decay;
+            p.size = Math.max(0.5, p.initSize * (p.alpha / 0.9));
+            p.hue = Math.max(0, p.hue - 1.3);
+            const r = Math.max(0.8, p.size);
+            const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+            grad.addColorStop(0, `hsla(${Math.min(60, p.hue + 14)},100%,88%,${p.alpha})`);
+            grad.addColorStop(0.35, `hsla(${p.hue},100%,${48 + (p.hue / 60) * 22}%,${Math.max(0, p.alpha * 0.8)})`);
+            grad.addColorStop(1, `hsla(${p.hue},100%,25%,0)`);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+        for (let i = embers.length - 1; i >= 0; i--) {
+            const em = embers[i];
+            if (em.alpha <= 0.02) { embers.splice(i, 1); continue; }
+            alive = true;
+            em.age++;
+            em.x += em.vx * wind + Math.sin(em.age * em.freq) * 1.5;
+            em.y += em.vy;
+            em.vy *= 0.985;
+            em.alpha -= em.decay;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, em.alpha);
+            ctx.fillStyle = `hsl(${em.hue},100%,75%)`;
+            ctx.shadowBlur = 6;
+            ctx.shadowColor = `hsl(${em.hue},100%,60%)`;
+            ctx.beginPath();
+            ctx.arc(em.x, em.y, Math.max(0.5, em.size), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        return alive;
+    };
+};
+
+const createFireworks: EffectFactory = ({ centerX, centerY }) => {
+    const hues = [0, 30, 50, 120, 180, 240, 280, 330];
+    const particles = Array.from({ length: 80 }, () => {
+        const a = rand(0, Math.PI * 2), sp = rand(2, 8);
+        return {
+            x: centerX, y: centerY, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            alpha: 1, decay: rand(0.01, 0.025),
+            color: `hsl(${hues[Math.floor(Math.random() * hues.length)]},100%,65%)`,
+            size: rand(2.5, 5)
+        };
+    });
+
+    return (ctx) => {
+        let alive = false;
+        for (const p of particles) {
+            if (p.alpha <= 0) continue;
+            alive = true;
+            p.vx *= 0.98;
+            p.vy = p.vy * 0.98 + 0.15;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= p.decay;
+            if (p.alpha <= 0) continue;
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.color;
+            ctx.shadowBlur = 6;
+            ctx.shadowColor = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+        return alive;
+    };
+};
+
+const EFFECT_FACTORIES: Record<string, [string, EffectFactory]> = {
+    meteor: ["meteor", createMeteor],
+    shooting_star: ["meteor", createMeteor],
+    neon_scan: ["neon_scan", createNeonScan],
+    neon: ["neon_scan", createNeonScan],
+    scan: ["neon_scan", createNeonScan],
+    bubble: ["bubble", createBubble],
+    bubbles: ["bubble", createBubble],
+    breeze: ["breeze", createBreeze],
+    rain: ["rain", createRain],
+    raindrop: ["rain", createRain],
+    flame: ["flame", createFlame],
+    fire: ["flame", createFlame],
+    fireworks: ["fireworks", createFireworks]
+};
+
+export async function triggerVisualEffect(
+    params: { id?: string; targetId?: string; type?: string },
+    context: CommandContext
+) {
+    const rawType = String(params?.type || "fireworks").toLowerCase().trim();
+    if (document.hidden) {
+        return { success: true, method: "skipped", detail: `Visual effect [${rawType}] skipped while window hidden.` };
+    }
+    const [canonical, factory] = EFFECT_FACTORIES[rawType] ?? EFFECT_FACTORIES.fireworks;
+    runCanvasEffect(factory(resolveEffectGeo(params, context)));
+    return { success: true, method: "custom", detail: `Visual effect [${canonical}] played.` };
 }

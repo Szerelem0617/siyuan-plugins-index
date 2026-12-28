@@ -1,7 +1,7 @@
 /**
  * agentic/tools/insert-command-button.ts
  *
- * 允许思源原生 Agent 在指定块下方挂载可点击的 IndexOS 行内命令链接按钮
+ * 允许思源原生 Agent 在指定块下方挂载可点击的 Index 行内命令链接按钮
  */
 
 import { post } from "../../../shared/api-client/request";
@@ -12,8 +12,8 @@ import type { AgentCapabilityDefinition } from "../types";
 
 export const insertCommandButtonCapability: AgentCapabilityDefinition = {
     name: "insert_command_button",
-    title: "Insert IndexOS Command Button",
-    description: "Insert a clickable IndexOS inline command button link (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) below a target block or inside a document. Use this when the user asks to add/mount a clickable action button in their notes.",
+    title: "Insert Index Command Button",
+    description: "Insert a clickable Index inline command button link (siyuan://plugins/siyuan-plugins-index/exec/<commandId>?p=...) below a target block or inside a document. Use this when the user asks to add/mount a clickable action button in their notes.",
     inputSchema: {
         type: "object",
         properties: {

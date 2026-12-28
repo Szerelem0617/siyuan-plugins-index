@@ -239,14 +239,14 @@
     }
 
     .today-quick-add:focus-within {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         background: var(--home-glass-strong);
     }
 
     .today-quick-plus {
         font-size: 14px;
         font-weight: 600;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         line-height: 1;
         flex-shrink: 0;
     }
@@ -275,7 +275,7 @@
         border: 1px solid var(--home-glass-border-strong);
         border-radius: 6px;
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-size: 11px;
         font-weight: 700;
         cursor: pointer;
@@ -322,7 +322,7 @@
         border: 1px solid transparent;
         border-radius: 6px;
         background: transparent;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;

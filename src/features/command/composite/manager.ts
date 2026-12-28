@@ -162,7 +162,7 @@ function cleanJsonOrEmpty(jsonStr?: string): string {
     return trimmed;
 }
 
-/** 在 CommandStore 创建一条复合命令记录（自动绑定执行器并持久化至 indexos-commands.json） */
+/** 在 CommandStore 创建一条复合命令记录（自动绑定执行器并持久化至 index-commands.json） */
 export async function createCompositeRow(
     name: string,
     script: string,
@@ -335,7 +335,7 @@ export function openCompositeEditor(
         width: "680px",
         height: "720px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
 
     import("./CompositeEditorDialog.svelte").then(m => {
@@ -364,7 +364,7 @@ export function openCompositeEditorForRow(
         width: "680px",
         height: "720px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
 
     import("./CompositeEditorDialog.svelte").then(m => {

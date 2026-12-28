@@ -170,7 +170,7 @@ export function ht(zh: string, en: string): string {
 }
 
 export function portalToBody(node: HTMLElement) {
-    node.setAttribute("data-indexos-home-theme", liveGlobalSettings.themeStyle);
+    node.setAttribute("data-index-home-theme", liveGlobalSettings.themeStyle);
     const siyuan = (window as any)?.siyuan;
     if (typeof siyuan?.zIndex === "number") {
         node.style.zIndex = String(++siyuan.zIndex);

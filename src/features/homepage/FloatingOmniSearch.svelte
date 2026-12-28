@@ -17,7 +17,7 @@
 
 <div
     class="omni-overlay"
-    data-indexos-home-theme={themeStyle}
+    data-index-home-theme={themeStyle}
     role="dialog"
     aria-modal="true"
     aria-label={ht("快速搜索", "Quick Search")}

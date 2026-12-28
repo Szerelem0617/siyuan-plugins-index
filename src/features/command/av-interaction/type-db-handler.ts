@@ -12,7 +12,7 @@ export function openPresetSupertagImportDialog(onImportedCallback?: () => void) 
         height: "540px",
         destroyCallback: () => {}
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     new PresetSupertagImportDialog({
@@ -63,7 +63,7 @@ export async function openSupertagUnifiedConfigByTag(supertag: string) {
         width: "680px",
         height: "620px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     new UnifiedSupertagConfigDialog({

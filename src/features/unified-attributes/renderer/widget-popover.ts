@@ -28,7 +28,7 @@ function createPopoverShell(anchorEl: HTMLElement, width = 315): HTMLElement {
 
     const rect = anchorEl.getBoundingClientRect();
     const popover = document.createElement("div");
-    popover.className = "indexos-widget-popover";
+    popover.className = "index-widget-popover";
     const left = Math.min(rect.left, window.innerWidth - width - 16);
     const top = Math.min(rect.bottom + 6, window.innerHeight - 280);
     popover.style.cssText = `
@@ -40,10 +40,10 @@ function createPopoverShell(anchorEl: HTMLElement, width = 315): HTMLElement {
         max-height: 360px;
         display: flex;
         flex-direction: column;
-        background: var(--indexos-bg-card, var(--b3-theme-background));
-        color: var(--indexos-text-main, var(--b3-theme-on-background));
-        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
-        border-top: 3px solid var(--indexos-accent-primary, #28517F);
+        background: var(--index-bg-card, var(--b3-theme-background));
+        color: var(--index-text-main, var(--b3-theme-on-background));
+        border: 1px solid var(--index-border-light, var(--b3-border-color));
+        border-top: 3px solid var(--index-accent-primary, #28517F);
         border-radius: 8px;
         box-shadow: 0 10px 28px rgba(15, 36, 59, 0.18), 0 2px 6px rgba(15, 36, 59, 0.08);
         font-size: 12px;
@@ -98,7 +98,7 @@ export async function openInlineSelectPopover(
         input.type = "text";
         input.value = curVal;
         input.placeholder = "输入值后回车...";
-        input.style.cssText = "font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--indexos-accent-primary); background: var(--indexos-bg-surface); color: var(--indexos-text-main); outline: none;";
+        input.style.cssText = "font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--index-accent-primary); background: var(--index-bg-surface); color: var(--index-text-main); outline: none;";
         input.addEventListener("keydown", async (e) => {
             if (e.key === "Enter") {
                 const nextVal = input.value.trim();
@@ -122,8 +122,8 @@ export async function openInlineSelectPopover(
                 display: flex; align-items: center; justify-content: space-between; width: 100%;
                 appearance: none; border: none; border-radius: 5px; padding: 5px 8px; cursor: pointer;
                 font-size: 11.5px; text-align: left;
-                background: ${active ? "var(--indexos-accent-badge-bg)" : "transparent"};
-                color: ${active ? "var(--indexos-accent-badge-text)" : "var(--indexos-text-main)"};
+                background: ${active ? "var(--index-accent-badge-bg)" : "transparent"};
+                color: ${active ? "var(--index-accent-badge-text)" : "var(--index-text-main)"};
                 font-weight: ${active ? "700" : "500"};
             `;
             itemBtn.innerHTML = `<span>${opt.name}</span><span>${active ? "✓" : ""}</span>`;
@@ -169,7 +169,7 @@ export function openInlineDatePopover(
     const input = document.createElement("input");
     input.type = "date";
     input.value = curVal;
-    input.style.cssText = "flex: 1; font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-surface); color: var(--indexos-text-main);";
+    input.style.cssText = "flex: 1; font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--index-border-light); background: var(--index-bg-surface); color: var(--index-text-main);";
     input.addEventListener("change", async () => {
         await updateWidgetItemAttr(blockId, attrKey, input.value);
         onSaved(input.value);
@@ -179,7 +179,7 @@ export function openInlineDatePopover(
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.textContent = "清空";
-    clearBtn.style.cssText = "appearance: none; border: 1px solid var(--indexos-border-light); background: transparent; color: var(--indexos-text-muted); border-radius: 4px; padding: 4px 6px; font-size: 11px; cursor: pointer;";
+    clearBtn.style.cssText = "appearance: none; border: 1px solid var(--index-border-light); background: transparent; color: var(--index-text-muted); border-radius: 4px; padding: 4px 6px; font-size: 11px; cursor: pointer;";
     clearBtn.addEventListener("click", async () => {
         await updateWidgetItemAttr(blockId, attrKey, "");
         onSaved("");
@@ -211,7 +211,7 @@ export function openInlineNumberPopover(
     input.type = "number";
     input.value = curVal;
     input.placeholder = "输入数值...";
-    input.style.cssText = "flex: 1; min-width: 0; font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-surface); color: var(--indexos-text-main);";
+    input.style.cssText = "flex: 1; min-width: 0; font-size: 11.5px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--index-border-light); background: var(--index-bg-surface); color: var(--index-text-main);";
     const saveVal = async () => {
         const next = input.value.trim();
         await updateWidgetItemAttr(blockId, attrKey, next);
@@ -225,7 +225,7 @@ export function openInlineNumberPopover(
     const okBtn = document.createElement("button");
     okBtn.type = "button";
     okBtn.textContent = "确定";
-    okBtn.style.cssText = "appearance: none; border: 1px solid var(--indexos-border-light); background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); border-radius: 4px; padding: 4px 7px; font-size: 11px; font-weight: 600; cursor: pointer;";
+    okBtn.style.cssText = "appearance: none; border: 1px solid var(--index-border-light); background: var(--index-accent-badge-bg); color: var(--index-accent-badge-text); border-radius: 4px; padding: 4px 7px; font-size: 11px; font-weight: 600; cursor: pointer;";
     okBtn.addEventListener("click", () => void saveVal());
 
     wrap.appendChild(input);

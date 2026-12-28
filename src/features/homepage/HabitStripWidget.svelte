@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { showMessage } from "siyuan";
-    import { onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
+    import HomeModalShell from "./HomeModalShell.svelte";
+    import { openNativeEmojiPicker } from "./home-ui";
     import { decodeDocIcon } from "./home-queries";
     import {
         computeHabitStreak,
@@ -193,7 +194,7 @@
     });
 </script>
 
-<div class="ix-bento indexos-glass-panel">
+<div class="ix-bento index-glass-panel">
     <div class="ix-bento-head">
         <div class="hb-title-row">
             <span class="ix-bento-title">💧 每日打卡</span>
@@ -255,63 +256,47 @@
 </div>
 
 {#if modalOpen}
-    <div
-        use:portalToBody
-        class="indexos-home-modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label={editingId ? "编辑每日习惯" : "添加每日习惯"}
-        tabindex="-1"
-        on:click|self={() => { modalOpen = false; }}
-        on:keydown={(ev) => onModalEscape(ev, () => { modalOpen = false; })}
-    >
-        <div class="indexos-home-modal-card compact indexos-glass-panel">
-            <div class="indexos-home-modal-header">
-                <span class="indexos-home-modal-title">{editingId ? "编辑每日习惯" : "添加每日习惯"}</span>
-                <button type="button" class="indexos-home-modal-close" on:click={() => { modalOpen = false; }}>×</button>
+    <HomeModalShell title={editingId ? "编辑每日习惯" : "添加每日习惯"} compact on:close={() => { modalOpen = false; }}>
+        <div class="index-home-field-row">
+            <div class="index-home-field">
+                <span class="index-home-label">图标</span>
+                <button
+                    type="button"
+                    class="index-icon-pick-btn"
+                    on:click={pickHabitIcon}
+                    title="选择图标"
+                    aria-label="选择图标"
+                >
+                    {formIcon || "💧"}
+                </button>
             </div>
-
-            <div class="indexos-home-field-row">
-                <div class="indexos-home-field">
-                    <span class="indexos-home-label">图标</span>
-                    <button
-                        type="button"
-                        class="indexos-icon-pick-btn"
-                        on:click={pickHabitIcon}
-                        title="选择图标"
-                        aria-label="选择图标"
-                    >
-                        {formIcon || "💧"}
-                    </button>
-                </div>
-                <div class="indexos-home-field grow">
-                    <label class="indexos-home-label" for="hb-label">习惯名称</label>
-                    <input id="hb-label" type="text" class="indexos-glass-input" placeholder="如 喝水 / 阅读 / 运动" bind:value={formLabel} />
-                </div>
-            </div>
-
-            <div class="indexos-home-field">
-                <label class="indexos-home-label" for="hb-target">每日目标次数（1 为单次打卡，>1 为计次器）</label>
-                <input id="hb-target" type="number" class="indexos-glass-input" min="1" max="99" bind:value={formTarget} />
-            </div>
-
-            {#if formError}
-                <div class="indexos-form-error">{formError}</div>
-            {/if}
-
-            <div class="indexos-home-modal-footer">
-                {#if editingId}
-                    <button type="button" class="indexos-pill-btn danger" on:click={deleteEditing}>删除</button>
-                {:else}
-                    <div></div>
-                {/if}
-                <div class="indexos-home-actions">
-                    <button type="button" class="indexos-pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
-                    <button type="button" class="indexos-pill-btn primary" on:click={saveHabit}>保存</button>
-                </div>
+            <div class="index-home-field grow">
+                <label class="index-home-label" for="hb-label">习惯名称</label>
+                <input id="hb-label" type="text" class="index-glass-input" placeholder="如 喝水 / 阅读 / 运动" bind:value={formLabel} />
             </div>
         </div>
-    </div>
+
+        <div class="index-home-field">
+            <label class="index-home-label" for="hb-target">每日目标次数（1 为单次打卡，>1 为计次器）</label>
+            <input id="hb-target" type="number" class="index-glass-input" min="1" max="99" bind:value={formTarget} />
+        </div>
+
+        {#if formError}
+            <div class="index-form-error">{formError}</div>
+        {/if}
+
+        <div class="index-home-modal-footer">
+            {#if editingId}
+                <button type="button" class="index-pill-btn danger" on:click={deleteEditing}>删除</button>
+            {:else}
+                <div></div>
+            {/if}
+            <div class="index-home-actions">
+                <button type="button" class="index-pill-btn" on:click={() => { modalOpen = false; }}>取消</button>
+                <button type="button" class="index-pill-btn primary" on:click={saveHabit}>保存</button>
+            </div>
+        </div>
+    </HomeModalShell>
 {/if}
 
 <style>
@@ -404,13 +389,13 @@
     }
 
     .hb-card.done .hb-status {
-        color: var(--indexos-status-success);
+        color: var(--index-status-success);
         font-weight: 700;
     }
 
     .hb-streak {
         font-size: 10.5px;
-        color: var(--indexos-detached-gold);
+        color: var(--index-detached-gold);
         font-variant-numeric: tabular-nums;
     }
 

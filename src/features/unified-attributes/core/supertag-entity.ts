@@ -9,7 +9,7 @@
  */
 
 import { type SupertagCommand } from "../../command/registration";
-import { BUILTIN_SUPERTAGS, getSeedSupertagRows, type SupertagScope } from "../../command/indexos/seed-data";
+import { BUILTIN_SUPERTAGS, getSeedSupertagRows, type SupertagScope } from "../../command/seed-data";
 import { plugin } from "../../../shared/utils";
 import { supertagBinder } from "./supertag-binder";
 import { supertagAVProjector } from "../projection/supertag-av-projector";
@@ -192,7 +192,7 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
 
     let migrations: Record<string, any> = {};
     try {
-        const loaded = await plugin?.loadData?.("indexos-migrations.json");
+        const loaded = await plugin?.loadData?.("index-migrations.json");
         if (loaded && typeof loaded === "object") migrations = loaded;
     } catch (_) {}
     const needPureDbReset = migrations.pureDbDisabledV3 !== true;
@@ -280,7 +280,7 @@ export async function getUnifiedSupertagList(): Promise<UnifiedSupertagDefinitio
 
     if (needPureDbReset) {
         try {
-            await plugin?.saveData?.("indexos-migrations.json", { ...migrations, pureDbDisabledV3: true });
+            await plugin?.saveData?.("index-migrations.json", { ...migrations, pureDbDisabledV3: true });
         } catch (_) {}
     }
 

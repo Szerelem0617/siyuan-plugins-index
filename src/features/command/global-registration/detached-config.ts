@@ -47,7 +47,7 @@ export function configureDetachedCommand(linkEl: HTMLElement) {
         width: "520px",
         height: "520px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
 
     new UnifiedCommandConfigDialog({

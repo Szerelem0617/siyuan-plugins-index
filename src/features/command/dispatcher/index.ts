@@ -1,7 +1,7 @@
 /**
  * dispatcher/index.ts
  *
- * 模块化统一导出 IndexOS 命令调度器子系统
+ * 模块化统一导出 Index 命令调度器子系统
  */
 
 export * from "./types";

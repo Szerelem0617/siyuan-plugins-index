@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { ht, onModalEscape, openNativeEmojiPicker, portalToBody } from "./home-ui";
+    import HomeModalShell from "./HomeModalShell.svelte";
+    import { ht, openNativeEmojiPicker } from "./home-ui";
     import { decodeDocIcon } from "./home-queries";
 
     type ActiveTab = "progress" | "milestones";
@@ -276,7 +277,7 @@
     });
 </script>
 
-<div class="ix-bento indexos-glass-panel">
+<div class="ix-bento index-glass-panel">
     <header class="ix-bento-head">
         <div class="tm-tabs">
             <button
@@ -303,7 +304,7 @@
         {#if activeTab === "progress"}
             <button
                 type="button"
-                class="ix-bento-icon-btn indexos-home-edit-only"
+                class="ix-bento-icon-btn index-home-edit-only"
                 on:click={openProgressSettings}
                 title={ht("配置显示的进度维度", "Configure progress bars")}
                 aria-label={ht("配置时光进度", "Configure time progress")}
@@ -403,108 +404,76 @@
 </div>
 
 {#if progressModalOpen}
-    <div
-        use:portalToBody
-        class="indexos-home-modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label="配置时光进度"
-        tabindex="-1"
-        on:click|self={() => { progressModalOpen = false; }}
-        on:keydown={(ev) => onModalEscape(ev, () => { progressModalOpen = false; })}
-    >
-        <div class="indexos-home-modal-card compact indexos-glass-panel">
-            <div class="indexos-home-modal-header">
-                <span class="indexos-home-modal-title">时光进度配置</span>
-                <button type="button" class="indexos-home-modal-close" on:click={() => { progressModalOpen = false; }}>×</button>
-            </div>
-
-            <div class="check-grid">
-                <label class="check-item"><input type="checkbox" bind:checked={dDay} /><span>今日进度</span></label>
-                <label class="check-item"><input type="checkbox" bind:checked={dWeek} /><span>本周进度</span></label>
-                <label class="check-item"><input type="checkbox" bind:checked={dMonth} /><span>本月进度</span></label>
-                <label class="check-item"><input type="checkbox" bind:checked={dYear} /><span>今年进度</span></label>
-                <label class="check-item"><input type="checkbox" bind:checked={dLife} /><span>人生进度</span></label>
-            </div>
-
-            {#if dLife}
-                <div class="num-row">
-                    <label class="indexos-home-field">
-                        <span class="indexos-home-label">出生年份</span>
-                        <input type="number" class="indexos-glass-input" min="1920" max="2030" bind:value={dBirthYear} />
-                    </label>
-                    <label class="indexos-home-field">
-                        <span class="indexos-home-label">预期岁数</span>
-                        <input type="number" class="indexos-glass-input" min="40" max="120" bind:value={dLifeExpectancy} />
-                    </label>
-                </div>
-            {/if}
-
-            <div class="indexos-home-modal-footer end">
-                <button type="button" class="indexos-pill-btn" on:click={() => { progressModalOpen = false; }}>取消</button>
-                <button type="button" class="indexos-pill-btn primary" on:click={saveProgressSettings}>保存</button>
-            </div>
+    <HomeModalShell title="时光进度配置" compact on:close={() => { progressModalOpen = false; }}>
+        <div class="check-grid">
+            <label class="check-item"><input type="checkbox" bind:checked={dDay} /><span>今日进度</span></label>
+            <label class="check-item"><input type="checkbox" bind:checked={dWeek} /><span>本周进度</span></label>
+            <label class="check-item"><input type="checkbox" bind:checked={dMonth} /><span>本月进度</span></label>
+            <label class="check-item"><input type="checkbox" bind:checked={dYear} /><span>今年进度</span></label>
+            <label class="check-item"><input type="checkbox" bind:checked={dLife} /><span>人生进度</span></label>
         </div>
-    </div>
+
+        {#if dLife}
+            <div class="num-row">
+                <label class="index-home-field">
+                    <span class="index-home-label">出生年份</span>
+                    <input type="number" class="index-glass-input" min="1920" max="2030" bind:value={dBirthYear} />
+                </label>
+                <label class="index-home-field">
+                    <span class="index-home-label">预期岁数</span>
+                    <input type="number" class="index-glass-input" min="40" max="120" bind:value={dLifeExpectancy} />
+                </label>
+            </div>
+        {/if}
+
+        <div class="index-home-modal-footer end">
+            <button type="button" class="index-pill-btn" on:click={() => { progressModalOpen = false; }}>取消</button>
+            <button type="button" class="index-pill-btn primary" on:click={saveProgressSettings}>保存</button>
+        </div>
+    </HomeModalShell>
 {/if}
 
 {#if milestoneModalOpen}
-    <div
-        use:portalToBody
-        class="indexos-home-modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label={editingId ? "编辑里程碑" : "添加里程碑"}
-        tabindex="-1"
-        on:click|self={closeMilestoneModal}
-        on:keydown={(ev) => onModalEscape(ev, closeMilestoneModal)}
-    >
-        <div class="indexos-home-modal-card compact indexos-glass-panel">
-            <div class="indexos-home-modal-header">
-                <span class="indexos-home-modal-title">{editingId ? "编辑里程碑" : "添加里程碑"}</span>
-                <button type="button" class="indexos-home-modal-close" on:click={closeMilestoneModal} aria-label="关闭">×</button>
+    <HomeModalShell title={editingId ? "编辑里程碑" : "添加里程碑"} compact on:close={closeMilestoneModal}>
+        <div class="index-home-field">
+            <label class="index-home-label" for="tm-cd-title">名称</label>
+            <input
+                id="tm-cd-title"
+                type="text"
+                class="index-glass-input"
+                placeholder="如 v2.0 正式发布 / 期末考试"
+                bind:value={formTitle}
+            />
+        </div>
+
+        <div class="index-home-field-row">
+            <div class="index-home-field grow">
+                <label class="index-home-label" for="tm-cd-date">目标日期</label>
+                <input id="tm-cd-date" type="date" class="index-glass-input" bind:value={formDate} />
             </div>
-
-            <div class="indexos-home-field">
-                <label class="indexos-home-label" for="tm-cd-title">名称</label>
-                <input
-                    id="tm-cd-title"
-                    type="text"
-                    class="indexos-glass-input"
-                    placeholder="如 v2.0 正式发布 / 期末考试"
-                    bind:value={formTitle}
-                />
-            </div>
-
-            <div class="indexos-home-field-row">
-                <div class="indexos-home-field grow">
-                    <label class="indexos-home-label" for="tm-cd-date">目标日期</label>
-                    <input id="tm-cd-date" type="date" class="indexos-glass-input" bind:value={formDate} />
-                </div>
-                <div class="indexos-home-field">
-                    <span class="indexos-home-label">图标</span>
-                    <button
-                        type="button"
-                        class="indexos-icon-pick-btn"
-                        on:click={pickMilestoneIcon}
-                        title="选择图标"
-                        aria-label="选择图标"
-                    >
-                        {formIcon || "🎯"}
-                    </button>
-                </div>
-            </div>
-
-            {#if formError}
-                <div class="indexos-form-error">{formError}</div>
-            {/if}
-
-            <div class="indexos-home-modal-footer end">
-                <button type="button" class="indexos-pill-btn" on:click={closeMilestoneModal}>取消</button>
-                <button type="button" class="indexos-pill-btn primary" on:click={saveMilestone}>保存</button>
+            <div class="index-home-field">
+                <span class="index-home-label">图标</span>
+                <button
+                    type="button"
+                    class="index-icon-pick-btn"
+                    on:click={pickMilestoneIcon}
+                    title="选择图标"
+                    aria-label="选择图标"
+                >
+                    {formIcon || "🎯"}
+                </button>
             </div>
         </div>
-    </div>
+
+        {#if formError}
+            <div class="index-form-error">{formError}</div>
+        {/if}
+
+        <div class="index-home-modal-footer end">
+            <button type="button" class="index-pill-btn" on:click={closeMilestoneModal}>取消</button>
+            <button type="button" class="index-pill-btn primary" on:click={saveMilestone}>保存</button>
+        </div>
+    </HomeModalShell>
 {/if}
 
 <style>
@@ -548,7 +517,7 @@
         border-radius: var(--home-bento-radius-control);
         border: 1px dashed var(--home-glass-border-strong);
         background: var(--home-glass-soft);
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
@@ -557,7 +526,7 @@
 
     .tm-add-btn:hover {
         border-style: solid;
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         background: var(--home-glass-strong);
     }
 
@@ -600,7 +569,7 @@
     .tp-pct {
         font-size: 12px;
         font-weight: 700;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         min-width: 44px;
         text-align: right;
     }
@@ -617,7 +586,7 @@
     .tp-fill {
         height: 100%;
         border-radius: 999px;
-        background: linear-gradient(90deg, rgba(161, 196, 230, 0.9) 0%, var(--indexos-accent-primary) 100%);
+        background: linear-gradient(90deg, rgba(161, 196, 230, 0.9) 0%, var(--index-accent-primary) 100%);
         transition: width 0.35s ease;
     }
 
@@ -629,8 +598,8 @@
     }
 
     .cd-card.is-today {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 0 12px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: var(--home-glass-specular), 0 0 12px var(--index-accent-glow);
     }
 
     .cd-card.is-past {
@@ -656,13 +625,13 @@
         padding: 2px 8px;
         border-radius: 3px;
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
         flex-shrink: 0;
     }
 
     .cd-card.is-soon .cd-badge {
         background: rgba(217, 119, 6, 0.14);
-        color: var(--indexos-status-warning);
+        color: var(--index-status-warning);
     }
 
     .cd-card.is-past .cd-badge {
@@ -704,13 +673,13 @@
     }
 
     .cd-mini-btn:hover {
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .cd-mini-btn.danger:hover {
-        border-color: var(--indexos-status-error);
-        color: var(--indexos-status-error);
+        border-color: var(--index-status-error);
+        color: var(--index-status-error);
     }
 
     .check-grid {
@@ -724,7 +693,7 @@
         align-items: center;
         gap: 7px;
         font-size: 12.5px;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         cursor: pointer;
     }
 

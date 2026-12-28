@@ -5,8 +5,8 @@
  * 替代原 sys_registry_db + command-db + COMMAND_BINDINGS + localStorage 四头分裂存储：
  * 1. 严格 1 ID = 1 CommandEntity（彻底移除原 Layer 2 的 -1/-2 派生分身概念）；
  * 2. 内置命令（builtin/*.json）静态契约始终来自代码，仅将用户增量差异（overrides）落盘至
- *    indexos-commands.json，热升级零冲突、彻底淘汰 _seedHash；
- * 3. 用户自定义命令（user.*）与复合命令（composite.*）完整存放在 indexos-commands.json，
+ *    index-commands.json，热升级零冲突、彻底淘汰 _seedHash；
+ * 3. 用户自定义命令（user.*）与复合命令（composite.*）完整存放在 index-commands.json，
  *    天然跟随思源 data/storage 跨设备同步。
  */
 
@@ -107,7 +107,7 @@ function parseJsonObject<T extends Record<string, any>>(raw: unknown): T {
 }
 
 export class CommandStore {
-    private readonly storage = new PersistGate<CommandsStorageSchema>("indexos-commands.json", 150);
+    private readonly storage = new PersistGate<CommandsStorageSchema>("index-commands.json", 150);
     private readonly entities = new Map<string, CommandEntity>();
     private readonly builtinDefaults = new Map<string, CommandEntity>();
     private readonly overrides = new Map<string, CommandOverride>();
@@ -173,7 +173,7 @@ export class CommandStore {
         this.invalidateCaches();
     }
 
-    /** 异步从 indexos-commands.json 水合用户稀疏覆盖与自建/复合命令 */
+    /** 异步从 index-commands.json 水合用户稀疏覆盖与自建/复合命令 */
     public async init(): Promise<void> {
         if (this.initialized) return;
         if (this.initPromise) return this.initPromise;

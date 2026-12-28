@@ -1,7 +1,7 @@
 /**
  * dispatcher/dispatcher-core.ts
  *
- * IndexOS 统一命令调度中枢 (Command Dispatcher Core)
+ * Index 统一命令调度中枢 (Command Dispatcher Core)
  * 职责：
  * 1. 上下文预计算与标准化（结合 Dual-Track Context）
  * 2. 前置约束安全检查（环境、目标作用域）

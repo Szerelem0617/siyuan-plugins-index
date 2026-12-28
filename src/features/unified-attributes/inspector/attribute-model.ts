@@ -1,7 +1,7 @@
 /**
  * attribute-model.ts
  *
- * IndexOS 统一属性管理数据聚合层：
+ * Index 统一属性管理数据聚合层：
  * 负责两级大分类属性治理：
  * 1. 基础与零散属性 (Base & Ungoverned)：内置属性 (name/alias/memo/bookmark)、未归类 custom-* 属性、只读系统元数据
  * 2. 统一结构化属性 (Governed & Structured)：

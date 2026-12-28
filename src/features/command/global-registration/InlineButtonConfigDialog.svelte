@@ -106,13 +106,13 @@
     }
 </script>
 
-<div class="fn__flex-column" style="height: 100%; padding: 18px 20px; box-sizing: border-box; gap: 14px; background: var(--indexos-bg-base);">
+<div class="fn__flex-column" style="height: 100%; padding: 18px 20px; box-sizing: border-box; gap: 14px; background: var(--index-bg-base);">
     <!-- 头部标题栏 -->
     <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 2px;">
-        <div style="font-size: 15px; font-weight: 600; color: var(--indexos-text-main); display: flex; align-items: center; gap: 6px;">
+        <div style="font-size: 15px; font-weight: 600; color: var(--index-text-main); display: flex; align-items: center; gap: 6px;">
             <span>🔘 选择要绑定的命令</span>
         </div>
-        <span style="font-size: 12px; color: var(--indexos-text-muted);">
+        <span style="font-size: 12px; color: var(--index-text-muted);">
             点击单选要触发的命令，支持双击直接插入
         </span>
     </div>
@@ -123,7 +123,7 @@
         <button
             type="button"
             class="b3-button {activeFilterCount > 0 ? 'b3-button--text' : 'b3-button--outline'}"
-            style="height: 32px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text);' : ''}"
+            style="height: 32px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--index-accent-primary); color: var(--index-btn-primary-text);' : ''}"
             title="筛选命令来源、领域与范围"
             on:click={() => showFilterPopover = !showFilterPopover}
         >
@@ -159,7 +159,7 @@
                 class="b3-menu"
                 style="position: absolute; top: calc(100% + 4px); left: 0; z-index: 101; width: 250px; padding: 12px; background: var(--b3-theme-surface); border: 1px solid var(--b3-border-color); border-radius: 8px; box-shadow: var(--b3-dialog-shadow); display: flex; flex-direction: column; gap: 10px;"
             >
-                <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--indexos-text-muted); border-bottom: 1px solid var(--indexos-border-divider); padding-bottom: 6px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--index-text-muted); border-bottom: 1px solid var(--index-border-divider); padding-bottom: 6px;">
                     <span>🎯 维度筛选</span>
                     {#if activeFilterCount > 0}
                         <button 
@@ -174,7 +174,7 @@
 
                 <!-- 来源 -->
                 <div style="display: flex; flex-direction: column; gap: 4px;">
-                    <span style="font-size: 11px; color: var(--indexos-text-muted);">来源 (Source):</span>
+                    <span style="font-size: 11px; color: var(--index-text-muted);">来源 (Source):</span>
                     <select class="b3-select" style="font-size: 11px; height: 28px; padding: 2px 6px;" bind:value={filterSource}>
                         <option value="all">全部来源</option>
                         <option value="builtin">🧩 内置 (Builtin)</option>
@@ -186,7 +186,7 @@
 
                 <!-- 领域 -->
                 <div style="display: flex; flex-direction: column; gap: 4px;">
-                    <span style="font-size: 11px; color: var(--indexos-text-muted);">功能领域 (Domain):</span>
+                    <span style="font-size: 11px; color: var(--index-text-muted);">功能领域 (Domain):</span>
                     <select class="b3-select" style="font-size: 11px; height: 28px; padding: 2px 6px;" bind:value={filterDomain}>
                         <option value="all">全部领域</option>
                         <option value="block">🧱 块操作 (Block)</option>
@@ -200,7 +200,7 @@
 
                 <!-- 范围 -->
                 <div style="display: flex; flex-direction: column; gap: 4px;">
-                    <span style="font-size: 11px; color: var(--indexos-text-muted);">作用范围 (Scope):</span>
+                    <span style="font-size: 11px; color: var(--index-text-muted);">作用范围 (Scope):</span>
                     <select class="b3-select" style="font-size: 11px; height: 28px; padding: 2px 6px;" bind:value={filterScope}>
                         <option value="all">全部范围</option>
                         <option value="focused_block">🎯 聚焦块 (Focused Block)</option>
@@ -215,7 +215,7 @@
     <!-- 命令卡片列表主体 -->
     <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px;">
         {#if filteredCommands.length === 0}
-            <div style="text-align: center; color: var(--indexos-text-muted); padding: 50px 0; font-size: 13px;">
+            <div style="text-align: center; color: var(--index-text-muted); padding: 50px 0; font-size: 13px;">
                 🔍 未找到匹配的命令
             </div>
         {:else}
@@ -225,21 +225,21 @@
                 <!-- svelte-ignore a11y-click-events-have-key-events -->
                 <!-- svelte-ignore a11y-no-static-element-interactions -->
                 <div
-                    class="indexos-command-option-card"
-                    style="padding: 10px 14px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1); border: {isSelected ? '1.5px solid var(--indexos-accent-primary)' : '1px solid var(--indexos-border-light)'}; background: {isSelected ? 'rgba(40, 81, 127, 0.08)' : 'var(--indexos-bg-card)'}; box-shadow: {isSelected ? '0 1px 4px rgba(40, 81, 127, 0.12)' : 'none'};"
+                    class="index-command-option-card"
+                    style="padding: 10px 14px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1); border: {isSelected ? '1.5px solid var(--index-accent-primary)' : '1px solid var(--index-border-light)'}; background: {isSelected ? 'rgba(40, 81, 127, 0.08)' : 'var(--index-bg-card)'}; box-shadow: {isSelected ? '0 1px 4px rgba(40, 81, 127, 0.12)' : 'none'};"
                     on:click={() => handleSelect(cmd.id)}
                     on:dblclick={() => handleDoubleClick(cmd.id)}
                 >
                     <!-- 单选圆圈指示器 (明确告知用户这是单选) -->
-                    <div style="width: 18px; height: 18px; border-radius: 50%; border: {isSelected ? '1.5px solid var(--indexos-accent-primary)' : '1.5px solid var(--b3-border-color)'}; background: {isSelected ? 'var(--indexos-accent-primary)' : 'transparent'}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.15s ease;">
+                    <div style="width: 18px; height: 18px; border-radius: 50%; border: {isSelected ? '1.5px solid var(--index-accent-primary)' : '1.5px solid var(--b3-border-color)'}; background: {isSelected ? 'var(--index-accent-primary)' : 'transparent'}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.15s ease;">
                         {#if isSelected}
-                            <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--indexos-btn-primary-text);"></span>
+                            <span style="width: 6px; height: 6px; border-radius: 50%; background: var(--index-btn-primary-text);"></span>
                         {/if}
                     </div>
 
                     <!-- 领域标签徽标 -->
                     <span 
-                        style="font-size: 11px; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,0.04); color: var(--indexos-text-main); font-weight: 500; flex-shrink: 0; border: 1px solid var(--indexos-border-light);"
+                        style="font-size: 11px; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,0.04); color: var(--index-text-main); font-weight: 500; flex-shrink: 0; border: 1px solid var(--index-border-light);"
                     >
                         {badge.emoji} {badge.label}
                     </span>
@@ -247,7 +247,7 @@
                     <!-- 命令核心信息 -->
                     <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
                         <div style="display: flex; align-items: center; gap: 8px;">
-                            <span style="font-size: 13px; font-weight: 600; color: {isSelected ? 'var(--indexos-accent-primary)' : 'var(--indexos-text-main)'};">
+                            <span style="font-size: 13px; font-weight: 600; color: {isSelected ? 'var(--index-accent-primary)' : 'var(--index-text-main)'};">
                                 {cmd.name}
                             </span>
                             <span style="font-size: 10px; opacity: 0.5; font-family: monospace;">
@@ -255,7 +255,7 @@
                             </span>
                         </div>
                         {#if cmd.description}
-                            <span style="font-size: 11px; color: var(--indexos-text-muted); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; line-height: 1.3;">
+                            <span style="font-size: 11px; color: var(--index-text-muted); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; line-height: 1.3;">
                                 {cmd.description}
                             </span>
                         {/if}
@@ -263,7 +263,7 @@
 
                     <!-- 右侧已选提示 -->
                     {#if isSelected}
-                        <span style="font-size: 11px; color: var(--indexos-accent-primary); font-weight: 600; flex-shrink: 0;">
+                        <span style="font-size: 11px; color: var(--index-accent-primary); font-weight: 600; flex-shrink: 0;">
                             已选择
                         </span>
                     {/if}
@@ -273,10 +273,10 @@
     </div>
 
     <!-- 底部操作与预览 -->
-    <div class="fn__flex" style="justify-content: space-between; align-items: center; gap: 10px; flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--indexos-border-divider);">
-        <div style="font-size: 12px; color: var(--indexos-text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+    <div class="fn__flex" style="justify-content: space-between; align-items: center; gap: 10px; flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--index-border-divider);">
+        <div style="font-size: 12px; color: var(--index-text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
             {#if selectedCmd}
-                <span>已选命令：<strong style="color: var(--indexos-accent-primary); font-size: 13px;">{selectedCmd.name}</strong></span>
+                <span>已选命令：<strong style="color: var(--index-accent-primary); font-size: 13px;">{selectedCmd.name}</strong></span>
             {:else}
                 <span style="opacity: 0.7;">请在上方单选一个命令</span>
             {/if}
@@ -291,8 +291,8 @@
 </div>
 
 <style>
-    .indexos-command-option-card:hover {
-        border-color: var(--indexos-accent-primary) !important;
-        background: var(--indexos-bg-container) !important;
+    .index-command-option-card:hover {
+        border-color: var(--index-accent-primary) !important;
+        background: var(--index-bg-container) !important;
     }
 </style>

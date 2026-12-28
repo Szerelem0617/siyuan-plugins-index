@@ -1,7 +1,7 @@
 /**
  * attr-key-resolver.ts
  *
- * IndexOS 统一属性键解析与读写网关：
+ * Index 统一属性键解析与读写网关：
  * 统一规范用户在命令入参、展示组件、条件断言与脚本变量中的属性写法：
  * - 原生内置：bookmark / name / alias / memo
  * - 物理原键：custom-*

@@ -191,7 +191,7 @@
             content: `<div id="bg-cmd-picker-container" style="height: 100%;"></div>`,
             width: "540px", height: "580px"
         });
-        pickerDialog.element.classList.add("indexos-dialog");
+        pickerDialog.element.classList.add("index-dialog");
         pickerDialog.element.querySelector(".b3-dialog__header")?.remove();
         new RegistryCommandSelectorDialog({
             target: pickerDialog.element.querySelector("#bg-cmd-picker-container")!,
@@ -221,19 +221,19 @@
     const formatTime = (ts: number) => ts ? new Date(ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "尚未执行";
 </script>
 
-<div class="indexos-modal-shell">
-    <div class="indexos-modal-header">
+<div class="index-modal-shell">
+    <div class="index-modal-header">
         <div class="fn__flex" style="align-items: center; gap: 10px;">
-            <span class="indexos-modal-badge">⏱️</span>
+            <span class="index-modal-badge">⏱️</span>
             <div>
-                <div class="indexos-modal-title">后台任务调度中心</div>
-                <div class="indexos-modal-subtitle">直接复用原子命令与复合命令，支持定时计划与全局事件触发</div>
+                <div class="index-modal-title">后台任务调度中心</div>
+                <div class="index-modal-subtitle">直接复用原子命令与复合命令，支持定时计划与全局事件触发</div>
             </div>
         </div>
         <div class="fn__flex" style="align-items: center; gap: 10px;">
-            <span class="indexos-modal-pill">{tasks.filter(t => t.enabled).length} / {tasks.length} 运行中</span>
+            <span class="index-modal-pill">{tasks.filter(t => t.enabled).length} / {tasks.length} 运行中</span>
             {#if dialog}
-                <button type="button" class="indexos-modal-close" title="关闭" on:click={handleCloseAttempt}>✕</button>
+                <button type="button" class="index-modal-close" title="关闭" on:click={handleCloseAttempt}>✕</button>
             {/if}
         </div>
     </div>
@@ -241,8 +241,8 @@
     <div class="bg-engine-body">
         <div class="bg-sidebar">
             <div class="bg-create-group">
-                <button type="button" class="indexos-btn-bordered bg-create-btn" on:click={() => handleCreateTask("cron")}>+ 定时任务</button>
-                <button type="button" class="indexos-btn-bordered bg-create-btn" on:click={() => handleCreateTask("event")}>+ 条件任务</button>
+                <button type="button" class="index-btn-bordered bg-create-btn" on:click={() => handleCreateTask("cron")}>+ 定时任务</button>
+                <button type="button" class="index-btn-bordered bg-create-btn" on:click={() => handleCreateTask("event")}>+ 条件任务</button>
             </div>
 
             <div class="bg-task-list">
@@ -282,7 +282,7 @@
                                 <label class="bg-label" for="bg-task-name-input">任务名称</label>
                                 <input id="bg-task-name-input" type="text" class="b3-text-field" style="width: 100%; box-sizing: border-box;" bind:value={activeTask.name} on:input={() => isDirty = true} />
                             </div>
-                            <button type="button" class="indexos-btn-bordered" style="height: 30px; padding: 0 12px; color: var(--indexos-accent-primary);" disabled={runningNow} on:click={handleRunNow}>
+                            <button type="button" class="index-btn-bordered" style="height: 30px; padding: 0 12px; color: var(--index-accent-primary);" disabled={runningNow} on:click={handleRunNow}>
                                 {runningNow ? "⏳ 执行中..." : "▶ 立即试跑"}
                             </button>
                         </div>
@@ -332,7 +332,7 @@
                     <div class="bg-section">
                         <div class="fn__flex" style="align-items: center; justify-content: space-between;">
                             <div class="bg-section-title">2. 执行命令 (Do)</div>
-                            <button type="button" class="indexos-btn-bordered" style="font-size: 11.5px; padding: 4px 10px; color: var(--indexos-accent-primary);" on:click={openCommandPicker}>+ 添加命令</button>
+                            <button type="button" class="index-btn-bordered" style="font-size: 11.5px; padding: 4px 10px; color: var(--index-accent-primary);" on:click={openCommandPicker}>+ 添加命令</button>
                         </div>
                         <div class="bg-bound-list">
                             {#if activeTask.boundCommands.length === 0}
@@ -364,8 +364,8 @@
                 </div>
 
                 <div class="bg-editor-footer">
-                    <span style="font-size: 11px; color: {isDirty ? 'var(--indexos-status-warning, #D97706)' : 'transparent'}; font-weight: 600;">● 有未保存的更改</span>
-                    <button type="button" class="b3-button b3-button--text" style="background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text); padding: 6px 18px;" on:click={handleSaveActiveTask}>保存任务配置</button>
+                    <span style="font-size: 11px; color: {isDirty ? 'var(--index-status-warning, #D97706)' : 'transparent'}; font-weight: 600;">● 有未保存的更改</span>
+                    <button type="button" class="b3-button b3-button--text" style="background: var(--index-accent-primary); color: var(--index-btn-primary-text); padding: 6px 18px;" on:click={handleSaveActiveTask}>保存任务配置</button>
                 </div>
             {:else}
                 <div class="bg-empty-state"><div style="font-size: 28px; opacity: 0.45;">⏱️</div><div>在左侧选择或新建一个后台自动化任务</div></div>
@@ -376,40 +376,40 @@
 
 <style>
     .bg-engine-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-    .bg-sidebar { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--indexos-bg-surface); border-right: 1px solid var(--indexos-border-subtle); }
+    .bg-sidebar { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--index-bg-surface); border-right: 1px solid var(--index-border-subtle); }
     .bg-create-group { display: flex; gap: 6px; width: 100%; }
-    .bg-create-btn { flex: 1; padding: 7px 6px; font-size: 11.5px; font-weight: 600; color: var(--indexos-accent-primary); white-space: nowrap; }
+    .bg-create-btn { flex: 1; padding: 7px 6px; font-size: 11.5px; font-weight: 600; color: var(--index-accent-primary); white-space: nowrap; }
     .bg-task-list, .bg-bound-list { display: flex; flex-direction: column; gap: 6px; }
     .bg-task-list { flex: 1; overflow-y: auto; }
-    .bg-task-item { padding: 9px 10px; border-radius: 7px; background: var(--indexos-bg-card); border: 1px solid var(--indexos-border-subtle); cursor: pointer; display: flex; flex-direction: column; gap: 6px; transition: all 0.15s ease; }
-    .bg-task-item:hover, .bg-task-item.active { border-color: var(--indexos-accent-primary); background: var(--indexos-bg-card-hover); }
+    .bg-task-item { padding: 9px 10px; border-radius: 7px; background: var(--index-bg-card); border: 1px solid var(--index-border-subtle); cursor: pointer; display: flex; flex-direction: column; gap: 6px; transition: all 0.15s ease; }
+    .bg-task-item:hover, .bg-task-item.active { border-color: var(--index-accent-primary); background: var(--index-bg-card-hover); }
     .bg-task-item-top, .bg-task-item-meta, .bg-section-row, .bg-cron-row { display: flex; align-items: center; gap: 6px; }
     .bg-task-item-meta { justify-content: space-between; }
     .bg-section-row { gap: 12px; align-items: flex-end; }
     .bg-cron-row { flex-wrap: wrap; gap: 8px; }
-    .bg-status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--indexos-text-muted); }
-    .bg-status-dot.status-success { background: var(--indexos-status-success); }
-    .bg-status-dot.status-error { background: var(--indexos-status-error); }
-    .bg-status-dot.status-running { background: var(--indexos-status-warning); }
+    .bg-status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--index-text-muted); }
+    .bg-status-dot.status-success { background: var(--index-status-success); }
+    .bg-status-dot.status-error { background: var(--index-status-error); }
+    .bg-status-dot.status-running { background: var(--index-status-warning); }
     .bg-task-name { flex: 1; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bg-trigger-chip { font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--indexos-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bg-del-btn { appearance: none; border: none; background: transparent; color: var(--indexos-text-muted); cursor: pointer; font-size: 11px; padding: 2px 5px; border-radius: 4px; }
-    .bg-del-btn:hover { color: var(--indexos-status-error); background: rgba(220, 38, 38, 0.1); }
+    .bg-trigger-chip { font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--index-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bg-del-btn { appearance: none; border: none; background: transparent; color: var(--index-text-muted); cursor: pointer; font-size: 11px; padding: 2px 5px; border-radius: 4px; }
+    .bg-del-btn:hover { color: var(--index-status-error); background: rgba(220, 38, 38, 0.1); }
     .bg-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
     .bg-editor-scroll { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-    .bg-section { background: var(--indexos-bg-card); border: 1px solid var(--indexos-border-subtle); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-    .bg-section-title { font-size: 12.5px; font-weight: 700; color: var(--indexos-text-main); }
-    .bg-label { display: block; font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); margin-bottom: 4px; }
-    .bg-cron-preview { font-size: 11px; color: var(--indexos-status-success); }
-    .bg-bound-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-divider); }
-    .bg-bound-index { width: 20px; height: 20px; border-radius: 50%; background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-primary); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .bg-section { background: var(--index-bg-card); border: 1px solid var(--index-border-subtle); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .bg-section-title { font-size: 12.5px; font-weight: 700; color: var(--index-text-main); }
+    .bg-label { display: block; font-size: 11px; font-weight: 600; color: var(--index-text-muted); margin-bottom: 4px; }
+    .bg-cron-preview { font-size: 11px; color: var(--index-status-success); }
+    .bg-bound-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; background: var(--index-bg-surface); border: 1px solid var(--index-border-divider); }
+    .bg-bound-index { width: 20px; height: 20px; border-radius: 50%; background: var(--index-accent-badge-bg); color: var(--index-accent-primary); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .bg-bound-name { font-size: 12.5px; font-weight: 600; }
-    .bg-bound-id { font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--indexos-text-muted); }
-    .bg-status-panel { background: var(--indexos-bg-surface); }
-    .status-text-success { color: var(--indexos-status-success); }
-    .status-text-error { color: var(--indexos-status-error); }
-    .status-text-running { color: var(--indexos-status-warning); }
-    .bg-error-box { font-size: 11px; font-family: ui-monospace, monospace; color: var(--indexos-status-error); background: rgba(220, 38, 38, 0.08); padding: 8px; border-radius: 6px; }
-    .bg-editor-footer { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; background: var(--indexos-bg-surface); border-top: 1px solid var(--indexos-border-subtle); flex-shrink: 0; }
-    .bg-empty-hint, .bg-empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--indexos-text-muted); font-size: 12px; }
+    .bg-bound-id { font-size: 10.5px; font-family: ui-monospace, monospace; color: var(--index-text-muted); }
+    .bg-status-panel { background: var(--index-bg-surface); }
+    .status-text-success { color: var(--index-status-success); }
+    .status-text-error { color: var(--index-status-error); }
+    .status-text-running { color: var(--index-status-warning); }
+    .bg-error-box { font-size: 11px; font-family: ui-monospace, monospace; color: var(--index-status-error); background: rgba(220, 38, 38, 0.08); padding: 8px; border-radius: 6px; }
+    .bg-editor-footer { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; background: var(--index-bg-surface); border-top: 1px solid var(--index-border-subtle); flex-shrink: 0; }
+    .bg-empty-hint, .bg-empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--index-text-muted); font-size: 12px; }
 </style>

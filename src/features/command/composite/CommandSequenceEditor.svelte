@@ -296,10 +296,10 @@
         <!-- 顶部核心视图切换 (All vs Selected) + 筛选漏斗 + 搜索框 (单行整合) -->
         <div style="display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 8px; position: relative;">
             <!-- 左侧：全量 vs 已选 TabBar -->
-            <div class="indexos-tabbar" style="margin: 0; padding: 2px; flex-shrink: 0;">
+            <div class="index-tabbar" style="margin: 0; padding: 2px; flex-shrink: 0;">
                 <button
                     type="button"
-                    class="indexos-tab-item {activeViewTab === 'all' ? 'active' : ''}"
+                    class="index-tab-item {activeViewTab === 'all' ? 'active' : ''}"
                     style="font-size: 11px; padding: 3px 8px;"
                     on:click={() => activeViewTab = 'all'}
                 >
@@ -307,7 +307,7 @@
                 </button>
                 <button
                     type="button"
-                    class="indexos-tab-item {activeViewTab === 'selected' ? 'active' : ''}"
+                    class="index-tab-item {activeViewTab === 'selected' ? 'active' : ''}"
                     style="font-size: 11px; padding: 3px 8px;"
                     on:click={() => activeViewTab = 'selected'}
                 >
@@ -322,7 +322,7 @@
                 <button
                     type="button"
                     class="b3-button {activeFilterCount > 0 ? 'b3-button--text' : 'b3-button--outline'}"
-                    style="height: 26px; padding: 0 7px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text);' : ''}"
+                    style="height: 26px; padding: 0 7px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; flex-shrink: 0; cursor: pointer; {activeFilterCount > 0 ? 'background: var(--index-accent-primary); color: var(--index-btn-primary-text);' : ''}"
                     title="筛选命令来源、领域与范围"
                     on:click={() => showFilterPopover = !showFilterPopover}
                 >
@@ -357,7 +357,7 @@
                         class="b3-menu"
                         style="position: absolute; top: calc(100% + 4px); right: 0; z-index: 101; width: 240px; padding: 10px; background: var(--b3-theme-surface); border: 1px solid var(--b3-border-color); border-radius: 6px; box-shadow: var(--b3-dialog-shadow); display: flex; flex-direction: column; gap: 8px;"
                     >
-                        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); border-bottom: 1px solid var(--indexos-border-divider); padding-bottom: 4px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--index-text-muted); border-bottom: 1px solid var(--index-border-divider); padding-bottom: 4px;">
                             <span>🎯 维度筛选</span>
                             {#if activeFilterCount > 0}
                                 <button 
@@ -372,7 +372,7 @@
 
                         <!-- 维度 1: 来源 -->
                         <div style="display: flex; flex-direction: column; gap: 3px;">
-                            <span style="font-size: 11px; color: var(--indexos-text-muted);">来源 (Source):</span>
+                            <span style="font-size: 11px; color: var(--index-text-muted);">来源 (Source):</span>
                             <select 
                                 class="b3-select" 
                                 style="font-size: 11px; height: 26px; padding: 2px 6px;" 
@@ -388,7 +388,7 @@
 
                         <!-- 维度 2: 功能领域 -->
                         <div style="display: flex; flex-direction: column; gap: 3px;">
-                            <span style="font-size: 11px; color: var(--indexos-text-muted);">功能领域 (Domain):</span>
+                            <span style="font-size: 11px; color: var(--index-text-muted);">功能领域 (Domain):</span>
                             <select 
                                 class="b3-select" 
                                 style="font-size: 11px; height: 26px; padding: 2px 6px;" 
@@ -406,7 +406,7 @@
 
                         <!-- 维度 3: 作用范围 -->
                         <div style="display: flex; flex-direction: column; gap: 3px;">
-                            <span style="font-size: 11px; color: var(--indexos-text-muted);">作用范围 (Scope):</span>
+                            <span style="font-size: 11px; color: var(--index-text-muted);">作用范围 (Scope):</span>
                             <select 
                                 class="b3-select" 
                                 style="font-size: 11px; height: 26px; padding: 2px 6px;" 
@@ -433,7 +433,7 @@
                 {@const hasGoldStep = matchedIndices.some(m => isStepGold(m.step))}
 
                 <div
-                    style="flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; border: 1px solid {isCurrentEditing ? (hasGoldStep ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-accent-primary)') : (isSelected ? 'rgba(40, 81, 127, 0.4)' : 'var(--indexos-border-light)')}; background: {isCurrentEditing ? (hasGoldStep ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.08))' : 'rgba(40, 81, 127, 0.08)') : (isSelected ? 'rgba(40, 81, 127, 0.03)' : 'var(--indexos-bg-card)')}; transition: all 0.15s ease;"
+                    style="flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; border: 1px solid {isCurrentEditing ? (hasGoldStep ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-accent-primary)') : (isSelected ? 'rgba(40, 81, 127, 0.4)' : 'var(--index-border-light)')}; background: {isCurrentEditing ? (hasGoldStep ? 'var(--index-detached-gold-bg, rgba(217, 167, 74, 0.08))' : 'rgba(40, 81, 127, 0.08)') : (isSelected ? 'rgba(40, 81, 127, 0.03)' : 'var(--index-bg-card)')}; transition: all 0.15s ease;"
                 >
                     <!-- [+] 追加执行步骤按钮 -->
                     <button
@@ -447,7 +447,7 @@
                     <!-- 命令名称与 ID -->
                     <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
                         <div style="display: flex; align-items: center; gap: 6px;">
-                            <span style="font-size: 12px; font-weight: 600; color: var(--indexos-text-main);">{cmd.name}</span>
+                            <span style="font-size: 12px; font-weight: 600; color: var(--index-text-main);">{cmd.name}</span>
                             <span style="font-size: 9px; opacity: 0.6; font-family: monospace;">{cmd.id}</span>
                         </div>
 
@@ -461,7 +461,7 @@
                                         role="button"
                                         tabindex="0"
                                         class="b3-chip"
-                                        style="font-size: 10px; font-weight: 600; padding: 1px 6px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; {stepGold ? (isCurrentStep ? 'background: var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-btn-primary-text) !important; font-weight: 700; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important;' : 'background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14)) !important; color: var(--indexos-detached-gold, #D9A74A) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; font-weight: 600;') : (isCurrentStep ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text);' : 'background: var(--indexos-accent-badge-bg); color: var(--indexos-text-main);')}"
+                                        style="font-size: 10px; font-weight: 600; padding: 1px 6px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; {stepGold ? (isCurrentStep ? 'background: var(--index-detached-gold, #D9A74A) !important; color: var(--index-btn-primary-text) !important; font-weight: 700; border: 1px solid var(--index-detached-gold, #D9A74A) !important;' : 'background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.14)) !important; color: var(--index-detached-gold, #D9A74A) !important; border: 1px solid var(--index-detached-gold, #D9A74A) !important; font-weight: 600;') : (isCurrentStep ? 'background: var(--index-accent-primary); color: var(--index-btn-primary-text);' : 'background: var(--index-accent-badge-bg); color: var(--index-text-main);')}"
                                         title={stepGold ? `第 ${item.num} 步 (已配置客制化入参或已激活智能推导)。点击配置本步；点击右侧 ✖ 单独移除` : `第 ${item.num} 步。点击配置本步；点击右侧 ✖ 单独移除`}
                                         on:click={() => openStepSettings(item.step.uid)}
                                         on:keydown={e => e.key === 'Enter' && openStepSettings(item.step.uid)}
@@ -485,8 +485,8 @@
                     {#if matchedIndices.length > 0}
                         <button
                             type="button"
-                            class="indexos-btn-bordered"
-                            style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; {hasGoldStep ? (isCurrentEditing ? 'background: var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-btn-primary-text) !important; border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; font-weight: 700;' : 'border: 1px solid var(--indexos-detached-gold, #D9A74A) !important; color: var(--indexos-detached-gold, #D9A74A) !important; background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important; font-weight: 600;') : (isCurrentEditing ? 'background: var(--indexos-accent-primary); color: var(--indexos-btn-primary-text); border-color: var(--indexos-accent-primary);' : '')}"
+                            class="index-btn-bordered"
+                            style="font-size: 11px; padding: 2px 8px; flex-shrink: 0; {hasGoldStep ? (isCurrentEditing ? 'background: var(--index-detached-gold, #D9A74A) !important; color: var(--index-btn-primary-text) !important; border: 1px solid var(--index-detached-gold, #D9A74A) !important; font-weight: 700;' : 'border: 1px solid var(--index-detached-gold, #D9A74A) !important; color: var(--index-detached-gold, #D9A74A) !important; background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important; font-weight: 600;') : (isCurrentEditing ? 'background: var(--index-accent-primary); color: var(--index-btn-primary-text); border-color: var(--index-accent-primary);' : '')}"
                             title={hasGoldStep ? "包含已激活智能推荐或客制化入参的步骤" : "配置本命令的入参"}
                             on:click={() => openStepSettings(matchedIndices[0].step.uid)}
                         >
@@ -503,7 +503,7 @@
             {/if}
         </div>
 
-        <div style="font-size: 10px; color: var(--indexos-text-muted); flex-shrink: 0; line-height: 1.4;">
+        <div style="font-size: 10px; color: var(--index-text-muted); flex-shrink: 0; line-height: 1.4;">
             💡 提示：点击命令左侧 <b>[+]</b> 可多次追加执行步骤（例如开头放烟花、结尾放烟花）。金色角标 <b>[第 N 步]</b> 代表已客制化或激活智能推导。
         </div>
     </div>
@@ -511,11 +511,11 @@
     <!-- 右侧：当前选中步骤的入参配置面板 -->
     {#if currentEditingStep && currentEditingCmdDef}
         {@const matchedStepsForCurrentCmd = steps.map((s, idx) => ({ ...s, stepNum: idx + 1 })).filter(s => s.commandRef === currentEditingStep.commandRef)}
-        <div style="width: 290px; flex-shrink: 0; border-left: 1px solid var(--indexos-border-divider, rgba(161,196,230,0.2)); padding-left: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden;">
+        <div style="width: 290px; flex-shrink: 0; border-left: 1px solid var(--index-border-divider, rgba(161,196,230,0.2)); padding-left: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden;">
             
             <!-- 头部：命令名称与关闭按钮 -->
             <div style="display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
-                <div style="font-size: 12px; font-weight: 600; color: var(--indexos-text-main);">
+                <div style="font-size: 12px; font-weight: 600; color: var(--index-text-main);">
                     ⚙ {commandName(currentEditingStep.commandRef)}
                 </div>
                 <button
@@ -528,13 +528,13 @@
 
             <!-- 若该命令在步骤流中出现多次，提供步骤 Tab 切换 (带金色标记) -->
             {#if matchedStepsForCurrentCmd.length > 1}
-                <div class="indexos-tabbar" style="margin: 0; padding: 2px; flex-shrink: 0;">
+                <div class="index-tabbar" style="margin: 0; padding: 2px; flex-shrink: 0;">
                     {#each matchedStepsForCurrentCmd as s}
                         {@const sGold = isStepGold(s)}
                         <button
                             type="button"
-                            class="indexos-tab-item {editingStepUid === s.uid ? 'active' : ''}"
-                            style="font-size: 10px; padding: 2px 6px; {sGold && editingStepUid !== s.uid ? 'color: var(--indexos-detached-gold, #D9A74A) !important; font-weight: 600;' : ''}"
+                            class="index-tab-item {editingStepUid === s.uid ? 'active' : ''}"
+                            style="font-size: 10px; padding: 2px 6px; {sGold && editingStepUid !== s.uid ? 'color: var(--index-detached-gold, #D9A74A) !important; font-weight: 600;' : ''}"
                             on:click={() => editingStepUid = s.uid}
                         >
                             第 {s.stepNum} 步参数
@@ -556,18 +556,18 @@
                         {@const sug = getAutoSuggestion(currentEditingStep.uid, schema)}
                         <div style="display: flex; flex-direction: column; gap: 3px;">
                             <div style="display: flex; align-items: center; justify-content: space-between;">
-                                <span style="font-size: 10px; color: var(--indexos-text-muted);">
+                                <span style="font-size: 10px; color: var(--index-text-muted);">
                                     {schema.label || schema.key}
                                     <code style="font-size: 9px; opacity: 0.7;">{schema.key}</code>
                                 </span>
                                 {#if sug}
-                                    <div style="font-size: 10px; color: var(--indexos-text-muted); display: flex; align-items: center; gap: 3px;">
-                                        <span style="color: var(--indexos-detached-gold, #D9A74A); font-weight: 600;">推荐:</span>
+                                    <div style="font-size: 10px; color: var(--index-text-muted); display: flex; align-items: center; gap: 3px;">
+                                        <span style="color: var(--index-detached-gold, #D9A74A); font-weight: 600;">推荐:</span>
                                         <span
                                             role="button"
                                             tabindex="0"
                                             class="b3-chip"
-                                            style="font-family: monospace; font-size: 10px; cursor: pointer; padding: 1px 4px; color: var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.12)); border: 1px dashed var(--indexos-detached-gold, #D9A74A);"
+                                            style="font-family: monospace; font-size: 10px; cursor: pointer; padding: 1px 4px; color: var(--index-detached-gold, #D9A74A); background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.12)); border: 1px dashed var(--index-detached-gold, #D9A74A);"
                                             title="点击将智能推导变量填入输入框"
                                             on:click={() => setStepParam(schema.key, sug.varName)}
                                             on:keydown={e => (e.key === 'Enter' || e.key === ' ') && setStepParam(schema.key, sug.varName)}
@@ -581,7 +581,7 @@
                                 {@const matchedOpt = selectOpts.find(o => o.value === curSelectVal)}
                                 <button
                                     type="button"
-                                    style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; border-radius: 4px; background: var(--indexos-bg-container); color: var(--indexos-text-main); cursor: pointer;"
+                                    style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; border-radius: 4px; background: var(--index-bg-container); color: var(--index-text-main); cursor: pointer;"
                                     on:click={(e) => openIndexDropdown({
                                         event: e,
                                         options: selectOpts,
@@ -596,7 +596,7 @@
                             {:else}
                                 <input
                                     type="text"
-                                    style="font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; border-radius: 4px; background: var(--indexos-bg-container); color: var(--indexos-text-main);"
+                                    style="font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; border-radius: 4px; background: var(--index-bg-container); color: var(--index-text-main);"
                                     value={(currentEditingStep.params || {})[schema.key] || ""}
                                     placeholder={sug ? `默认: ${sug.varName} (智能推导)` : (schema.default !== undefined ? `默认: ${schema.default}` : (schema.description || "空 = 继承缺省；支持 {{变量}}"))}
                                     on:focus={() => { activeParam = schema.key; }}
@@ -619,27 +619,27 @@
                     </div>
                 </div>
             {:else}
-                <div style="font-size: 11px; color: var(--indexos-text-muted); opacity: 0.6; padding: 12px 0;">该命令没有可配置的入参。</div>
+                <div style="font-size: 11px; color: var(--index-text-muted); opacity: 0.6; padding: 12px 0;">该命令没有可配置的入参。</div>
             {/if}
 
             <!-- 快捷变量药丸栏 -->
-            <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--indexos-border-subtle); padding-top: 8px;">
-                <div style="font-size: 10px; color: var(--indexos-text-muted);">
+            <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--index-border-subtle); padding-top: 8px;">
+                <div style="font-size: 10px; color: var(--index-text-muted);">
                     快捷变量（插入到当前选中的入参 <code style="font-size: 9px;">{activeParam || "（点击输入框选中）"}</code>）
                 </div>
                 <div style="display: flex; flex-wrap: wrap; gap: 4px;">
                     {#each ENV_VARS as v}
-                        <button type="button" class="indexos-btn-bordered" style="font-size: 10px; padding: 1px 7px;" on:click={() => insertQuick(v)}>&#123;&#123;{v}&#125;&#125;</button>
+                        <button type="button" class="index-btn-bordered" style="font-size: 10px; padding: 1px 7px;" on:click={() => insertQuick(v)}>&#123;&#123;{v}&#125;&#125;</button>
                     {/each}
                 </div>
                 {#if previousOutputsForStep(currentEditingStep.uid).length > 0}
-                    <div style="font-size: 10px; color: var(--indexos-text-muted); margin-top: 2px;">前序出参</div>
+                    <div style="font-size: 10px; color: var(--index-text-muted); margin-top: 2px;">前序出参</div>
                     <div style="display: flex; flex-wrap: wrap; gap: 4px;">
                         {#each previousOutputsForStep(currentEditingStep.uid) as po}
                             <button
                                 type="button"
-                                class="indexos-btn-bordered"
-                                style="font-size: 10px; padding: 1px 7px; color: var(--indexos-status-success);"
+                                class="index-btn-bordered"
+                                style="font-size: 10px; padding: 1px 7px; color: var(--index-status-success);"
                                 title="{po.source}"
                                 on:click={() => insertQuick(po.name)}
                             >{po.name}</button>

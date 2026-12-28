@@ -2,7 +2,7 @@
  * persist-gate.ts
  *
  * 通用内存写穿（Write-Through）+ 防抖串行落盘持久化内核。
- * 用于替代原 sql.js + indexos-meta.json 的双重往返存储，确保：
+ * 用于替代原 sql.js + index-meta.json 的双重往返存储，确保：
  * 1. 业务写操作同步更新内存（0ms UI 延迟）；
  * 2. 150ms 防抖合并高频写入（如拖拽排序、连续编辑），并经串行队列避免并发乱序覆盖；
  * 3. 插件卸载或关闭开发者模式时通过 flushAllStores() 立即强制刷盘；

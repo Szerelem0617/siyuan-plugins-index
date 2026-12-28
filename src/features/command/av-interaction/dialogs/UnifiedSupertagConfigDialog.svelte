@@ -365,7 +365,7 @@
                 <span class="tag-name">#{supertag}</span>
                 <span class="header-sub">动作与触发规则</span>
                 {#if rules.length > 0}
-                    <span class="count-pill">{rules.length}</span>
+                    <span class="index-dock-pill">{rules.length}</span>
                 {/if}
             </div>
             <button type="button" class="primary-btn" on:click={addNewRule}>
@@ -375,7 +375,7 @@
 
         <div class="list-body">
             {#if rules.length === 0}
-                <div class="empty-state">
+                <div class="empty-state index-empty-state">
                     <div class="empty-icon">✨</div>
                     <div class="empty-title">还没有为 #{supertag} 配置任何动作</div>
                     <div class="empty-desc">先添加想做的步骤，默认即可在 ;; 面板与块菜单中调用；也可随时多选自动触发时机或固定到标签胶囊。</div>
@@ -468,7 +468,7 @@
                             >
                                 排除
                             </button>
-                            <span style="width: 1px; height: 14px; background: var(--indexos-border-light); align-self: center; margin: 0 2px;"></span>
+                            <span style="width: 1px; height: 14px; background: var(--index-border-light); align-self: center; margin: 0 2px;"></span>
                             <button
                                 type="button"
                                 class="mini-chip"
@@ -518,9 +518,9 @@
                                         <span class="step-summary">{summarizeStepParams(step)}</span>
                                     {/if}
                                     <div class="step-tools" role="presentation" on:click|stopPropagation>
-                                        <button type="button" class="icon-btn" disabled={sIdx === 0} on:click={() => moveStep(sIdx, -1)} title="上移">↑</button>
-                                        <button type="button" class="icon-btn" disabled={sIdx === editingSteps.length - 1} on:click={() => moveStep(sIdx, 1)} title="下移">↓</button>
-                                        <button type="button" class="icon-btn danger" on:click={() => removeStep(step.uid)} title="删除步骤">×</button>
+                                        <button type="button" class="index-icon-btn" disabled={sIdx === 0} on:click={() => moveStep(sIdx, -1)} title="上移">↑</button>
+                                        <button type="button" class="index-icon-btn" disabled={sIdx === editingSteps.length - 1} on:click={() => moveStep(sIdx, 1)} title="下移">↓</button>
+                                        <button type="button" class="index-icon-btn danger" on:click={() => removeStep(step.uid)} title="删除步骤">×</button>
                                     </div>
                                 </div>
 
@@ -808,8 +808,8 @@
         padding: 16px;
         gap: 12px;
         box-sizing: border-box;
-        color: var(--indexos-text-main);
-        background: var(--indexos-bg-base);
+        color: var(--index-text-main);
+        background: var(--index-bg-base);
         overflow: hidden;
     }
 
@@ -820,7 +820,7 @@
         gap: 10px;
         flex-shrink: 0;
         padding-bottom: 8px;
-        border-bottom: 1px solid var(--indexos-border-divider);
+        border-bottom: 1px solid var(--index-border-divider);
     }
 
     .header-title {
@@ -832,22 +832,13 @@
     }
 
     .tag-name {
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .header-sub {
         font-size: 12px;
         font-weight: 500;
-        color: var(--indexos-text-muted);
-    }
-
-    .count-pill {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 1px 7px;
-        border-radius: 999px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-text-muted);
     }
 
     .primary-btn {
@@ -857,19 +848,19 @@
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text, #fff);
+        background: var(--index-accent-primary);
+        color: var(--index-btn-primary-text, #fff);
         transition: background-color 0.15s ease;
     }
 
     .primary-btn:hover {
-        background: var(--indexos-accent-hover, #1E40AF);
+        background: var(--index-accent-hover, #1E40AF);
     }
 
     .back-btn {
         border: none;
         background: transparent;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-size: 13px;
         font-weight: 600;
         cursor: pointer;
@@ -878,7 +869,7 @@
     }
 
     .back-btn:hover {
-        background: var(--indexos-bg-highlight);
+        background: var(--index-bg-highlight);
     }
 
     .list-body,
@@ -894,16 +885,11 @@
 
     .empty-state {
         flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        gap: 8px;
         padding: 36px 20px;
-        border: 1px dashed var(--indexos-border-light);
+        border: 1px dashed var(--index-border-light);
         border-radius: 10px;
-        background: var(--indexos-bg-surface);
+        background: var(--index-bg-surface);
+        color: var(--index-text-main);
     }
 
     .empty-icon {
@@ -917,16 +903,16 @@
 
     .empty-desc {
         font-size: 12px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         max-width: 390px;
         line-height: 1.5;
     }
 
     .rule-card {
-        border: 1px solid var(--indexos-border-light);
+        border: 1px solid var(--index-border-light);
         border-radius: 8px;
         padding: 10px 12px;
-        background: var(--indexos-bg-card);
+        background: var(--index-bg-card);
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -935,9 +921,9 @@
     }
 
     .rule-card:hover {
-        border-color: var(--indexos-accent-primary);
-        background: var(--indexos-bg-highlight);
-        box-shadow: 0 2px 6px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        background: var(--index-bg-highlight);
+        box-shadow: 0 2px 6px var(--index-accent-glow);
     }
 
     .rule-card-top {
@@ -966,8 +952,8 @@
 
     .rule-meta {
         font-size: 11px;
-        color: var(--indexos-text-accent);
-        background: var(--indexos-accent-badge-bg);
+        color: var(--index-text-accent);
+        background: var(--index-accent-badge-bg);
         padding: 1px 6px;
         border-radius: 4px;
     }
@@ -984,12 +970,12 @@
         align-items: baseline;
         gap: 6px;
         font-size: 12px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding-left: 2px;
     }
 
     .do-arrow {
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-weight: 600;
     }
 
@@ -1002,7 +988,7 @@
     .ghost-btn {
         border: none;
         background: transparent;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         font-size: 12px;
         padding: 3px 7px;
         border-radius: 4px;
@@ -1010,20 +996,19 @@
     }
 
     .ghost-btn:hover {
-        background: var(--indexos-bg-highlight);
-        color: var(--indexos-text-main);
+        background: var(--index-bg-highlight);
+        color: var(--index-text-main);
     }
 
-    .ghost-btn.danger:hover,
-    .icon-btn.danger:hover {
-        color: var(--indexos-status-error, #dc2626);
+    .ghost-btn.danger:hover {
+        color: var(--index-status-error, #dc2626);
     }
 
     .section-card {
-        border: 1px solid var(--indexos-border-light);
+        border: 1px solid var(--index-border-light);
         border-radius: 8px;
         padding: 12px;
-        background: var(--indexos-bg-card);
+        background: var(--index-bg-card);
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -1032,7 +1017,7 @@
     .section-label {
         font-size: 12px;
         font-weight: 700;
-        color: var(--indexos-text-accent);
+        color: var(--index-text-accent);
     }
 
     .trigger-collapse-header {
@@ -1045,7 +1030,7 @@
         justify-content: space-between;
         gap: 10px;
         cursor: pointer;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
     }
 
     .trigger-collapse-title {
@@ -1054,13 +1039,13 @@
         gap: 6px;
         font-size: 12px;
         font-weight: 700;
-        color: var(--indexos-text-accent);
+        color: var(--index-text-accent);
     }
 
     .trigger-collapse-summary {
         font-size: 11px;
-        color: var(--indexos-text-accent);
-        background: var(--indexos-accent-badge-bg);
+        color: var(--index-text-accent);
+        background: var(--index-accent-badge-bg);
         padding: 2px 8px;
         border-radius: 4px;
         overflow: hidden;
@@ -1074,12 +1059,12 @@
         flex-direction: column;
         gap: 10px;
         padding-top: 8px;
-        border-top: 1px solid var(--indexos-border-divider);
+        border-top: 1px solid var(--index-border-divider);
     }
 
     .sub-hint {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
     }
 
     .trigger-chips {
@@ -1091,23 +1076,23 @@
     .trigger-chip {
         display: inline-flex;
         align-items: center;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-text-muted);
+        border: 1px solid var(--index-border-light);
+        background: var(--index-bg-surface);
+        color: var(--index-text-muted);
         border-radius: 6px;
         overflow: hidden;
         transition: all 0.15s ease;
     }
 
     .trigger-chip:hover {
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-text-main);
+        border-color: var(--index-accent-primary);
+        color: var(--index-text-main);
     }
 
     .trigger-chip.selected {
-        border-color: var(--indexos-accent-primary);
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-primary);
     }
 
     .trigger-chip-main {
@@ -1138,14 +1123,14 @@
 
     .trigger-chip-close:hover {
         opacity: 1;
-        color: var(--indexos-status-error, #dc2626);
+        color: var(--index-status-error, #dc2626);
     }
 
     .sub-panel {
         padding: 10px;
         border-radius: 6px;
-        border: 1px solid var(--indexos-border-divider);
-        background: var(--indexos-bg-surface);
+        border: 1px solid var(--index-border-divider);
+        background: var(--index-bg-surface);
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -1154,7 +1139,7 @@
     .sub-panel-title {
         font-size: 11px;
         font-weight: 700;
-        color: var(--indexos-text-accent);
+        color: var(--index-text-accent);
     }
 
     .pin-config-row {
@@ -1172,9 +1157,9 @@
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         padding: 2px 7px;
         border-radius: 4px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
+        border: 1px solid var(--index-border-light);
     }
 
     .pin-preview-btn {
@@ -1183,14 +1168,14 @@
         padding: 0 6px;
         height: 15px;
         border-radius: 3px;
-        border: 1px solid var(--indexos-index-blue, #A1C4E6);
+        border: 1px solid var(--index-blue, #A1C4E6);
         background: linear-gradient(
             125deg,
-            color-mix(in srgb, var(--indexos-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
-            color-mix(in srgb, var(--indexos-index-blue, #A1C4E6) 70%, #FFFFFF 30%) 50%,
-            color-mix(in srgb, var(--indexos-index-blue, #A1C4E6) 85%, var(--indexos-accent-primary, #007ACC) 15%) 100%
+            color-mix(in srgb, var(--index-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
+            color-mix(in srgb, var(--index-blue, #A1C4E6) 70%, #FFFFFF 30%) 50%,
+            color-mix(in srgb, var(--index-blue, #A1C4E6) 85%, var(--index-accent-primary, #007ACC) 15%) 100%
         );
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         font-size: 10px;
         font-weight: 600;
         box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85), 0 1px 2px rgba(0, 122, 204, 0.12);
@@ -1198,7 +1183,7 @@
 
     .pin-note {
         font-size: 11px;
-        color: var(--indexos-detached-gold, #b45309);
+        color: var(--index-detached-gold, #b45309);
     }
 
     .field-row {
@@ -1210,7 +1195,7 @@
     .field-label {
         font-size: 12px;
         font-weight: 600;
-        color: var(--indexos-text-accent);
+        color: var(--index-text-accent);
         white-space: nowrap;
         min-width: 56px;
     }
@@ -1230,9 +1215,9 @@
         font-size: 12px;
         padding: 6px 10px;
         border-radius: 6px;
-        border: 1px solid var(--indexos-index-blue, #A1C4E6);
-        background: var(--indexos-bg-container);
-        color: var(--indexos-text-main);
+        border: 1px solid var(--index-blue, #A1C4E6);
+        background: var(--index-bg-container);
+        color: var(--index-text-main);
         font-family: inherit;
         box-shadow: inset 0 1px 2px rgba(15, 36, 59, 0.04);
         transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -1242,13 +1227,13 @@
     .select-input:focus,
     .textarea-input:focus {
         outline: none;
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: 0 0 0 2px var(--index-accent-glow);
     }
 
     .text-input::placeholder,
     .textarea-input::placeholder {
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         opacity: 0.75;
     }
 
@@ -1276,9 +1261,9 @@
     }
 
     .mini-chip {
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-container);
-        color: var(--indexos-text-accent);
+        border: 1px solid var(--index-border-light);
+        background: var(--index-bg-container);
+        color: var(--index-text-accent);
         font-size: 11px;
         padding: 2px 7px;
         border-radius: 4px;
@@ -1286,33 +1271,33 @@
     }
 
     .mini-chip:hover {
-        border-color: var(--indexos-accent-primary);
-        background: var(--indexos-bg-highlight);
-        color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
+        background: var(--index-bg-highlight);
+        color: var(--index-accent-primary);
     }
 
     .mini-chip.is-active {
-        background: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
+        background: var(--index-accent-primary);
+        border-color: var(--index-accent-primary);
+        color: var(--index-btn-primary-text);
         font-weight: 600;
     }
 
     .mini-chip.is-exclude {
-        background: var(--indexos-status-warning);
-        border-color: var(--indexos-status-warning);
-        color: var(--indexos-btn-primary-text);
+        background: var(--index-status-warning);
+        border-color: var(--index-status-warning);
+        color: var(--index-btn-primary-text);
         font-weight: 600;
     }
 
     .steps-empty {
         font-size: 12px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 12px;
         text-align: center;
-        border: 1px dashed var(--indexos-border-light);
+        border: 1px dashed var(--index-border-light);
         border-radius: 6px;
-        background: var(--indexos-bg-surface);
+        background: var(--index-bg-surface);
     }
 
     .steps-list {
@@ -1322,15 +1307,15 @@
     }
 
     .step-card {
-        border: 1px solid var(--indexos-border-light);
+        border: 1px solid var(--index-border-light);
         border-radius: 6px;
-        background: var(--indexos-bg-surface);
+        background: var(--index-bg-surface);
         overflow: hidden;
     }
 
     .step-card.expanded {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 2px 6px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: 0 2px 6px var(--index-accent-glow);
     }
 
     .step-header {
@@ -1342,15 +1327,15 @@
     }
 
     .step-header:hover {
-        background: var(--indexos-bg-highlight);
+        background: var(--index-bg-highlight);
     }
 
     .step-num {
         width: 18px;
         height: 18px;
         border-radius: 999px;
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text, #fff);
+        background: var(--index-accent-primary);
+        color: var(--index-btn-primary-text, #fff);
         font-size: 11px;
         font-weight: 700;
         display: inline-flex;
@@ -1369,7 +1354,7 @@
         flex: 1;
         min-width: 0;
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1382,33 +1367,13 @@
         flex-shrink: 0;
     }
 
-    .icon-btn {
-        border: none;
-        background: transparent;
-        color: var(--indexos-text-muted);
-        font-size: 12px;
-        padding: 2px 5px;
-        border-radius: 4px;
-        cursor: pointer;
-    }
-
-    .icon-btn:disabled {
-        opacity: 0.3;
-        cursor: default;
-    }
-
-    .icon-btn:not(:disabled):hover {
-        background: var(--indexos-bg-highlight);
-        color: var(--indexos-text-main);
-    }
-
     .step-params {
         padding: 10px;
-        border-top: 1px solid var(--indexos-border-divider);
+        border-top: 1px solid var(--index-border-divider);
         display: flex;
         flex-direction: column;
         gap: 10px;
-        background: var(--indexos-bg-card);
+        background: var(--index-bg-card);
     }
 
     .param-item {
@@ -1430,12 +1395,12 @@
 
     .param-desc {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
     }
 
     .no-params {
         font-size: 12px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
     }
 
     .add-step-wrap {
@@ -1446,9 +1411,9 @@
 
     .add-step-btn {
         align-self: flex-start;
-        border: 1px dashed var(--indexos-accent-primary);
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-accent-primary);
+        border: 1px dashed var(--index-accent-primary);
+        background: var(--index-bg-surface);
+        color: var(--index-accent-primary);
         font-size: 12px;
         font-weight: 600;
         padding: 5px 12px;
@@ -1457,14 +1422,14 @@
     }
 
     .add-step-btn:hover {
-        background: var(--indexos-bg-highlight);
+        background: var(--index-bg-highlight);
     }
 
     .step-picker {
-        border: 1px solid var(--indexos-border-light);
+        border: 1px solid var(--index-border-light);
         border-radius: 6px;
         padding: 8px;
-        background: var(--indexos-bg-surface);
+        background: var(--index-bg-surface);
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -1492,19 +1457,19 @@
     }
 
     .picker-item:hover {
-        background: var(--indexos-bg-highlight);
+        background: var(--index-bg-highlight);
     }
 
     .picker-name {
         font-size: 12px;
         font-weight: 600;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         white-space: nowrap;
     }
 
     .picker-desc {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1512,14 +1477,14 @@
 
     .picker-empty {
         font-size: 12px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         text-align: center;
         padding: 12px;
     }
 
     .error-bar {
         font-size: 11px;
-        color: var(--indexos-status-error, #dc2626);
+        color: var(--index-status-error, #dc2626);
         background: rgba(220, 38, 38, 0.08);
         padding: 6px 10px;
         border-radius: 4px;
@@ -1532,6 +1497,6 @@
         gap: 8px;
         flex-shrink: 0;
         padding-top: 8px;
-        border-top: 1px solid var(--indexos-border-divider);
+        border-top: 1px solid var(--index-border-divider);
     }
 </style>

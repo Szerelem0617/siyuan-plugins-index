@@ -146,7 +146,7 @@
         border: 1px solid transparent;
         border-radius: 12px;
         background: transparent;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         cursor: pointer;
         transition: background 0.18s ease, border-color 0.18s ease;
     }
@@ -189,7 +189,7 @@
 
     .shortcut-btn:hover .droplet-circle.utility {
         border-style: solid;
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
     }
 
     .droplet-emoji { font-size: 21px; line-height: 1; }
@@ -223,7 +223,7 @@
         font-weight: 700;
         background: var(--home-glass-strong);
         border: 1px solid var(--home-glass-border-strong);
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         box-shadow: 0 2px 6px rgba(15, 36, 59, 0.12);
     }
 
@@ -233,7 +233,7 @@
         width: 100%;
         font-size: 12px;
         font-weight: 500;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         text-align: center;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -263,7 +263,7 @@
     .shortcut-edit-trigger:focus-visible { opacity: 1; }
 
     .shortcut-edit-trigger:hover {
-        color: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
+        border-color: var(--index-accent-primary);
     }
 </style>

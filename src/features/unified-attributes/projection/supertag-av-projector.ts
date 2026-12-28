@@ -43,9 +43,7 @@ function isSystemDatabase(_avId: string, tagName?: string): boolean {
     return false;
 }
 
-import type { IVirtualAvDriver } from "../../../core/contracts";
-
-export class SupertagAVProjector implements IVirtualAvDriver {
+export class SupertagAVProjector {
     private static instance: SupertagAVProjector | null = null;
     /** 记录虚拟投影绑定关系: avId -> VirtualAVBinding */
     private bindings = new Map<string, VirtualAVBinding>();
@@ -510,19 +508,19 @@ export class SupertagAVProjector implements IVirtualAvDriver {
             for (const [k, v] of this.bindings.entries()) {
                 obj[k] = v;
             }
-            localStorage.setItem("indexos_virtual_av_sql_bindings", JSON.stringify(obj));
+            localStorage.setItem("index_virtual_av_sql_bindings", JSON.stringify(obj));
 
             const modesObj: Record<string, boolean> = {};
             for (const [k, v] of this.projectionModes.entries()) {
                 modesObj[k] = v;
             }
-            localStorage.setItem("indexos_av_projection_modes", JSON.stringify(modesObj));
+            localStorage.setItem("index_av_projection_modes", JSON.stringify(modesObj));
         } catch (e) { }
     }
 
     private loadPersistedBindings() {
         try {
-            const raw = localStorage.getItem("indexos_virtual_av_sql_bindings");
+            const raw = localStorage.getItem("index_virtual_av_sql_bindings");
             if (raw) {
                 const obj = JSON.parse(raw);
                 for (const [k, v] of Object.entries(obj)) {
@@ -533,7 +531,7 @@ export class SupertagAVProjector implements IVirtualAvDriver {
                 }
             }
 
-            const rawModes = localStorage.getItem("indexos_av_projection_modes");
+            const rawModes = localStorage.getItem("index_av_projection_modes");
             if (rawModes) {
                 const modesObj = JSON.parse(rawModes);
                 for (const [k, v] of Object.entries(modesObj)) {

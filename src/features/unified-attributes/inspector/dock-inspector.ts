@@ -1,7 +1,7 @@
 /**
  * dock-inspector.ts
  *
- * 注册并管理 IndexOS 右侧栏常驻属性检查器 Dock 面板
+ * 注册并管理 Index 右侧栏常驻属性检查器 Dock 面板
  */
 
 import type { Plugin } from "siyuan";
@@ -9,7 +9,7 @@ import DockAttributeInspector from "./DockAttributeInspector.svelte";
 import { activeBlockTracker, attachPreserveEditorFocus } from "./active-block-tracker";
 import { settings } from "../../../core/settings";
 
-export const DOCK_TYPE = "indexos_inspector_right_bottom_dock";
+export const DOCK_TYPE = "index_inspector_right_bottom_dock";
 
 let inspectorSvelteInstance: any = null;
 let inspectorContainerEl: HTMLElement | null = null;
@@ -20,8 +20,8 @@ function mountInspectorSvelte(container: HTMLElement) {
         inspectorSvelteInstance.$destroy();
         inspectorSvelteInstance = null;
     }
-    container.innerHTML = `<div id="indexos-dock-inspector-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
-    const root = container.querySelector("#indexos-dock-inspector-root") as HTMLElement | null;
+    container.innerHTML = `<div id="index-dock-inspector-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
+    const root = container.querySelector("#index-dock-inspector-root") as HTMLElement | null;
     if (root) {
         attachPreserveEditorFocus(root);
         inspectorSvelteInstance = new DockAttributeInspector({ target: root });
@@ -32,7 +32,7 @@ export function updateDockDom(plugin: Plugin) {
     try {
         const isDev = !!settings.get("devMode");
         const dockType = plugin.name + DOCK_TYPE;
-        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${DOCK_TYPE}"], [data-type*="indexos_inspector_right_bottom_dock"]`);
+        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${DOCK_TYPE}"], [data-type*="index_inspector_right_bottom_dock"]`);
         dockButtons.forEach((btn: any) => {
             if (!isDev) {
                 btn.style.display = "none";
@@ -52,7 +52,7 @@ export function updateDockDom(plugin: Plugin) {
             }
         });
 
-        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_inspector_right_bottom_dock"]`);
+        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="index_inspector_right_bottom_dock"]`);
         dockHeaderTitles.forEach((item: any) => {
             if (!isDev) {
                 item.style.display = "none";

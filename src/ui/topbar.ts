@@ -71,7 +71,7 @@ export async function createDialog() {
         width: "70%",
         height: "70%",
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
 
     let div: HTMLDivElement = dialog.element.querySelector(`#${settingsDialog}`);
 

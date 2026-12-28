@@ -37,14 +37,14 @@ export function buildDoc({ detail }: any) {
     menu.addSeparator();
 
     addPluginMenuItem(menu, {
-        id: "indexos-build-doc",
+        id: "index-build-doc",
         icon: "iconLeft",
         label: i18n.builderMenu.buildDoc,
         click: () => runBuild(blockId, buildDocsFromListFast)
     });
 
     addPluginMenuItem(menu, {
-        id: "indexos-build-heading",
+        id: "index-build-heading",
         icon: "iconDown",
         label: i18n.builderMenu.buildHeading,
         click: () => runBuild(blockId, buildHeadingsFromListFast)

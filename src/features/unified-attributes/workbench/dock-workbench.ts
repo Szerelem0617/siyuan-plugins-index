@@ -1,15 +1,15 @@
 /**
  * dock-workbench.ts
  *
- * 注册并管理 IndexOS 左侧边栏工作台 Dock 面板（命令快捷复制/插入/执行 + Supertag 快速打标/打开视图）
+ * 注册并管理 Index 左侧边栏工作台 Dock 面板（命令快捷复制/插入/执行 + Supertag 快速打标/打开视图）
  */
 
 import type { Plugin } from "siyuan";
-import IndexOSWorkbenchDock from "./IndexOSWorkbenchDock.svelte";
+import IndexWorkbenchDock from "./IndexWorkbenchDock.svelte";
 import { settings } from "../../../core/settings";
 import { attachPreserveEditorFocus } from "../inspector/active-block-tracker";
 
-export const WORKBENCH_DOCK_TYPE = "indexos_workbench_right_top_dock";
+export const WORKBENCH_DOCK_TYPE = "index_workbench_right_top_dock";
 
 let workbenchSvelteInstance: any = null;
 let workbenchContainerEl: HTMLElement | null = null;
@@ -20,11 +20,11 @@ function mountWorkbenchSvelte(container: HTMLElement) {
         workbenchSvelteInstance.$destroy();
         workbenchSvelteInstance = null;
     }
-    container.innerHTML = `<div id="indexos-dock-workbench-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
-    const root = container.querySelector("#indexos-dock-workbench-root") as HTMLElement | null;
+    container.innerHTML = `<div id="index-dock-workbench-root" style="height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden;"></div>`;
+    const root = container.querySelector("#index-dock-workbench-root") as HTMLElement | null;
     if (root) {
         attachPreserveEditorFocus(root);
-        workbenchSvelteInstance = new IndexOSWorkbenchDock({ target: root });
+        workbenchSvelteInstance = new IndexWorkbenchDock({ target: root });
     }
 }
 
@@ -32,7 +32,7 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
     try {
         const isDev = !!settings.get("devMode");
         const dockType = plugin.name + WORKBENCH_DOCK_TYPE;
-        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${WORKBENCH_DOCK_TYPE}"], [data-type*="indexos_workbench_right_top_dock"]`);
+        const dockButtons = document.querySelectorAll(`[data-type="${dockType}"], [data-type="${WORKBENCH_DOCK_TYPE}"], [data-type*="index_workbench_right_top_dock"]`);
         dockButtons.forEach((btn: any) => {
             if (!isDev) {
                 btn.style.display = "none";
@@ -52,7 +52,7 @@ export function updateWorkbenchDockDom(plugin: Plugin) {
             }
         });
 
-        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="indexos_workbench_right_top_dock"]`);
+        const dockHeaderTitles = document.querySelectorAll(`.layout-tab-bar .item[data-type="${dockType}"], .layout-tab-bar .item[data-type*="index_workbench_right_top_dock"]`);
         dockHeaderTitles.forEach((item: any) => {
             if (!isDev) {
                 item.style.display = "none";

@@ -210,7 +210,7 @@ class CommandRegistry {
         // CommandStore constructor already loads builtin/*.json synchronously.
     }
 
-    /** 异步从 indexos-commands.json 水合用户稀疏覆盖与自建/复合命令 */
+    /** 异步从 index-commands.json 水合用户稀疏覆盖与自建/复合命令 */
     async loadFromStorage(): Promise<void> {
         await commandStore.init();
     }
@@ -266,7 +266,7 @@ class CommandRegistry {
         });
     }
 
-    /** 注册或更新用户自定义 user. 命令（写入 indexos-commands.json，支持标准 params / outputs Schema） */
+    /** 注册或更新用户自定义 user. 命令（写入 index-commands.json，支持标准 params / outputs Schema） */
     registerUserCommand(userCmd: {
         id: string;
         name: string;

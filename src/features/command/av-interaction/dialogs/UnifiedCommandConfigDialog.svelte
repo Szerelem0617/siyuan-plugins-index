@@ -94,39 +94,39 @@
     }
 </script>
 
-<div class="fn__flex-column indexos-unified-config" style="height: 100%; box-sizing: border-box; padding: 16px; gap: 12px; background: var(--indexos-bg-base); color: var(--indexos-text-main);">
+<div class="fn__flex-column index-unified-config" style="height: 100%; box-sizing: border-box; padding: 16px; gap: 12px; background: var(--index-bg-base); color: var(--index-text-main);">
     <!-- 头部信息 -->
     <div style="display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
-        <div style="font-size: 14px; font-weight: 600; color: var(--indexos-text-main); display: flex; align-items: center; gap: 6px;">
+        <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); display: flex; align-items: center; gap: 6px;">
             <span>⚙️</span>
-            <span>配置命令：<span style="color: var(--indexos-accent-primary);">{commandName}</span></span>
+            <span>配置命令：<span style="color: var(--index-accent-primary);">{commandName}</span></span>
         </div>
-        <span style="font-family: monospace; font-size: 11px; color: var(--indexos-text-muted);">{commandId}</span>
+        <span style="font-family: monospace; font-size: 11px; color: var(--index-text-muted);">{commandId}</span>
     </div>
 
     {#if !inputOnly}
         <!-- 顶部 Tab 导航 (规范级 Segmented TabBar) -->
-        <div class="indexos-tabbar">
+        <div class="index-tabbar">
             <button 
                 type="button"
-                class="indexos-tab-item" 
+                class="index-tab-item" 
                 class:active={activeTab === 'input'}
                 on:click={() => activeTab = "input"}
             >
                 <span>📥 输入参数 (Input)</span>
                 {#if paramsSchema.length > 0}
-                    <span class="indexos-tab-badge">{paramsSchema.length}</span>
+                    <span class="index-tab-badge">{paramsSchema.length}</span>
                 {/if}
             </button>
             <button 
                 type="button"
-                class="indexos-tab-item" 
+                class="index-tab-item" 
                 class:active={activeTab === 'output'}
                 on:click={() => activeTab = "output"}
             >
                 <span>📤 输出变量 (Output)</span>
                 {#if outputsSchema.length > 0}
-                    <span class="indexos-tab-badge">{outputsSchema.length}</span>
+                    <span class="index-tab-badge">{outputsSchema.length}</span>
                 {/if}
             </button>
         </div>
@@ -137,20 +137,20 @@
         {#if activeTab === "input"}
             <!-- Input Tab 视图 -->
             {#if paramsSchema.length === 0}
-                <div style="text-align: center; color: var(--indexos-text-muted); padding: 50px 0; font-size: 13px;">
+                <div style="text-align: center; color: var(--index-text-muted); padding: 50px 0; font-size: 13px;">
                     🌱 此命令没有需要配置的输入参数（无参命令）。
                 </div>
             {:else}
                 {#each visibleParams as param}
-                    <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--indexos-bg-container); padding: 10px 12px; border-radius: 4px; border: 1px solid var(--indexos-border-light);">
+                    <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--index-bg-container); padding: 10px 12px; border-radius: 4px; border: 1px solid var(--index-border-light);">
                         <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <span style="font-weight: 600; font-size: 13px; color: var(--indexos-text-main);">
+                            <span style="font-weight: 600; font-size: 13px; color: var(--index-text-main);">
                                 {param.label || param.key}
                                 {#if param.required}
-                                    <span style="color: var(--indexos-status-error); margin-left: 2px;">*</span>
+                                    <span style="color: var(--index-status-error); margin-left: 2px;">*</span>
                                 {/if}
                             </span>
-                            <span style="font-family: monospace; font-size: 11px; color: var(--indexos-text-muted);">
+                            <span style="font-family: monospace; font-size: 11px; color: var(--index-text-muted);">
                                 {param.key} ({param.type})
                             </span>
                         </div>
@@ -160,7 +160,7 @@
                             <div class="b3-form__icon fn__block">
                                 <button
                                     class="b3-select fn__block fn__flex"
-                                    style="align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 4px 8px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-container); border-radius: 4px; cursor: pointer;"
+                                    style="align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 4px 8px; border: 1px solid var(--index-border-light); background: var(--index-bg-container); border-radius: 4px; cursor: pointer;"
                                     on:click={(e) => openIndexDropdown({
                                         event: e,
                                         options: selectOpts,
@@ -179,7 +179,7 @@
                         {:else if param.type === "boolean"}
                             <label class="fn__flex" style="align-items: center; gap: 8px; cursor: pointer; height: 28px;">
                                 <input type="checkbox" class="b3-switch fn__flex-center" bind:checked={inputValues[param.key]} />
-                                <span style="font-size: 12px; color: var(--indexos-text-muted);">
+                                <span style="font-size: 12px; color: var(--index-text-muted);">
                                     {inputValues[param.key] ? "已开启 (true)" : "已关闭 (false)"}
                                 </span>
                             </label>
@@ -187,7 +187,7 @@
                             <input 
                                 type="text" 
                                 class="b3-input fn__block" 
-                                style="box-sizing: border-box; width: 100%; font-family: monospace; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);"
+                                style="box-sizing: border-box; width: 100%; font-family: monospace; background: var(--index-bg-surface); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
                                 placeholder={param.description || (param.default !== undefined ? String(param.default) : "")}
                                 bind:value={inputValues[param.key]} 
                             />
@@ -195,7 +195,7 @@
 
                         {#if param.type === "blockid" || param.key === "target" || param.key === "id"}
                             <div style="display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px;">
-                                <span style="font-size: 10px; color: var(--indexos-text-muted); margin-right: 2px; align-self: center;">快捷拓扑:</span>
+                                <span style="font-size: 10px; color: var(--index-text-muted); margin-right: 2px; align-self: center;">快捷拓扑:</span>
                                 {#each [
                                     { label: "自身", token: "{{self.id}}" },
                                     { label: "当前文档", token: "{{doc.id}}" },
@@ -212,7 +212,7 @@
                                     <button 
                                         type="button"
                                         class="b3-chip" 
-                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--indexos-bg-container); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);"
+                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--index-bg-container); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
                                         on:click={() => inputValues[param.key] = pill.token}
                                     >
                                         {pill.label}
@@ -221,7 +221,7 @@
                             </div>
                         {:else if param.type === "string" || param.type === "text"}
                             <div style="display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px;">
-                                <span style="font-size: 10px; color: var(--indexos-text-muted); margin-right: 2px; align-self: center;">快捷变量:</span>
+                                <span style="font-size: 10px; color: var(--index-text-muted); margin-right: 2px; align-self: center;">快捷变量:</span>
                                 {#each [
                                     { label: "选中文本", token: "{{selection}}" },
                                     { label: "当前块文本", token: "{{self.content}}" },
@@ -230,7 +230,7 @@
                                     <button
                                         type="button"
                                         class="b3-chip"
-                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--indexos-bg-container); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);"
+                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--index-bg-container); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
                                         on:click={() => inputValues[param.key] = inputValues[param.key] ? `${inputValues[param.key]}${pill.token}` : pill.token}
                                     >
                                         {pill.label}
@@ -240,7 +240,7 @@
                         {/if}
 
                         {#if param.description}
-                            <div style="font-size: 11px; color: var(--indexos-text-muted); line-height: 1.4; padding-left: 2px;">
+                            <div style="font-size: 11px; color: var(--index-text-muted); line-height: 1.4; padding-left: 2px;">
                                 💡 {param.description}
                             </div>
                         {/if}
@@ -251,7 +251,7 @@
                     <div style="padding-top: 6px;">
                         <button 
                             class="b3-button b3-button--text" 
-                            style="font-size: 11px; color: var(--indexos-accent-primary); padding: 2px 0;"
+                            style="font-size: 11px; color: var(--index-accent-primary); padding: 2px 0;"
                             on:click={() => showHidden = !showHidden}
                         >
                             {showHidden ? "▴ 折叠高级参数" : "▾ 显示高级参数"}
@@ -263,17 +263,17 @@
         {:else}
             <!-- Output Tab 视图 -->
             {#if outputsSchema.length === 0}
-                <div style="text-align: center; color: var(--indexos-text-muted); padding: 50px 0; font-size: 13px;">
+                <div style="text-align: center; color: var(--index-text-muted); padding: 50px 0; font-size: 13px;">
                     🌿 此命令无可导出的出参变量。
                 </div>
             {:else}
                 {#each outputsSchema as outParam}
-                    <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--indexos-bg-container); padding: 10px 12px; border-radius: 4px; border: 1px solid var(--indexos-border-light);">
+                    <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--index-bg-container); padding: 10px 12px; border-radius: 4px; border: 1px solid var(--index-border-light);">
                         <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <span style="font-weight: 600; font-size: 13px; color: var(--indexos-text-main);">
+                            <span style="font-weight: 600; font-size: 13px; color: var(--index-text-main);">
                                 {outParam.label || outParam.key}
                             </span>
-                            <span style="font-family: monospace; font-size: 11px; color: var(--indexos-text-muted);">
+                            <span style="font-family: monospace; font-size: 11px; color: var(--index-text-muted);">
                                 {outParam.key}
                             </span>
                         </div>
@@ -281,13 +281,13 @@
                         <input 
                             type="text" 
                             class="b3-input fn__block" 
-                            style="font-family: monospace; box-sizing: border-box; width: 100%; background: var(--indexos-bg-surface); border: 1px solid var(--indexos-border-light); color: var(--indexos-text-main);"
+                            style="font-family: monospace; box-sizing: border-box; width: 100%; background: var(--index-bg-surface); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
                             placeholder="如: &#123;&#123;var.{outParam.key}&#125;&#125;"
                             bind:value={outputAliasMap[outParam.key]} 
                         />
 
                         {#if outParam.description}
-                            <div style="font-size: 11px; color: var(--indexos-text-muted); line-height: 1.4; padding-left: 2px;">
+                            <div style="font-size: 11px; color: var(--index-text-muted); line-height: 1.4; padding-left: 2px;">
                                 💡 {outParam.description}
                             </div>
                         {/if}
@@ -298,7 +298,7 @@
     </div>
 
     <!-- 底部操作区 -->
-    <div style="display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--indexos-border-divider);">
+    <div style="display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--index-border-divider);">
         <button class="b3-button b3-button--outline" on:click={() => dialog.destroy()}>取消</button>
         <button class="b3-button b3-button--primary" on:click={handleSave} disabled={saving}>
             {saving ? "保存中..." : "保存全部配置"}

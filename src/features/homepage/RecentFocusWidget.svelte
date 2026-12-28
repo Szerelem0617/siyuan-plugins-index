@@ -305,7 +305,7 @@
         });
         if (ev.dataTransfer) {
             ev.dataTransfer.effectAllowed = "move";
-            ev.dataTransfer.setData("text/x-indexos-home-tab", tab.id);
+            ev.dataTransfer.setData("text/x-index-home-tab", tab.id);
         }
     }
 
@@ -469,7 +469,7 @@
         });
         if (ev.dataTransfer) {
             ev.dataTransfer.effectAllowed = "copyMove";
-            ev.dataTransfer.setData("text/x-indexos-home-tab", tab.id);
+            ev.dataTransfer.setData("text/x-index-home-tab", tab.id);
         }
     }
 
@@ -492,7 +492,7 @@
 
 <div
     bind:this={panelEl}
-    class="ix-bento focus-panel indexos-glass-panel"
+    class="ix-bento focus-panel index-glass-panel"
     class:merge-hover={mergeHover}
     on:dragover={handlePanelDragOver}
     on:dragleave={handlePanelDragLeave}
@@ -540,7 +540,7 @@
                             <span class="ix-bento-badge">{blockItemsByTabId[tab.id].length}</span>
                         {/if}
                         <span
-                            class="tab-close-btn indexos-home-edit-only"
+                            class="tab-close-btn index-home-edit-only"
                             role="button"
                             tabindex="0"
                             title="移除此页签"
@@ -556,7 +556,7 @@
 
             <button
                 type="button"
-                class="tab-add-btn indexos-home-edit-only"
+                class="tab-add-btn index-home-edit-only"
                 on:click={() => { addModalOpen = true; }}
                 title="添加书签、标签或内置页签"
                 aria-label="添加页签"
@@ -787,8 +787,8 @@
 
 <style>
     .focus-panel.merge-hover {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 0 0 2px var(--indexos-accent-glow), var(--home-glass-shadow-hover);
+        border-color: var(--index-accent-primary);
+        box-shadow: var(--home-glass-specular), 0 0 0 2px var(--index-accent-glow), var(--home-glass-shadow-hover);
     }
 
     .tabs-bar-wrap {
@@ -811,8 +811,8 @@
     }
 
     .focus-tabs.is-spawn-target {
-        border-color: var(--indexos-accent-primary);
-        box-shadow: 0 0 0 2px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: 0 0 0 2px var(--index-accent-glow);
     }
 
     .focus-tab {
@@ -847,7 +847,7 @@
     }
 
     .focus-tab.is-drag-over {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         background: var(--home-chip-active-bg);
     }
 
@@ -881,7 +881,7 @@
     .tab-close-btn:hover {
         opacity: 1;
         background: rgba(220, 38, 38, 0.14);
-        color: var(--indexos-status-error);
+        color: var(--index-status-error);
     }
 
     .tab-add-btn {
@@ -903,9 +903,9 @@
 
     .tab-add-btn:hover {
         border-style: solid;
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         background: var(--home-glass-strong);
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .header-right {
@@ -921,7 +921,7 @@
         padding: 2px 8px;
         border-radius: 3px;
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .subtag-bar {
@@ -950,14 +950,14 @@
     }
 
     .subtag-chip:hover {
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         background: var(--home-glass-strong);
     }
 
     .subtag-chip.active {
         background: var(--home-chip-active-bg);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-badge-text);
+        border-color: var(--index-accent-primary);
+        color: var(--index-accent-badge-text);
         font-weight: 600;
     }
 
@@ -988,11 +988,11 @@
     }
 
     .status-dot.tone-active {
-        background: var(--indexos-status-success);
+        background: var(--index-status-success);
     }
 
     .status-dot.tone-plan {
-        background: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
     }
 
     .focus-meta-row {
@@ -1011,7 +1011,7 @@
         padding: 0 5px;
         border-radius: 999px;
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
         flex-shrink: 0;
     }
 
@@ -1027,7 +1027,7 @@
     }
 
     .ix-bento-item-time.is-fresh {
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-weight: 600;
         opacity: 1;
     }
@@ -1062,7 +1062,7 @@
         padding: 1px 5px;
         border-radius: 4px;
         background: var(--home-glass-soft);
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 </style>

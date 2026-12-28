@@ -220,7 +220,7 @@
     "createDatabase": "Create Database",
     "createDbSuccess": "✓ Database for #{tag} created successfully in data-dbs!",
     "createDbFailed": "Failed to create database: {error}",
-    "notInstantiatedContent": "IndexOS command management data has not been saved to SiYuan yet. Cannot create database.\nSave data to SiYuan now?",
+    "notInstantiatedContent": "Index command management data has not been saved to SiYuan yet. Cannot create database.\nSave data to SiYuan now?",
     "instantiateNow": "Save Now",
     "enableAll": "Enable All",
     "disableAll": "Disable All",

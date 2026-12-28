@@ -189,7 +189,7 @@
 </script>
 
 <div
-    class="indexos-inline-props is-popover"
+    class="index-inline-props is-popover"
     on:mousedown|stopPropagation
     on:click|stopPropagation
 >
@@ -226,7 +226,7 @@
                 </button>
             {/if}
             {#if onClose}
-                <button type="button" class="close-btn" title="关闭" on:click={onClose}>✕</button>
+                <button type="button" class="index-icon-btn" title="关闭" on:click={onClose}>✕</button>
             {/if}
         </div>
     </div>
@@ -339,34 +339,34 @@
                     {@const done = section.items.filter(i => i.isDone).length}
                     {@const percent = total > 0 ? Math.round((done / total) * 100) : 0}
                     {@const sortedItems = [...section.items].sort((a, b) => Number(a.isDone) - Number(b.isDone))}
-                    <div style="margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--indexos-border-divider, var(--b3-border-color)); display: flex; flex-direction: column; gap: 6px;">
+                    <div style="margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--index-border-divider, var(--b3-border-color)); display: flex; flex-direction: column; gap: 6px;">
                         <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px;">
-                            <span style="font-weight: 700; color: var(--indexos-text-main);">#{section.tag} 关联清单</span>
-                            <span style="font-family: ui-monospace, monospace; font-weight: 700; color: var(--indexos-accent-primary, #28517F);">
+                            <span style="font-weight: 700; color: var(--index-text-main);">#{section.tag} 关联清单</span>
+                            <span style="font-family: ui-monospace, monospace; font-weight: 700; color: var(--index-accent-primary, #28517F);">
                                 {done}/{total} · {percent}%
                             </span>
                         </div>
                         <div style="height: 4px; border-radius: 999px; background: rgba(40, 81, 127, 0.16); overflow: hidden;">
-                            <div style="height: 100%; width: {percent}%; background: var(--indexos-accent-primary, #28517F); transition: width 0.2s ease;"></div>
+                            <div style="height: 100%; width: {percent}%; background: var(--index-accent-primary, #28517F); transition: width 0.2s ease;"></div>
                         </div>
                         {#if sortedItems.length === 0}
-                            <div style="padding: 8px 4px; text-align: center; font-size: 11px; color: var(--indexos-text-muted);">
+                            <div style="padding: 8px 4px; text-align: center; font-size: 11px; color: var(--index-text-muted);">
                                 暂无属性关联条目
                             </div>
                         {:else}
                             <div style="display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto;">
                                 {#each sortedItems as item (item.id)}
-                                    <div style="display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--indexos-border-subtle, var(--b3-border-color)); background: var(--indexos-bg-surface, var(--b3-theme-surface)); opacity: {item.isDone ? 0.6 : 1};">
+                                    <div style="display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; border: 1px solid var(--index-border-subtle, var(--b3-border-color)); background: var(--index-bg-surface, var(--b3-theme-surface)); opacity: {item.isDone ? 0.6 : 1};">
                                         <input
                                             type="checkbox"
                                             checked={item.isDone}
-                                            style="cursor: pointer; flex-shrink: 0; accent-color: var(--indexos-accent-primary, #28517F);"
+                                            style="cursor: pointer; flex-shrink: 0; accent-color: var(--index-accent-primary, #28517F);"
                                             on:change={() => void handleChecklistToggle(section, item)}
                                         />
                                         <button
                                             type="button"
                                             title="点击跳转到该块"
-                                            style="flex: 1; min-width: 0; appearance: none; border: none; background: transparent; text-align: left; padding: 0; font-size: 11.5px; color: var(--indexos-text-main); text-decoration: {item.isDone ? 'line-through' : 'none'}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;"
+                                            style="flex: 1; min-width: 0; appearance: none; border: none; background: transparent; text-align: left; padding: 0; font-size: 11.5px; color: var(--index-text-main); text-decoration: {item.isDone ? 'line-through' : 'none'}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;"
                                             on:click={() => jumpToChecklistItem(item.id)}
                                         >
                                             {item.title || "(无标题)"}
@@ -382,21 +382,21 @@
 </div>
 
 <style>
-    .indexos-inline-props {
+    .index-inline-props {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         font-size: 12px;
-        color: var(--indexos-text-main, var(--b3-theme-on-background));
+        color: var(--index-text-main, var(--b3-theme-on-background));
         user-select: none;
     }
 
-    .indexos-inline-props.is-popover {
+    .index-inline-props.is-popover {
         width: 310px;
         max-height: 360px;
         display: flex;
         flex-direction: column;
-        border: 1px solid var(--indexos-index-blue, #A1C4E6);
+        border: 1px solid var(--index-blue, #A1C4E6);
         border-radius: 8px;
-        background: var(--indexos-bg-card, var(--b3-theme-background));
+        background: var(--index-bg-card, var(--b3-theme-background));
         box-shadow: 0 8px 24px rgba(15, 36, 59, 0.18);
         overflow: hidden;
     }
@@ -407,8 +407,8 @@
         justify-content: space-between;
         gap: 8px;
         padding: 5px 10px;
-        background: var(--indexos-bg-base, var(--b3-theme-surface));
-        border-bottom: 1px solid var(--indexos-border-divider, var(--b3-border-color));
+        background: var(--index-bg-base, var(--b3-theme-surface));
+        border-bottom: 1px solid var(--index-border-divider, var(--b3-border-color));
     }
 
     .props-header-left {
@@ -422,7 +422,7 @@
     .popover-title {
         font-size: 11px;
         font-weight: 700;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
     }
 
     .header-tags {
@@ -440,8 +440,8 @@
         font-weight: 600;
         padding: 1px 6px;
         border-radius: 4px;
-        background: var(--indexos-accent-badge-bg, #DCEEFA);
-        color: var(--indexos-accent-badge-text, #28517F);
+        background: var(--index-accent-badge-bg, #DCEEFA);
+        color: var(--index-accent-badge-text, #28517F);
     }
 
     .tag-db-btn {
@@ -471,9 +471,9 @@
         gap: 3px;
         padding: 2px 7px;
         border-radius: 4px;
-        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.55));
-        background: var(--indexos-bg-card, var(--b3-theme-background));
-        color: var(--indexos-accent-badge-text, #28517F);
+        border: 1px solid var(--index-border-light, rgba(161, 196, 230, 0.55));
+        background: var(--index-bg-card, var(--b3-theme-background));
+        color: var(--index-accent-badge-text, #28517F);
         font-size: 10.5px;
         font-weight: 600;
         cursor: pointer;
@@ -481,23 +481,8 @@
     }
 
     .jump-db-btn:hover {
-        background: var(--indexos-accent-badge-bg, #DCEEFA);
-        border-color: var(--indexos-index-blue, #A1C4E6);
-    }
-
-    .close-btn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        color: var(--indexos-text-muted);
-        font-size: 12px;
-        padding: 2px 4px;
-        border-radius: 4px;
-    }
-
-    .close-btn:hover {
-        background: var(--indexos-bg-highlight);
-        color: var(--indexos-text-main);
+        background: var(--index-accent-badge-bg, #DCEEFA);
+        border-color: var(--index-blue, #A1C4E6);
     }
 
     .props-body {
@@ -510,7 +495,7 @@
 
     .props-empty {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 4px 2px;
     }
 
@@ -524,7 +509,7 @@
         font-family: ui-monospace, monospace;
         font-size: 10px;
         font-weight: 700;
-        color: var(--indexos-text-accent, #28517F);
+        color: var(--index-text-accent, #28517F);
         margin-bottom: 2px;
     }
 
@@ -546,7 +531,7 @@
         flex-shrink: 0;
         font-family: ui-monospace, monospace;
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -567,8 +552,8 @@
         font-size: 11.5px;
         border-radius: 4px;
         border: 1px solid transparent;
-        background: var(--indexos-bg-card, var(--b3-theme-background));
-        color: var(--indexos-text-main);
+        background: var(--index-bg-card, var(--b3-theme-background));
+        color: var(--index-text-main);
         outline: none;
         transition: border-color 0.15s, background 0.15s;
     }
@@ -578,17 +563,17 @@
         max-width: 100%;
         font-weight: 600;
         cursor: pointer;
-        border-color: var(--indexos-border-subtle);
+        border-color: var(--index-border-subtle);
     }
 
     .prop-input:hover,
     .prop-select:hover {
-        border-color: var(--indexos-border-light);
+        border-color: var(--index-border-light);
     }
 
     .prop-input:focus,
     .prop-select:focus {
-        border-color: var(--indexos-accent-primary, #28517F);
+        border-color: var(--index-accent-primary, #28517F);
     }
 
     .multi-chips {
@@ -600,9 +585,9 @@
     .multi-chip {
         padding: 1px 6px;
         border-radius: 4px;
-        border: 1px solid var(--indexos-border-light);
+        border: 1px solid var(--index-border-light);
         background: transparent;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         font-size: 10.5px;
         cursor: pointer;
     }
@@ -617,7 +602,7 @@
         align-items: center;
         gap: 5px;
         font-size: 11px;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         cursor: pointer;
     }
 </style>

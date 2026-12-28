@@ -21,15 +21,15 @@ export function promptUserModal(title = "请输入参数内容", defaultValue = 
                     </div>
                     <input 
                         type="text" 
-                        id="indexos-prompt-input" 
+                        id="index-prompt-input" 
                         class="b3-text-field fn__block" 
                         style="width: 100%; box-sizing: border-box; font-size: 13px; padding: 6px 10px;" 
                         placeholder="请输入内容..." 
                         value="${defaultValue.replace(/"/g, '&quot;')}"
                     />
                     <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
-                        <button id="indexos-prompt-cancel" class="b3-button b3-button--cancel" style="font-size: 12px; padding: 4px 12px;">取消</button>
-                        <button id="indexos-prompt-confirm" class="b3-button b3-button--text" style="font-size: 12px; padding: 4px 12px;">确定</button>
+                        <button id="index-prompt-cancel" class="b3-button b3-button--cancel" style="font-size: 12px; padding: 4px 12px;">取消</button>
+                        <button id="index-prompt-confirm" class="b3-button b3-button--text" style="font-size: 12px; padding: 4px 12px;">确定</button>
                     </div>
                 </div>
             `,
@@ -43,9 +43,9 @@ export function promptUserModal(title = "请输入参数内容", defaultValue = 
         });
 
         const container = dialog.element;
-        const inputEl = container.querySelector("#indexos-prompt-input") as HTMLInputElement;
-        const confirmBtn = container.querySelector("#indexos-prompt-confirm") as HTMLButtonElement;
-        const cancelBtn = container.querySelector("#indexos-prompt-cancel") as HTMLButtonElement;
+        const inputEl = container.querySelector("#index-prompt-input") as HTMLInputElement;
+        const confirmBtn = container.querySelector("#index-prompt-confirm") as HTMLButtonElement;
+        const cancelBtn = container.querySelector("#index-prompt-cancel") as HTMLButtonElement;
 
         if (inputEl) {
             setTimeout(() => {

@@ -2,7 +2,7 @@
  * entry-config.ts
  * 全局入口配置（方案 B）：位置 → 命令列表。
  * 与后台规则一致，配置存 Command-DB 数据库块的 custom attributes
- * （custom-indexos-entry-config），随数据在思源内，卸载插件不丢失。
+ * （custom-index-entry-config），随数据在思源内，卸载插件不丢失。
  * 位置：顶栏/底栏/侧栏、;;菜单、快捷键、/菜单、块菜单、页面菜单。
  * 块菜单条目支持 types 过滤（空 = 所有块类型）。
  */

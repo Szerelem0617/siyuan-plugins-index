@@ -2,7 +2,7 @@
  * moc-and-list.ts
  *
  * 将目录插件原有核心能力（插入目录/大纲、文档构建器、列表建库、数据库层级聚焦）
- * 封装为标准 IndexOS L2 内置命令执行器（默认 tier: "library"，按需导入后可用）。
+ * 封装为标准 Index L2 内置命令执行器（默认 tier: "library"，按需导入后可用）。
  */
 
 import type { CommandContext, DispatchResult } from "../command-dispatcher";

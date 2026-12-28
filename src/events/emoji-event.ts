@@ -22,7 +22,7 @@ async function handleAltClick(event: MouseEvent) {
     const textContent = target.textContent?.trim() || "";
 
     // Ignore database cells & homepage canvas/modals (Alt+Click on homepage is reserved for Glance preview)
-    if (target.closest('.av__cell, .indexos-home-overlay, .protyle[data-indexos-home="true"], .indexos-home-modal-backdrop, .omni-wrap, .ix-bento, .shortcuts-dock')) {
+    if (target.closest('.av__cell, .index-home-overlay, .protyle[data-index-home="true"], .index-home-modal-backdrop, .omni-wrap, .ix-bento, .shortcuts-dock')) {
         return;
     }
 

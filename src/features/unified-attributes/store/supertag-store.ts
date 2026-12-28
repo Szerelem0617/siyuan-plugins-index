@@ -3,13 +3,13 @@
  *
  * Layer 2 · 超级标签单一真理源（Single Source of Truth）+ O(1) 倒排索引引擎。
  * 替代原 supertag-db SQLite 表 + supertagBinder 双处存储：
- * 1. 所有字段（schema / defaults / widget / rules）以强类型对象树驻留内存与 indexos-supertags.json，
+ * 1. 所有字段（schema / defaults / widget / rules）以强类型对象树驻留内存与 index-supertags.json，
  *    彻底消除 SQL TEXT 二次 JSON.parse 开销；
  * 2. 实时维护 3 张 O(1) 同步内存索引（byName / byAvId / byTrigger），行内胶囊渲染与事件触发器零延迟读取；
  * 3. 内置种子支持增量提示（hasSeedUpdate / applySeedUpdate），升级时保留用户已绑定的 AV 与排序。
  */
 
-import { getSeedSupertagRows, type SeedSupertagRow, type SupertagScope } from "../../command/indexos/seed-data";
+import { getSeedSupertagRows, type SeedSupertagRow, type SupertagScope } from "../../command/seed-data";
 import { parseSupertagRules, type SupertagRule, type SupertagRuleTrigger } from "../../command/utils/supertag-rules";
 import { PersistGate, computeFnv1aHash } from "../../command/store/persist-gate";
 import type { SupertagFieldSchema } from "../core/supertag-schema";
@@ -146,7 +146,7 @@ function seedRowToEntity(seed: SeedSupertagRow, idx: number): SupertagEntity {
 }
 
 export class SupertagStore {
-    private readonly storage = new PersistGate<SupertagsStorageSchema>("indexos-supertags.json", 150);
+    private readonly storage = new PersistGate<SupertagsStorageSchema>("index-supertags.json", 150);
 
     // ─── O(1) 主表与倒排索引 ───
     private readonly byName = new Map<string, SupertagEntity>();

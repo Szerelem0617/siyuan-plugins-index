@@ -2,7 +2,7 @@
  * runtime-store.ts
  *
  * Layer 2 辅助运行时存储：统一托管后台自动化任务（background-tasks）与 AV 局部配置（av-config）。
- * 替代原 SQLite 中的 background-tasks 与 av-config-db 两张表，持久化至 indexos-runtime.json。
+ * 替代原 SQLite 中的 background-tasks 与 av-config-db 两张表，持久化至 index-runtime.json。
  */
 
 import { PersistGate } from "../../command/store/persist-gate";
@@ -19,7 +19,7 @@ export interface RuntimeStorageSchema {
 type StoreListener = () => void;
 
 export class RuntimeStore {
-    private readonly storage = new PersistGate<RuntimeStorageSchema>("indexos-runtime.json", 150);
+    private readonly storage = new PersistGate<RuntimeStorageSchema>("index-runtime.json", 150);
     private readonly tasks = new Map<string, ScheduledTask>();
     private readonly avConfigs = new Map<string, AvConfig>();
     private readonly listeners = new Set<StoreListener>();

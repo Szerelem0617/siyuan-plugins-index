@@ -15,7 +15,7 @@ function isSpecialColName(txt: string): boolean {
 /**
  * 扫描所有可见 AV 表头：
  * 1. 为通用特殊列 (icon / title-img / template) 挂载底部蓝线指示；
- * 2. 为配置了强继承 / 弱继承的列挂载 data-indexos-inherit 属性（纯 CSS 伪元素渲染徽标，零 DOM 节点插入，彻底杜绝 MutationObserver 死循环与 CPU 飙升）。
+ * 2. 为配置了强继承 / 弱继承的列挂载 data-index-inherit 属性（纯 CSS 伪元素渲染徽标，零 DOM 节点插入，彻底杜绝 MutationObserver 死循环与 CPU 飙升）。
  */
 export function scanAvIndicators() {
     const avContainers = document.querySelectorAll('.av[data-av-id], [data-type="NodeAttributeView"][data-av-id]');
@@ -38,27 +38,27 @@ export function scanAvIndicators() {
 
             // 1. 通用特殊列底部蓝线
             const wantIndicator = isSpecialColName(txt);
-            const hasIndicator = cell.classList.contains("indexos-header-indicator");
+            const hasIndicator = cell.classList.contains("index-header-indicator");
             if (wantIndicator && !hasIndicator) {
-                cell.classList.add("indexos-header-indicator");
+                cell.classList.add("index-header-indicator");
             } else if (!wantIndicator && hasIndicator) {
-                cell.classList.remove("indexos-header-indicator");
+                cell.classList.remove("index-header-indicator");
             }
 
             // 2. 强继承 / 弱继承表头徽标（仅在值变化时写属性，零冗余写 DOM）
             const colId = cell.getAttribute("data-col-id") || cell.getAttribute("data-field-id") || "";
             const wantMode = (colId && inheritMap.get(colId)) || "";
-            const curMode = cell.getAttribute("data-indexos-inherit") || "";
+            const curMode = cell.getAttribute("data-index-inherit") || "";
             if (wantMode !== curMode) {
                 if (wantMode) {
-                    cell.setAttribute("data-indexos-inherit", wantMode);
+                    cell.setAttribute("data-index-inherit", wantMode);
                     cell.setAttribute(
-                        "data-indexos-inherit-tip",
+                        "data-index-inherit-tip",
                         wantMode === "strong" ? "强继承：子项强制同步父级值" : "弱继承：子项为空时自动继承父级值"
                     );
                 } else {
-                    cell.removeAttribute("data-indexos-inherit");
-                    cell.removeAttribute("data-indexos-inherit-tip");
+                    cell.removeAttribute("data-index-inherit");
+                    cell.removeAttribute("data-index-inherit-tip");
                 }
             }
         });
@@ -128,9 +128,9 @@ export function destroyAvHeaderIndicators() {
         headerObserver.disconnect();
         headerObserver = null;
     }
-    document.querySelectorAll(".indexos-header-indicator").forEach(el => el.classList.remove("indexos-header-indicator"));
-    document.querySelectorAll("[data-indexos-inherit]").forEach(el => {
-        el.removeAttribute("data-indexos-inherit");
-        el.removeAttribute("data-indexos-inherit-tip");
+    document.querySelectorAll(".index-header-indicator").forEach(el => el.classList.remove("index-header-indicator"));
+    document.querySelectorAll("[data-index-inherit]").forEach(el => {
+        el.removeAttribute("data-index-inherit");
+        el.removeAttribute("data-index-inherit-tip");
     });
 }

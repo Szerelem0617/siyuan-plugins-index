@@ -45,7 +45,7 @@ export function openBlockPropertyPopover(
 
     const rect = anchorEl.getBoundingClientRect();
     const hostEl = document.createElement("div");
-    hostEl.className = "indexos-block-property-popover";
+    hostEl.className = "index-block-property-popover";
 
     const popWidth = 310;
     const left = Math.max(10, Math.min(rect.left, window.innerWidth - popWidth - 12));

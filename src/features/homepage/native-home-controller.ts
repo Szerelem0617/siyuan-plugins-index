@@ -48,15 +48,15 @@ import {
     HOME_LOCKED_ATTR,
     HOME_NAV_STYLE_ID,
     HOME_THEME_ATTR,
-    INDEXOS_HOME_ICON_ID,
-    INDEXOS_HOME_ICON_SVG,
+    INDEX_HOME_ICON_ID,
+    INDEX_HOME_ICON_SVG,
     isNativeProtyleLocked,
     pinTopBarLeftmost,
     syncFileTreeHighlight,
     type ActiveDocInfo
 } from "./home-protyle-ui";
 
-export { INDEXOS_HOME_ICON_ID };
+export { INDEX_HOME_ICON_ID };
 export const HOME_HERO_WIDGET_ID = "home-hero";
 export const RECENT_FOCUS_WIDGET_ID = "recent-focus";
 export const ACTIVITY_HEATMAP_WIDGET_ID = "activity-heatmap";
@@ -64,12 +64,12 @@ export const TIME_MILESTONES_WIDGET_ID = "time-milestones";
 export const SERENDIPITY_WIDGET_ID = "serendipity";
 export const HABIT_STRIP_WIDGET_ID = "habit-strip";
 
-const HOME_CONFIG_STORAGE = "indexos-home.json";
+const HOME_CONFIG_STORAGE = "index-home.json";
 const HOME_COMMAND_KEYS = new Set([
-    "openIndexOSHome",
-    "openIndexOSOmniSearch",
-    "bindCurrentDocAsIndexOSHome",
-    "unbindIndexOSHome"
+    "openIndexHome",
+    "openIndexOmniSearch",
+    "bindCurrentDocAsIndexHome",
+    "unbindIndexHome"
 ]);
 
 interface HomeConfig {
@@ -174,9 +174,9 @@ export class NativeHomeController {
         }
 
         if (!this.homeOverlayEl) {
-            centerEl.classList.add("indexos-home-stage-host");
+            centerEl.classList.add("index-home-stage-host");
             const overlay = document.createElement("div");
-            overlay.className = "indexos-home-overlay";
+            overlay.className = "index-home-overlay";
             const protyleHost = document.createElement("div");
             protyleHost.className = "fn__flex-1";
             overlay.appendChild(protyleHost);
@@ -223,7 +223,7 @@ export class NativeHomeController {
             this.homeEscHandler = (ev: KeyboardEvent) => {
                 if (!this.homeOverlayVisible || ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing) return;
                 if (this.pageSettingsMount || this.widgetPickerMount || this.floatingSearchMount) return;
-                if (document.querySelector(".indexos-home-modal-backdrop, .hero-sky-popover, .b3-dialog--open, .b3-menu:not(.fn__none)")) return;
+                if (document.querySelector(".index-home-modal-backdrop, .hero-sky-popover, .b3-dialog--open, .b3-menu:not(.fn__none)")) return;
                 const active = document.activeElement as HTMLElement | null;
                 if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable)) {
                     return;
@@ -235,7 +235,7 @@ export class NativeHomeController {
         }
 
         this.homeOverlayVisible = true;
-        centerEl.classList.add("indexos-home-stage-active");
+        centerEl.classList.add("index-home-stage-active");
         this.dismissUnpinnedBlockPanels();
         this.syncHomeOverlayOffset();
         this.syncHomeThemeMark();
@@ -257,7 +257,7 @@ export class NativeHomeController {
         if (!this.homeOverlayVisible) return;
         closeHomeGlance();
         this.homeOverlayVisible = false;
-        this.homeOverlayEl?.parentElement?.classList.remove("indexos-home-stage-active");
+        this.homeOverlayEl?.parentElement?.classList.remove("index-home-stage-active");
         this.homeOverlayEl?.classList.add("fn__none");
         this.homeProtyleHostEl?.classList.add("fn__none");
         this.syncHomeThemeMark();
@@ -266,7 +266,7 @@ export class NativeHomeController {
     private destroyHomeOverlay(): void {
         this.homeOverlayVisible = false;
         this.homeOverlayDocId = "";
-        this.homeOverlayEl?.parentElement?.classList.remove("indexos-home-stage-active");
+        this.homeOverlayEl?.parentElement?.classList.remove("index-home-stage-active");
         if (this.tabBarClickHandler) {
             document.removeEventListener("mousedown", this.tabBarClickHandler, true);
             this.tabBarClickHandler = null;
@@ -440,7 +440,7 @@ export class NativeHomeController {
 
         const isHomeActive = Boolean(homeId && (this.homeOverlayVisible || getActiveDocInfo()?.id === homeId));
         if (this.topBarEl) {
-            this.topBarEl.setAttribute("data-indexos-home-active", isHomeActive ? "true" : "false");
+            this.topBarEl.setAttribute("data-index-home-active", isHomeActive ? "true" : "false");
         }
         this.onHomeActiveChange?.(isHomeActive);
     }
@@ -460,7 +460,7 @@ export class NativeHomeController {
 
     public async init(): Promise<void> {
         this.active = true;
-        this.plugin.addIcons(INDEXOS_HOME_ICON_SVG);
+        this.plugin.addIcons(INDEX_HOME_ICON_SVG);
 
         const saved = await this.plugin.loadData(HOME_CONFIG_STORAGE);
         if (saved && typeof saved.homeDocId === "string") {
@@ -519,12 +519,12 @@ export class NativeHomeController {
 
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
-                icon: INDEXOS_HOME_ICON_ID,
+                icon: INDEX_HOME_ICON_ID,
                 title: ht("主页", "Homepage"),
                 position: "left",
                 callback: () => { if (this.active) void this.handleHomeAction(); }
             });
-            this.topBarEl.classList.add("indexos-home-topbar-btn");
+            this.topBarEl.classList.add("index-home-topbar-btn");
             pinTopBarLeftmost(this.topBarEl);
         }
         this.attachTopBarObserver();
@@ -536,19 +536,19 @@ export class NativeHomeController {
 
         this.removeRegisteredCommands();
         this.plugin.addCommand({
-            langKey: "openIndexOSOmniSearch",
+            langKey: "openIndexOmniSearch",
             langText: ht("呼出快速搜索", "Open Quick Search"),
             hotkey: "⌥⇧ ",
             callback: () => { if (this.active) this.toggleFloatingOmniSearch(); }
         });
         this.plugin.addCommand({
-            langKey: "openIndexOSHome",
+            langKey: "openIndexHome",
             langText: ht("打开主页", "Open Homepage"),
             hotkey: "",
             callback: () => { if (this.active) void this.handleHomeAction(); }
         });
         this.plugin.addCommand({
-            langKey: "bindCurrentDocAsIndexOSHome",
+            langKey: "bindCurrentDocAsIndexHome",
             langText: ht("将当前空白文档设为主页", "Bind Current Empty Document as Homepage"),
             hotkey: "",
             callback: () => { if (this.active) void this.bindCurrentDocAsHome(); }
@@ -756,7 +756,7 @@ export class NativeHomeController {
     private focusHomepageSearchInput(attempt = 0): void {
         if (!this.active) return;
         const input = document.querySelector<HTMLInputElement>(
-            `.protyle[${HOME_ATTR}="true"]:not(.fn__none) .indexos-home-omni-input`
+            `.protyle[${HOME_ATTR}="true"]:not(.fn__none) .index-home-omni-input`
         );
         if (input) { input.focus(); return; }
         if (attempt < 6) setTimeout(() => this.focusHomepageSearchInput(attempt + 1), 80);

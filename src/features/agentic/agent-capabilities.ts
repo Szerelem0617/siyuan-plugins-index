@@ -1,7 +1,7 @@
 /**
  * agentic/agent-capabilities.ts
  *
- * 将 IndexOS Capabilities 注册到思源原生 Agent
+ * 将 Index Capabilities 注册到思源原生 Agent
  */
 
 import type { Plugin } from "siyuan";
@@ -23,7 +23,7 @@ const CAPABILITIES = [
 
 export function registerAllAgentCapabilities(plugin: Plugin): void {
     if (typeof (plugin as any).addAgentCapability !== "function") {
-        console.info("[IndexOS Agentic] Current SiYuan version does not support addAgentCapability. Skipping Agent Tool registration.");
+        console.info("[Index Agentic] Current SiYuan version does not support addAgentCapability. Skipping Agent Tool registration.");
         return;
     }
 
@@ -42,9 +42,9 @@ export function registerAllAgentCapabilities(plugin: Plugin): void {
             });
             count++;
         } catch (err) {
-            console.error(`[IndexOS Agentic] Failed to register capability '${cap.name}':`, err);
+            console.error(`[Index Agentic] Failed to register capability '${cap.name}':`, err);
         }
     }
 
-    console.info(`[IndexOS Agentic] Registered ${count} Agent capabilities to SiYuan Native Agent.`);
+    console.info(`[Index Agentic] Registered ${count} Agent capabilities to SiYuan Native Agent.`);
 }

@@ -15,7 +15,7 @@ export async function handleOpenDailyNoteCommand(
     const lsRes = await fetchSyncPost("/api/notebook/lsNotebooks", {});
     const notebooks: any[] = Array.isArray(lsRes?.data?.notebooks) ? lsRes.data.notebooks : [];
     const openNotebooks = notebooks.filter(
-        nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("IndexOS_AV_Vault")
+        nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("Index_AV_Vault")
     );
     if (openNotebooks.length === 0) {
         return dispatchFailure("[OpenDailyNote] 当前没有已打开的笔记本");

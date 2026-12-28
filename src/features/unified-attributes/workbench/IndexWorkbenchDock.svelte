@@ -7,7 +7,7 @@
     import { commandStore } from "../../command/store/command-store";
     import { PLUGIN_NATIVE_COMMAND_IDS } from "../../command/registry/builtin";
     import { supertagStore } from "../store/supertag-store";
-    import { type SupertagScope } from "../../command/indexos/seed-data";
+    import { type SupertagScope } from "../../command/seed-data";
     import { hasExternalAvBlock } from "../projection/av-vault";
     import { supertagBinder } from "../core/supertag-binder";
     import { openSupertagUnifiedConfigByTag, openPresetSupertagImportDialog } from "../../command/av-interaction/type-db-handler";
@@ -55,7 +55,7 @@
         await reloadCommands();
         if (!cmdId) return;
         await tick();
-        const cardEl = document.querySelector(`.indexos-left-workbench .workbench-card[data-cmd-id="${CSS.escape(cmdId)}"]`) as HTMLElement | null;
+        const cardEl = document.querySelector(`.index-left-workbench .workbench-card[data-cmd-id="${CSS.escape(cmdId)}"]`) as HTMLElement | null;
         cardEl?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
@@ -127,7 +127,7 @@
             supertags = await getUnifiedSupertagList();
             await refreshTagCounts();
         } catch (err) {
-            console.error("[IndexOSWorkbenchDock] 加载 Supertag 列表失败:", err);
+            console.error("[IndexWorkbenchDock] 加载 Supertag 列表失败:", err);
         } finally {
             loadingTags = false;
         }
@@ -161,7 +161,7 @@
         try {
             await executeWorkbenchCommand(item);
         } catch (err: any) {
-            console.error("[IndexOSWorkbenchDock] 执行命令失败:", err);
+            console.error("[IndexWorkbenchDock] 执行命令失败:", err);
             showMessage(`执行失败: ${err?.message || err}`, 3500, "error");
         }
     }
@@ -171,7 +171,7 @@
             const ok = await applySupertagToTargets(tagName);
             if (ok) void refreshTagCounts();
         } catch (err: any) {
-            console.error("[IndexOSWorkbenchDock] 打标失败:", err);
+            console.error("[IndexWorkbenchDock] 打标失败:", err);
             showMessage(`打标失败: ${err?.message || err}`, 3500, "error");
         }
     }
@@ -180,7 +180,7 @@
         try {
             await openSupertagDatabase(tag);
         } catch (err) {
-            console.error("[IndexOSWorkbenchDock] 打开标签数据库失败:", err);
+            console.error("[IndexWorkbenchDock] 打开标签数据库失败:", err);
             showMessage("打开标签数据库失败", 3000, "error");
         }
     }
@@ -584,17 +584,17 @@
     }
 </script>
 
-<div class="indexos-left-workbench" class:is-manage-mode={isManageMode}>
+<div class="index-left-workbench index-dock-shell" class:is-manage-mode={isManageMode}>
     <!-- 顶部品牌标题与快捷管理入口 -->
-    <div class="workbench-header">
+    <div class="workbench-header index-dock-header">
         <div class="header-top">
-            <div class="brand-title">
-                <span class="brand-badge">INDEXOS</span>
-                <span class="brand-text">{isManageMode ? "管理模式" : "命令与超级标签"}</span>
+            <div class="index-dock-brand">
+                <span class="brand-badge index-dock-brand-badge">INDEX</span>
+                <span class="brand-text index-dock-brand-text">{isManageMode ? "管理模式" : "命令与超级标签"}</span>
             </div>
             <div class="header-actions">
                 <button
-                    class="icon-btn"
+                    class="icon-btn index-icon-btn"
                     class:is-active={isManageMode}
                     title={isManageMode ? "退出管理模式" : "切换到管理模式"}
                     on:click={() => {
@@ -634,12 +634,12 @@
         <div class="workbench-section">
             <button
                 type="button"
-                class="section-header"
+                class="section-header index-dock-section-head"
                 on:click={() => commandsExpanded = !commandsExpanded}
             >
                 <span class="section-title">
                     <span>⚡ 命令</span>
-                    <span class="count-pill">{filteredCommands.length}</span>
+                    <span class="index-dock-pill">{filteredCommands.length}</span>
                 </span>
                 <span class="section-arrow">{commandsExpanded ? "▾" : "▸"}</span>
             </button>
@@ -692,7 +692,7 @@
                     {/if}
 
                     {#if filteredCommands.length === 0}
-                        <div class="empty-state">
+                        <div class="index-empty-state">
                             <span>🔍 没有匹配的命令</span>
                         </div>
                     {:else}
@@ -878,12 +878,12 @@
         <div class="workbench-section">
             <button
                 type="button"
-                class="section-header"
+                class="section-header index-dock-section-head"
                 on:click={() => supertagsExpanded = !supertagsExpanded}
             >
                 <span class="section-title">
                     <span>🏷️ Supertag</span>
-                    <span class="count-pill">{filteredSupertags.length}</span>
+                    <span class="index-dock-pill">{filteredSupertags.length}</span>
                 </span>
                 <span class="section-arrow">{supertagsExpanded ? "▾" : "▸"}</span>
             </button>
@@ -912,7 +912,7 @@
 
                         {#if showCreateTagInput}
                             <div class="inline-create-tag-box">
-                                <span style="font-weight: 700; color: var(--indexos-accent-primary);">#</span>
+                                <span style="font-weight: 700; color: var(--index-accent-primary);">#</span>
                                 <!-- svelte-ignore a11y-autofocus -->
                                 <input
                                     type="text"
@@ -931,9 +931,9 @@
                     {/if}
 
                     {#if loadingTags && supertags.length === 0}
-                        <div class="empty-state"><span>⏳ 加载标签中...</span></div>
+                        <div class="index-empty-state"><span>⏳ 加载标签中...</span></div>
                     {:else if filteredSupertags.length === 0}
-                        <div class="empty-state"><span>🏷️ 没有匹配的 Supertag</span></div>
+                        <div class="index-empty-state"><span>🏷️ 没有匹配的 Supertag</span></div>
                     {:else}
                         <div class="scope-sections">
                             {#each groupedSupertags as group, gIdx (group.scope)}
@@ -995,7 +995,7 @@
                                                                 on:change={(e) => handleToggleEnable(tag, e.currentTarget.checked)}
                                                             />
                                                         {:else}
-                                                            <span class="count-pill">{count}</span>
+                                                            <span class="index-dock-pill">{count}</span>
                                                         {/if}
                                                     </div>
 
@@ -1124,54 +1124,10 @@
 </div>
 
 <style>
-    .indexos-left-workbench {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        background: var(--indexos-bg-surface, var(--b3-theme-surface));
-        color: var(--indexos-text-main, var(--b3-theme-on-background));
-        font-size: 12px;
-        overflow: hidden;
-    }
-
-    .workbench-header {
-        padding: 8px 8px 7px;
-        background: var(--indexos-bg-base, var(--b3-theme-surface));
-        border-bottom: 1px solid var(--indexos-border-light, var(--b3-border-color));
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        flex-shrink: 0;
-    }
-
     .header-top {
         display: flex;
         align-items: center;
         justify-content: space-between;
-    }
-
-    .brand-title {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    .brand-badge {
-        font-family: ui-monospace, monospace;
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        padding: 2px 6px;
-        border-radius: 4px;
-        background: var(--indexos-accent-badge-bg, #DCEEFA);
-        color: var(--indexos-accent-badge-text, #28517F);
-        border: 1px solid var(--indexos-border-light, rgba(161, 196, 230, 0.45));
-    }
-
-    .brand-text {
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--indexos-text-main);
     }
 
     .header-actions {
@@ -1180,71 +1136,52 @@
         gap: 2px;
     }
 
-    .indexos-left-workbench.is-manage-mode {
+    .index-left-workbench.is-manage-mode {
         background: #E4EDF7;
     }
 
-    :global(html[data-theme-mode="dark"]) .indexos-left-workbench.is-manage-mode,
-    :global(.theme-dark) .indexos-left-workbench.is-manage-mode {
+    :global(html[data-theme-mode="dark"]) .index-left-workbench.is-manage-mode,
+    :global(.theme-dark) .index-left-workbench.is-manage-mode {
         background: #0B1526;
     }
 
-    .indexos-left-workbench.is-manage-mode .workbench-header {
+    .index-left-workbench.is-manage-mode .workbench-header {
         background: #1E3A5F;
         border-bottom-color: #162C49;
     }
 
-    :global(html[data-theme-mode="dark"]) .indexos-left-workbench.is-manage-mode .workbench-header,
-    :global(.theme-dark) .indexos-left-workbench.is-manage-mode .workbench-header {
+    :global(html[data-theme-mode="dark"]) .index-left-workbench.is-manage-mode .workbench-header,
+    :global(.theme-dark) .index-left-workbench.is-manage-mode .workbench-header {
         background: #0F2744;
         border-bottom-color: rgba(56, 189, 248, 0.25);
     }
 
-    .indexos-left-workbench.is-manage-mode .brand-badge {
+    .index-left-workbench.is-manage-mode .brand-badge {
         background: rgba(255, 255, 255, 0.16);
         color: #FFFFFF;
         border-color: rgba(255, 255, 255, 0.28);
     }
 
-    .indexos-left-workbench.is-manage-mode .brand-text {
+    .index-left-workbench.is-manage-mode .brand-text {
         color: #FFFFFF;
     }
 
-    .indexos-left-workbench.is-manage-mode .search-box {
-        background: var(--indexos-bg-card, #FFFFFF);
+    .index-left-workbench.is-manage-mode .search-box {
+        background: var(--index-bg-card, #FFFFFF);
         border-color: rgba(255, 255, 255, 0.22);
     }
 
-    .indexos-left-workbench.is-manage-mode .section-header {
+    .index-left-workbench.is-manage-mode .section-header {
         border-color: rgba(40, 81, 127, 0.18);
         border-left: 3px solid #28517F;
         background: #D6E3F1;
     }
 
-    :global(html[data-theme-mode="dark"]) .indexos-left-workbench.is-manage-mode .section-header,
-    :global(.theme-dark) .indexos-left-workbench.is-manage-mode .section-header {
+    :global(html[data-theme-mode="dark"]) .index-left-workbench.is-manage-mode .section-header,
+    :global(.theme-dark) .index-left-workbench.is-manage-mode .section-header {
         border-color: rgba(56, 189, 248, 0.22);
         border-left: 3px solid #38BDF8;
         background: #15253B;
-    }
-
-    .icon-btn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        padding: 4px 6px;
-        border-radius: 5px;
-        font-size: 12px;
-        color: var(--indexos-text-muted);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: all 0.15s;
-    }
-
-    .icon-btn:hover {
-        color: var(--indexos-text-main);
-        background: var(--indexos-bg-highlight);
     }
 
     .icon-btn.is-active {
@@ -1271,14 +1208,14 @@
         align-items: center;
         gap: 5px;
         padding-bottom: 6px;
-        border-bottom: 1px dashed var(--indexos-border-light);
+        border-bottom: 1px dashed var(--index-border-light);
     }
 
     .manage-pill-btn {
         appearance: none;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-card);
-        color: var(--indexos-text-main);
+        border: 1px solid var(--index-border-light);
+        background: var(--index-bg-card);
+        color: var(--index-text-main);
         border-radius: 5px;
         padding: 3px 7px;
         font-size: 11px;
@@ -1290,12 +1227,12 @@
     }
 
     .manage-pill-btn:hover {
-        border-color: var(--indexos-accent-primary, #3B82F6);
-        background: var(--indexos-bg-highlight);
+        border-color: var(--index-accent-primary, #3B82F6);
+        background: var(--index-bg-highlight);
     }
 
     .manage-pill-btn.gold {
-        color: var(--indexos-detached-gold, #D9A74A);
+        color: var(--index-detached-gold, #D9A74A);
         border-color: rgba(217, 167, 74, 0.55);
         background: rgba(217, 167, 74, 0.08);
         font-weight: 600;
@@ -1307,8 +1244,8 @@
         gap: 5px;
         padding: 5px 6px;
         border-radius: 6px;
-        background: var(--indexos-bg-base);
-        border: 1px dashed var(--indexos-border-light);
+        background: var(--index-bg-base);
+        border: 1px dashed var(--index-border-light);
     }
 
     .inline-edit-input,
@@ -1320,9 +1257,9 @@
         font-size: 11px;
         padding: 2px 5px;
         border-radius: 4px;
-        border: 1px solid var(--indexos-accent-primary, #3B82F6);
-        background: var(--indexos-bg-card);
-        color: var(--indexos-text-main);
+        border: 1px solid var(--index-accent-primary, #3B82F6);
+        background: var(--index-bg-card);
+        color: var(--index-text-main);
         outline: none;
         font-family: inherit;
     }
@@ -1344,7 +1281,7 @@
         appearance: none;
         border: none;
         background: transparent;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 2px 4px;
         border-radius: 4px;
         font-size: 10px;
@@ -1357,12 +1294,12 @@
 
     .mini-icon-btn:hover {
         opacity: 1;
-        background: var(--indexos-bg-highlight);
-        color: var(--indexos-accent-primary);
+        background: var(--index-bg-highlight);
+        color: var(--index-accent-primary);
     }
 
     .mini-icon-btn.danger:hover {
-        color: var(--indexos-status-error);
+        color: var(--index-status-error);
         background: rgba(239, 68, 68, 0.12);
     }
 
@@ -1379,7 +1316,7 @@
 
     .manage-desc-text {
         font-size: 10.5px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         line-height: 1.35;
         display: -webkit-box;
         -webkit-line-clamp: 2;
@@ -1395,7 +1332,7 @@
 
     .dup-warn-line {
         font-size: 10px;
-        color: var(--indexos-status-error);
+        color: var(--index-status-error);
         font-weight: 600;
     }
 
@@ -1411,21 +1348,10 @@
     }
 
     .card-btn.gold {
-        color: var(--indexos-detached-gold, #D9A74A);
+        color: var(--index-detached-gold, #D9A74A);
         border-color: rgba(217, 167, 74, 0.55);
         background: rgba(217, 167, 74, 0.08);
         font-weight: 600;
-    }
-
-    .count-pill {
-        font-family: ui-monospace, monospace;
-        font-size: 10px;
-        font-weight: 700;
-        padding: 0 5px;
-        border-radius: 999px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        flex-shrink: 0;
     }
 
     .search-box {
@@ -1434,12 +1360,12 @@
         gap: 5px;
         padding: 3px 7px;
         border-radius: 6px;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-card);
+        border: 1px solid var(--index-border-light);
+        background: var(--index-bg-card);
     }
 
     .search-box:focus-within {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
     }
 
     .search-icon {
@@ -1453,7 +1379,7 @@
         border: none;
         outline: none;
         background: transparent;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         font-size: 11px;
     }
 
@@ -1461,7 +1387,7 @@
         background: transparent;
         border: none;
         cursor: pointer;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         font-size: 11px;
         padding: 0 2px;
     }
@@ -1482,24 +1408,9 @@
     }
 
     .section-header {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 6px 8px;
         border-radius: 6px;
-        border: 1px solid var(--indexos-border-light);
-        border-left: 3px solid var(--indexos-accent-primary, #3B82F6);
-        background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.1));
-        color: var(--indexos-text-main);
-        font-size: 11.5px;
-        font-weight: 700;
-        cursor: pointer;
-        transition: background 0.15s, border-color 0.15s;
-    }
-
-    .section-header:hover {
-        background: var(--indexos-bg-highlight, rgba(59, 130, 246, 0.18));
+        border: 1px solid var(--index-border-light);
+        border-left: 3px solid var(--index-accent-primary, #3B82F6);
     }
 
     .section-title {
@@ -1510,7 +1421,7 @@
 
     .section-arrow {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
     }
 
     .section-content {
@@ -1520,9 +1431,9 @@
     }
 
     .workbench-card {
-        background: var(--indexos-bg-card);
-        border: 1px solid var(--indexos-border-light);
-        border-top: 2px solid var(--indexos-index-blue, #A1C4E6);
+        background: var(--index-bg-card);
+        border: 1px solid var(--index-border-light);
+        border-top: 2px solid var(--index-blue, #A1C4E6);
         border-radius: 5px;
         padding: 5px 6px;
         display: flex;
@@ -1534,17 +1445,17 @@
     }
 
     .workbench-card:hover {
-        background: var(--indexos-bg-card-hover);
-        border-color: var(--indexos-index-blue, #A1C4E6);
+        background: var(--index-bg-card-hover);
+        border-color: var(--index-blue, #A1C4E6);
     }
 
     .workbench-card.behavior-card {
-        border-color: var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60));
-        border-top: 2px solid var(--indexos-detached-gold, #D9A74A);
+        border-color: var(--index-detached-gold-border, rgba(217, 167, 74, 0.60));
+        border-top: 2px solid var(--index-detached-gold, #D9A74A);
     }
 
     .workbench-card.behavior-card:hover {
-        border-color: var(--indexos-detached-gold, #D9A74A);
+        border-color: var(--index-detached-gold, #D9A74A);
     }
 
     .workbench-card.disabled-card {
@@ -1562,7 +1473,7 @@
     .card-name {
         font-size: 11px;
         font-weight: 600;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1573,8 +1484,8 @@
     .supertag-pill {
         font-size: 10.5px;
         font-weight: 600;
-        color: var(--indexos-accent-badge-text);
-        background: var(--indexos-accent-badge-bg);
+        color: var(--index-accent-badge-text);
+        background: var(--index-accent-badge-bg);
         padding: 1px 5px;
         border-radius: 4px;
         overflow: hidden;
@@ -1600,9 +1511,9 @@
         gap: 2px;
         padding: 2px 3px;
         border-radius: 4px;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-surface);
-        color: var(--indexos-text-main);
+        border: 1px solid var(--index-border-light);
+        background: var(--index-bg-surface);
+        color: var(--index-text-main);
         font-size: 10.5px;
         line-height: 1.3;
         cursor: pointer;
@@ -1613,31 +1524,22 @@
     }
 
     .card-btn:hover {
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        border-color: var(--indexos-index-blue, #A1C4E6);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
+        border-color: var(--index-blue, #A1C4E6);
     }
 
     .card-btn.primary {
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
-        border-color: var(--indexos-border-light);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
+        border-color: var(--index-border-light);
         font-weight: 600;
     }
 
     .card-btn.primary:hover {
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
-        border-color: var(--indexos-accent-primary);
-    }
-
-    .empty-state {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 32px 12px;
-        color: var(--indexos-text-muted);
-        font-size: 12px;
+        background: var(--index-accent-primary);
+        color: var(--index-btn-primary-text);
+        border-color: var(--index-accent-primary);
     }
 
     .hover-tooltip {
@@ -1646,8 +1548,8 @@
         width: 225px;
         padding: 8px 10px;
         border-radius: 6px;
-        background: var(--indexos-bg-card);
-        border: 1px solid var(--indexos-index-blue, #A1C4E6);
+        background: var(--index-bg-card);
+        border: 1px solid var(--index-blue, #A1C4E6);
         box-shadow: 0 6px 18px rgba(15, 36, 59, 0.16);
         pointer-events: none;
         display: flex;
@@ -1658,13 +1560,13 @@
     .tooltip-title {
         font-size: 12px;
         font-weight: 600;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         word-break: break-word;
     }
 
     .tooltip-desc {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         line-height: 1.45;
         word-break: break-word;
     }
@@ -1672,7 +1574,7 @@
     .tooltip-meta {
         font-family: ui-monospace, monospace;
         font-size: 10px;
-        color: var(--indexos-text-accent);
+        color: var(--index-text-accent);
         opacity: 0.9;
         word-break: break-all;
     }
@@ -1696,14 +1598,14 @@
     .scope-group.has-divider {
         margin-left: 5px;
         padding-left: 6px;
-        border-left: 1px dashed var(--indexos-border-light, rgba(161, 196, 230, 0.65));
+        border-left: 1px dashed var(--index-border-light, rgba(161, 196, 230, 0.65));
         border-top-left-radius: 0;
         border-bottom-left-radius: 0;
     }
 
     .scope-group.drag-over-group {
-        background: var(--indexos-bg-highlight, rgba(161, 196, 230, 0.14));
-        box-shadow: inset 0 0 0 1px var(--indexos-index-blue, #A1C4E6);
+        background: var(--index-bg-highlight, rgba(161, 196, 230, 0.14));
+        box-shadow: inset 0 0 0 1px var(--index-blue, #A1C4E6);
     }
 
     .scope-card-grid {
@@ -1718,13 +1620,13 @@
         align-items: center;
         justify-content: space-between;
         padding: 0 2px 3px;
-        border-bottom: 1px solid var(--indexos-border-divider, rgba(161, 196, 230, 0.25));
+        border-bottom: 1px solid var(--index-border-divider, rgba(161, 196, 230, 0.25));
     }
 
     .scope-group-title {
         font-size: 10.5px;
         font-weight: 700;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1733,24 +1635,24 @@
     .scope-group-count {
         font-family: ui-monospace, monospace;
         font-size: 9.5px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         opacity: 0.8;
     }
 
     .scope-empty-drop {
         font-size: 10px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         text-align: center;
         padding: 14px 4px;
-        border: 1px dashed var(--indexos-border-subtle);
+        border: 1px dashed var(--index-border-subtle);
         border-radius: 5px;
         opacity: 0.75;
     }
 
     .scope-empty-drop.is-active {
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
-        background: var(--indexos-accent-badge-bg);
+        border-color: var(--index-accent-primary);
+        color: var(--index-accent-primary);
+        background: var(--index-accent-badge-bg);
         opacity: 1;
     }
 
@@ -1768,8 +1670,8 @@
     }
 
     .workbench-card.is-newly-imported {
-        border-color: var(--indexos-accent-primary, #3B82F6) !important;
-        background: color-mix(in srgb, var(--indexos-accent-primary, #3B82F6) 12%, var(--indexos-bg-base)) !important;
+        border-color: var(--index-accent-primary, #3B82F6) !important;
+        background: color-mix(in srgb, var(--index-accent-primary, #3B82F6) 12%, var(--index-bg-base)) !important;
         box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.28), 0 4px 12px rgba(59, 130, 246, 0.16) !important;
         transition: all 0.25s ease;
     }
@@ -1783,7 +1685,7 @@
         right: 2px;
         height: 2px;
         border-radius: 999px;
-        background: var(--indexos-accent-primary, #28517F);
+        background: var(--index-accent-primary, #28517F);
         box-shadow: 0 0 0 1px rgba(40, 81, 127, 0.12);
         z-index: 15;
         pointer-events: none;
@@ -1805,7 +1707,7 @@
         bottom: 2px;
         width: 2px;
         border-radius: 999px;
-        background: var(--indexos-accent-primary, #28517F);
+        background: var(--index-accent-primary, #28517F);
         box-shadow: 0 0 0 1px rgba(40, 81, 127, 0.12);
         z-index: 15;
         pointer-events: none;

@@ -1,7 +1,7 @@
 /**
  * display-widget.ts
  *
- * IndexOS 声明式展示组件基础设施 (Display Widget Engine)：
+ * Index 声明式展示组件基础设施 (Display Widget Engine)：
  * 1. 数据源抽象：支持 self_attr（自身属性）、scoped_items（作用域关联条目聚合）；
  * 2. 零硬编码：完全由 supertag-db 中的标签徽章配置与 Supertag Schema 驱动。
  */

@@ -195,7 +195,7 @@
         {/if}
         <button
             type="button"
-            class="ghost-edit-btn indexos-home-edit-only"
+            class="ghost-edit-btn index-home-edit-only"
             on:click={() => dispatch("openSettings")}
             title={ht("配置起始页头", "Hero Settings")}
             aria-label={ht("配置起始页头", "Hero Settings")}
@@ -560,7 +560,7 @@
         height: 13px;
         border-radius: 999px;
         background: #FFFFFF;
-        border: 1.5px solid var(--indexos-accent-primary);
+        border: 1.5px solid var(--index-accent-primary);
         box-shadow: 0 1px 4px rgba(15, 36, 59, 0.24);
         cursor: grab;
     }
@@ -601,7 +601,7 @@
     .hero-sky-weather-check {
         font-size: 11px;
         font-weight: 700;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         opacity: 0;
         flex-shrink: 0;
     }
@@ -637,8 +637,8 @@
     .ghost-edit-btn:hover {
         opacity: 1;
         background: var(--home-glass-strong);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .hero-sub {

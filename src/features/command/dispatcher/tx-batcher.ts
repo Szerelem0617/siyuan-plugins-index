@@ -237,7 +237,7 @@ export class TransactionBatcher {
 
         // 通知前端订阅者事务已落盘（纯事件解耦，不直接反向依赖 UI 渲染层）
         if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("indexos:tx-flushed", {
+            window.dispatchEvent(new CustomEvent("index:tx-flushed", {
                 detail: { count: opsToSend.length }
             }));
         }

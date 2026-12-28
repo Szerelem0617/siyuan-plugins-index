@@ -135,7 +135,7 @@
 
     .overview-chip-prefix {
         font-size: 11.5px;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         flex-shrink: 0;
     }
 
@@ -149,7 +149,7 @@
         padding: 1px 6px;
         border-radius: 999px;
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 10.5px;
         font-weight: 600;
@@ -194,7 +194,7 @@
 
     .drill-back-btn:hover {
         background: var(--home-glass-strong);
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         color: var(--home-text-hero);
     }
 
@@ -220,7 +220,7 @@
         border-radius: 6px;
         border: 1px solid var(--home-glass-border-strong);
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
@@ -229,6 +229,6 @@
     }
 
     .drill-pin-btn:hover {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
     }
 </style>

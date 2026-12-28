@@ -1,7 +1,7 @@
 /**
  * water-canvas.ts
  *
- * IndexOS 主页「天光云影」3D 镜湖映天水面控制器（纯 WebGL1，零 CPU 模拟网格、零纹理上传、零外部依赖）：
+ * Index 主页「天光云影」3D 镜湖映天水面控制器（纯 WebGL1，零 CPU 模拟网格、零纹理上传、零外部依赖）：
  * 模块化架构位于 `./water/`：
  * - `water/noise-atlas.ts`：256×256 无缝 Perlin-Worley 噪声图集预烘焙
  * - `water/tree-atlas.ts`：1024×1024 过程化左上角临水四季双树倒影图集预烘焙
@@ -40,7 +40,7 @@ const CALM_FRAME_MS = 29;
 const MAX_CANVAS_PIXELS = 921_600;
 const PRECIP_PERIOD_SEC = 120;
 const SKY_GLIDE_DURATION_MS = 10000;
-const CLICK_IGNORE_SELECTOR = `.indexos-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .indexos-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
+const CLICK_IGNORE_SELECTOR = `.index-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .index-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
 
 function windAmpToSpeed(amp: number): number {
     const t = Math.max(0, Math.min(1, (amp - WIND_MIN) / (WIND_MAX - WIND_MIN)));
@@ -227,7 +227,7 @@ export class HomeWaterSurface {
         this.reducedMotion = this.reducedMotionQuery.matches;
 
         this.canvas = document.createElement("canvas");
-        this.canvas.className = "indexos-home-water-canvas";
+        this.canvas.className = "index-home-water-canvas";
         this.canvas.setAttribute("aria-hidden", "true");
         this.host.appendChild(this.canvas);
 

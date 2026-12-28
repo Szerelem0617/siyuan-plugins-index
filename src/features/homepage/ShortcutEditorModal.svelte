@@ -4,11 +4,10 @@
     import { isDevInitSysEnabled } from "../command/registration";
     import { decodeDocIcon, searchWorkspaceDocuments, type WorkspaceDocSummary } from "./home-queries";
     import { extractDisplayHost, normalizeExternalUrl, parseSiYuanBlockId } from "./home-actions";
+    import HomeModalShell from "./HomeModalShell.svelte";
     import {
         ht,
-        onModalEscape,
         openNativeEmojiPicker,
-        portalToBody,
         type HomeShortcut,
         type ShortcutKind
     } from "./home-ui";
@@ -290,31 +289,19 @@
     });
 </script>
 
-<div
-    use:portalToBody
-    class="indexos-home-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label={editingItem ? ht("编辑快捷方式", "Edit Shortcut") : ht("添加快捷方式", "Add Shortcut")}
-    tabindex="-1"
-    on:click|self={close}
-    on:keydown={(ev) => onModalEscape(ev, close)}
+<HomeModalShell
+    title={editingItem ? ht("编辑快捷方式", "Edit Shortcut") : ht("添加快捷方式", "Add Shortcut")}
+    cardClass="overflow-visible"
+    on:close={close}
 >
-    <div class="sc-modal-card indexos-home-modal-card indexos-glass-panel">
-        <div class="indexos-home-modal-header">
-            <span class="indexos-home-modal-title">
-                {editingItem ? ht("编辑快捷方式", "Edit Shortcut") : ht("添加快捷方式", "Add Shortcut")}
-            </span>
-            <button type="button" class="indexos-home-modal-close" on:click={close} aria-label={ht("关闭", "Close")}>×</button>
-        </div>
 
         <!-- 1. 名称与图标（调用思源原生图标选择器） -->
-        <div class="indexos-home-field">
-            <label class="indexos-home-label" for="home-sc-label">{ht("名称与图标", "Name & Icon")}</label>
+        <div class="index-home-field">
+            <label class="index-home-label" for="home-sc-label">{ht("名称与图标", "Name & Icon")}</label>
             <div class="name-icon-row">
                 <button
                     type="button"
-                    class="indexos-icon-pick-btn"
+                    class="index-icon-pick-btn"
                     on:click={openNativeIconPicker}
                     title={ht("选择图标", "Choose icon")}
                     aria-label={ht("选择图标", "Choose icon")}
@@ -334,7 +321,7 @@
                     bind:this={nameInputEl}
                     id="home-sc-label"
                     type="text"
-                    class="indexos-glass-input grow"
+                    class="index-glass-input grow"
                     placeholder={ht("名称（留空自动命名）", "Name (auto if empty)")}
                     bind:value={formLabel}
                     on:input={() => { labelTouched = Boolean(formLabel.trim()); }}
@@ -344,8 +331,8 @@
         </div>
 
         <!-- 2. 链接或搜索文档（输入后才触发搜索） -->
-        <div class="indexos-home-field link-field">
-            <label class="indexos-home-label" for="home-sc-link">{ht("链接或文档", "Link or Document")}</label>
+        <div class="index-home-field link-field">
+            <label class="index-home-label" for="home-sc-link">{ht("链接或文档", "Link or Document")}</label>
             {#if pickedTarget}
                 <div class="picked-target-pill">
                     <span class="picked-badge">{pickedTarget.kind === "cmd" ? "⚡" : "📄"}</span>
@@ -368,7 +355,7 @@
                     bind:this={linkInputEl}
                     id="home-sc-link"
                     type="text"
-                    class="indexos-glass-input"
+                    class="index-glass-input"
                     autocomplete="off"
                     placeholder={ht("输入网址、块 ID，或输入关键词搜索文档…", "Paste URL, block ID, or type to search docs…")}
                     bind:value={linkInput}
@@ -410,35 +397,29 @@
         </div>
 
         {#if formError}
-            <div class="indexos-form-error">{formError}</div>
+            <div class="index-form-error">{formError}</div>
         {/if}
 
-        <div class="indexos-home-modal-footer">
+        <div class="index-home-modal-footer">
             {#if editingItem}
-                <div class="indexos-home-actions">
-                    <button type="button" class="indexos-pill-btn danger" on:click={() => dispatch("delete", editingItem.id)}>
+                <div class="index-home-actions">
+                    <button type="button" class="index-pill-btn danger" on:click={() => dispatch("delete", editingItem.id)}>
                         {ht("删除", "Delete")}
                     </button>
-                    <button type="button" class="indexos-pill-btn" on:click={() => dispatch("move", { id: editingItem.id, delta: -1 })} title={ht("左移", "Move Left")}>←</button>
-                    <button type="button" class="indexos-pill-btn" on:click={() => dispatch("move", { id: editingItem.id, delta: 1 })} title={ht("右移", "Move Right")}>→</button>
+                    <button type="button" class="index-pill-btn" on:click={() => dispatch("move", { id: editingItem.id, delta: -1 })} title={ht("左移", "Move Left")}>←</button>
+                    <button type="button" class="index-pill-btn" on:click={() => dispatch("move", { id: editingItem.id, delta: 1 })} title={ht("右移", "Move Right")}>→</button>
                 </div>
             {:else}
                 <div></div>
             {/if}
-            <div class="indexos-home-actions">
-                <button type="button" class="indexos-pill-btn" on:click={close}>{ht("取消", "Cancel")}</button>
-                <button type="button" class="indexos-pill-btn primary" on:click={save}>{ht("保存", "Save")}</button>
+            <div class="index-home-actions">
+                <button type="button" class="index-pill-btn" on:click={close}>{ht("取消", "Cancel")}</button>
+                <button type="button" class="index-pill-btn primary" on:click={save}>{ht("保存", "Save")}</button>
             </div>
         </div>
-    </div>
-</div>
+</HomeModalShell>
 
 <style>
-    .sc-modal-card {
-        width: min(400px, 100%);
-        overflow: visible;
-    }
-
     .link-field {
         position: relative;
         z-index: 20;
@@ -535,7 +516,7 @@
         border: 1px solid transparent;
         border-radius: 8px;
         background: transparent;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         text-align: left;
         font-size: 12.5px;
         cursor: pointer;

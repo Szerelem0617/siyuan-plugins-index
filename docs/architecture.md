@@ -1,6 +1,6 @@
-# IndexOS 核心架构与系统数据流规范
+# Index 核心架构与系统数据流规范
 
-> 本文档描述 `siyuan-plugins-index` 与 IndexOS 系统的完整架构规范、分层模型、数据流转与状态机。
+> 本文档描述 `siyuan-plugins-index` 与 Index 系统的完整架构规范、分层模型、数据流转与状态机。
 > 维护约定：任何涉及状态机、数据源或命令调度的演进，必须同步更新本文档。
 
 ---
@@ -46,7 +46,7 @@ flowchart TD
     subgraph State_Layer ["🗄️ SQL-First 单一真理源与存储底座 (State & Storage)"]
         direction TB
         SQLiteEngine["本地内存 SQLite 引擎 (sql.js)\n系统元表: command-db / supertag-db / sys_registry_db\n业务热表: proj_xxx (流式分页缓存)"]
-        StorageJSON["插件私有存储 indexos-meta.json\n(元数据原子持久化，无需物理页面污染)"]
+        StorageJSON["插件私有存储 index-meta.json\n(元数据原子持久化，无需物理页面污染)"]
         BlockIAL["块属性物理分布式底座 (custom-* IAL)\n(思源 attributes 表高并发索引，万级抗压)"]
     end
 
@@ -78,7 +78,7 @@ flowchart TD
 ```mermaid
 stateDiagram-v2
     [*] --> SQLite内存核心启动: 插件加载
-    SQLite内存核心启动 --> 载入私有存储: 检查 indexos-meta.json
+    SQLite内存核心启动 --> 载入私有存储: 检查 index-meta.json
     载入私有存储 --> 系统就绪: 恢复用户历史命令与标签规则
     载入私有存储 --> 预装种子常量: 无存储文件时加载 seed-data.ts
     预装种子常量 --> 系统就绪
@@ -86,14 +86,14 @@ stateDiagram-v2
     state 系统就绪 {
         [*] --> 运行中
         运行中: SQLite 内存系统表为全系统单一真理源
-        运行中: 任何配置变更即时写回 SQLite 并原子保存至 indexos-meta.json
+        运行中: 任何配置变更即时写回 SQLite 并原子保存至 index-meta.json
         运行中: 业务数据分散存于块属性 (IAL)，虚拟 AV 实时分页查询
     }
 ```
 
 ### 核心准则：
 1. **纯净内核，拒绝正文元表污染**：系统核心元表（`command-db` 与 `supertag-db`）彻底移出思源正文，不再在用户的笔记本中强制生成物理 AV 页面，避免数据脆弱性与正文污染。
-2. **即开即用与单一真理源**：无论用户是否在思源中建库，内存 SQLite 始终为系统唯一有效真理源。用户在配置面板中添加自定义命令、配置标签规则，立即可用且自动持久化至 `indexos-meta.json`。
+2. **即开即用与单一真理源**：无论用户是否在思源中建库，内存 SQLite 始终为系统唯一有效真理源。用户在配置面板中添加自定义命令、配置标签规则，立即可用且自动持久化至 `index-meta.json`。
 3. **物理底座与展示分离 (DIP)**：
    - **物理持久化**：业务数据纯走块属性（`custom-supertags` 与 `custom-${tag}-${field}`），利用思源底层 SQLite `attributes` 表的高效索引，杜绝大 JSON 卡死；
    - **逻辑处理**：本地 SQLite 内存表；
@@ -106,8 +106,8 @@ stateDiagram-v2
 | 层级 | 实体与定义 | 物理真理源 | 逻辑与调度接入 |
 |---|---|---|---|
 | **Layer 1: 命令定义** | `CommandDef`（ID、参数规范、底层执行协议、目标作用域） | 内置 `builtin/*.json` + 插件注册 | 内存注册表 `commandRegistry` + `sys_registry_db` 表 |
-| **Layer 2: 命令分身编排** | `CommandBinding`（Command-DB 行，定义具体分身的默认入参 `Input` 与出参重命名 `Output`） | 插件存储 `indexos-meta.json` | 内存 SQLite `command-db` 系统表 |
-| **Layer 3: Supertag 绑定** | `SupertagCommand`（Supertag-DB 行，定义标签关联的菜单按钮 `Manual` 与自动化规则 `Auto`） | 插件存储 `indexos-meta.json` | 内存 SQLite `supertag-db` 系统表 |
+| **Layer 2: 命令分身编排** | `CommandBinding`（Command-DB 行，定义具体分身的默认入参 `Input` 与出参重命名 `Output`） | 插件存储 `index-meta.json` | 内存 SQLite `command-db` 系统表 |
+| **Layer 3: Supertag 绑定** | `SupertagCommand`（Supertag-DB 行，定义标签关联的菜单按钮 `Manual` 与自动化规则 `Auto`） | 插件存储 `index-meta.json` | 内存 SQLite `supertag-db` 系统表 |
 | **Layer 4: 业务数据流** | 具有超级标签的实际笔记块及其业务字段（如 Task, Project, Book 属性） | 笔记物理块属性 (IAL) | `proj_${tag}` 虚拟投影表（流式真分页） |
 
 ### 3.1 Supertag 与真实 AV 的同步模型（Schema & View 容器）
@@ -157,4 +157,4 @@ stateDiagram-v2
 - **入口注册与 Agent 联动**：`src/features/command/global-registration/`、`src/features/command/menu-hooks.ts`、`src/features/agentic/`
 - **原生主页与嵌入式组件（devMode）**：`src/features/homepage/` (`index.ts`, `widget-registry.ts`, `root-data-source.ts`, `RootBoardWidget.svelte`, `native-home-controller.ts`)，详细设计见 [homepage-design.md](./homepage-design.md)
 - **后台调度与通用工具**：`src/features/command/background/` 与 `src/features/command/utils/`
-- **初始化与存储管理**：`src/features/command/indexos/` (`command-sqlite.ts`, `seed-data.ts`) 与 `src/features/command/registration.ts`
+- **初始化与存储管理**：`src/features/command/` (`command-sqlite.ts`, `seed-data.ts`) 与 `src/features/command/registration.ts`

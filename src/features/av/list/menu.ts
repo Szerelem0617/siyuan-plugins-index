@@ -33,7 +33,7 @@ export function addDataMenuItems({ detail }: any) {
         const rootDocId = protyle?.block?.rootID || "";
         if (linkedAv) {
             addPluginMenuItem(menu, {
-                id: "indexos-remove-db",
+                id: "index-remove-db",
                 icon: "iconTrashcan",
                 label: i18n.dataMenu.removeDatabase,
                 click: () => confirmDialog(
@@ -44,7 +44,7 @@ export function addDataMenuItems({ detail }: any) {
             });
         } else {
             addPluginMenuItem(menu, {
-                id: "indexos-create-db",
+                id: "index-create-db",
                 icon: "iconDatabase",
                 label: i18n.dataMenu.createDatabase,
                 click: () => withDocWriteLock(rootDocId, () => createDatabaseWithBlocks([blockId]))
@@ -55,7 +55,7 @@ export function addDataMenuItems({ detail }: any) {
     // 2. 聚焦层级 (只要最外层列表绑定了数据库，则在所有子项/子列表上显示)
     if (linkedAv) {
         addPluginMenuItem(menu, {
-            id: "indexos-db-focus",
+            id: "index-db-focus",
             icon: "iconFilter",
             label: i18n.dataMenu.dbFocus,
             submenu: [

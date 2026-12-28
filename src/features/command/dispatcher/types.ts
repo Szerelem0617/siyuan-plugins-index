@@ -1,7 +1,7 @@
 /**
  * dispatcher/types.ts
  *
- * IndexOS 标准双轨上下文 (Dual-Track Context) 与调度结果定义
+ * Index 标准双轨上下文 (Dual-Track Context) 与调度结果定义
  */
 
 import type { ExecutionMode } from "../utils/constraint-checker";

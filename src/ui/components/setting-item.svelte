@@ -67,7 +67,7 @@
     {:else if type === "select"}
         <button
             class="b3-select fn__flex fn__size200 fn__flex-center"
-            style="align-items: center; justify-content: space-between; height: 28px; padding: 4px 8px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-container); border-radius: 3px; cursor: pointer; transition: all 0.15s ease;"
+            style="align-items: center; justify-content: space-between; height: 28px; padding: 4px 8px; border: 1px solid var(--index-border-light); background: var(--index-bg-container); border-radius: 3px; cursor: pointer; transition: all 0.15s ease;"
             id={settingKey}
             on:click={(e) => openIndexDropdown({
                 event: e,

@@ -1,7 +1,7 @@
 /**
  * agentic/types.ts
  *
- * IndexOS Agentic 架构类型定义与能力契约
+ * Index Agentic 架构类型定义与能力契约
  */
 
 export interface AgentCapabilityResult {

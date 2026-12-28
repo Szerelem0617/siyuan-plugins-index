@@ -20,7 +20,7 @@ function getHeadingLevelFromElement(el: Element): number {
 export const inspectContextCapability: AgentCapabilityDefinition = {
     name: "inspect_context",
     title: "Inspect Block & Supertag Context",
-    description: "Inspect the semantic state, heading hierarchy, supertags, and active IndexOS trigger rules of a block in SiYuan. Essential for observing why a block behaves in a certain way, verifying outline parentage, or understanding available rules before taking action.",
+    description: "Inspect the semantic state, heading hierarchy, supertags, and active Index trigger rules of a block in SiYuan. Essential for observing why a block behaves in a certain way, verifying outline parentage, or understanding available rules before taking action.",
     inputSchema: {
         type: "object",
         properties: {

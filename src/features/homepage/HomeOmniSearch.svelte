@@ -392,7 +392,7 @@
         <input
             bind:this={searchInputEl}
             type="search"
-            class="omni-input indexos-home-omni-input"
+            class="omni-input index-home-omni-input"
             autocomplete="off"
             placeholder={ht("搜索文档，Daily note速记，或问问agent", "Search docs, Daily Note capture, or ask Agent")}
             bind:value={searchQuery}
@@ -471,7 +471,7 @@
                             class:calc={opt.kind === "calc"}
                             on:mousedown|preventDefault={(ev) => {
                                 if (ev.altKey && opt.glance) {
-                                    console.log("[IndexOS:Glance] omni Alt+Click", { key: opt.key, title: opt.title });
+                                    console.log("[Index:Glance] omni Alt+Click", { key: opt.key, title: opt.title });
                                     opt.glance();
                                 } else {
                                     opt.action();
@@ -609,8 +609,8 @@
 
     .omni-pill.focused {
         background: var(--home-search-focus-bg);
-        border-color: var(--indexos-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 10px 30px rgba(40, 81, 127, 0.14), 0 0 0 2px var(--indexos-accent-glow);
+        border-color: var(--index-accent-primary);
+        box-shadow: var(--home-glass-specular), 0 10px 30px rgba(40, 81, 127, 0.14), 0 0 0 2px var(--index-accent-glow);
     }
 
     .omni-idle-kbd {
@@ -643,7 +643,7 @@
 
     .omni-mic-btn:hover {
         opacity: 1;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         background: var(--home-glass-soft);
         border-color: var(--home-glass-border);
     }
@@ -684,7 +684,7 @@
         height: 100%;
         border: none;
         background: transparent;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         font-size: 13.5px;
         outline: none;
         user-select: text;
@@ -720,13 +720,13 @@
     }
 
     .omni-exit-icon.accent {
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         background: var(--home-droplet-bg);
     }
 
     .omni-exit-icon:hover {
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
+        color: var(--index-accent-primary);
         background: var(--home-glass-strong);
         transform: translateY(-1px);
     }
@@ -744,7 +744,7 @@
     }
 
     .omni-clear:hover {
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         background: var(--home-glass-soft);
     }
 
@@ -783,7 +783,7 @@
         border: none;
         border-radius: 8px;
         background: transparent;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         text-align: left;
         cursor: pointer;
         transition: background 0.12s ease;
@@ -794,14 +794,14 @@
     }
 
     .omni-item.active {
-        background: var(--indexos-accent-badge-bg);
+        background: var(--index-accent-badge-bg);
     }
 
     .omni-item.calc .omni-item-title {
         font-size: 16px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .omni-item-icon {
@@ -860,7 +860,7 @@
         border-radius: 3px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-border);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .omni-empty {
@@ -909,13 +909,13 @@
     .omni-bar-btn:hover {
         background: var(--home-glass-strong);
         border-color: var(--home-glass-border);
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
     }
 
     .omni-bar-btn.active {
         background: var(--home-chip-active-bg);
         border-color: var(--home-glass-border-strong);
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .omni-kbd {
@@ -936,8 +936,8 @@
     }
 
     .omni-kbd.primary {
-        border-color: var(--indexos-accent-primary);
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text);
+        border-color: var(--index-accent-primary);
+        background: var(--index-accent-primary);
+        color: var(--index-btn-primary-text);
     }
 </style>

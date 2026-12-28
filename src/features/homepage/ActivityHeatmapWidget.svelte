@@ -133,7 +133,7 @@
     });
 </script>
 
-<div class="ix-bento indexos-glass-panel">
+<div class="ix-bento index-glass-panel">
     <header class="ix-bento-head heatmap-header">
         <div class="title-group">
             <span class="title-icon" aria-hidden="true">❖</span>
@@ -257,7 +257,7 @@
 
     .title-icon {
         font-size: 13px;
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .hover-readout {
@@ -266,7 +266,7 @@
     }
 
     .hover-readout strong {
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
@@ -299,11 +299,11 @@
 
     .stat-pill.streak {
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .stat-pill.streak strong {
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .range-switch {
@@ -400,7 +400,7 @@
 
     .heat-cell:not(.is-future):hover {
         transform: scale(1.22);
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         z-index: 2;
     }
 
@@ -427,8 +427,8 @@
     }
 
     .heat-cell.lvl-4 {
-        background: var(--indexos-accent-primary);
-        box-shadow: 0 0 8px var(--indexos-accent-glow);
+        background: var(--index-accent-primary);
+        box-shadow: 0 0 8px var(--index-accent-glow);
     }
 
     .heatmap-footer {

@@ -1,7 +1,7 @@
 /**
  * homepage/index.ts
  *
- * IndexOS 原生主页与嵌入式组件模块入口（严格随 devMode 启停，仅面向思源 v3.9+ NodeCustomBlock）：
+ * Index 原生主页与嵌入式组件模块入口（严格随 devMode 启停，仅面向思源 v3.9+ NodeCustomBlock）：
  * 1. 幂等确保 #root 超级标签存在（绝不覆盖用户已有规则与配置）；
  * 2. 注册主页清透组件：home-hero（起始页头/搜索/Agent 联动/快捷方式）、recent-focus（可拖拽拆分合并的最近编辑与核心空间）、activity-heatmap（创作热力图）；
  * 3. 仅在主页激活时将可选组件置顶注册到 `/` 斜杠菜单；管理空白文档绑定、默认锁定沉浸态与右上角解锁按钮。
@@ -251,7 +251,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
         }
         const homeId = homeController?.getHomeDocId();
         const switchedRootId = ev?.detail?.protyle?.block?.rootID;
-        const inHomeOverlay = Boolean(protyleEl?.closest(".indexos-home-overlay"));
+        const inHomeOverlay = Boolean(protyleEl?.closest(".index-home-overlay"));
 
         // 任何路径在主工作区页签栏内打开/切回主页文档时，立即关闭该页签并转交无页签悬浮主页展示
         if (!inHomeOverlay && homeId && switchedRootId === homeId) {

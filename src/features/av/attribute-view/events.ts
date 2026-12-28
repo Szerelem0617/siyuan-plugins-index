@@ -71,7 +71,7 @@ class AVEventHandler {
         if (!menuItems) return;
         // 仅在 AV「设置」主面板（含布局/创建副本项）注入，避免污染字段/筛选/排序子面板
         if (!menuItems.querySelector('button[data-type="go-layout"]')) return;
-        if (menuItems.querySelector('[data-indexos-db-config="true"]')) return;
+        if (menuItems.querySelector('[data-index-db-config="true"]')) return;
 
         const hostId = panel.getAttribute("data-av-block-id") || "";
         const avEl = (
@@ -86,10 +86,10 @@ class AVEventHandler {
         sep.className = "b3-menu__separator";
 
         const btn = document.createElement("button");
-        btn.className = "b3-menu__item indexos-menu-item";
-        btn.setAttribute("data-id", "indexos-db-config");
-        btn.setAttribute("data-indexos-db-config", "true");
-        btn.innerHTML = `<svg class="b3-menu__icon indexos-menu-icon"><use xlink:href="#iconSettings"></use></svg><span class="b3-menu__label">${i18n.dbConfig.dialogTitle}</span>`;
+        btn.className = "b3-menu__item index-menu-item";
+        btn.setAttribute("data-id", "index-db-config");
+        btn.setAttribute("data-index-db-config", "true");
+        btn.innerHTML = `<svg class="b3-menu__icon index-menu-icon"><use xlink:href="#iconSettings"></use></svg><span class="b3-menu__label">${i18n.dbConfig.dialogTitle}</span>`;
         btn.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();

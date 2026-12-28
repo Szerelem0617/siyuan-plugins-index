@@ -1,7 +1,7 @@
 /**
  * unified-attributes / index.ts
  *
- * IndexOS 统一属性治理与超级标签 (Supertag) 核心模块统一导出入口
+ * Index 统一属性治理与超级标签 (Supertag) 核心模块统一导出入口
  */
 
 // 1. Core

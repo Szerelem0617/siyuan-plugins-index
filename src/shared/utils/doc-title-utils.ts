@@ -67,7 +67,7 @@ export function blockDOMToInlineMd(blockDOM: string): string {
     return normalizeInlineMd(stdMd);
 }
 
-const INLINE_PARSE_SENTINEL = "INDEXOSINLINE";
+const INLINE_PARSE_SENTINEL = "INDEXINLINE";
 
 /**
  * 将行内 Markdown 转为思源文档标题接口要求的单段 NodeParagraph blockDOM。

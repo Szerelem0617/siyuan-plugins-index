@@ -12,7 +12,7 @@ import type { AgentCapabilityDefinition } from "../types";
 export const applySupertagCapability: AgentCapabilityDefinition = {
     name: "apply_supertag",
     title: "Apply Supertag to Block",
-    description: "Attach an IndexOS Supertag (e.g. 'book', 'project', 'todo', 'meeting') to a specific block in SiYuan. This writes custom-supertags to the block attributes, renders the visual tag capsule, updates the memory cache, and immediately activates any configured reactive trigger rules (e.g. tag_created commands).",
+    description: "Attach an Index Supertag (e.g. 'book', 'project', 'todo', 'meeting') to a specific block in SiYuan. This writes custom-supertags to the block attributes, renders the visual tag capsule, updates the memory cache, and immediately activates any configured reactive trigger rules (e.g. tag_created commands).",
     inputSchema: {
         type: "object",
         properties: {

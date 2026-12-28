@@ -67,7 +67,7 @@
 <div class="base-tab-container">
     <!-- 统一基础属性列表 -->
     <div class="section-title">⚙️ 属性列表</div>
-    <div class="builtin-box">
+    <div class="index-dock-card builtin-box">
         <div class="field-item">
             <span class="field-label-text">🔖 书签 (Bookmark)</span>
             <input
@@ -171,7 +171,7 @@
                     </div>
                 </div>
             {:else}
-                <button class="add-custom-btn" on:click={() => { isAddingCustom = true; }}>
+                <button class="index-dock-dashed-btn" on:click={() => { isAddingCustom = true; }}>
                     + 新增属性
                 </button>
             {/if}
@@ -187,7 +187,7 @@
             </button>
 
             {#if showSystemMeta}
-                <div class="meta-content-card">
+                <div class="index-dock-card">
                     <div class="meta-item-row">
                         <span class="meta-k">块 ID (id):</span>
                         <button type="button" class="meta-v-btn click-copy" title="点击复制" on:click={() => copyText(data.systemMeta.id, "块 ID 已复制")}>{data.systemMeta.id} 📋</button>
@@ -237,30 +237,19 @@
         justify-content: space-between;
         padding: 4px 6px;
         font-size: 11px;
-        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+        color: var(--index-text-muted, var(--b3-theme-on-surface-light));
         cursor: pointer;
         border-radius: 4px;
         transition: background 0.15s;
     }
 
     .meta-toggle-btn:hover {
-        background: var(--indexos-bg-highlight, var(--b3-theme-surface));
+        background: var(--index-bg-highlight, var(--b3-theme-surface));
     }
 
     .toggle-arrow {
         font-size: 10px;
         opacity: 0.6;
-    }
-
-    .meta-content-card {
-        background: var(--indexos-bg-card, var(--b3-theme-surface));
-        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
-        border-top: 2px solid var(--indexos-index-blue, #A1C4E6);
-        border-radius: 6px;
-        padding: 8px;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
     }
 
     .meta-item-row {
@@ -271,12 +260,12 @@
     }
 
     .meta-k {
-        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+        color: var(--index-text-muted, var(--b3-theme-on-surface-light));
     }
 
     .meta-v {
         font-family: monospace;
-        color: var(--indexos-text-main, var(--b3-theme-on-surface));
+        color: var(--index-text-main, var(--b3-theme-on-surface));
     }
 
     .meta-v-btn {
@@ -284,14 +273,14 @@
         border: none;
         font-family: monospace;
         font-size: 10px;
-        color: var(--indexos-accent-primary, #3B82F6);
+        color: var(--index-accent-primary, #3B82F6);
         cursor: pointer;
         padding: 1px 4px;
         border-radius: 3px;
     }
 
     .meta-v-btn:hover {
-        background: var(--indexos-bg-highlight, var(--b3-theme-background));
+        background: var(--index-bg-highlight, var(--b3-theme-background));
     }
 
     .base-tab-container {
@@ -303,18 +292,11 @@
     .section-title {
         font-size: 11px;
         font-weight: 700;
-        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+        color: var(--index-text-muted, var(--b3-theme-on-surface-light));
         margin-bottom: 4px;
     }
 
     .builtin-box {
-        background: var(--indexos-bg-card, var(--b3-theme-surface));
-        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
-        border-top: 2px solid var(--indexos-index-blue, #A1C4E6);
-        border-radius: 6px;
-        padding: 8px;
-        display: flex;
-        flex-direction: column;
         gap: 8px;
     }
 
@@ -327,12 +309,12 @@
     .field-label-text {
         font-size: 11px;
         font-weight: 600;
-        color: var(--indexos-text-main, var(--b3-theme-on-surface));
+        color: var(--index-text-main, var(--b3-theme-on-surface));
     }
 
     .custom-row {
-        background: var(--indexos-bg-surface, var(--b3-theme-background));
-        border: 1px solid var(--indexos-border-subtle, var(--b3-border-color));
+        background: var(--index-bg-surface, var(--b3-theme-background));
+        border: 1px solid var(--index-border-subtle, var(--b3-border-color));
         border-radius: 4px;
         padding: 6px 8px;
         display: flex;
@@ -349,33 +331,16 @@
     .custom-key-title {
         font-size: 11px;
         font-weight: 700;
-        color: var(--indexos-text-main, var(--b3-theme-on-background));
+        color: var(--index-text-main, var(--b3-theme-on-background));
     }
 
     .add-custom-wrap {
         margin-top: 4px;
     }
 
-    .add-custom-btn {
-        width: 100%;
-        background: transparent;
-        border: 1px dashed var(--indexos-border-light, var(--b3-border-color));
-        border-radius: 4px;
-        padding: 4px;
-        font-size: 11px;
-        color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
-        cursor: pointer;
-        transition: all 0.15s;
-    }
-
-    .add-custom-btn:hover {
-        border-color: var(--indexos-accent-primary, #3B82F6);
-        color: var(--indexos-accent-primary, #3B82F6);
-    }
-
     .add-custom-card {
-        background: var(--indexos-bg-surface, var(--b3-theme-background));
-        border: 1px solid var(--indexos-border-light, var(--b3-border-color));
+        background: var(--index-bg-surface, var(--b3-theme-background));
+        border: 1px solid var(--index-border-light, var(--b3-border-color));
         border-radius: 4px;
         padding: 6px;
     }

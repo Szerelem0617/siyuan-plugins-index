@@ -1,13 +1,13 @@
 /**
  * index-dropdown.ts
  *
- * IndexOS 自定义 Fixed 浮层下拉选择器
+ * Index 自定义 Fixed 浮层下拉选择器
  * 关键设计：
  * - position: fixed 挂载到 document.body，脱离 Dialog overflow:hidden 裁剪
  * - 使用 window.siyuan.zIndex 全局递增确保在 Dialog 之上
  * - 自动检测上下空间决定展开方向
  * - 外部点击 / Escape 自动关闭
- * - 100% 使用 IndexOS 设计 token
+ * - 100% 使用 Index 设计 token
  */
 
 export interface DropdownOption {
@@ -57,7 +57,7 @@ export function openIndexDropdown(opts: {
 
     // 1. 创建面板
     const panel = document.createElement("div");
-    panel.className = "indexos-dropdown-panel";
+    panel.className = "index-dropdown-panel";
 
     // 关键：使用 SiYuan 全局 z-index 系统确保在 Dialog 之上
     const siyuan = (window as any).siyuan;
@@ -75,7 +75,7 @@ export function openIndexDropdown(opts: {
     // 2. 填充选项
     for (const opt of opts.options) {
         const item = document.createElement("div");
-        item.className = "indexos-dropdown-item";
+        item.className = "index-dropdown-item";
         if (opt.value === opts.selectedValue) {
             item.classList.add("is-selected");
         }

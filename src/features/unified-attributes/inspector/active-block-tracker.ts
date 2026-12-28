@@ -42,7 +42,7 @@ export class ActiveBlockTracker {
         this.observer = new MutationObserver(() => {
             const nowVisible = this.isInspectorVisible();
             if (!nowVisible) {
-                if (this.lastVisible || this.highlightedEl || document.querySelector(".indexos-inspected-highlight, .indexos-inspected-page-highlight")) {
+                if (this.lastVisible || this.highlightedEl || document.querySelector(".index-inspected-highlight, .index-inspected-page-highlight")) {
                     this.clearHighlight();
                 }
             } else if (!this.lastVisible) {
@@ -77,21 +77,21 @@ export class ActiveBlockTracker {
      */
     public isInspectorVisible(): boolean {
         // 1. 检查属性对话框是否开启 (精准定位属性工作台特有弹窗标识)
-        const dialogRoot = document.querySelector("#indexos-attribute-inspector-container, #indexos-inspector-dialog-root, .indexos-inspector-dialog");
+        const dialogRoot = document.querySelector("#index-attribute-inspector-container, #index-inspector-dialog-root, .index-inspector-dialog");
         if (dialogRoot && dialogRoot.closest(".b3-dialog") && !dialogRoot.closest(".fn__none")) {
             return true;
         }
 
         // 2. 常驻快捷命令浮层面板（底栏 / 顶栏左）开启时，同样视为需要追踪并框选当前块/页面
-        const persistentPalette = document.querySelector(".indexos-persistent-cmd-palette:not(.fn__none)");
+        const persistentPalette = document.querySelector(".index-persistent-cmd-palette:not(.fn__none)");
         if (persistentPalette) {
             return true;
         }
 
         // 3. 属性面板与快捷面板任一处于可见状态，即视为需要追踪并框选当前块/页面
         return (
-            this.isDockPanelVisible("#indexos-dock-inspector-root", "indexos_inspector_right_bottom_dock") ||
-            this.isDockPanelVisible("#indexos-dock-workbench-root", "indexos_workbench_right_top_dock")
+            this.isDockPanelVisible("#index-dock-inspector-root", "index_inspector_right_bottom_dock") ||
+            this.isDockPanelVisible("#index-dock-workbench-root", "index_workbench_right_top_dock")
         );
     }
 
@@ -122,8 +122,8 @@ export class ActiveBlockTracker {
     }
 
     public clearHighlight() {
-        document.querySelectorAll(".indexos-inspected-highlight, .indexos-inspected-page-highlight").forEach(el => {
-            el.classList.remove("indexos-inspected-highlight", "indexos-inspected-page-highlight");
+        document.querySelectorAll(".index-inspected-highlight, .index-inspected-page-highlight").forEach(el => {
+            el.classList.remove("index-inspected-highlight", "index-inspected-page-highlight");
         });
         this.highlightedEl = null;
     }
@@ -197,7 +197,7 @@ export class ActiveBlockTracker {
                 || (document.querySelector(".protyle:not(.fn__none) .protyle-wysiwyg") as HTMLElement);
 
             if (pageEditorEl) {
-                pageEditorEl.classList.add("indexos-inspected-page-highlight");
+                pageEditorEl.classList.add("index-inspected-page-highlight");
                 this.highlightedEl = pageEditorEl;
             }
 
@@ -206,7 +206,7 @@ export class ActiveBlockTracker {
                 `.sy__file .b3-list-item[data-node-id="${docId}"], .file-tree .b3-list-item[data-node-id="${docId}"], [data-type="sidebar-file"] .b3-list-item[data-node-id="${docId}"]`
             ) as HTMLElement | null;
             if (fileTreeDocEl) {
-                fileTreeDocEl.classList.add("indexos-inspected-highlight");
+                fileTreeDocEl.classList.add("index-inspected-highlight");
                 if (!this.highlightedEl) this.highlightedEl = fileTreeDocEl;
             }
             return;
@@ -222,7 +222,7 @@ export class ActiveBlockTracker {
         }
 
         if (blockEl) {
-            blockEl.classList.add("indexos-inspected-highlight");
+            blockEl.classList.add("index-inspected-highlight");
             this.highlightedEl = blockEl;
         }
     }
@@ -242,11 +242,11 @@ export class ActiveBlockTracker {
         const active = document.activeElement as HTMLElement | null;
         if (
             active && (
-                active.closest(".sy__indexos_inspector_dock") || 
-                active.closest(".indexos-dock-inspector") || active.closest(".indexos-left-workbench") || 
+                active.closest(".sy__index_inspector_dock") || 
+                active.closest(".index-dock-inspector") || active.closest(".index-left-workbench") || 
                 active.closest(".b3-dialog") ||
                 active.closest(".b3-menu") ||
-                active.closest(".indexos-dropdown")
+                active.closest(".index-dropdown")
             )
         ) {
             return;
@@ -263,11 +263,11 @@ export class ActiveBlockTracker {
 
         const target = e.target as HTMLElement;
         if (
-            target.closest(".sy__indexos_inspector_dock") || 
-            target.closest(".indexos-dock-inspector") || target.closest(".indexos-left-workbench") || 
+            target.closest(".sy__index_inspector_dock") || 
+            target.closest(".index-dock-inspector") || target.closest(".index-left-workbench") || 
             target.closest(".b3-dialog") ||
             target.closest(".b3-menu") ||
-            target.closest(".indexos-dropdown") ||
+            target.closest(".index-dropdown") ||
             target.closest(".protyle-util")
         ) {
             // 点击属性面板自身/菜单/弹窗，不触发块切走
@@ -318,8 +318,8 @@ export class ActiveBlockTracker {
 
         const target = e.target as HTMLElement;
         if (
-            target.closest(".sy__indexos_inspector_dock") || 
-            target.closest(".indexos-dock-inspector") || target.closest(".indexos-left-workbench") || 
+            target.closest(".sy__index_inspector_dock") || 
+            target.closest(".index-dock-inspector") || target.closest(".index-left-workbench") || 
             target.closest(".b3-dialog")
         ) {
             return;
@@ -347,11 +347,11 @@ export class ActiveBlockTracker {
         const active = document.activeElement as HTMLElement | null;
         if (
             active && (
-                active.closest(".sy__indexos_inspector_dock") || 
-                active.closest(".indexos-dock-inspector") || active.closest(".indexos-left-workbench") || 
+                active.closest(".sy__index_inspector_dock") || 
+                active.closest(".index-dock-inspector") || active.closest(".index-left-workbench") || 
                 active.closest(".b3-dialog") ||
                 active.closest(".b3-menu") ||
-                active.closest(".indexos-dropdown")
+                active.closest(".index-dropdown")
             )
         ) {
             return;
@@ -477,8 +477,8 @@ function findSelectionWysiwyg(): HTMLElement | null {
  *    于下一帧把焦点无滚动地归还给原 .protyle-wysiwyg，保证光标与选区依然可见。
  */
 export function attachPreserveEditorFocus(el: HTMLElement): void {
-    if (el.dataset.indexosFocusGuard === "1") return;
-    el.dataset.indexosFocusGuard = "1";
+    if (el.dataset.indexFocusGuard === "1") return;
+    el.dataset.indexFocusGuard = "1";
     let savedWysiwyg: HTMLElement | null = null;
 
     el.addEventListener("mousedown", (e: MouseEvent) => {

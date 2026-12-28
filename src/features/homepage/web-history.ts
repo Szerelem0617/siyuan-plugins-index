@@ -9,7 +9,7 @@
 
 import { extractDisplayHost, normalizeExternalUrl } from "./home-actions";
 
-const STORAGE_KEY = "indexos-home-web-history-v1";
+const STORAGE_KEY = "index-home-web-history-v1";
 const MAX_HISTORY_ITEMS = 100;
 
 export interface WebHistoryEntry {

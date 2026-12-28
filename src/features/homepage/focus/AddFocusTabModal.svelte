@@ -8,7 +8,8 @@
         ROOT_SUPERTAG_NAME,
         type WorkspaceNamedCount
     } from "../home-queries";
-    import { ht, onModalEscape, portalToBody } from "../home-ui";
+    import HomeModalShell from "../HomeModalShell.svelte";
+    import { ht } from "../home-ui";
     import {
         BOOKMARKS_TAB,
         DEFAULT_RECENT_TAB,
@@ -79,26 +80,12 @@
     });
 </script>
 
-<div
-    use:portalToBody
-    class="indexos-home-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label="添加展示页签"
-    tabindex="-1"
-    on:click|self={close}
-    on:keydown={(ev) => onModalEscape(ev, close)}
->
-    <div class="indexos-home-modal-card compact indexos-glass-panel">
-        <div class="indexos-home-modal-header">
-            <span class="indexos-home-modal-title">添加展示页签</span>
-            <button type="button" class="indexos-home-modal-close" on:click={close} aria-label="关闭">×</button>
-        </div>
+<HomeModalShell title={ht("添加展示页签", "Add Display Tab")} compact on:close={close}>
 
-        <div class="indexos-seg-tabs" class:tri={!devEnabled} class:quad={devEnabled}>
+        <div class="index-seg-tabs" class:tri={!devEnabled} class:quad={devEnabled}>
             <button
                 type="button"
-                class="indexos-seg-tab"
+                class="index-seg-tab"
                 class:active={pickerMode === "bookmark"}
                 on:click={() => { pickerMode = "bookmark"; pickerFilter = ""; }}
             >
@@ -106,7 +93,7 @@
             </button>
             <button
                 type="button"
-                class="indexos-seg-tab"
+                class="index-seg-tab"
                 class:active={pickerMode === "tag"}
                 on:click={() => { pickerMode = "tag"; pickerFilter = ""; }}
             >
@@ -115,7 +102,7 @@
             {#if devEnabled}
                 <button
                     type="button"
-                    class="indexos-seg-tab"
+                    class="index-seg-tab"
                     class:active={pickerMode === "supertag"}
                     on:click={() => { pickerMode = "supertag"; pickerFilter = ""; }}
                 >
@@ -124,7 +111,7 @@
             {/if}
             <button
                 type="button"
-                class="indexos-seg-tab"
+                class="index-seg-tab"
                 class:active={pickerMode === "builtin"}
                 on:click={() => { pickerMode = "builtin"; pickerFilter = ""; }}
             >
@@ -135,7 +122,7 @@
         {#if pickerMode === "bookmark" || pickerMode === "tag" || pickerMode === "supertag"}
             <input
                 type="search"
-                class="indexos-glass-input"
+                class="index-glass-input"
                 autocomplete="off"
                 placeholder={pickerMode === "bookmark"
                     ? ht("筛选工作区书签…", "Filter bookmarks…")
@@ -288,8 +275,7 @@
                 {/if}
             </div>
         {/if}
-    </div>
-</div>
+</HomeModalShell>
 
 <style>
     .picker-list {
@@ -310,7 +296,7 @@
         border-radius: 10px;
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         font-size: 12.5px;
         text-align: left;
         cursor: pointer;
@@ -323,7 +309,7 @@
     }
 
     .picker-option:hover:not(:disabled) {
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
         background: var(--home-glass-hover);
     }
 

@@ -1,44 +1,44 @@
 /* src/ui/styles/utilities.css
- * IndexOS Utility Classes & Mirrored Dual-Theme Component Guidelines
+ * Index Utility Classes & Mirrored Dual-Theme Component Guidelines
  * Rule: 100% Component CSS driven by Token Variables via Mirror Architecture
  */
 
 /* ─── 强 Style 对话框：全域响应双主题 1:1 镜面对称 Token ─── */
-.indexos-dialog .b3-dialog__container {
-    background: var(--indexos-bg-base) !important; 
-    color: var(--indexos-text-main) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+.index-dialog .b3-dialog__container {
+    background: var(--index-bg-base) !important; 
+    color: var(--index-text-main) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 4px !important;                 /* 4px 极小硬朗圆角 */
     overflow: hidden !important;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.15), 0 0 16px var(--indexos-accent-glow) !important;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.15), 0 0 16px var(--index-accent-glow) !important;
 }
 
 /* 顶部标题栏 */
-.indexos-dialog .b3-dialog__header {
-    background: var(--indexos-bg-base) !important;
-    color: var(--indexos-text-main) !important;
-    border-bottom: 1px solid var(--indexos-border-light) !important;
+.index-dialog .b3-dialog__header {
+    background: var(--index-bg-base) !important;
+    color: var(--index-text-main) !important;
+    border-bottom: 1px solid var(--index-border-light) !important;
     font-weight: 600 !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-size: 13px !important;
     padding: 12px 16px !important;
 }
 
-.indexos-dialog .b3-dialog__header .b3-dialog__action {
-    color: var(--indexos-text-muted) !important;
+.index-dialog .b3-dialog__header .b3-dialog__action {
+    color: var(--index-text-muted) !important;
 }
-.indexos-dialog .b3-dialog__header .b3-dialog__action:hover {
-    color: var(--indexos-accent-primary) !important;
+.index-dialog .b3-dialog__header .b3-dialog__action:hover {
+    color: var(--index-accent-primary) !important;
 }
 
 /* 弹窗 Body 容器与内衬防溢出与防第三方主题透色 */
-.indexos-dialog .b3-dialog__container {
+.index-dialog .b3-dialog__container {
     display: flex !important;
     flex-direction: column !important;
     max-height: 90vh !important;
 }
 
-.indexos-dialog .b3-dialog__body {
+.index-dialog .b3-dialog__body {
     flex: 1 1 0% !important;
     min-height: 0 !important;
     display: flex !important;
@@ -46,41 +46,41 @@
     overflow: hidden !important;
 }
 
-/* ─── 全局防透色：插件弹窗内把思源主题变量映射为 IndexOS Token ───
+/* ─── 全局防透色：插件弹窗内把思源主题变量映射为 Index Token ───
  * 组件内联样式大量引用 var(--b3-theme-*)，若不映射会透出用户主题颜色。
- * 在该作用域内重定义这些变量，使插件弹窗整体使用 IndexOS 设计令牌，
- * 同时保证背景不透明（theme 变量被映射为不透明的 IndexOS 底色）。
+ * 在该作用域内重定义这些变量，使插件弹窗整体使用 Index 设计令牌，
+ * 同时保证背景不透明（theme 变量被映射为不透明的 Index 底色）。
  */
-.indexos-dialog {
-    --b3-theme-background: var(--indexos-bg-base) !important;
-    --b3-theme-surface: var(--indexos-bg-container) !important;
-    --b3-theme-surface-lighter: var(--indexos-bg-card) !important;
-    --b3-theme-background-hover: var(--indexos-bg-highlight) !important;
-    --b3-theme-on-background: var(--indexos-text-main) !important;
-    --b3-theme-on-surface: var(--indexos-text-main) !important;
-    --b3-theme-on-surface-light: var(--indexos-text-muted) !important;
-    --b3-theme-primary: var(--indexos-accent-primary) !important;
-    --b3-border-color: var(--indexos-border-light) !important;
+.index-dialog {
+    --b3-theme-background: var(--index-bg-base) !important;
+    --b3-theme-surface: var(--index-bg-container) !important;
+    --b3-theme-surface-lighter: var(--index-bg-card) !important;
+    --b3-theme-background-hover: var(--index-bg-highlight) !important;
+    --b3-theme-on-background: var(--index-text-main) !important;
+    --b3-theme-on-surface: var(--index-text-main) !important;
+    --b3-theme-on-surface-light: var(--index-text-muted) !important;
+    --b3-theme-primary: var(--index-accent-primary) !important;
+    --b3-border-color: var(--index-border-light) !important;
 }
 
 /* body 也铺不透明底色，防止任何缝隙透出主题（容器本身已不透明） */
-.indexos-dialog .b3-dialog__body {
-    background: var(--indexos-bg-base) !important;
+.index-dialog .b3-dialog__body {
+    background: var(--index-bg-base) !important;
 }
 
-.indexos-dialog .b3-dialog__content,
-.indexos-dialog #index-settings,
-.indexos-dialog .config__panel,
-.indexos-dialog #db-config-container,
-.indexos-dialog #supertag-manager-container,
-.indexos-dialog #fields-config-container {
-    background: var(--indexos-bg-base) !important;
-    color: var(--indexos-text-main) !important;
+.index-dialog .b3-dialog__content,
+.index-dialog #index-settings,
+.index-dialog .config__panel,
+.index-dialog #db-config-container,
+.index-dialog #supertag-manager-container,
+.index-dialog #fields-config-container {
+    background: var(--index-bg-base) !important;
+    color: var(--index-text-main) !important;
     padding: 0 !important;
     box-sizing: border-box !important;
 }
 
-.indexos-dialog #supertag-manager-container {
+.index-dialog #supertag-manager-container {
     height: 100% !important;
     flex: 1 1 0% !important;
     min-height: 0 !important;
@@ -90,19 +90,19 @@
 }
 
 /* 底部操作区 */
-.indexos-dialog .b3-dialog__action {
-    background: var(--indexos-bg-base) !important;
-    border-top: 1px solid var(--indexos-border-light) !important;
+.index-dialog .b3-dialog__action {
+    background: var(--index-bg-base) !important;
+    border-top: 1px solid var(--index-border-light) !important;
     padding: 10px 16px !important;
 }
 
 /* ─── Primary 主按钮 (极客 3px 圆角 + 自动反色优化) ─── */
-.indexos-dialog .b3-button,
-.indexos-dialog .b3-button--cancel,
-.indexos-dialog .b3-button--primary,
-.indexos-dialog .btn-primary {
-    background-color: var(--indexos-accent-primary) !important;  /* 浅色皇家蓝 / 深色 Sky Blue */
-    color: var(--indexos-btn-primary-text) !important;           /* 浅色纯白 / 深色钛深蓝黑 (自动反色) */
+.index-dialog .b3-button,
+.index-dialog .b3-button--cancel,
+.index-dialog .b3-button--primary,
+.index-dialog .btn-primary {
+    background-color: var(--index-accent-primary) !important;  /* 浅色皇家蓝 / 深色 Sky Blue */
+    color: var(--index-btn-primary-text) !important;           /* 浅色纯白 / 深色钛深蓝黑 (自动反色) */
     border-radius: 3px !important;                               /* 3px 硬朗圆角 */
     font-weight: 600 !important;
     border: none !important;
@@ -110,134 +110,134 @@
     transition: all 0.15s ease !important;
 }
 
-.indexos-dialog .b3-button:hover,
-.indexos-dialog .b3-button--cancel:hover,
-.indexos-dialog .b3-button--primary:hover,
-.indexos-dialog .btn-primary:hover {
-    background-color: var(--indexos-accent-hover) !important;   
-    box-shadow: 0 2px 8px var(--indexos-accent-glow) !important;
+.index-dialog .b3-button:hover,
+.index-dialog .b3-button--cancel:hover,
+.index-dialog .b3-button--primary:hover,
+.index-dialog .btn-primary:hover {
+    background-color: var(--index-accent-hover) !important;   
+    box-shadow: 0 2px 8px var(--index-accent-glow) !important;
 }
 
-.indexos-dialog .b3-button--text {
+.index-dialog .b3-button--text {
     background: transparent !important;
     border: none !important;
-    color: var(--indexos-accent-primary) !important;
+    color: var(--index-accent-primary) !important;
 }
 
-.indexos-dialog .b3-button--outline {
+.index-dialog .b3-button--outline {
     background: transparent !important;
-    border: 1px solid var(--indexos-accent-primary) !important;
-    color: var(--indexos-accent-primary) !important;
+    border: 1px solid var(--index-accent-primary) !important;
+    color: var(--index-accent-primary) !important;
 }
 
 /* ─── 列表主容器卡片：数据容器 (Container) 纯白/钛合金面板提亮 ─── */
-.indexos-dialog .tag-list-container,
-.indexos-dialog .table-container,
-.indexos-dialog .b3-dialog__content,
-.indexos-management-panel .tag-list-container {
-    background-color: var(--indexos-bg-container) !important;    /* 浅色纯白 #FFFFFF / 深色钛合金 #1E293B */
-    border: 1px solid var(--indexos-border-light) !important;   /* 1px 精密微边框 */
+.index-dialog .tag-list-container,
+.index-dialog .table-container,
+.index-dialog .b3-dialog__content,
+.index-management-panel .tag-list-container {
+    background-color: var(--index-bg-container) !important;    /* 浅色纯白 #FFFFFF / 深色钛合金 #1E293B */
+    border: 1px solid var(--index-border-light) !important;   /* 1px 精密微边框 */
     border-radius: 4px !important;                               /* 4px 极小圆角 */
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
 }
 
 /* 列表单行：分割线代替阴影 */
-.indexos-dialog .b3-list-item,
-.indexos-dialog .tag-item-row {
-    border-bottom: 1px solid var(--indexos-border-divider) !important;
+.index-dialog .b3-list-item,
+.index-dialog .tag-item-row {
+    border-bottom: 1px solid var(--index-border-divider) !important;
     background: transparent !important;
     padding: 8px 12px !important;
 }
 
-.indexos-dialog .b3-list-item:hover,
-.indexos-dialog .tag-item-row:hover {
-    background-color: var(--indexos-bg-highlight) !important;    /* Hover 衬底 */
+.index-dialog .b3-list-item:hover,
+.index-dialog .tag-item-row:hover {
+    background-color: var(--index-bg-highlight) !important;    /* Hover 衬底 */
 }
 
 /* ─── 工业控制台表头排版 ─── */
-.indexos-dialog .table-header,
-.indexos-dialog .b3-list-item--hide-action span {
+.index-dialog .table-header,
+.index-dialog .b3-list-item--hide-action span {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-size: 11px !important;
     font-weight: 600 !important;
-    color: var(--indexos-text-muted) !important;                /* 次要文本石墨蓝灰 / 钛灰 */
+    color: var(--index-text-muted) !important;                /* 次要文本石墨蓝灰 / 钛灰 */
     text-transform: uppercase !important;
     letter-spacing: 0.08em !important;
 }
 
 /* ID、Tag 名称与数据文本应用 Monospace */
-.indexos-dialog .tag-name,
-.indexos-dialog .bind-info,
-.indexos-dialog .b3-list-item__text,
-.indexos-dialog .cmd-name-label {
+.index-dialog .tag-name,
+.index-dialog .bind-info,
+.index-dialog .b3-list-item__text,
+.index-dialog .cmd-name-label {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
-    color: var(--indexos-text-main) !important;                  /* 深海蓝黑 / 纯白 */
+    color: var(--index-text-main) !important;                  /* 深海蓝黑 / 纯白 */
 }
 
 /* ─── Switch 开关与左侧 Tag 图标 ─── */
-.indexos-dialog input[type="checkbox"].b3-switch:checked {
-    background-color: var(--indexos-accent-primary) !important; 
-    border-color: var(--indexos-accent-primary) !important;
+.index-dialog input[type="checkbox"].b3-switch:checked {
+    background-color: var(--index-accent-primary) !important; 
+    border-color: var(--index-accent-primary) !important;
 }
 
-.indexos-dialog .b3-switch {
+.index-dialog .b3-switch {
     border-radius: 10px !important;
 }
 
-.indexos-dialog .b3-list-item__graphic,
-.indexos-dialog .tag-icon {
-    color: var(--indexos-accent-primary) !important;           
+.index-dialog .b3-list-item__graphic,
+.index-dialog .tag-icon {
+    color: var(--index-accent-primary) !important;           
 }
 
 /* ─── 页签 (Tab Header) 2px 指示线与 2px 胶囊 ─── */
-.indexos-dialog .layout-tab-bar,
-.indexos-dialog .config__tab,
-.indexos-management-panel .layout-tab-bar {
-    background: var(--indexos-bg-base) !important;
-    border-bottom: 1px solid var(--indexos-border-light) !important;
+.index-dialog .layout-tab-bar,
+.index-dialog .config__tab,
+.index-management-panel .layout-tab-bar {
+    background: var(--index-bg-base) !important;
+    border-bottom: 1px solid var(--index-border-light) !important;
 }
 
-.indexos-dialog .layout-tab-bar .item,
-.indexos-dialog .config__tab .item,
-.indexos-management-panel .layout-tab-bar .item {
+.index-dialog .layout-tab-bar .item,
+.index-dialog .config__tab .item,
+.index-management-panel .layout-tab-bar .item {
     background: transparent !important;
-    color: var(--indexos-text-muted) !important;
+    color: var(--index-text-muted) !important;
     border-radius: 0 !important;
     border: none !important;
     box-shadow: none !important;
     font-size: 13px !important;
 }
 
-.indexos-dialog .layout-tab-bar .item.item--focus,
-.indexos-dialog .config__tab .item.item--focus,
-.indexos-management-panel .layout-tab-bar .item.item--focus {
-    color: var(--indexos-accent-primary) !important;           
+.index-dialog .layout-tab-bar .item.item--focus,
+.index-dialog .config__tab .item.item--focus,
+.index-management-panel .layout-tab-bar .item.item--focus {
+    color: var(--index-accent-primary) !important;           
     font-weight: 700 !important;
     background: transparent !important;
 }
 
-.indexos-dialog .layout-tab-bar .item--focus::after,
-.indexos-dialog .config__tab .item--focus::after,
-.indexos-management-panel .layout-tab-bar .item--focus::after {
-    background-color: var(--indexos-accent-primary) !important; /* 2px 底部指示线 */
+.index-dialog .layout-tab-bar .item--focus::after,
+.index-dialog .config__tab .item--focus::after,
+.index-management-panel .layout-tab-bar .item--focus::after {
+    background-color: var(--index-accent-primary) !important; /* 2px 底部指示线 */
     height: 2px !important;
     box-shadow: none !important;
 }
 
-/* ─── 🏛️ IndexOS 规范级分段选项卡系统 (Segmented TabBar System) ─── */
-.indexos-tabbar {
+/* ─── 🏛️ Index 规范级分段选项卡系统 (Segmented TabBar System) ─── */
+.index-tabbar {
     display: flex;
     gap: 6px;
     align-items: center;
     flex-shrink: 0;
-    background: var(--indexos-bg-surface);
+    background: var(--index-bg-surface);
     padding: 4px;
     border-radius: 8px;
-    border: 1px solid var(--indexos-border-subtle);
+    border: 1px solid var(--index-border-subtle);
     box-sizing: border-box;
 }
 
-.indexos-tab-item {
+.index-tab-item {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -250,170 +250,170 @@
     transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
     border: 1px solid transparent;
     background: transparent;
-    color: var(--indexos-text-muted);
+    color: var(--index-text-muted);
     user-select: none;
     outline: none;
     line-height: 1.2;
     box-sizing: border-box;
 }
 
-.indexos-tab-item:hover:not(.active) {
-    background: var(--indexos-bg-card-hover);
-    color: var(--indexos-text-main);
+.index-tab-item:hover:not(.active) {
+    background: var(--index-bg-card-hover);
+    color: var(--index-text-main);
 }
 
-.indexos-tab-item.active,
-.indexos-tab-item[aria-selected="true"] {
-    background: var(--indexos-bg-card) !important;
-    border-color: var(--indexos-accent-primary) !important;
-    color: var(--indexos-accent-primary) !important;
+.index-tab-item.active,
+.index-tab-item[aria-selected="true"] {
+    background: var(--index-bg-card) !important;
+    border-color: var(--index-accent-primary) !important;
+    color: var(--index-accent-primary) !important;
     font-weight: 700 !important;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 0 8px var(--indexos-accent-glow) !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 0 8px var(--index-accent-glow) !important;
 }
 
 /* Tab 内部计数小胶囊 (Count Badge) */
-.indexos-tab-badge {
+.index-tab-badge {
     font-size: 10px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     padding: 1px 6px;
     border-radius: 10px;
-    background: var(--indexos-accent-badge-bg);
-    color: var(--indexos-accent-badge-text, var(--indexos-text-muted));
+    background: var(--index-accent-badge-bg);
+    color: var(--index-accent-badge-text, var(--index-text-muted));
     font-weight: 500;
     transition: all 0.18s ease;
     line-height: 1.3;
 }
 
-.indexos-tab-item.active .indexos-tab-badge {
-    background: var(--indexos-accent-primary) !important;
-    color: var(--indexos-btn-primary-text) !important;
+.index-tab-item.active .index-tab-badge {
+    background: var(--index-accent-primary) !important;
+    color: var(--index-btn-primary-text) !important;
     font-weight: 600 !important;
 }
 
 /* ─── 卡片 (av-card & cmd-item-card) 高光纯白/钛合金面板 ─── */
-.indexos-dialog .av-card,
-.indexos-dialog .cmd-item-card {
-    background-color: var(--indexos-bg-container) !important;
-    color: var(--indexos-text-main) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+.index-dialog .av-card,
+.index-dialog .cmd-item-card {
+    background-color: var(--index-bg-container) !important;
+    color: var(--index-text-main) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 4px !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
 }
 
-.indexos-dialog .av-card:hover,
-.indexos-dialog .cmd-item-card:hover {
-    background-color: var(--indexos-bg-card-hover) !important;
-    border-color: var(--indexos-accent-primary) !important;
+.index-dialog .av-card:hover,
+.index-dialog .cmd-item-card:hover {
+    background-color: var(--index-bg-card-hover) !important;
+    border-color: var(--index-accent-primary) !important;
     transform: translateY(-1px);
 }
 
-.indexos-dialog .av-card__name {
-    color: var(--indexos-text-main) !important;
+.index-dialog .av-card__name {
+    color: var(--index-text-main) !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-weight: 600 !important;
 }
 
-.indexos-dialog .av-card__table,
-.indexos-dialog .av-card__id,
-.indexos-dialog .av-card__meta {
-    color: var(--indexos-text-muted) !important;
+.index-dialog .av-card__table,
+.index-dialog .av-card__id,
+.index-dialog .av-card__meta {
+    color: var(--index-text-muted) !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
 }
 
 /* ─── 设置面板 (#index-settings & .config__panel) 全面防透色控制 ─── */
-.indexos-dialog #index-settings,
-.indexos-dialog .config__panel,
-.indexos-dialog .config__panel > div,
-.indexos-dialog .config__tab {
-    background: var(--indexos-bg-base) !important;
-    color: var(--indexos-text-main) !important;
+.index-dialog #index-settings,
+.index-dialog .config__panel,
+.index-dialog .config__panel > div,
+.index-dialog .config__tab {
+    background: var(--index-bg-base) !important;
+    color: var(--index-text-main) !important;
     overflow-x: hidden !important; 
 }
 
 /* 数据库与命令面板防止主窗口溢出 */
-.indexos-dialog .av-explorer-panel {
+.index-dialog .av-explorer-panel {
     overflow: hidden !important;   
 }
 
 /* 各个设置项 Card 面板：彻底排除思源原生 b3-label 发黄/杂色透底 */
-.indexos-dialog label.b3-label,
-.indexos-dialog .b3-label.config__item,
-.indexos-dialog .config__item {
-    background: var(--indexos-bg-card, #FFFFFF) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+.index-dialog label.b3-label,
+.index-dialog .b3-label.config__item,
+.index-dialog .config__item {
+    background: var(--index-bg-card, #FFFFFF) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 4px !important;
     margin-bottom: 10px !important;
-    color: var(--indexos-text-main) !important;
+    color: var(--index-text-main) !important;
     padding: 14px 16px !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
     transition: all 0.2s ease !important;
 }
 
-.indexos-dialog label.b3-label:hover,
-.indexos-dialog .b3-label.config__item:hover,
-.indexos-dialog .config__item:hover {
-    border-color: var(--indexos-index-blue) !important;
+.index-dialog label.b3-label:hover,
+.index-dialog .b3-label.config__item:hover,
+.index-dialog .config__item:hover {
+    border-color: var(--index-blue) !important;
     box-shadow: 0 2px 8px rgba(161, 196, 230, 0.25) !important;
 }
 
 /* 属性名称与描述说明 */
-.indexos-dialog .config__item .fn__flex-1 > div:first-child,
-.indexos-dialog .b3-label {
-    color: var(--indexos-text-main) !important;
+.index-dialog .config__item .fn__flex-1 > div:first-child,
+.index-dialog .b3-label {
+    color: var(--index-text-main) !important;
     font-weight: 600 !important;
     font-size: 13px !important;
 }
 
-.indexos-dialog .config__item .b3-label__text,
-.indexos-dialog .b3-label__text {
-    color: var(--indexos-text-muted) !important;
+.index-dialog .config__item .b3-label__text,
+.index-dialog .b3-label__text {
+    color: var(--index-text-muted) !important;
     font-size: 12px !important;
 }
 
 /* 设置弹窗内的警告/提示区域防透色 */
-.indexos-dialog div[style*="background-color: var(--b3-theme-surface-lighter)"] {
-    background-color: var(--indexos-weak-accent, rgba(220, 238, 250, 0.4)) !important;
-    color: var(--indexos-text-main) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+.index-dialog div[style*="background-color: var(--b3-theme-surface-lighter)"] {
+    background-color: var(--index-weak-accent, rgba(220, 238, 250, 0.4)) !important;
+    color: var(--index-text-main) !important;
+    border: 1px solid var(--index-border-light) !important;
 }
 
 /* 表单控件 (Select, Textfield, Slider) 工业化 */
-.indexos-dialog select.b3-select {
-    background: var(--indexos-bg-container) !important;
-    color: var(--indexos-text-main) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+.index-dialog select.b3-select {
+    background: var(--index-bg-container) !important;
+    color: var(--index-text-main) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 4px !important;
     outline: none !important;
     box-sizing: border-box !important;
 }
 
-.indexos-dialog select.b3-select:focus {
-    border-color: var(--indexos-accent-primary) !important;
+.index-dialog select.b3-select:focus {
+    border-color: var(--index-accent-primary) !important;
 }
 
-.indexos-dialog select.b3-select option {
-    background: var(--indexos-bg-surface) !important;
-    color: var(--indexos-text-main) !important;
+.index-dialog select.b3-select option {
+    background: var(--index-bg-surface) !important;
+    color: var(--index-text-main) !important;
 }
 
-.indexos-dialog input.b3-text-field {
-    background: var(--indexos-bg-container) !important;
-    color: var(--indexos-text-main) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+.index-dialog input.b3-text-field {
+    background: var(--index-bg-container) !important;
+    color: var(--index-text-main) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 3px !important;
     padding: 6px 10px !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
 }
 
-.indexos-dialog input.b3-slider {
-    accent-color: var(--indexos-accent-primary) !important;
+.index-dialog input.b3-slider {
+    accent-color: var(--index-accent-primary) !important;
 }
 
-/* ─── 插件专用 4px 超窄极客微条 Scrollbar（仅限定于 IndexOS 插件对话框与浮窗） ─── */
-.indexos-dialog ::-webkit-scrollbar,
-.indexos-management-panel ::-webkit-scrollbar,
-.indexos-weak-floating-panel ::-webkit-scrollbar,
-.indexos-dropdown-panel::-webkit-scrollbar,
+/* ─── 插件专用 4px 超窄极客微条 Scrollbar（仅限定于 Index 插件对话框与浮窗） ─── */
+.index-dialog ::-webkit-scrollbar,
+.index-management-panel ::-webkit-scrollbar,
+.index-weak-floating-panel ::-webkit-scrollbar,
+.index-dropdown-panel::-webkit-scrollbar,
 #index-settings ::-webkit-scrollbar,
 #supertag-manager-container ::-webkit-scrollbar,
 #fields-config-container ::-webkit-scrollbar,
@@ -422,10 +422,10 @@
     height: 4px !important;
 }
 
-.indexos-dialog ::-webkit-scrollbar-track,
-.indexos-management-panel ::-webkit-scrollbar-track,
-.indexos-weak-floating-panel ::-webkit-scrollbar-track,
-.indexos-dropdown-panel::-webkit-scrollbar-track,
+.index-dialog ::-webkit-scrollbar-track,
+.index-management-panel ::-webkit-scrollbar-track,
+.index-weak-floating-panel ::-webkit-scrollbar-track,
+.index-dropdown-panel::-webkit-scrollbar-track,
 #index-settings ::-webkit-scrollbar-track,
 #supertag-manager-container ::-webkit-scrollbar-track,
 #fields-config-container ::-webkit-scrollbar-track,
@@ -434,58 +434,58 @@
     border-radius: 0 !important;
 }
 
-.indexos-dialog ::-webkit-scrollbar-thumb,
-.indexos-management-panel ::-webkit-scrollbar-thumb,
-.indexos-weak-floating-panel ::-webkit-scrollbar-thumb,
-.indexos-dropdown-panel::-webkit-scrollbar-thumb,
+.index-dialog ::-webkit-scrollbar-thumb,
+.index-management-panel ::-webkit-scrollbar-thumb,
+.index-weak-floating-panel ::-webkit-scrollbar-thumb,
+.index-dropdown-panel::-webkit-scrollbar-thumb,
 #index-settings ::-webkit-scrollbar-thumb,
 #supertag-manager-container ::-webkit-scrollbar-thumb,
 #fields-config-container ::-webkit-scrollbar-thumb,
 #db-config-container ::-webkit-scrollbar-thumb {
-    background: var(--indexos-border-light) !important;
+    background: var(--index-border-light) !important;
     border-radius: 2px !important;
     transition: all 0.2s ease !important;
 }
 
-.indexos-dialog ::-webkit-scrollbar-thumb:hover,
-.indexos-management-panel ::-webkit-scrollbar-thumb:hover,
-.indexos-weak-floating-panel ::-webkit-scrollbar-thumb:hover,
-.indexos-dropdown-panel::-webkit-scrollbar-thumb:hover,
+.index-dialog ::-webkit-scrollbar-thumb:hover,
+.index-management-panel ::-webkit-scrollbar-thumb:hover,
+.index-weak-floating-panel ::-webkit-scrollbar-thumb:hover,
+.index-dropdown-panel::-webkit-scrollbar-thumb:hover,
 #index-settings ::-webkit-scrollbar-thumb:hover,
 #supertag-manager-container ::-webkit-scrollbar-thumb:hover,
 #fields-config-container ::-webkit-scrollbar-thumb:hover,
 #db-config-container ::-webkit-scrollbar-thumb:hover {
-    background: var(--indexos-accent-primary) !important;
-    box-shadow: 0 0 6px var(--indexos-accent-glow) !important;
+    background: var(--index-accent-primary) !important;
+    box-shadow: 0 0 6px var(--index-accent-glow) !important;
 }
 
 /* ─── 弱 Style 效果 ─── */
-.indexos-weak-floating-panel {
-    border-left: 2px solid var(--indexos-accent-primary) !important;
-    box-shadow: var(--b3-dialog-shadow), 0 0 8px var(--indexos-accent-glow) !important;
+.index-weak-floating-panel {
+    border-left: 2px solid var(--index-accent-primary) !important;
+    box-shadow: var(--b3-dialog-shadow), 0 0 8px var(--index-accent-glow) !important;
 }
 
-.indexos-weak-focus-item {
-    border-left: 2px solid var(--indexos-accent-primary) !important;
-    background-color: var(--indexos-weak-accent) !important;
+.index-weak-focus-item {
+    border-left: 2px solid var(--index-accent-primary) !important;
+    background-color: var(--index-weak-accent) !important;
 }
 
 /* ─── 二维网格命令面板 (2D Grid Command Palette) ─── */
-.indexos-palette-grid {
+.index-palette-grid {
     display: grid !important;
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 6px !important;
     padding: 8px !important;
-    background-color: var(--indexos-bg-base) !important;
+    background-color: var(--index-bg-base) !important;
 }
 
-.indexos-palette-card {
+.index-palette-card {
     display: flex !important;
     align-items: center !important;
     gap: 10px !important;
     padding: 8px 10px !important;
-    background-color: var(--indexos-bg-container) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+    background-color: var(--index-bg-container) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 4px !important;
     cursor: pointer !important;
     text-align: left !important;
@@ -495,23 +495,23 @@
     min-width: 0 !important;
 }
 
-.indexos-palette-card:hover,
-.indexos-palette-card.b3-list-item--focus {
-    background-color: var(--indexos-weak-accent) !important;
-    border-color: var(--indexos-accent-primary) !important;
+.index-palette-card:hover,
+.index-palette-card.b3-list-item--focus {
+    background-color: var(--index-weak-accent) !important;
+    border-color: var(--index-accent-primary) !important;
     transform: translateY(-1px) !important;
-    box-shadow: 0 2px 8px var(--indexos-accent-glow) !important;
+    box-shadow: 0 2px 8px var(--index-accent-glow) !important;
 }
 
-.indexos-palette-card .card-icon {
+.index-palette-card .card-icon {
     flex-shrink: 0 !important;
     width: 16px !important;
     height: 16px !important;
-    color: var(--indexos-accent-primary) !important;
+    color: var(--index-accent-primary) !important;
     fill: currentColor !important;
 }
 
-.indexos-palette-card .card-body {
+.index-palette-card .card-body {
     flex: 1 !important;
     min-width: 0 !important;
     display: flex !important;
@@ -519,34 +519,34 @@
     gap: 2px !important;
 }
 
-.indexos-palette-card .card-title {
+.index-palette-card .card-title {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-weight: 600 !important;
     font-size: 12px !important;
-    color: var(--indexos-text-main) !important;
+    color: var(--index-text-main) !important;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
 }
 
-.indexos-palette-card .card-desc {
+.index-palette-card .card-desc {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-size: 10px !important;
-    color: var(--indexos-text-muted) !important;
+    color: var(--index-text-muted) !important;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
 }
 
-/* ─── Supertag 极客工业风组件规范 (仅限插件自有胶囊 .indexos-supertag-chip) ─── */
-.indexos-supertag-chip {
+/* ─── Supertag 极客工业风组件规范 (仅限插件自有胶囊 .index-supertag-chip) ─── */
+.index-supertag-chip {
     display: inline-flex !important;
     align-items: center !important;
     gap: 4px !important;
     padding: 2px 8px !important;
-    background-color: var(--indexos-accent-badge-bg) !important;
-    color: var(--indexos-accent-badge-text) !important;
-    border: 1px solid var(--indexos-border-light) !important;
+    background-color: var(--index-accent-badge-bg) !important;
+    color: var(--index-accent-badge-text) !important;
+    border: 1px solid var(--index-border-light) !important;
     border-radius: 3px !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-size: 0.9em !important;
@@ -554,87 +554,87 @@
     transition: all 0.15s ease !important;
 }
 
-.indexos-supertag-chip:hover {
-    border-color: var(--indexos-accent-primary) !important;
-    box-shadow: 0 0 6px var(--indexos-accent-glow) !important;
+.index-supertag-chip:hover {
+    border-color: var(--index-accent-primary) !important;
+    box-shadow: 0 0 6px var(--index-accent-glow) !important;
     transform: translateY(-1px) !important;
-    color: var(--indexos-accent-primary) !important;
+    color: var(--index-accent-primary) !important;
 }
 
-/* Supertag 悬浮提示面板 (.indexos-block-supertags-panel) */
-.indexos-block-supertags-panel {
-    background-color: var(--indexos-bg-base) !important;
-    border: 1px solid var(--indexos-border-light) !important;
-    border-left: 2px solid var(--indexos-accent-primary) !important;
+/* Supertag 悬浮提示面板 (.index-block-supertags-panel) */
+.index-block-supertags-panel {
+    background-color: var(--index-bg-base) !important;
+    border: 1px solid var(--index-border-light) !important;
+    border-left: 2px solid var(--index-accent-primary) !important;
     border-radius: 4px !important;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 8px var(--indexos-accent-glow) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 8px var(--index-accent-glow) !important;
 }
 
-.indexos-block-supertags-panel .b3-list-item {
-    background-color: var(--indexos-bg-container) !important;
-    border: 1px solid var(--indexos-border-divider) !important;
+.index-block-supertags-panel .b3-list-item {
+    background-color: var(--index-bg-container) !important;
+    border: 1px solid var(--index-border-divider) !important;
     border-radius: 3px !important;
-    color: var(--indexos-text-main) !important;
+    color: var(--index-text-main) !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     transition: all 0.15s ease !important;
 }
 
-.indexos-block-supertags-panel .b3-list-item:hover,
-.indexos-block-supertags-panel .b3-list-item--focus {
-    background-color: var(--indexos-weak-accent) !important;
-    border-color: var(--indexos-accent-primary) !important;
-    color: var(--indexos-accent-primary) !important;
+.index-block-supertags-panel .b3-list-item:hover,
+.index-block-supertags-panel .b3-list-item--focus {
+    background-color: var(--index-weak-accent) !important;
+    border-color: var(--index-accent-primary) !important;
+    color: var(--index-accent-primary) !important;
 }
 
-/* ─── IndexOS Custom Fixed Dropdown Panel ─── */
-.indexos-dropdown-panel {
+/* ─── Index Custom Fixed Dropdown Panel ─── */
+.index-dropdown-panel {
     box-sizing: border-box !important;
-    background: var(--indexos-bg-container);
-    border: 1px solid var(--indexos-border-light);
+    background: var(--index-bg-container);
+    border: 1px solid var(--index-border-light);
     border-radius: 3px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 8px var(--indexos-accent-glow);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 8px var(--index-accent-glow);
     padding: 4px;
     max-height: 200px;
     overflow-y: auto;
-    animation: indexos-dropdown-in 0.12s ease-out;
+    animation: index-dropdown-in 0.12s ease-out;
     scrollbar-width: thin;
-    scrollbar-color: var(--indexos-border-light) transparent;
+    scrollbar-color: var(--index-border-light) transparent;
 }
 
-.indexos-dropdown-panel.is-flip {
-    animation: indexos-dropdown-in-flip 0.12s ease-out;
+.index-dropdown-panel.is-flip {
+    animation: index-dropdown-in-flip 0.12s ease-out;
 }
 
-@keyframes indexos-dropdown-in {
+@keyframes index-dropdown-in {
     from { opacity: 0; transform: translateY(-4px) scale(0.98); }
     to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@keyframes indexos-dropdown-in-flip {
+@keyframes index-dropdown-in-flip {
     from { opacity: 0; transform: translateY(4px) scale(0.98); }
     to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.indexos-dropdown-item {
+.index-dropdown-item {
     padding: 5px 10px;
     font-size: 12px;
     border-radius: 2px;
     cursor: pointer;
-    color: var(--indexos-text-main);
+    color: var(--index-text-main);
     transition: background-color 0.1s ease;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.indexos-dropdown-item:hover {
-    background: var(--indexos-bg-highlight);
+.index-dropdown-item:hover {
+    background: var(--index-bg-highlight);
 }
 
-.indexos-dropdown-item.is-selected {
-    color: var(--indexos-accent-primary);
+.index-dropdown-item.is-selected {
+    color: var(--index-accent-primary);
     font-weight: 600;
-    background: var(--indexos-accent-badge-bg);
+    background: var(--index-accent-badge-bg);
 }
 
 /* 触发按钮激活态箭头旋转 */
@@ -652,55 +652,55 @@ button.b3-select {
 }
 
 /* ─── 不可交互标注（无边框，前置彩色 Dot） ─── */
-.indexos-tag-badge {
+.index-tag-badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     font-size: 10px;
     line-height: 1;
-    color: var(--indexos-text-muted);
+    color: var(--index-text-muted);
     user-select: none;
     padding: 2px 0;
 }
 
-.indexos-tag-badge .badge-dot {
+.index-tag-badge .badge-dot {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background-color: var(--indexos-text-muted);
+    background-color: var(--index-text-muted);
     display: inline-block;
     flex-shrink: 0;
 }
 
-.indexos-tag-badge--builtin .badge-dot {
-    background-color: var(--indexos-accent-primary);
+.index-tag-badge--builtin .badge-dot {
+    background-color: var(--index-accent-primary);
 }
 
-.indexos-tag-badge--duplicate {
-    color: var(--indexos-text-muted);
+.index-tag-badge--duplicate {
+    color: var(--index-text-muted);
 }
 
-.indexos-tag-badge--duplicate .badge-dot {
-    background-color: var(--indexos-accent-primary);
+.index-tag-badge--duplicate .badge-dot {
+    background-color: var(--index-accent-primary);
 }
 
 /* ─── 侧边栏超级标签管理入口：纯净静态茵蒂克丝蓝框 (#A1C4E6) ─── */
 #supertag-management,
-#supertag-management.indexos-btn-bordered {
+#supertag-management.index-btn-bordered {
     animation: none !important;
-    background: var(--indexos-weak-accent) !important;
-    border: 1px solid var(--indexos-index-blue, #A1C4E6) !important;
+    background: var(--index-weak-accent) !important;
+    border: 1px solid var(--index-blue, #A1C4E6) !important;
     box-shadow: none !important;
     transition: all 0.2s ease !important;
 }
 
 #supertag-management::after,
-#supertag-management.indexos-btn-bordered::after {
+#supertag-management.index-btn-bordered::after {
     display: none !important;
 }
 
 /* ─── 智能按钮基础类 ─── */
-.indexos-command-btn {
+.index-command-btn {
     position: relative !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -712,16 +712,16 @@ button.b3-select {
     font-weight: 500 !important;
     line-height: 1.3 !important;
     border-radius: 3px !important;
-    border: 1px solid var(--indexos-index-blue, #A1C4E6) !important;
+    border: 1px solid var(--index-blue, #A1C4E6) !important;
     background: linear-gradient(
         125deg,
-        color-mix(in srgb, var(--indexos-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
-        color-mix(in srgb, var(--indexos-index-blue, #A1C4E6) 70%, #FFFFFF 30%) 50%,
-        color-mix(in srgb, var(--indexos-index-blue, #A1C4E6) 85%, var(--indexos-accent-primary, #007ACC) 15%) 100%
+        color-mix(in srgb, var(--index-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
+        color-mix(in srgb, var(--index-blue, #A1C4E6) 70%, #FFFFFF 30%) 50%,
+        color-mix(in srgb, var(--index-blue, #A1C4E6) 85%, var(--index-accent-primary, #007ACC) 15%) 100%
     ) !important;
     backdrop-filter: blur(8px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(8px) saturate(140%) !important;
-    color: var(--indexos-text-main, #0F243B) !important;
+    color: var(--index-text-main, #0F243B) !important;
     text-decoration: none !important;
     cursor: pointer !important;
     overflow: hidden !important;
@@ -730,47 +730,47 @@ button.b3-select {
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
-.indexos-command-btn:hover {
-    border-color: var(--indexos-accent-primary, #007acc) !important;
-    color: var(--indexos-accent-primary, #007acc) !important;
-    box-shadow: 0 0 10px var(--indexos-accent-glow), 0 2px 6px rgba(0, 0, 0, 0.05) !important;
+.index-command-btn:hover {
+    border-color: var(--index-accent-primary, #007acc) !important;
+    color: var(--index-accent-primary, #007acc) !important;
+    box-shadow: 0 0 10px var(--index-accent-glow), 0 2px 6px rgba(0, 0, 0, 0.05) !important;
 }
 
-.indexos-command-btn:active {
+.index-command-btn:active {
     transform: scale(0.97) !important;
 }
 
 /* ─── 插件专属右键/块菜单项标志性左侧灰天蓝指示线 (#A1C4E6，排除一级选项[data-id="plugin"]) ─── */
-.b3-menu__item.indexos-menu-item:not([data-id="plugin"]),
-.b3-menu__item[data-id^="indexos-"]:not([data-id="plugin"]),
-.b3-menu__item:has(.indexos-menu-icon):not([data-id="plugin"]) {
+.b3-menu__item.index-menu-item:not([data-id="plugin"]),
+.b3-menu__item[data-id^="index-"]:not([data-id="plugin"]),
+.b3-menu__item:has(.index-menu-icon):not([data-id="plugin"]) {
     position: relative !important;
     border-left: 3px solid #A1C4E6 !important;
     box-shadow: inset 3px 0 6px -2px rgba(161, 196, 230, 0.5) !important;
     transition: all 0.15s ease !important;
 }
 
-html[data-theme-mode="dark"] .b3-menu__item.indexos-menu-item:not([data-id="plugin"]),
-html[data-theme-mode="dark"] .b3-menu__item[data-id^="indexos-"]:not([data-id="plugin"]),
-html[data-theme-mode="dark"] .b3-menu__item:has(.indexos-menu-icon):not([data-id="plugin"]),
-body[data-theme-mode="dark"] .b3-menu__item.indexos-menu-item:not([data-id="plugin"]),
-body[data-theme-mode="dark"] .b3-menu__item[data-id^="indexos-"]:not([data-id="plugin"]),
-body[data-theme-mode="dark"] .b3-menu__item:has(.indexos-menu-icon):not([data-id="plugin"]),
-.theme-dark .b3-menu__item.indexos-menu-item:not([data-id="plugin"]),
-.theme-dark .b3-menu__item[data-id^="indexos-"]:not([data-id="plugin"]),
-.theme-dark .b3-menu__item:has(.indexos-menu-icon):not([data-id="plugin"]) {
+html[data-theme-mode="dark"] .b3-menu__item.index-menu-item:not([data-id="plugin"]),
+html[data-theme-mode="dark"] .b3-menu__item[data-id^="index-"]:not([data-id="plugin"]),
+html[data-theme-mode="dark"] .b3-menu__item:has(.index-menu-icon):not([data-id="plugin"]),
+body[data-theme-mode="dark"] .b3-menu__item.index-menu-item:not([data-id="plugin"]),
+body[data-theme-mode="dark"] .b3-menu__item[data-id^="index-"]:not([data-id="plugin"]),
+body[data-theme-mode="dark"] .b3-menu__item:has(.index-menu-icon):not([data-id="plugin"]),
+.theme-dark .b3-menu__item.index-menu-item:not([data-id="plugin"]),
+.theme-dark .b3-menu__item[data-id^="index-"]:not([data-id="plugin"]),
+.theme-dark .b3-menu__item:has(.index-menu-icon):not([data-id="plugin"]) {
     border-left-color: #A1C4E6 !important;
     box-shadow: inset 3px 0 8px -2px rgba(161, 196, 230, 0.6) !important;
 }
 
-/* ─── 数据库/属性视图表头 (AV Headers)：仅针对 IndexOS 配置列挂载两端缩进不相连的蓝线 ─── */
-.av__row--header .av__cell.indexos-header-indicator,
-.av__row--header .av__cell--header.indexos-header-indicator {
+/* ─── 数据库/属性视图表头 (AV Headers)：仅针对 Index 配置列挂载两端缩进不相连的蓝线 ─── */
+.av__row--header .av__cell.index-header-indicator,
+.av__row--header .av__cell--header.index-header-indicator {
     position: relative !important;
 }
 
-.av__row--header .av__cell.indexos-header-indicator::after,
-.av__row--header .av__cell--header.indexos-header-indicator::after {
+.av__row--header .av__cell.index-header-indicator::after,
+.av__row--header .av__cell--header.index-header-indicator::after {
     content: "" !important;
     position: absolute !important;
     bottom: 0 !important;
@@ -778,21 +778,21 @@ body[data-theme-mode="dark"] .b3-menu__item:has(.indexos-menu-icon):not([data-id
     right: 12px !important;
     width: auto !important;
     height: 2px !important;
-    background-color: var(--indexos-index-blue, #A1C4E6) !important;
+    background-color: var(--index-blue, #A1C4E6) !important;
     box-shadow: 0 1px 3px rgba(161, 196, 230, 0.6) !important;
     transition: all 0.2s ease !important;
     pointer-events: none !important;
 }
 
-.av__row--header .av__cell.indexos-header-indicator:hover::after,
-.av__row--header .av__cell--header.indexos-header-indicator:hover::after {
-    background-color: var(--indexos-accent-primary, #007ACC) !important;
+.av__row--header .av__cell.index-header-indicator:hover::after,
+.av__row--header .av__cell--header.index-header-indicator:hover::after {
+    background-color: var(--index-accent-primary, #007ACC) !important;
     height: 3px !important;
     box-shadow: 0 0 8px rgba(0, 122, 204, 0.5) !important;
 }
 
 /* ─── 数据库表头强/弱继承徽标（纯 CSS 伪元素渲染，零 DOM 插入，不触发 MutationObserver 回环）─── */
-.av__row--header .av__cell[data-indexos-inherit] .av__celltext::after {
+.av__row--header .av__cell[data-index-inherit] .av__celltext::after {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -807,45 +807,45 @@ body[data-theme-mode="dark"] .b3-menu__item:has(.indexos-menu-icon):not([data-id
     pointer-events: none !important;
 }
 
-.av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after {
+.av__row--header .av__cell[data-index-inherit="weak"] .av__celltext::after {
     content: "弱" !important;
     background: rgba(59, 130, 246, 0.14) !important;
     color: #2563eb !important;
     border: 1px solid rgba(59, 130, 246, 0.35) !important;
 }
 
-.av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after {
+.av__row--header .av__cell[data-index-inherit="strong"] .av__celltext::after {
     content: "强" !important;
     background: rgba(245, 158, 11, 0.16) !important;
     color: #b45309 !important;
     border: 1px solid rgba(245, 158, 11, 0.42) !important;
 }
 
-html[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after,
-body[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after,
-.theme-dark .av__row--header .av__cell[data-indexos-inherit="weak"] .av__celltext::after {
+html[data-theme-mode="dark"] .av__row--header .av__cell[data-index-inherit="weak"] .av__celltext::after,
+body[data-theme-mode="dark"] .av__row--header .av__cell[data-index-inherit="weak"] .av__celltext::after,
+.theme-dark .av__row--header .av__cell[data-index-inherit="weak"] .av__celltext::after {
     background: rgba(96, 165, 250, 0.18) !important;
     color: #93c5fd !important;
     border-color: rgba(96, 165, 250, 0.4) !important;
 }
 
-html[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after,
-body[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after,
-.theme-dark .av__row--header .av__cell[data-indexos-inherit="strong"] .av__celltext::after {
+html[data-theme-mode="dark"] .av__row--header .av__cell[data-index-inherit="strong"] .av__celltext::after,
+body[data-theme-mode="dark"] .av__row--header .av__cell[data-index-inherit="strong"] .av__celltext::after,
+.theme-dark .av__row--header .av__cell[data-index-inherit="strong"] .av__celltext::after {
     background: rgba(251, 191, 36, 0.18) !important;
     color: #fcd34d !important;
     border-color: rgba(251, 191, 36, 0.42) !important;
 }
 
-/* ─── IndexOS 品牌精美边框按钮 (.indexos-btn-bordered) 通用规范 ─── */
-.indexos-btn-bordered {
+/* ─── Index 品牌精美边框按钮 (.index-btn-bordered) 通用规范 ─── */
+.index-btn-bordered {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
     gap: 4px !important;
-    background: var(--indexos-weak-accent, rgba(220, 238, 250, 0.45)) !important;
-    color: var(--indexos-accent-primary, #28517F) !important;
-    border: 1px solid var(--indexos-index-blue, #A1C4E6) !important;
+    background: var(--index-weak-accent, rgba(220, 238, 250, 0.45)) !important;
+    color: var(--index-accent-primary, #28517F) !important;
+    border: 1px solid var(--index-blue, #A1C4E6) !important;
     border-radius: 4px !important;
     font-size: 11px !important;
     font-weight: 500 !important;
@@ -855,53 +855,53 @@ body[data-theme-mode="dark"] .av__row--header .av__cell[data-indexos-inherit="st
     box-shadow: 0 1px 2px rgba(161, 196, 230, 0.15) !important;
 }
 
-.indexos-btn-bordered:hover {
-    background: var(--indexos-ice-highlight, #F2F8FF) !important;
-    border-color: var(--indexos-accent-primary, #28517F) !important;
-    color: var(--indexos-accent-primary, #28517F) !important;
+.index-btn-bordered:hover {
+    background: var(--index-ice-highlight, #F2F8FF) !important;
+    border-color: var(--index-accent-primary, #28517F) !important;
+    color: var(--index-accent-primary, #28517F) !important;
     box-shadow: 0 2px 6px rgba(161, 196, 230, 0.35) !important;
     transform: translateY(-1px);
 }
 
 /* ─── Command-DB“添加条目”与“添加字段”按钮特化：2px 茵蒂克丝蓝边框 ─── */
-button[data-type="av-add-bottom"].indexos-btn-bordered,
-[data-type="av-header-add"].indexos-btn-bordered,
-[data-type="av-add-column"].indexos-btn-bordered,
-button.b3-button.av__button[data-type="av-add-bottom"].indexos-btn-bordered {
-    border: 2px solid var(--indexos-index-blue, #A1C4E6) !important;
+button[data-type="av-add-bottom"].index-btn-bordered,
+[data-type="av-header-add"].index-btn-bordered,
+[data-type="av-add-column"].index-btn-bordered,
+button.b3-button.av__button[data-type="av-add-bottom"].index-btn-bordered {
+    border: 2px solid var(--index-blue, #A1C4E6) !important;
     border-radius: 4px !important;
     background: transparent !important;
     box-shadow: 0 1px 4px rgba(161, 196, 230, 0.3) !important;
     transition: all 0.2s ease !important;
 }
 
-button[data-type="av-add-bottom"].indexos-btn-bordered:hover,
-[data-type="av-header-add"].indexos-btn-bordered:hover,
-[data-type="av-add-column"].indexos-btn-bordered:hover,
-button.b3-button.av__button[data-type="av-add-bottom"].indexos-btn-bordered:hover {
-    border-color: var(--indexos-accent-primary, #28517F) !important;
+button[data-type="av-add-bottom"].index-btn-bordered:hover,
+[data-type="av-header-add"].index-btn-bordered:hover,
+[data-type="av-add-column"].index-btn-bordered:hover,
+button.b3-button.av__button[data-type="av-add-bottom"].index-btn-bordered:hover {
+    border-color: var(--index-accent-primary, #28517F) !important;
     box-shadow: 0 0 10px rgba(40, 81, 127, 0.35) !important;
 }
 
-/* ─── 检查器当前聚焦块 IndexOS 茵蒂克丝浅蓝高亮边框提示 ─── */
-.indexos-inspected-highlight {
-    outline: 2px solid var(--indexos-index-blue, #A1C4E6) !important;
+/* ─── 检查器当前聚焦块 Index 茵蒂克丝浅蓝高亮边框提示 ─── */
+.index-inspected-highlight {
+    outline: 2px solid var(--index-blue, #A1C4E6) !important;
     outline-offset: 2px !important;
     border-radius: 4px !important;
     box-shadow: 0 0 0 3px rgba(161, 196, 230, 0.35) !important;
     transition: outline 0.15s ease-in-out, box-shadow 0.15s ease-in-out !important;
 }
 
-/* ─── 检查器当前聚焦整篇页面 IndexOS 茵蒂克丝浅蓝编辑区高亮边框提示 ─── */
-.indexos-inspected-page-highlight {
-    outline: 2px solid var(--indexos-index-blue, #A1C4E6) !important;
+/* ─── 检查器当前聚焦整篇页面 Index 茵蒂克丝浅蓝编辑区高亮边框提示 ─── */
+.index-inspected-page-highlight {
+    outline: 2px solid var(--index-blue, #A1C4E6) !important;
     outline-offset: -2px !important;
     box-shadow: inset 0 0 0 2px rgba(161, 196, 230, 0.25) !important;
     transition: outline 0.15s ease-in-out, box-shadow 0.15s ease-in-out !important;
 }
 
-/* ─── IndexOS 数据库界面原地「虚拟投影 / 原生物理数据」切换胶囊按钮 ─── */
-.indexos-av-mode-toggle {
+/* ─── Index 数据库界面原地「虚拟投影 / 原生物理数据」切换胶囊按钮 ─── */
+.index-av-mode-toggle {
     display: inline-flex !important;
     align-items: center !important;
     gap: 4px !important;
@@ -924,101 +924,101 @@ button.b3-button.av__button[data-type="av-add-bottom"].indexos-btn-bordered:hove
     pointer-events: auto !important;
 }
 
-.indexos-av-mode-toggle--virtual {
+.index-av-mode-toggle--virtual {
     background: rgba(161, 196, 230, 0.22) !important;
-    color: var(--indexos-accent-primary, #28517F) !important;
+    color: var(--index-accent-primary, #28517F) !important;
     border-color: rgba(161, 196, 230, 0.55) !important;
     box-shadow: 0 1px 3px rgba(161, 196, 230, 0.25) !important;
 }
 
-.indexos-av-mode-toggle--virtual:hover {
+.index-av-mode-toggle--virtual:hover {
     background: rgba(161, 196, 230, 0.38) !important;
-    border-color: var(--indexos-index-blue, #A1C4E6) !important;
+    border-color: var(--index-blue, #A1C4E6) !important;
     box-shadow: 0 0 8px rgba(161, 196, 230, 0.45) !important;
 }
 
-.indexos-av-mode-toggle--physical {
+.index-av-mode-toggle--physical {
     background: var(--b3-theme-surface, rgba(0, 0, 0, 0.05)) !important;
     color: var(--b3-theme-on-surface, #6B7280) !important;
-    border-color: var(--indexos-border-light, rgba(0, 0, 0, 0.1)) !important;
+    border-color: var(--index-border-light, rgba(0, 0, 0, 0.1)) !important;
 }
 
-.indexos-av-mode-toggle--physical:hover {
+.index-av-mode-toggle--physical:hover {
     background: var(--b3-theme-surface-lighter, rgba(0, 0, 0, 0.08)) !important;
     color: var(--b3-theme-on-background, #111827) !important;
     border-color: var(--b3-theme-on-surface, #6B7280) !important;
 }
 
-.indexos-av-mode-toggle .toggle-icon {
+.index-av-mode-toggle .toggle-icon {
     font-size: 11px !important;
     line-height: 1 !important;
     pointer-events: none !important;
 }
 
-.indexos-av-mode-toggle .toggle-label {
+.index-av-mode-toggle .toggle-label {
     line-height: 1 !important;
     white-space: nowrap !important;
     pointer-events: none !important;
 }
 
-.indexos-av-mode-toggle * {
+.index-av-mode-toggle * {
     pointer-events: none !important;
 }
 
-/* ─── 通用 IndexOS 模态控制台壳层 (Shared Modal Shell & Header) ─── */
-.indexos-modal-shell {
+/* ─── 通用 Index 模态控制台壳层 (Shared Modal Shell & Header) ─── */
+.index-modal-shell {
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--indexos-bg-base, var(--b3-theme-background));
-    color: var(--indexos-text-main, var(--b3-theme-on-background));
+    background: var(--index-bg-base, var(--b3-theme-background));
+    color: var(--index-text-main, var(--b3-theme-on-background));
     box-sizing: border-box;
     overflow: hidden;
 }
-.indexos-modal-header {
+.index-modal-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 12px 18px;
-    background: var(--indexos-bg-surface, var(--b3-theme-surface));
-    border-bottom: 1px solid var(--indexos-border-subtle, var(--b3-border-color));
+    background: var(--index-bg-surface, var(--b3-theme-surface));
+    border-bottom: 1px solid var(--index-border-subtle, var(--b3-border-color));
     flex-shrink: 0;
 }
-.indexos-modal-badge {
+.index-modal-badge {
     width: 30px;
     height: 30px;
     border-radius: 8px;
-    background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.12));
+    background: var(--index-accent-badge-bg, rgba(59, 130, 246, 0.12));
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-size: 15px;
     flex-shrink: 0;
 }
-.indexos-modal-title {
+.index-modal-title {
     font-size: 14px;
     font-weight: 700;
     line-height: 1.25;
 }
-.indexos-modal-subtitle {
+.index-modal-subtitle {
     font-size: 11px;
-    color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+    color: var(--index-text-muted, var(--b3-theme-on-surface-light));
     margin-top: 2px;
 }
-.indexos-modal-pill {
+.index-modal-pill {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 11px;
     font-weight: 600;
     padding: 2px 8px;
     border-radius: 999px;
-    background: var(--indexos-accent-badge-bg, rgba(59, 130, 246, 0.12));
-    color: var(--indexos-accent-badge-text, var(--indexos-accent-primary));
+    background: var(--index-accent-badge-bg, rgba(59, 130, 246, 0.12));
+    color: var(--index-accent-badge-text, var(--index-accent-primary));
 }
-.indexos-modal-close {
+.index-modal-close {
     appearance: none;
     border: 1px solid transparent;
     background: transparent;
-    color: var(--indexos-text-muted, var(--b3-theme-on-surface-light));
+    color: var(--index-text-muted, var(--b3-theme-on-surface-light));
     width: 26px;
     height: 26px;
     border-radius: 6px;
@@ -1029,27 +1029,190 @@ button.b3-button.av__button[data-type="av-add-bottom"].indexos-btn-bordered:hove
     font-size: 13px;
     transition: all 0.15s ease;
 }
-.indexos-modal-close:hover {
+.index-modal-close:hover {
     background: rgba(220, 38, 38, 0.1);
-    color: var(--indexos-status-error, #DC2626);
+    color: var(--index-status-error, #DC2626);
     border-color: rgba(220, 38, 38, 0.25);
 }
 
+/* ─── 通用选择列表弹窗 (.index-modal-shell .selector-*) ─── */
+.index-modal-shell .selector-search-wrap { padding: 12px 18px 8px; flex-shrink: 0; }
+.index-modal-shell .selector-search-box {
+    display: flex; align-items: center;
+    background: var(--index-bg-card); border: 1px solid var(--index-border-light);
+    border-radius: 8px; padding: 0 10px; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.index-modal-shell .selector-search-box:focus-within {
+    border-color: var(--index-accent-primary);
+    box-shadow: 0 0 0 3px var(--index-accent-glow);
+}
+.index-modal-shell .selector-search-icon { width: 14px; height: 14px; color: var(--index-text-muted); fill: currentColor; flex-shrink: 0; margin-right: 8px; }
+.index-modal-shell .selector-search-input { flex: 1; border: none; outline: none; background: transparent; color: var(--index-text-main); font-size: 12.5px; padding: 8px 0; min-width: 0; }
+.index-modal-shell .selector-clear { appearance: none; border: none; background: transparent; color: var(--index-text-muted); cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
+.index-modal-shell .selector-clear:hover { color: var(--index-text-main); background: var(--index-bg-highlight); }
+.index-modal-shell .selector-list { flex: 1; overflow-y: auto; padding: 6px 18px 14px; display: flex; flex-direction: column; gap: 8px; }
+.index-modal-shell .selector-card {
+    appearance: none; text-align: left; width: 100%;
+    display: flex; flex-direction: column; gap: 6px; padding: 11px 14px;
+    background: var(--index-bg-card); border: 1px solid var(--index-border-subtle);
+    border-radius: 8px; cursor: pointer; transition: all 0.16s ease; box-sizing: border-box;
+}
+.index-modal-shell .selector-card:hover {
+    background: var(--index-bg-card-hover); border-color: var(--index-accent-primary);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06); transform: translateY(-1px);
+}
+.index-modal-shell .selector-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.index-modal-shell .selector-card-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; font-size: 12px; background: var(--index-accent-badge-bg); flex-shrink: 0; }
+.index-modal-shell .selector-card-name { font-weight: 600; font-size: 13px; color: var(--index-text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.index-modal-shell .selector-card-id { font-family: ui-monospace, monospace; font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--index-bg-surface); border: 1px solid var(--index-border-divider); color: var(--index-text-accent); flex-shrink: 0; }
+.index-modal-shell .selector-card-desc { font-size: 11.5px; color: var(--index-text-muted); line-height: 1.45; padding-left: 30px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.index-modal-shell .selector-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--index-text-muted); font-size: 12.5px; padding: 36px 0; }
+
+/* ─── 通用侧栏 Dock / 属性面板与控制台原子样式 (.index-dock-* / .index-ui-*) ─── */
+.index-dock-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--index-bg-surface, var(--b3-theme-surface));
+    color: var(--index-text-main, var(--b3-theme-on-background));
+    font-size: 12px;
+    overflow: hidden;
+}
+.index-dock-header {
+    padding: 8px 8px 7px;
+    background: var(--index-bg-base, var(--b3-theme-surface));
+    border-bottom: 1px solid var(--index-border-light, var(--b3-border-color));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.index-dock-brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.index-dock-brand-badge {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--index-accent-badge-bg, #DCEEFA);
+    color: var(--index-accent-badge-text, #28517F);
+    border: 1px solid var(--index-border-light, rgba(161, 196, 230, 0.45));
+}
+.index-dock-brand-text {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--index-text-main);
+}
+.index-dock-section-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border: none;
+    border-left: 3px solid var(--index-accent-primary, #3B82F6);
+    background: var(--index-accent-badge-bg, rgba(59, 130, 246, 0.1));
+    color: var(--index-text-main, var(--b3-theme-on-background));
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.index-dock-section-head:hover {
+    background: var(--index-bg-highlight, rgba(161, 196, 230, 0.2));
+}
+.index-dock-card {
+    background: var(--index-bg-card, var(--b3-theme-surface));
+    border: 1px solid var(--index-border-light, var(--b3-border-color));
+    border-top: 2px solid var(--index-blue, #A1C4E6);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-sizing: border-box;
+}
+.index-dock-pill {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--index-accent-badge-bg, rgba(59, 130, 246, 0.12));
+    color: var(--index-accent-badge-text, #28517F);
+    flex-shrink: 0;
+}
+.index-dock-dashed-btn {
+    width: 100%;
+    background: transparent;
+    border: 1px dashed var(--index-border-light, var(--b3-border-color));
+    border-radius: 4px;
+    padding: 4px;
+    font-size: 10.5px;
+    color: var(--index-text-muted, var(--b3-theme-on-surface-light));
+    cursor: pointer;
+    transition: all 0.15s;
+}
+.index-dock-dashed-btn:hover {
+    border-color: var(--index-accent-primary, #3B82F6);
+    color: var(--index-accent-primary, #3B82F6);
+}
+.index-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 8px;
+    padding: 28px 12px;
+    color: var(--index-text-muted, var(--b3-theme-on-surface-light));
+    font-size: 12px;
+}
+.index-icon-btn {
+    border: none;
+    background: transparent;
+    color: var(--index-text-muted);
+    font-size: 12px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, color 0.15s;
+}
+.index-icon-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+.index-icon-btn:not(:disabled):hover {
+    background: var(--index-bg-highlight);
+    color: var(--index-text-main);
+}
+.index-icon-btn.danger:hover {
+    color: var(--index-status-error, #DC2626);
+}
+
 /* ─── 行内命令按钮与虚拟按钮（迁移自 inline-button.ts） ─── */
-@keyframes indexos-laser-sweep {
+@keyframes index-laser-sweep {
     0% { transform: translateX(-150%) skewX(-20deg); }
     60%, 100% { transform: translateX(250%) skewX(-20deg); }
 }
 
-@keyframes indexos-hover-sweep {
+@keyframes index-hover-sweep {
     0% { transform: translateX(-150%) skewX(-20deg); }
     100% { transform: translateX(250%) skewX(-20deg); }
 }
 
 span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-.indexos-btn-inline,
-.indexos-virtual-button {
-    --btn-color: var(--indexos-index-blue, #A1C4E6);
+.index-btn-inline,
+.index-virtual-button {
+    --btn-color: var(--index-blue, #A1C4E6);
     position: relative !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -1060,19 +1223,19 @@ span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
     font-weight: 600 !important;
     line-height: 1.3 !important;
     border-radius: 3px !important;
-    border: 1px solid var(--indexos-index-blue, #A1C4E6) !important;
+    border: 1px solid var(--index-blue, #A1C4E6) !important;
     background: linear-gradient(
         125deg,
-        color-mix(in srgb, var(--indexos-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
+        color-mix(in srgb, var(--index-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
         color-mix(in srgb, var(--btn-color) 70%, #FFFFFF 30%) 50%,
-        color-mix(in srgb, var(--btn-color) 85%, var(--indexos-accent-primary, #007ACC) 15%) 100%
+        color-mix(in srgb, var(--btn-color) 85%, var(--index-accent-primary, #007ACC) 15%) 100%
     ) !important;
     backdrop-filter: blur(8px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(8px) saturate(140%) !important;
-    color: var(--indexos-text-main, #0F243B) !important;
+    color: var(--index-text-main, #0F243B) !important;
     box-shadow:
         inset 0 1px 1px rgba(255, 255, 255, 0.9),
-        inset 0 -1px 2px color-mix(in srgb, var(--btn-color) 60%, var(--indexos-accent-primary, #007ACC) 40%),
+        inset 0 -1px 2px color-mix(in srgb, var(--btn-color) 60%, var(--index-accent-primary, #007ACC) 40%),
         0 2px 6px rgba(0, 122, 204, 0.15) !important;
     cursor: pointer !important;
     overflow: hidden !important;
@@ -1084,7 +1247,7 @@ span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
     transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
-.indexos-btn-inline.index-tag-pinned-action {
+.index-btn-inline.index-tag-pinned-action {
     padding: 0 6px !important;
     margin: 0 !important;
     height: 15px !important;
@@ -1097,8 +1260,8 @@ span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
 }
 
 span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]::before,
-.indexos-btn-inline::before,
-.indexos-virtual-button::before {
+.index-btn-inline::before,
+.index-virtual-button::before {
     content: "" !important;
     position: absolute !important;
     top: -50% !important;
@@ -1115,15 +1278,15 @@ span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]::befor
         rgba(255, 255, 255, 0) 70%,
         transparent 100%
     ) !important;
-    animation: indexos-laser-sweep 3.2s ease-in-out infinite !important;
+    animation: index-laser-sweep 3.2s ease-in-out infinite !important;
     pointer-events: none !important;
     z-index: -1 !important;
     will-change: transform !important;
 }
 
 span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-.indexos-btn-inline:hover,
-.indexos-virtual-button:hover {
+.index-btn-inline:hover,
+.index-virtual-button:hover {
     border-color: color-mix(in srgb, var(--btn-color) 80%, #0284C7 20%) !important;
     color: color-mix(in srgb, var(--btn-color) 30%, #0284C7 70%) !important;
     background: var(--btn-color) !important;
@@ -1134,20 +1297,20 @@ span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
 }
 
 span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover::before,
-.indexos-btn-inline:hover::before,
-.indexos-virtual-button:hover::before {
-    animation: indexos-hover-sweep 0.75s ease-out 1 !important;
+.index-btn-inline:hover::before,
+.index-virtual-button:hover::before {
+    animation: index-hover-sweep 0.75s ease-out 1 !important;
 }
 
 html[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-html[data-theme-mode="dark"] .indexos-btn-inline,
-html[data-theme-mode="dark"] .indexos-virtual-button,
+html[data-theme-mode="dark"] .index-btn-inline,
+html[data-theme-mode="dark"] .index-virtual-button,
 body[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-body[data-theme-mode="dark"] .indexos-btn-inline,
-body[data-theme-mode="dark"] .indexos-virtual-button,
+body[data-theme-mode="dark"] .index-btn-inline,
+body[data-theme-mode="dark"] .index-virtual-button,
 .theme-dark span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"],
-.theme-dark .indexos-btn-inline,
-.theme-dark .indexos-virtual-button {
+.theme-dark .index-btn-inline,
+.theme-dark .index-virtual-button {
     background: color-mix(in srgb, var(--btn-color) 32%, #0F172A 68%) !important;
     border-color: color-mix(in srgb, var(--btn-color) 45%, #0F172A 55%) !important;
     color: color-mix(in srgb, var(--btn-color) 85%, #FFFFFF 15%) !important;
@@ -1156,14 +1319,14 @@ body[data-theme-mode="dark"] .indexos-virtual-button,
 }
 
 html[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-html[data-theme-mode="dark"] .indexos-btn-inline:hover,
-html[data-theme-mode="dark"] .indexos-virtual-button:hover,
+html[data-theme-mode="dark"] .index-btn-inline:hover,
+html[data-theme-mode="dark"] .index-virtual-button:hover,
 body[data-theme-mode="dark"] span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-body[data-theme-mode="dark"] .indexos-btn-inline:hover,
-body[data-theme-mode="dark"] .indexos-virtual-button:hover,
+body[data-theme-mode="dark"] .index-btn-inline:hover,
+body[data-theme-mode="dark"] .index-virtual-button:hover,
 .theme-dark span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"]:hover,
-.theme-dark .indexos-btn-inline:hover,
-.theme-dark .indexos-virtual-button:hover {
+.theme-dark .index-btn-inline:hover,
+.theme-dark .index-virtual-button:hover {
     background: color-mix(in srgb, var(--btn-color) 45%, #0F172A 55%) !important;
     color: #FFFFFF !important;
     border-color: color-mix(in srgb, var(--btn-color) 70%, #FFFFFF 30%) !important;
@@ -1171,17 +1334,17 @@ body[data-theme-mode="dark"] .indexos-virtual-button:hover,
 }
 
 span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"][data-href*="?p="] {
-    --btn-color: var(--indexos-detached-gold, #D9A74A) !important;
-    background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important;
-    border-color: var(--indexos-detached-gold-border, rgba(217, 167, 74, 0.60)) !important;
-    color: var(--indexos-detached-gold, #D9A74A) !important;
+    --btn-color: var(--index-detached-gold, #D9A74A) !important;
+    background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.09)) !important;
+    border-color: var(--index-detached-gold-border, rgba(217, 167, 74, 0.60)) !important;
+    color: var(--index-detached-gold, #D9A74A) !important;
     font-weight: 600 !important;
 }
 
 span[data-type~="a"][data-href^="siyuan://plugins/siyuan-plugins-index/"][data-href*="?p="]:hover {
     background: rgba(217, 167, 74, 0.18) !important;
-    border-color: var(--indexos-detached-gold, #D9A74A) !important;
-    box-shadow: 0 0 12px var(--indexos-detached-gold-glow, rgba(217, 167, 74, 0.35)) !important;
+    border-color: var(--index-detached-gold, #D9A74A) !important;
+    box-shadow: 0 0 12px var(--index-detached-gold-glow, rgba(217, 167, 74, 0.35)) !important;
 }
 
 

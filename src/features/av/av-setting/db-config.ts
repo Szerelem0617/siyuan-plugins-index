@@ -185,7 +185,7 @@ export async function syncInheritanceToDb(
 }
 
 /**
- * 从插件统一 SQLite 存储 (indexos-meta.json) 读取 AV 局部配置与可选 Supertag 默认规则
+ * 从插件统一 SQLite 存储 (index-meta.json) 读取 AV 局部配置与可选 Supertag 默认规则
  */
 export async function loadDbConfig(avId: string, tagName?: string): Promise<DbConfig> {
     await Promise.all([runtimeStore.init(), supertagStore.init()]);
@@ -411,7 +411,7 @@ export async function openDbConfigDialog(avId: string, blockId?: string) {
         width: "600px",
         height: "600px",
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     new DbConfigDialog({

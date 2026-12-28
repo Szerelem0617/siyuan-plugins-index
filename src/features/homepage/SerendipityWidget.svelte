@@ -120,7 +120,7 @@
     });
 </script>
 
-<div class="ix-bento indexos-glass-panel">
+<div class="ix-bento index-glass-panel">
     <div class="ix-bento-head">
         <div class="sr-tabs">
             <button type="button" class="sr-tab" class:active={activeTab === "flashcards"} on:click={() => switchTab("flashcards")}>
@@ -333,7 +333,7 @@
 
     .ix-bento-badge.due {
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .sr-refresh,
@@ -354,18 +354,18 @@
     }
 
     .sr-refresh:hover:not(:disabled) {
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .sr-review-cta {
-        border: 1px solid var(--indexos-accent-primary);
+        border: 1px solid var(--index-accent-primary);
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .sr-review-cta:hover {
-        background: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
         color: #fff;
     }
 
@@ -394,7 +394,7 @@
     }
 
     .fc-stat-num.accent {
-        color: var(--indexos-accent-primary);
+        color: var(--index-accent-primary);
     }
 
     .fc-stat-label {
@@ -409,7 +409,7 @@
         margin-left: auto;
         font-size: 11.5px;
         font-weight: 600;
-        color: var(--indexos-status-success);
+        color: var(--index-status-success);
     }
 
     .fc-due-pill {
@@ -424,7 +424,7 @@
 
     .fc-due-pill.has-due {
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
     }
 
     .sr-doc-row {
@@ -476,7 +476,7 @@
         padding: 2px 6px;
         border-radius: 3px;
         background: var(--home-chip-active-bg);
-        color: var(--indexos-accent-badge-text);
+        color: var(--index-accent-badge-text);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 10.5px;
         font-weight: 700;

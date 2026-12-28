@@ -67,7 +67,7 @@ function createPersistentBarPalette(
 }
 
 const statusBarPalette = createPersistentBarPalette(
-    "indexos-statusbar-cmd-palette",
+    "index-statusbar-cmd-palette",
     "STATUS BAR COMMANDS",
     "暂无底栏命令",
     "⚡ 底栏快捷命令",
@@ -75,7 +75,7 @@ const statusBarPalette = createPersistentBarPalette(
 );
 
 const topLeftPalette = createPersistentBarPalette(
-    "indexos-topbar-left-cmd-palette",
+    "index-topbar-left-cmd-palette",
     "TOP BAR COMMANDS",
     "暂无顶栏命令",
     "⚡ 顶栏快捷命令",
@@ -154,7 +154,7 @@ function syncNativeCommands(ids: string[]) {
                 dispatchCommandById(id, meta.commandParam);
             };
             plugin.addCommand({
-                langKey: `indexos_${id.replace(/[^a-zA-Z0-9_.-]/g, "_")}`,
+                langKey: `index_${id.replace(/[^a-zA-Z0-9_.-]/g, "_")}`,
                 langText: meta.label,
                 hotkey: "",
                 callback

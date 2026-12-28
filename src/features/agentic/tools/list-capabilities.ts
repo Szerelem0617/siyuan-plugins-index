@@ -11,8 +11,8 @@ import type { AgentCapabilityDefinition } from "../types";
 
 export const listCapabilitiesCapability: AgentCapabilityDefinition = {
     name: "list_capabilities",
-    title: "List IndexOS Commands & Supertags",
-    description: "Discover all currently available IndexOS commands (including user-defined composite commands) with their parameter schemas, as well as all enabled Supertags and their attribute fields. Always call this before guessing command IDs, composite command IDs, or Supertag attribute names.",
+    title: "List Index Commands & Supertags",
+    description: "Discover all currently available Index commands (including user-defined composite commands) with their parameter schemas, as well as all enabled Supertags and their attribute fields. Always call this before guessing command IDs, composite command IDs, or Supertag attribute names.",
     inputSchema: {
         type: "object",
         properties: {

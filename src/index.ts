@@ -1,5 +1,5 @@
-// IndexOS Plugin Entry
-import { Plugin } from "siyuan";
+// Index Plugin Entry
+import { fetchSyncPost, Plugin } from "siyuan";
 import { setI18n, setPlugin } from "./shared/utils";
 import "./ui/styles/tokens.css";
 import "./ui/styles/utilities.css";
@@ -81,6 +81,60 @@ export default class IndexPlugin extends Plugin {
     private isDevRuntimeInitialized = false;
     private isBuiltinCommandsLoaded = false;
 
+    /** 一次性平滑迁移旧前缀数据文件与隐藏 AV 仓库名（完成后写入标记，后续启动零开销） */
+    private async migrateLegacyNamespace(): Promise<void> {
+        const mig = await this.loadData("index-migrations.json");
+        if (mig && typeof mig === "object" && mig.indexRenameDone) return;
+
+        for (const key of ["migrations", "home", "commands", "supertags", "runtime"]) {
+            const oldName = `indexos-${key}.json`;
+            const newName = `index-${key}.json`;
+            const oldData = await this.loadData(oldName);
+            if (oldData == null || oldData === "") continue;
+            const curData = await this.loadData(newName);
+            if (curData == null || curData === "") {
+                await this.saveData(newName, oldData);
+            }
+            await this.removeData(oldName);
+        }
+
+        const lsRes = await fetchSyncPost("/api/notebook/lsNotebooks", {});
+        const notebooks: any[] = lsRes?.data?.notebooks || [];
+        const oldVault = notebooks.find(n => n?.name === "IndexOS_AV_Vault");
+        if (oldVault?.id && !notebooks.some(n => n?.name === "Index_AV_Vault")) {
+            await fetchSyncPost("/api/notebook/renameNotebook", {
+                notebook: oldVault.id,
+                name: "Index_AV_Vault"
+            });
+            const sqlRes = await fetchSyncPost("/api/query/sql", {
+                stmt: `SELECT id FROM blocks WHERE type = 'd' AND box = '${oldVault.id}' AND ial LIKE '%custom-indexos-av-vault%'`
+            });
+            for (const row of (sqlRes?.data || [])) {
+                if (!row?.id) continue;
+                const attrRes = await fetchSyncPost("/api/attr/getBlockAttrs", { id: row.id });
+                const a = attrRes?.data || {};
+                const patch: Record<string, string> = {};
+                if (a["custom-indexos-av-vault"]) {
+                    patch["custom-index-av-vault"] = a["custom-indexos-av-vault"];
+                    patch["custom-indexos-av-vault"] = "";
+                }
+                if (a["custom-indexos-av-vault-av"]) {
+                    patch["custom-index-av-vault-av"] = a["custom-indexos-av-vault-av"];
+                    patch["custom-indexos-av-vault-av"] = "";
+                }
+                if (Object.keys(patch).length > 0) {
+                    await fetchSyncPost("/api/attr/setBlockAttrs", { id: row.id, attrs: patch });
+                }
+            }
+        }
+
+        const latestMig = await this.loadData("index-migrations.json");
+        await this.saveData("index-migrations.json", {
+            ...(latestMig && typeof latestMig === "object" ? latestMig : {}),
+            indexRenameDone: true
+        });
+    }
+
     //加载插件
     async onload() {
         console.log(`IndexPlugin onload v${version}`);
@@ -91,7 +145,7 @@ export default class IndexPlugin extends Plugin {
         addSlash(); // Rebuild slash items after settings are loaded
         await initTopbar();
 
-        // 基础稳定功能：目录构建与自动更新（完全独立于实验性 IndexOS 功能）
+        // 基础稳定功能：目录构建与自动更新（完全独立于实验性 Index 功能）
         this.eventBus.on("click-blockicon", buildDocNew);
         this.eventBus.on("loaded-protyle-static", this.onStaticProtyleLoaded);
 
@@ -107,7 +161,8 @@ export default class IndexPlugin extends Plugin {
         this.eventBus.on("ws-main", this.docCreateWsHandler);
 
         initEmojiEvent();
-        void initAvVaultTreeHider(); // 始终对已存在的 IndexOS_AV_Vault 保持隔离与隐藏（只读，不主动创建）
+        await this.migrateLegacyNamespace();
+        void initAvVaultTreeHider(); // 始终对已存在的 Index_AV_Vault 保持隔离与隐藏（只读，不主动创建）
 
         this.protyleLoadedHandler = (event: any) => {
             const protyle = event?.detail?.protyle;
@@ -208,7 +263,7 @@ export default class IndexPlugin extends Plugin {
     }
 
     /**
-     * 仅在开发者模式首次开启时初始化 IndexOS 底层运行时（全局 API、Agent、SQLite 底座与协议监听）
+     * 仅在开发者模式首次开启时初始化 Index 底层运行时（全局 API、Agent、SQLite 底座与协议监听）
      */
     private async ensureDevRuntimeInitialized() {
         if (this.isDevRuntimeInitialized) return;
@@ -217,7 +272,7 @@ export default class IndexPlugin extends Plugin {
         await this.ensureBuiltinCommandsLoaded();
         await supertagBinder.loadPrefs();
 
-        (window as any).indexOS = {
+        (window as any).index = {
             commands: {
                 registerCommand: (def: any) => commandRegistry.registerCommand(def),
                 unregisterPlugin: (pluginName: string) => commandRegistry.unregisterPlugin(pluginName),
@@ -296,7 +351,7 @@ export default class IndexPlugin extends Plugin {
         if (this.isDevFeaturesEnabled) {
             void syncGlobalSupertagsCache();
         }
-        window.dispatchEvent(new CustomEvent("indexos-ready", { detail: (window as any).indexOS }));
+        window.dispatchEvent(new CustomEvent("index-ready", { detail: (window as any).index }));
     }
 
     /**
@@ -424,7 +479,7 @@ export default class IndexPlugin extends Plugin {
         console.log("IndexPlugin onunload");
         
         // Clean up global API
-        delete (window as any).indexOS;
+        delete (window as any).index;
     }
 
     private onStaticProtyleLoaded = ({ detail }: any) => {

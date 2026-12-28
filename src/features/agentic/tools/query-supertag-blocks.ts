@@ -13,7 +13,7 @@ import type { AgentCapabilityDefinition } from "../types";
 export const querySupertagBlocksCapability: AgentCapabilityDefinition = {
     name: "query_supertag_blocks",
     title: "Query Supertag Blocks & Attributes",
-    description: "Query SiYuan blocks or documents tagged with a specific IndexOS Supertag (e.g. 'task', 'project', 'source', 'card') along with their structured attributes. Useful for summarizing tasks, filtering by status/priority, or reviewing tagged knowledge.",
+    description: "Query SiYuan blocks or documents tagged with a specific Index Supertag (e.g. 'task', 'project', 'source', 'card') along with their structured attributes. Useful for summarizing tasks, filtering by status/priority, or reviewing tagged knowledge.",
     inputSchema: {
         type: "object",
         properties: {

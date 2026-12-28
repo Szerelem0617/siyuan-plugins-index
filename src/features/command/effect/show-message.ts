@@ -50,7 +50,7 @@ export async function triggerShowMessage(
 ): Promise<DispatchResult> {
     const rawMsg = params?.message !== undefined && String(params.message).trim() !== ""
         ? String(params.message)
-        : "IndexOS 消息通知";
+        : "Index 消息通知";
     const channel = String(params?.channel || "auto").toLowerCase();
     const enableLog = params?.enableLog !== false && String(params?.enableLog) !== "false";
     const timeout = params?.timeout !== undefined && params?.timeout !== "" ? Number(params.timeout) : 6000;
@@ -59,7 +59,7 @@ export async function triggerShowMessage(
     // 1. 防重复提示拦截（若开启 preventDuplicate 且相同内容正在展示，则直接静默跳过）
     if (preventDuplicate && g_activeMessages.has(rawMsg)) {
         if (enableLog) {
-            console.info(`[IndexOS Notification][deduplicated]`, rawMsg);
+            console.info(`[Index Notification][deduplicated]`, rawMsg);
         }
         return {
             success: true,
@@ -74,7 +74,7 @@ export async function triggerShowMessage(
 
     // 2. 结构化审计日志输出
     if (enableLog) {
-        console.info(`[IndexOS Notification][${channel}]`, rawMsg);
+        console.info(`[Index Notification][${channel}]`, rawMsg);
     }
 
     const isBackground = typeof document === "undefined" || document.visibilityState === "hidden" || !document.hasFocus();
@@ -90,7 +90,7 @@ export async function triggerShowMessage(
             try {
                 ipc.send("siyuan-cmd", {
                     cmd: "notification",
-                    title: "IndexOS",
+                    title: "Index",
                     body: rawMsg,
                     timeoutType: "default"
                 });
@@ -100,7 +100,7 @@ export async function triggerShowMessage(
         }
 
         // 通道 B: 移动端原生桥接 (Android / iOS / HarmonyOS)
-        if (!osNotified && sendMobileNotification("IndexOS", rawMsg)) {
+        if (!osNotified && sendMobileNotification("Index", rawMsg)) {
             osNotified = true;
             methodUsed = "mobile_notification";
         }
@@ -109,13 +109,13 @@ export async function triggerShowMessage(
         if (!osNotified && typeof Notification !== "undefined") {
             try {
                 if (Notification.permission === "granted") {
-                    new Notification("IndexOS", { body: rawMsg });
+                    new Notification("Index", { body: rawMsg });
                     osNotified = true;
                     methodUsed = "web_notification";
                 } else if (Notification.permission !== "denied") {
                     Notification.requestPermission().then((perm) => {
                         if (perm === "granted") {
-                            new Notification("IndexOS", { body: rawMsg });
+                            new Notification("Index", { body: rawMsg });
                         }
                     });
                 }

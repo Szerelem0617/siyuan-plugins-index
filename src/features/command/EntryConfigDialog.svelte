@@ -112,7 +112,7 @@
 </script>
 
 <div class="fn__flex-column" style="height: 100%; padding: 16px; box-sizing: border-box; gap: 10px;">
-    <div style="font-size: 14px; font-weight: 600; color: var(--indexos-text-main); flex-shrink: 0;">🧭 UI 入口（位置 → 命令）</div>
+    <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); flex-shrink: 0;">🧭 UI 入口（位置 → 命令）</div>
 
     {#if loading}
         <div style="text-align: center; padding: 40px; opacity: 0.6; font-size: 12px;">加载中...</div>
@@ -147,7 +147,7 @@
                 />
                 <button
                     type="button"
-                    class="indexos-btn-bordered"
+                    class="index-btn-bordered"
                     style="font-size: 11px; padding: 4px 10px; flex-shrink: 0;"
                     on:click={() => { showAll = !showAll; }}
                 >{showAll ? "隐藏不适用" : "显示全部"}</button>
@@ -159,21 +159,21 @@
                     <div
                         role="button"
                         tabindex="0"
-                        style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; cursor: pointer; border-left: 3px solid {sel ? 'var(--indexos-accent-primary)' : 'transparent'}; background: {sel ? 'rgba(40, 81, 127, 0.06)' : 'transparent'}; opacity: {suitable ? 1 : 0.45};"
+                        style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; cursor: pointer; border-left: 3px solid {sel ? 'var(--index-accent-primary)' : 'transparent'}; background: {sel ? 'rgba(40, 81, 127, 0.06)' : 'transparent'}; opacity: {suitable ? 1 : 0.45};"
                         on:click={() => toggle(cmd.id)}
                         on:keydown={e => (e.key === 'Enter' || e.key === ' ') && toggle(cmd.id)}
                     >
                         <span
-                            style="width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; background: {sel ? 'var(--indexos-accent-primary)' : 'var(--indexos-border-light)'}; color: var(--indexos-btn-primary-text);"
+                            style="width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; background: {sel ? 'var(--index-accent-primary)' : 'var(--index-border-light)'}; color: var(--index-btn-primary-text);"
                         >{sel ? "✓" : ""}</span>
-                        <span style="font-size: 12px; font-weight: 600; color: var(--indexos-text-main); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{cmd.name}</span>
+                        <span style="font-size: 12px; font-weight: 600; color: var(--index-text-main); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{cmd.name}</span>
                         {#if !suitable}
-                            <span style="font-size: 10px; padding: 1px 6px; border-radius: 3px; background: rgba(240, 173, 78, 0.14); color: var(--indexos-text-warn, #e6a23c); flex-shrink: 0;" title="不适用于当前位置">⚠ {targetScopeText(cmd.constraints?.targetScope)}</span>
+                            <span style="font-size: 10px; padding: 1px 6px; border-radius: 3px; background: rgba(240, 173, 78, 0.14); color: var(--index-text-warn, #e6a23c); flex-shrink: 0;" title="不适用于当前位置">⚠ {targetScopeText(cmd.constraints?.targetScope)}</span>
                         {/if}
                         {#if activePos === "块菜单" && sel}
                             <button
                                 type="button"
-                                class="indexos-btn-bordered"
+                                class="index-btn-bordered"
                                 style="font-size: 10px; padding: 1px 7px; flex-shrink: 0;"
                                 title="限定块类型（空 = 所有类型）"
                                 on:click={e => { e.stopPropagation(); e.preventDefault(); editingTypes = editingTypes === cmd.id ? null : cmd.id; }}
@@ -181,7 +181,7 @@
                         {/if}
                     </div>
                     {#if activePos === "块菜单" && editingTypes === cmd.id}
-                        <div style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 6px 24px; border-left: 3px solid var(--indexos-accent-primary); background: rgba(40,81,127,0.04); border-radius: 0 5px 5px 0;">
+                        <div style="display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 6px 24px; border-left: 3px solid var(--index-accent-primary); background: rgba(40,81,127,0.04); border-radius: 0 5px 5px 0;">
                             {#each BLOCK_TYPES as t}
                                 <button
                                     type="button"
@@ -198,10 +198,10 @@
                 {/if}
             </div>
             {#if POSITION_HINTS[activePos]}
-                <div style="font-size: 10px; color: var(--indexos-text-muted); flex-shrink: 0;">💡 {POSITION_HINTS[activePos]}</div>
+                <div style="font-size: 10px; color: var(--index-text-muted); flex-shrink: 0;">💡 {POSITION_HINTS[activePos]}</div>
             {/if}
             {#if activePos === "块菜单"}
-                <div style="font-size: 10px; color: var(--indexos-text-muted); flex-shrink: 0;">块菜单命令默认出现在所有块类型上；点"⚙ 类型"可限定只出现在某些块。</div>
+                <div style="font-size: 10px; color: var(--index-text-muted); flex-shrink: 0;">块菜单命令默认出现在所有块类型上；点"⚙ 类型"可限定只出现在某些块。</div>
             {/if}
         </div>
         </div>
@@ -221,7 +221,7 @@
         flex-direction: column;
         gap: 4px;
         overflow-y: auto;
-        border-right: 1px solid var(--indexos-border-divider, rgba(161, 196, 230, 0.25));
+        border-right: 1px solid var(--index-border-divider, rgba(161, 196, 230, 0.25));
         padding-right: 10px;
     }
 
@@ -238,22 +238,22 @@
         border-radius: 6px;
         border: 1px solid transparent;
         background: transparent;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
         cursor: pointer;
         transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
     .pos-btn:hover {
-        background: var(--indexos-bg-highlight);
-        border-color: var(--indexos-border-light);
+        background: var(--index-bg-highlight);
+        border-color: var(--index-border-light);
     }
 
     .pos-btn.active {
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text, #fff);
-        border-color: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
+        color: var(--index-btn-primary-text, #fff);
+        border-color: var(--index-accent-primary);
         font-weight: 600;
-        box-shadow: 0 2px 6px var(--indexos-accent-glow);
+        box-shadow: 0 2px 6px var(--index-accent-glow);
     }
 
     .pos-count {
@@ -261,29 +261,29 @@
         font-weight: 600;
         padding: 1px 6px;
         border-radius: 999px;
-        background: var(--indexos-accent-badge-bg);
-        color: var(--indexos-accent-badge-text);
+        background: var(--index-accent-badge-bg);
+        color: var(--index-accent-badge-text);
     }
 
     .pos-btn.active .pos-count {
         background: rgba(255, 255, 255, 0.22);
-        color: var(--indexos-btn-primary-text);
+        color: var(--index-btn-primary-text);
     }
 
     .type-chip {
         font-size: 10px;
         padding: 2px 7px;
         border-radius: 4px;
-        border: 1px solid var(--indexos-border-light);
-        background: var(--indexos-bg-container);
-        color: var(--indexos-text-main);
+        border: 1px solid var(--index-border-light);
+        background: var(--index-bg-container);
+        color: var(--index-text-main);
         cursor: pointer;
     }
 
     .type-chip.active {
-        background: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text, #fff);
-        border-color: var(--indexos-accent-primary);
+        background: var(--index-accent-primary);
+        color: var(--index-btn-primary-text, #fff);
+        border-color: var(--index-accent-primary);
         font-weight: 600;
     }
 </style>

@@ -8,8 +8,8 @@ import { Dialog, fetchSyncPost } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
 import { ht } from "./home-ui";
 
-export const HOME_DOC_ICON_FILE = "indexos-home.svg";
-const LEGACY_HOME_COVER_FILE = "indexos-home-cover.webp";
+export const HOME_DOC_ICON_FILE = "index-home.svg";
+const LEGACY_HOME_COVER_FILE = "index-home-cover.webp";
 const LEGACY_HOME_COVER_PATH = `/data/assets/${LEGACY_HOME_COVER_FILE}`;
 
 const HOME_DOC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -21,7 +21,7 @@ const HOME_DOC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 
 let homeIconEnsured = false;
 
-/** 将主页专属蓝玻璃小房子 SVG 写入 /data/emojis/indexos-home.svg，供文档 icon 属性直接引用 */
+/** 将主页专属蓝玻璃小房子 SVG 写入 /data/emojis/index-home.svg，供文档 icon 属性直接引用 */
 export async function ensureHomeDocIconFile(): Promise<boolean> {
     if (homeIconEnsured) return true;
     try {
@@ -189,7 +189,7 @@ export function openBindHomepageDialog(
                 <div class="ft__breakword">
                     ${lead}<br>
                     ${ht(`是否将空白文档 <strong>「${safeTitle}」</strong> 设为主页？`, `Set empty document <strong>"${safeTitle}"</strong> as your homepage?`)}<br>
-                    <span class="indexos-home-restore-hint">${ht(`检测到上次主页配置快照（保存于 ${timeLabel}），可一键恢复快捷方式、组件配置与多栏排版。`, `Found a previous homepage snapshot (${timeLabel}) with your shortcuts, widgets, and layout.`)}</span>
+                    <span class="index-home-restore-hint">${ht(`检测到上次主页配置快照（保存于 ${timeLabel}），可一键恢复快捷方式、组件配置与多栏排版。`, `Found a previous homepage snapshot (${timeLabel}) with your shortcuts, widgets, and layout.`)}</span>
                 </div>
             </div>
             <div class="b3-dialog__action">
@@ -201,7 +201,7 @@ export function openBindHomepageDialog(
             </div>`,
             width: "540px"
         });
-        dialog.element.classList.add("indexos-dialog");
+        dialog.element.classList.add("index-dialog");
         dialog.element.querySelector('[data-act="cancel"]')?.addEventListener("click", () => dialog.destroy());
         dialog.element.querySelector('[data-act="default"]')?.addEventListener("click", () => {
             dialog.destroy();

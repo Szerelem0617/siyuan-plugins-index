@@ -195,7 +195,7 @@
 <div class="fn__flex-column" style="height: 100%; padding: 16px; box-sizing: border-box; gap: 10px;">
     <!-- 头部标题 -->
     <div style="display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
-        <div style="font-size: 14px; font-weight: 600; color: var(--indexos-text-main); display: flex; align-items: center; gap: 6px;">
+        <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); display: flex; align-items: center; gap: 6px;">
             <span>🧩</span>
             <span>复合命令 (Composite Command) 编排中心</span>
         </div>
@@ -206,10 +206,10 @@
 
     <!-- 顶部 Tab 切换 (仅编辑/配置已有复合命令时显示 I/O Tab，新建时专注步骤编排) -->
     {#if editRowId}
-    <div class="indexos-tabbar">
+    <div class="index-tabbar">
         <button 
             type="button"
-            class="indexos-tab-item" 
+            class="index-tab-item" 
             class:active={activeTab === 'steps'}
             on:click={() => activeTab = "steps"}
         >
@@ -217,24 +217,24 @@
         </button>
         <button 
             type="button"
-            class="indexos-tab-item" 
+            class="index-tab-item" 
             class:active={activeTab === 'input'}
             on:click={() => activeTab = "input"}
         >
             <span>📥 外部入参 (Input)</span>
             {#if activeExposedInputCount > 0}
-                <span class="indexos-tab-badge">{activeExposedInputCount}</span>
+                <span class="index-tab-badge">{activeExposedInputCount}</span>
             {/if}
         </button>
         <button 
             type="button"
-            class="indexos-tab-item" 
+            class="index-tab-item" 
             class:active={activeTab === 'output'}
             on:click={() => activeTab = "output"}
         >
             <span>📤 导出变量 (Output)</span>
             {#if activeExportedOutputCount > 0}
-                <span class="indexos-tab-badge">{activeExportedOutputCount}</span>
+                <span class="index-tab-badge">{activeExportedOutputCount}</span>
             {/if}
         </button>
     </div>
@@ -255,7 +255,7 @@
         <!-- Tab 2: 外部入参清单与按需暴露 -->
         {#if editRowId && activeTab === "input"}
             <div style="height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 4px;">
-                <div style="font-size: 12px; color: var(--b3-theme-on-surface-light); line-height: 1.5; background: var(--indexos-bg-card); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--indexos-border-light);">
+                <div style="font-size: 12px; color: var(--b3-theme-on-surface-light); line-height: 1.5; background: var(--index-bg-card); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--index-border-light);">
                     💡 <strong>入参暴露说明</strong>：步骤内部配置的参数已默认在执行时生效。若您希望某些参数允许在外部调用时（如按钮链接传参、Supertag 绑定）传入值进行动态覆盖，请在此勾选暴露。默认无需外部传参，可全部留空。
                 </div>
 
@@ -265,9 +265,9 @@
                     </div>
                 {:else}
                     {#each stepSchemas as step}
-                        <div style="display: flex; flex-direction: column; gap: 8px; background: var(--indexos-bg-container); padding: 12px; border-radius: 6px; border: 1px solid var(--indexos-border-light);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--indexos-border-divider); padding-bottom: 6px;">
-                                <span style="font-weight: 600; font-size: 13px; color: var(--indexos-text-main);">
+                        <div style="display: flex; flex-direction: column; gap: 8px; background: var(--index-bg-container); padding: 12px; border-radius: 6px; border: 1px solid var(--index-border-light);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--index-border-divider); padding-bottom: 6px;">
+                                <span style="font-weight: 600; font-size: 13px; color: var(--index-text-main);">
                                     📦 步骤 {step.stepIndex}：{step.commandName}
                                 </span>
                                 <span style="font-family: monospace; font-size: 11px; opacity: 0.5;">
@@ -283,7 +283,7 @@
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     {#each step.params as param}
                                         {@const scopedKey = `${step.stepIndex}:${param.key}`}
-                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--indexos-bg-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--indexos-border-subtle);">
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--index-bg-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--index-border-subtle);">
                                             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0;">
                                                 <input 
                                                     type="checkbox" 
@@ -291,7 +291,7 @@
                                                     checked={exposedInputs[scopedKey] === true}
                                                     on:change={(e) => toggleExposeInput(scopedKey, param.stepConfigValue, param.defaultValue, e)}
                                                 />
-                                                <span style="font-size: 12px; font-weight: {exposedInputs[scopedKey] ? '600' : 'normal'}; color: {exposedInputs[scopedKey] ? 'var(--indexos-accent-primary)' : 'var(--b3-theme-on-surface)'};">
+                                                <span style="font-size: 12px; font-weight: {exposedInputs[scopedKey] ? '600' : 'normal'}; color: {exposedInputs[scopedKey] ? 'var(--index-accent-primary)' : 'var(--b3-theme-on-surface)'};">
                                                     {param.label || param.key}
                                                     <span style="font-family: monospace; font-size: 10px; opacity: 0.6;">({param.key})</span>
                                                 </span>
@@ -308,7 +308,7 @@
                                                     />
                                                 </div>
                                             {:else}
-                                                <span style="font-size: 11px; color: var(--indexos-text-muted); opacity: 0.7;">
+                                                <span style="font-size: 11px; color: var(--index-text-muted); opacity: 0.7;">
                                                     {param.stepConfigValue ? `已内置: "${param.stepConfigValue}"` : "默认不外露"}
                                                 </span>
                                             {/if}
@@ -325,7 +325,7 @@
         <!-- Tab 3: 输出变量清单与自选过滤 (默认全量勾选) -->
         {#if editRowId && activeTab === "output"}
             <div style="height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 4px;">
-                <div style="font-size: 12px; color: var(--b3-theme-on-surface-light); line-height: 1.5; background: var(--indexos-bg-card); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--indexos-border-light);">
+                <div style="font-size: 12px; color: var(--b3-theme-on-surface-light); line-height: 1.5; background: var(--index-bg-card); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--index-border-light);">
                     💡 <strong>出参导出说明</strong>：复合命令执行后产出的变量已<strong>默认全量导出</strong>。如某些中间步骤变量无需向外提供，可取消勾选。
                 </div>
 
@@ -335,9 +335,9 @@
                     </div>
                 {:else}
                     {#each stepSchemas as step}
-                        <div style="display: flex; flex-direction: column; gap: 8px; background: var(--indexos-bg-container); padding: 12px; border-radius: 6px; border: 1px solid var(--indexos-border-light);">
-                            <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--indexos-border-divider); padding-bottom: 6px;">
-                                <span style="font-weight: 600; font-size: 13px; color: var(--indexos-text-main);">
+                        <div style="display: flex; flex-direction: column; gap: 8px; background: var(--index-bg-container); padding: 12px; border-radius: 6px; border: 1px solid var(--index-border-light);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--index-border-divider); padding-bottom: 6px;">
+                                <span style="font-weight: 600; font-size: 13px; color: var(--index-text-main);">
                                     📦 步骤 {step.stepIndex}：{step.commandName}
                                 </span>
                                 <span style="font-family: monospace; font-size: 11px; opacity: 0.5;">
@@ -353,7 +353,7 @@
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     {#each step.outputs as out}
                                         {@const scopedKey = `${step.stepIndex}:${out.key}`}
-                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--indexos-bg-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--indexos-border-subtle);">
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--index-bg-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--index-border-subtle);">
                                             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex-shrink: 0;">
                                                 <input 
                                                     type="checkbox" 
@@ -361,7 +361,7 @@
                                                     checked={exportedOutputs[scopedKey] !== false}
                                                     on:change={(e) => toggleExportOutput(scopedKey, e)}
                                                 />
-                                                <span style="font-size: 12px; font-weight: {exportedOutputs[scopedKey] !== false ? '600' : 'normal'}; color: {exportedOutputs[scopedKey] !== false ? 'var(--indexos-status-success)' : 'var(--b3-theme-on-surface-light)'};">
+                                                <span style="font-size: 12px; font-weight: {exportedOutputs[scopedKey] !== false ? '600' : 'normal'}; color: {exportedOutputs[scopedKey] !== false ? 'var(--index-status-success)' : 'var(--b3-theme-on-surface-light)'};">
                                                     {out.label || out.key}
                                                     <span style="font-family: monospace; font-size: 10px; opacity: 0.6;">({out.key})</span>
                                                 </span>
@@ -379,7 +379,7 @@
                                                     />
                                                 </div>
                                             {:else}
-                                                <span style="font-size: 11px; color: var(--indexos-text-muted); opacity: 0.6;">
+                                                <span style="font-size: 11px; color: var(--index-text-muted); opacity: 0.6;">
                                                     不导出
                                                 </span>
                                             {/if}
@@ -395,12 +395,12 @@
     </div>
 
     {#if error}
-        <div style="font-size: 11px; color: var(--indexos-status-error); background: rgba(220, 38, 38, 0.08); padding: 6px 10px; border-radius: 4px; word-break: break-all; flex-shrink: 0;">
+        <div style="font-size: 11px; color: var(--index-status-error); background: rgba(220, 38, 38, 0.08); padding: 6px 10px; border-radius: 4px; word-break: break-all; flex-shrink: 0;">
             {error}
         </div>
     {/if}
 
-    <div class="fn__flex" style="justify-content: flex-end; gap: 8px; flex-shrink: 0; padding-top: 8px; border-top: 1px solid var(--indexos-border-divider);">
+    <div class="fn__flex" style="justify-content: flex-end; gap: 8px; flex-shrink: 0; padding-top: 8px; border-top: 1px solid var(--index-border-divider);">
         <button class="b3-button b3-button--cancel" on:click={() => dialog.destroy()}>取消</button>
         <button class="b3-button b3-button--text" on:click={handleSave} disabled={saving}>
             {saving ? "保存中..." : "保存并全量同步"}

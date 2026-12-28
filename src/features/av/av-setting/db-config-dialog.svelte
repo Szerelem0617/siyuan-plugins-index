@@ -624,13 +624,13 @@
 
 <div
     class="fn__flex-column"
-    style="height: 100%; padding: 16px; box-sizing: border-box; background: var(--indexos-bg-base); color: var(--indexos-text-main);"
+    style="height: 100%; padding: 16px; box-sizing: border-box; background: var(--index-bg-base); color: var(--index-text-main);"
 >
     <!-- 顶部标题 -->
-    <div style="font-size: 14px; font-weight: 600; color: var(--indexos-text-main); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
+    <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
         <span>⚙️ 数据库与标签配置</span>
         {#if resolvedTag || dbName}
-            <span style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; background: var(--indexos-accent-badge-bg); color: var(--indexos-accent-badge-text); font-family: ui-monospace, monospace;">
+            <span style="font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; background: var(--index-accent-badge-bg); color: var(--index-accent-badge-text); font-family: ui-monospace, monospace;">
                 #{resolvedTag || dbName}
             </span>
         {/if}
@@ -666,7 +666,7 @@
                         {@const badgeOn = resolvedTag ? isFieldBadgeActive(row.name) : false}
                         <div
                             class="attr-row"
-                            style={badgeOn ? "border: 1px solid var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
+                            style={badgeOn ? "border: 1px solid var(--index-detached-gold, #D9A74A); background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
                         >
                             <input
                                 class="b3-text-field attr-name-input"
@@ -709,7 +709,7 @@
                                 <button
                                     type="button"
                                     title={badgeOn ? "当前正在 #标签 胶囊内展示（点击取消）" : "将该字段外露展示在 #标签 胶囊内"}
-                                    style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {badgeOn ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; background: {badgeOn ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--indexos-bg-container)'}; color: {badgeOn ? 'var(--indexos-detached-gold, #B47B1E)' : 'var(--indexos-text-muted)'}; font-weight: {badgeOn ? '700' : '500'};"
+                                    style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {badgeOn ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; background: {badgeOn ? 'var(--index-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--index-bg-container)'}; color: {badgeOn ? 'var(--index-detached-gold, #B47B1E)' : 'var(--index-text-muted)'}; font-weight: {badgeOn ? '700' : '500'};"
                                     disabled={!row.name.trim()}
                                     on:click={() => toggleFieldBadge(row.name)}
                                 >
@@ -730,13 +730,13 @@
 
             {#if resolvedTag}
                 {@const aggOn = aggregateActive && Boolean(aggregateAttr.trim())}
-                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--indexos-border-divider, var(--b3-border-color));">
-                    <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); margin-bottom: 5px;">
+                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--index-border-divider, var(--b3-border-color));">
+                    <div style="font-size: 11px; font-weight: 600; color: var(--index-text-muted); margin-bottom: 5px;">
                         📊 聚合展示（关联子条目汇总，配置独立保留）
                     </div>
                     <div
                         class="attr-row"
-                        style={aggOn ? "border: 1px solid var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
+                        style={aggOn ? "border: 1px solid var(--index-detached-gold, #D9A74A); background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
                     >
                         <input
                             class="b3-text-field attr-name-input"
@@ -762,7 +762,7 @@
                         <button
                             type="button"
                             title={aggOn ? "正在 #标签 胶囊内展示聚合结果（点击取消）" : "在 #标签 胶囊内展示此聚合结果"}
-                            style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {aggOn ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; background: {aggOn ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--indexos-bg-container)'}; color: {aggOn ? 'var(--indexos-detached-gold, #B47B1E)' : 'var(--indexos-text-muted)'}; font-weight: {aggOn ? '700' : '500'};"
+                            style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {aggOn ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; background: {aggOn ? 'var(--index-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--index-bg-container)'}; color: {aggOn ? 'var(--index-detached-gold, #B47B1E)' : 'var(--index-text-muted)'}; font-weight: {aggOn ? '700' : '500'};"
                             disabled={!aggregateAttr.trim()}
                             on:click={toggleAggregateDisplay}
                         >
@@ -794,7 +794,7 @@
                         <div class="subtag-box">
                             <div class="fn__flex" style="align-items: center; justify-content: space-between; gap: 8px;">
                                 <div class="fn__flex" style="align-items: center; gap: 4px; flex: 1; min-width: 0;">
-                                    <span style="font-family: ui-monospace, monospace; font-size: 12px; color: var(--indexos-text-accent); font-weight: 600;">
+                                    <span style="font-family: ui-monospace, monospace; font-size: 12px; color: var(--index-text-accent); font-weight: 600;">
                                         #{resolvedTag || "tag"}.
                                     </span>
                                     <input
@@ -833,7 +833,7 @@
                             </div>
 
                             {#if sub.assignments.length === 0}
-                                <div style="font-size: 11px; color: var(--indexos-text-muted);">暂无属性赋值，点击「+ 添加属性」选择字段。</div>
+                                <div style="font-size: 11px; color: var(--index-text-muted);">暂无属性赋值，点击「+ 添加属性」选择字段。</div>
                             {:else}
                                 <div style="display: flex; flex-direction: column; gap: 5px;">
                                     {#each sub.assignments as assign, aIdx}
@@ -847,7 +847,7 @@
                                                     <option value={assign.field}>{assign.field}</option>
                                                 {/if}
                                             </select>
-                                            <span style="color: var(--indexos-text-muted);">=</span>
+                                            <span style="color: var(--index-text-muted);">=</span>
                                             {#if opts.length > 0}
                                                 <select class="b3-select" style="flex: 1; font-size: 12px;" bind:value={assign.value}>
                                                     <option value="">-- 选择属性值 --</option>
@@ -883,13 +883,13 @@
 
             {#if resolvedTag}
                 {@const aggOn = aggregateActive && Boolean(aggregateAttr.trim())}
-                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--indexos-border-divider, var(--b3-border-color));">
-                    <div style="font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); margin-bottom: 5px;">
+                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--index-border-divider, var(--b3-border-color));">
+                    <div style="font-size: 11px; font-weight: 600; color: var(--index-text-muted); margin-bottom: 5px;">
                         📊 聚合展示（关联子条目汇总，配置独立保留）
                     </div>
                     <div
                         class="attr-row"
-                        style={aggOn ? "border: 1px solid var(--indexos-detached-gold, #D9A74A); background: var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
+                        style={aggOn ? "border: 1px solid var(--index-detached-gold, #D9A74A); background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.09)); border-radius: 5px; padding: 3px 4px; margin: -3px -4px;" : ""}
                     >
                         <input
                             class="b3-text-field attr-name-input"
@@ -915,7 +915,7 @@
                         <button
                             type="button"
                             title={aggOn ? "正在 #标签 胶囊内展示聚合结果（点击取消）" : "在 #标签 胶囊内展示此聚合结果"}
-                            style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {aggOn ? 'var(--indexos-detached-gold, #D9A74A)' : 'var(--indexos-border-light)'}; background: {aggOn ? 'var(--indexos-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--indexos-bg-container)'}; color: {aggOn ? 'var(--indexos-detached-gold, #B47B1E)' : 'var(--indexos-text-muted)'}; font-weight: {aggOn ? '700' : '500'};"
+                            style="width: 58px; flex-shrink: 0; height: 26px; font-size: 11px; border-radius: 4px; cursor: pointer; border: 1px solid {aggOn ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; background: {aggOn ? 'var(--index-detached-gold-bg, rgba(217, 167, 74, 0.14))' : 'var(--index-bg-container)'}; color: {aggOn ? 'var(--index-detached-gold, #B47B1E)' : 'var(--index-text-muted)'}; font-weight: {aggOn ? '700' : '500'};"
                             disabled={!aggregateAttr.trim()}
                             on:click={toggleAggregateDisplay}
                         >
@@ -938,11 +938,11 @@
                 </div>
                 <div style="display: flex; flex-direction: column; gap: 6px;">
                     {#each inheritanceList as item}
-                        <div class="fn__flex" style="align-items: center; justify-content: space-between; padding: 6px 8px; background: var(--indexos-bg-surface); border-radius: 4px; border: 1px solid var(--indexos-border-subtle);">
+                        <div class="fn__flex" style="align-items: center; justify-content: space-between; padding: 6px 8px; background: var(--index-bg-surface); border-radius: 4px; border: 1px solid var(--index-border-subtle);">
                             <span style="font-size: 12px; font-weight: 500;">{item.col.name}</span>
                             <button
                                 class="b3-select fn__flex"
-                                style="align-items: center; justify-content: space-between; width: 140px; height: 26px; padding: 2px 8px; border: 1px solid var(--indexos-border-light); background: var(--indexos-bg-container); border-radius: 3px; cursor: pointer;"
+                                style="align-items: center; justify-content: space-between; width: 140px; height: 26px; padding: 2px 8px; border: 1px solid var(--index-border-light); background: var(--index-bg-container); border-radius: 3px; cursor: pointer;"
                                 on:click={(e) => {
                                     openIndexDropdown({
                                         event: e,
@@ -974,8 +974,8 @@
 
 <style>
     .cfg-card {
-        background: var(--indexos-bg-card);
-        border: 1px solid var(--indexos-border-light);
+        background: var(--index-bg-card);
+        border: 1px solid var(--index-border-light);
         border-radius: 6px;
         padding: 10px 12px;
         display: flex;
@@ -993,12 +993,12 @@
     .cfg-title {
         font-size: 13px;
         font-weight: 700;
-        color: var(--indexos-text-main);
+        color: var(--index-text-main);
     }
 
     .cfg-subtitle {
         font-size: 11px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         margin-top: 2px;
         line-height: 1.4;
     }
@@ -1012,7 +1012,7 @@
 
     .cfg-empty {
         font-size: 11.5px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 6px 2px;
     }
 
@@ -1022,7 +1022,7 @@
         gap: 6px;
         font-size: 11px;
         font-weight: 600;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         padding: 0 2px;
     }
 
@@ -1041,18 +1041,18 @@
     .cfg-del-btn {
         width: 26px;
         padding: 2px 4px;
-        color: var(--indexos-text-muted);
+        color: var(--index-text-muted);
         flex-shrink: 0;
     }
 
     .cfg-del-btn:hover {
-        color: var(--indexos-status-error, #DC2626);
+        color: var(--index-status-error, #DC2626);
     }
 
     .subtag-box {
-        background: var(--indexos-bg-surface);
-        border: 1px solid var(--indexos-border-subtle);
-        border-left: 3px solid var(--indexos-index-blue, #A1C4E6);
+        background: var(--index-bg-surface);
+        border: 1px solid var(--index-border-subtle);
+        border-left: 3px solid var(--index-blue, #A1C4E6);
         border-radius: 5px;
         padding: 8px 10px;
         display: flex;

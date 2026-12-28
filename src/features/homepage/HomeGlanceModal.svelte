@@ -116,9 +116,9 @@
                 },
                 typewriterMode: false
             });
-            console.log("[IndexOS:Glance] Protyle mounted", { blockId, isRootDoc, zIndex });
+            console.log("[Index:Glance] Protyle mounted", { blockId, isRootDoc, zIndex });
         } catch (err) {
-            console.error("[IndexOS:Glance] Protyle mount failed", err);
+            console.error("[Index:Glance] Protyle mount failed", err);
         }
 
         if (!target.title?.trim()) {
@@ -133,7 +133,7 @@
         if (target.kind !== "url" || !hostEl || !currentUrl) return;
         const wv = document.createElement("webview") as any;
         wv.className = "glance-webview";
-        wv.setAttribute("partition", "persist:indexos-web");
+        wv.setAttribute("partition", "persist:index-web");
         wv.setAttribute("allowpopups", "true");
         const cleanUa = buildCleanChromeUserAgent();
         if (cleanUa) wv.setAttribute("useragent", cleanUa);
@@ -174,8 +174,8 @@
         wv.addEventListener("dom-ready", () => {
             try {
                 wv.executeJavaScript(`(() => {
-                    if (window.__indexosGlanceBlankHooked) return;
-                    window.__indexosGlanceBlankHooked = true;
+                    if (window.__indexGlanceBlankHooked) return;
+                    window.__indexGlanceBlankHooked = true;
                     document.addEventListener("click", (e) => {
                         const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
                         if (!a) return;
@@ -217,8 +217,8 @@
 
 <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
 <div
-    class="indexos-home-modal-backdrop glance-backdrop"
-    data-indexos-home-theme={themeStyle}
+    class="index-home-modal-backdrop glance-backdrop"
+    data-index-home-theme={themeStyle}
     style={`z-index:${zIndex};`}
     on:click|self={close}
 >
@@ -437,18 +437,18 @@
 
     .glance-btn:hover {
         background: var(--b3-list-hover, var(--home-glass-hover));
-        border-color: var(--indexos-accent-primary);
+        border-color: var(--index-accent-primary);
     }
 
     .glance-btn.primary {
-        background: var(--indexos-accent-primary);
-        border-color: var(--indexos-accent-primary);
-        color: var(--indexos-btn-primary-text, #fff);
+        background: var(--index-accent-primary);
+        border-color: var(--index-accent-primary);
+        color: var(--index-btn-primary-text, #fff);
     }
 
     .glance-btn.primary:hover {
-        background: var(--indexos-accent-hover);
-        border-color: var(--indexos-accent-hover);
+        background: var(--index-accent-hover);
+        border-color: var(--index-accent-hover);
     }
 
     .glance-close-btn {
@@ -476,7 +476,7 @@
         height: 2px;
         width: 100%;
         flex-shrink: 0;
-        background: linear-gradient(90deg, transparent, var(--indexos-accent-primary), transparent);
+        background: linear-gradient(90deg, transparent, var(--index-accent-primary), transparent);
         background-size: 200% 100%;
         animation: glance-progress 1.1s linear infinite;
     }

@@ -8,7 +8,7 @@ export function openEntryConfigDialog(): void {
         width: "720px",
         height: "600px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
     new EntryConfigDialog({
         target: dialog.element.querySelector("#entry-config-container")!,

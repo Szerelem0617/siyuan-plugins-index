@@ -10,7 +10,7 @@
             "key": "message",
             "type": "string",
             "paramMode": "template",
-            "default": "IndexOS 消息通知",
+            "default": "Index 消息通知",
             "description": "要显示的消息文本，支持 {{time}} 等占位符"
         },
         {
@@ -53,6 +53,6 @@
     "seed": {
         "rowID": "20260526204558-toast001",
         "label": "💬 消息通知",
-        "paramMapping": "{\"message\":\"IndexOS 消息通知\"}"
+        "paramMapping": "{\"message\":\"Index 消息通知\"}"
     }
 }

@@ -15,16 +15,16 @@ export function addPluginMenuItem(menu: any, options: {
 }) {
     if (!menu || typeof menu.addItem !== "function") return null;
 
-    const customId = options.id ? (options.id.startsWith("indexos-") ? options.id : `indexos-${options.id}`) : `indexos-item-${Math.random().toString(36).substring(2, 9)}`;
-    const customIconClass = options.iconClass ? `${options.iconClass} indexos-menu-icon` : "indexos-menu-icon";
+    const customId = options.id ? (options.id.startsWith("index-") ? options.id : `index-${options.id}`) : `index-item-${Math.random().toString(36).substring(2, 9)}`;
+    const customIconClass = options.iconClass ? `${options.iconClass} index-menu-icon` : "index-menu-icon";
 
     // 递归处理子菜单 submenu
     let processedSubmenu = options.submenu;
     if (Array.isArray(options.submenu)) {
         processedSubmenu = options.submenu.map((subItem, idx) => ({
             ...subItem,
-            id: subItem.id ? (subItem.id.startsWith("indexos-") ? subItem.id : `indexos-${subItem.id}`) : `indexos-sub-${idx}-${Math.random().toString(36).substring(2, 7)}`,
-            iconClass: subItem.iconClass ? `${subItem.iconClass} indexos-menu-icon` : "indexos-menu-icon"
+            id: subItem.id ? (subItem.id.startsWith("index-") ? subItem.id : `index-${subItem.id}`) : `index-sub-${idx}-${Math.random().toString(36).substring(2, 7)}`,
+            iconClass: subItem.iconClass ? `${subItem.iconClass} index-menu-icon` : "index-menu-icon"
         }));
     }
 

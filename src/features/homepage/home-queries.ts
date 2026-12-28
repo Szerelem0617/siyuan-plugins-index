@@ -147,7 +147,7 @@ async function fetchNotebookNameMap(): Promise<Map<string, string>> {
 }
 
 function isVaultNotebook(notebookMap: Map<string, string>, box: unknown): boolean {
-    return String(notebookMap.get(String(box || "")) || "").startsWith("IndexOS_AV_Vault");
+    return String(notebookMap.get(String(box || "")) || "").startsWith("Index_AV_Vault");
 }
 
 function mapDocSummaryRow(row: any, notebookMap: Map<string, string>): WorkspaceDocSummary {
@@ -218,7 +218,7 @@ export function formatRelativeSiYuanTime(ts: string): string {
 export async function fetchOpenNotebooks(): Promise<WorkspaceNotebook[]> {
     const notebooks = await fetchRawNotebooks();
     return notebooks
-        .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("IndexOS_AV_Vault"))
+        .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("Index_AV_Vault"))
         .map(nb => ({ id: String(nb.id), name: String(nb.name || nb.id), closed: Boolean(nb.closed) }));
 }
 

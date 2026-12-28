@@ -3,10 +3,10 @@ import { post } from "../../../shared/api-client/request";
 import { plugin } from "../../../shared/utils";
 import { isDevInitSysEnabled } from "../../command/registration";
 
-const VAULT_NOTEBOOK_NAME = "IndexOS_AV_Vault";
+const VAULT_NOTEBOOK_NAME = "Index_AV_Vault";
 const VAULT_ROOT_ATTR = "custom-index-av-vault";
 const VAULT_AV_ATTR = "custom-index-av-vault-av";
-const VAULT_STYLE_ID = "indexos-av-vault-hide-style";
+const VAULT_STYLE_ID = "index-av-vault-hide-style";
 
 let cachedVaultRoot: { docId: string; box: string; hpath: string } | null = null;
 let cachedVaultBoxId = "";
@@ -163,7 +163,7 @@ export function isHostedAvContext(blockId?: string, docId?: string): boolean {
 }
 
 /**
- * 更新左侧文档树隐藏样式：仅针对插件专属托管笔记本（name === IndexOS_AV_Vault 的 boxId）
+ * 更新左侧文档树隐藏样式：仅针对插件专属托管笔记本（name === Index_AV_Vault 的 boxId）
  */
 function applyVaultHideStyle(boxId?: string) {
     if (typeof document === "undefined" || !boxId) return;
@@ -199,7 +199,7 @@ async function setBlockAttrsWithRetry(id: string, attrs: Record<string, string>,
 
 /**
  * 确保插件专属托管笔记本存在且已打开（独立于用户笔记本，避免用户误删）
- * 内置并发单飞锁与 devMode 门禁，杜绝重复创建多个 IndexOS_AV_Vault 笔记本
+ * 内置并发单飞锁与 devMode 门禁，杜绝重复创建多个 Index_AV_Vault 笔记本
  */
 async function ensureVaultNotebook(): Promise<string | null> {
     if (!isDevInitSysEnabled()) return null;
@@ -337,7 +337,7 @@ export function destroyAvVaultTreeHider(): void {
 }
 
 /**
- * 确保隐藏的系统托管根文档存在（位于插件专属笔记本 IndexOS_AV_Vault 内）
+ * 确保隐藏的系统托管根文档存在（位于插件专属笔记本 Index_AV_Vault 内）
  */
 async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath: string } | null> {
     if (!isDevInitSysEnabled()) return null;
@@ -366,8 +366,8 @@ async function ensureVaultRootDoc(): Promise<{ docId: string; box: string; hpath
             return cachedVaultRoot;
         }
 
-        const hpath = "/IndexOS_AV_Vault";
-        const docId = await createDocByParentRetry(vaultBox, null, "IndexOS_AV_Vault", "");
+        const hpath = "/Index_AV_Vault";
+        const docId = await createDocByParentRetry(vaultBox, null, "Index_AV_Vault", "");
         if (!docId) return null;
 
         await setBlockAttrsWithRetry(docId, { [VAULT_ROOT_ATTR]: "root" });
@@ -552,7 +552,7 @@ const inFlightTagCreations = new Map<string, Promise<{ avId: string; docId: stri
 
 /**
  * 确保指定 Supertag 的主标签（rootTag）拥有可用的托管 AV 数据库；
- * 若尚未建立则在 IndexOS_AV_Vault 中静默建库、同步 Schema 列并激活虚拟投影。
+ * 若尚未建立则在 Index_AV_Vault 中静默建库、同步 Schema 列并激活虚拟投影。
  */
 export async function ensureHostedDatabaseForTag(tagName: string): Promise<{ avId: string; docId: string; blockId: string } | null> {
     if (!isDevInitSysEnabled()) return null;

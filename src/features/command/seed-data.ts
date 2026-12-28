@@ -1,5 +1,5 @@
-import commandsData from "../registry/builtin";
-import type { SupertagRule } from "../utils/supertag-rules";
+import commandsData from "./registry/builtin";
+import type { SupertagRule } from "./utils/supertag-rules";
 
 // ════════════════════════════════════════════════════════════════════
 // 种子数据（唯一定义点）

@@ -62,7 +62,7 @@ export class AVProjectionToggleManager {
             this.observer = null;
         }
         this.isObserving = false;
-        document.querySelectorAll(".indexos-av-mode-toggle").forEach(el => el.remove());
+        document.querySelectorAll(".index-av-mode-toggle").forEach(el => el.remove());
     }
 
     public scanAndMountToggles() {
@@ -113,7 +113,7 @@ export class AVProjectionToggleManager {
             headerEl.getAttribute("custom-index-command-db") ||
             headerEl.closest("[custom-index-supertag-db]") ||
             headerEl.closest("[custom-index-command-db]")) {
-            const existingBtn = headerEl.querySelector(".indexos-av-mode-toggle");
+            const existingBtn = headerEl.querySelector(".index-av-mode-toggle");
             if (existingBtn) existingBtn.remove();
             return;
         }
@@ -130,7 +130,7 @@ export class AVProjectionToggleManager {
         }
 
         if (!boundTag) {
-            const existingBtn = headerEl.querySelector(".indexos-av-mode-toggle");
+            const existingBtn = headerEl.querySelector(".index-av-mode-toggle");
             if (existingBtn) existingBtn.remove();
             return;
         }
@@ -141,12 +141,12 @@ export class AVProjectionToggleManager {
 
         const currentIsVirtual = supertagAVProjector.isVirtualProjection(avId, avBlockId);
 
-        let toggleBtn = headerEl.querySelector(".indexos-av-mode-toggle") as HTMLButtonElement | null;
+        let toggleBtn = headerEl.querySelector(".index-av-mode-toggle") as HTMLButtonElement | null;
         if (!toggleBtn) {
             toggleBtn = document.createElement("button");
-            toggleBtn.className = "indexos-av-mode-toggle";
+            toggleBtn.className = "index-av-mode-toggle";
             toggleBtn.setAttribute("data-av-id", avId);
-            toggleBtn.setAttribute("data-type", "indexos-av-mode-toggle");
+            toggleBtn.setAttribute("data-type", "index-av-mode-toggle");
 
             // 拦截 mousedown 防止思源原生选区/聚焦逻辑拦截吞噬点击
             toggleBtn.addEventListener("mousedown", (e) => {
@@ -290,7 +290,7 @@ export class AVProjectionToggleManager {
 
     private updateToggleState(btn: HTMLButtonElement, isVirtual: boolean, tag: string) {
         const cleanTag = tag.replace(/^#/, "").trim();
-        btn.className = `indexos-av-mode-toggle ${isVirtual ? "indexos-av-mode-toggle--virtual" : "indexos-av-mode-toggle--physical"}`;
+        btn.className = `index-av-mode-toggle ${isVirtual ? "index-av-mode-toggle--virtual" : "index-av-mode-toggle--physical"}`;
         btn.title = isVirtual
             ? `当前正在查看 #${cleanTag} 标签数据，点击切换到原生数据`
             : `当前正在查看原生数据，点击切换到 #${cleanTag} 标签数据`;

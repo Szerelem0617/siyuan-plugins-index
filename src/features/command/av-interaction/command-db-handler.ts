@@ -10,7 +10,7 @@ export function openGlobalAutomationDialog() {
         width: "760px",
         height: "620px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     import("./dialogs/GlobalBackgroundEngineDialog.svelte").then(m => {
@@ -38,7 +38,7 @@ export function openCustomUserCommandDialog(
         width: "650px",
         height: "590px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     import("./dialogs/CustomUserCommandDialog.svelte").then(m => {
@@ -83,7 +83,7 @@ export async function openRegistryCommandSelectorDialog(onSelectCallback?: (cmd:
         width: "560px",
         height: "600px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     new RegistryCommandSelectorDialog({
@@ -136,7 +136,7 @@ export async function openConfigForCommand(cmdDef: any, cleanLabel: string) {
         width: "560px",
         height: "540px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector(".b3-dialog__header")?.remove();
 
     const { default: UnifiedCommandConfigDialog } = await import("./dialogs/UnifiedCommandConfigDialog.svelte");

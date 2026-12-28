@@ -353,7 +353,7 @@ async function openButtonConfigurationDialog(targetRange: Range) {
         width: "580px",
         height: "540px"
     });
-    dialog.element.classList.add("indexos-dialog");
+    dialog.element.classList.add("index-dialog");
     dialog.element.querySelector('.b3-dialog__header')?.remove();
 
     const InlineButtonConfigDialog = (await import("./InlineButtonConfigDialog.svelte")).default;

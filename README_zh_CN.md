@@ -17,7 +17,7 @@
   <!-- 标题主卡片 -->
   <div style="background: linear-gradient(135deg, #F4F8FA 0%, #EBF2F7 100%); border: 1px solid #A1C4E6; border-left: 4px solid #28517F; border-radius: 8px; padding: 16px 20px; margin-bottom: 18px;">
     <div style="display: inline-block; background: #DCEEFA; color: #28517F; font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; letter-spacing: 0.06em;">SIYUAN-PLUGINS-INDEX</div>
-    <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">目录插件 &amp; IndexOS</div>
+    <div style="font-size: 20px; font-weight: 700; color: #0F243B; margin-bottom: 4px;">目录插件 · Index</div>
     <div style="font-size: 13px; color: #5A7A95;">一键生成文档目录与大纲，批量管理页面图标、题头图与模板；内置 Supertag、命令编排与原生 Agent 联动。</div>
     <div style="font-size: 12px; color: #28517F; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(161, 196, 230, 0.75);">🏠 v1.12.1 版本后会在顶栏左侧注册主页功能按钮，可在「设置 → 测试功能」中关闭。</div>
   </div>
@@ -45,10 +45,10 @@
       </div>
     </div>
   </div>
-  <!-- IndexOS 实验平台 -->
+  <!-- Index 实验平台 -->
   <div style="margin-bottom: 18px;">
     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
-      <span style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #B47B1E; letter-spacing: 0.1em; text-transform: uppercase;">INDEXOS · 实验性工作流平台</span>
+      <span style="font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: #B47B1E; letter-spacing: 0.1em; text-transform: uppercase;">INDEX · 实验性工作流平台</span>
       <span style="font-size: 11px; color: #5A7A95; background: rgba(217, 167, 74, 0.10); border: 1px solid rgba(217, 167, 74, 0.45); padding: 2px 8px; border-radius: 4px;">需思源 v3.7.3+ · 设置 → 测试功能 → 开启开发者模式</span>
     </div>
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">

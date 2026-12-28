@@ -127,10 +127,10 @@ export class FloatingPalette {
     private ensureEl(): HTMLElement {
         if (!this.paletteEl) {
             const el = document.createElement("div");
-            el.className = `protyle-hint indexos-weak-floating-panel${this.opts.persistent ? " indexos-persistent-cmd-palette" : ""} fn__none`;
+            el.className = `protyle-hint index-weak-floating-panel${this.opts.persistent ? " index-persistent-cmd-palette" : ""} fn__none`;
             el.id = this.opts.id;
             el.setAttribute("data-close", "false");
-            el.style.cssText = "position:fixed;z-index:9999;width:720px;max-width:92vw;max-height:min(420px,50vh);overflow-y:auto;background:var(--indexos-bg-base);border:1px solid var(--indexos-border-light);border-radius:6px;box-shadow:0 16px 48px rgba(0,0,0,0.18), 0 0 12px var(--indexos-accent-glow);padding:0;";
+            el.style.cssText = "position:fixed;z-index:9999;width:720px;max-width:92vw;max-height:min(420px,50vh);overflow-y:auto;background:var(--index-bg-base);border:1px solid var(--index-border-light);border-radius:6px;box-shadow:0 16px 48px rgba(0,0,0,0.18), 0 0 12px var(--index-accent-glow);padding:0;";
             document.body.appendChild(el);
 
             el.addEventListener("mousedown", (e) => {
@@ -304,12 +304,12 @@ export class FloatingPalette {
         this.displayedItems = validSections.flatMap(s => s.items);
 
         if (this.displayedItems.length === 0) {
-            el.innerHTML = `<div style="padding: 12px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--indexos-text-muted); text-align: center;">${escapeHtml(this.opts.emptyText)}</div>`;
+            el.innerHTML = `<div style="padding: 12px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--index-text-muted); text-align: center;">${escapeHtml(this.opts.emptyText)}</div>`;
             this.reposition(target);
             return;
         }
 
-        const header = `<div style="padding: 8px 12px 6px; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); border-bottom: 1px solid var(--indexos-border-light); display: flex; justify-content: space-between; align-items: center; text-transform: uppercase; letter-spacing: 0.08em; background: var(--indexos-bg-surface);">
+        const header = `<div style="padding: 8px 12px 6px; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 600; color: var(--index-text-muted); border-bottom: 1px solid var(--index-border-light); display: flex; justify-content: space-between; align-items: center; text-transform: uppercase; letter-spacing: 0.08em; background: var(--index-bg-surface);">
             <span>${escapeHtml(this.opts.headerTitle)}</span>
             <span style="font-size: 10px; opacity: 0.7; font-weight: normal;">${this.opts.persistent ? "点击执行  Esc / 按钮关闭" : "↑↓←→ 导航  Enter 执行  Esc 关闭"}</span>
         </div>`;
@@ -322,7 +322,7 @@ export class FloatingPalette {
                 const iconId = item.icon || "iconPlay";
                 const dimStyle = item.dimmed ? ' style="opacity:0.45;"' : "";
                 return `
-                    <button class="indexos-palette-card${isFirst ? " b3-list-item--focus" : ""}"
+                    <button class="index-palette-card${isFirst ? " b3-list-item--focus" : ""}"
                             data-palette-id="${escapeHtml(item.id)}"
                             title="${escapeHtml(item.title)}"${dimStyle}>
                         <svg class="card-icon"><use xlink:href="#${escapeHtml(iconId)}"></use></svg>
@@ -334,11 +334,11 @@ export class FloatingPalette {
                 `;
             }).join("");
             return `
-                <div style="padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--indexos-text-muted); display: flex; align-items: center; justify-content: space-between;">
+                <div style="padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--index-text-muted); display: flex; align-items: center; justify-content: space-between;">
                     <span>${escapeHtml(sec.title)}</span>
                     <span style="font-size: 10px; opacity: 0.7;">${sec.items.length}</span>
                 </div>
-                <div class="indexos-palette-grid">${cardsHtml}</div>
+                <div class="index-palette-grid">${cardsHtml}</div>
             `;
         }).join("");
 

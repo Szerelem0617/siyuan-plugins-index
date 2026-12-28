@@ -7,17 +7,17 @@
 import { fetchSyncPost } from "siyuan";
 import { ht } from "./home-ui";
 
-export const INDEXOS_HOME_ICON_ID = "iconIndexOSHome";
-export const HOME_ATTR = "data-indexos-home";
-export const HOME_LOCKED_ATTR = "data-indexos-home-locked";
-export const HOME_THEME_ATTR = "data-indexos-home-theme";
-export const HOME_NAV_STYLE_ID = "indexos-home-nav-style";
+export const INDEX_HOME_ICON_ID = "iconIndexHome";
+export const HOME_ATTR = "data-index-home";
+export const HOME_LOCKED_ATTR = "data-index-home-locked";
+export const HOME_THEME_ATTR = "data-index-home-theme";
+export const HOME_NAV_STYLE_ID = "index-home-nav-style";
 
-const CORNER_BAR_CLASS = "indexos-home-corner-bar";
-const BREADCRUMB_THEME_BTN_CLASS = "indexos-home-breadcrumb-theme-btn";
-const BREADCRUMB_ADD_WIDGET_BTN_CLASS = "indexos-home-breadcrumb-add-btn";
+const CORNER_BAR_CLASS = "index-home-corner-bar";
+const BREADCRUMB_THEME_BTN_CLASS = "index-home-breadcrumb-theme-btn";
+const BREADCRUMB_ADD_WIDGET_BTN_CLASS = "index-home-breadcrumb-add-btn";
 
-export const INDEXOS_HOME_ICON_SVG = `<symbol id="${INDEXOS_HOME_ICON_ID}" viewBox="0 0 24 24">
+export const INDEX_HOME_ICON_SVG = `<symbol id="${INDEX_HOME_ICON_ID}" viewBox="0 0 24 24">
     <path fill="var(--home-topbar-fill, rgba(122, 184, 245, 0.24))" d="M5.4 9.5 L12 3.9 L18.6 9.5 V18.4 A1.8 1.8 0 0 1 16.8 20.2 H7.2 A1.8 1.8 0 0 1 5.4 18.4 Z"/>
     <path fill="var(--home-topbar-door-bg, rgba(255, 255, 255, 0.72))" stroke="var(--home-topbar-stroke, #4A90D9)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" d="M9.75 20.2 V15.4 A2.25 2.25 0 0 1 14.25 15.4 V20.2"/>
     <path fill="none" stroke="var(--home-topbar-stroke, #4A90D9)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M5.4 10 V18.4 A1.8 1.8 0 0 0 7.2 20.2 H16.8 A1.8 1.8 0 0 0 18.6 18.4 V10"/>
@@ -78,7 +78,7 @@ export function ensureCornerControls(
 
         const settingsBtn = document.createElement("button");
         settingsBtn.type = "button";
-        settingsBtn.className = "indexos-home-corner-btn indexos-home-theme-btn";
+        settingsBtn.className = "index-home-corner-btn index-home-theme-btn";
         settingsBtn.innerHTML = SETTINGS_SVG;
         settingsBtn.title = settingsTip;
         settingsBtn.setAttribute("aria-label", settingsTip);
@@ -89,11 +89,11 @@ export function ensureCornerControls(
         });
 
         const sep = document.createElement("span");
-        sep.className = "indexos-home-corner-sep";
+        sep.className = "index-home-corner-sep";
 
         const lockBtn = document.createElement("button");
         lockBtn.type = "button";
-        lockBtn.className = "indexos-home-corner-btn indexos-home-lock-btn";
+        lockBtn.className = "index-home-corner-btn index-home-lock-btn";
         lockBtn.innerHTML = LOCKED_SVG;
         lockBtn.title = ht("主页已只读锁定（点击解锁以编辑布局、快捷方式与页签）", "Homepage locked (click to unlock editing)");
         lockBtn.setAttribute("aria-label", ht("解锁主页编辑", "Unlock homepage editing"));
@@ -139,7 +139,7 @@ export function ensureCornerControls(
     if (!bcAddBtn) {
         bcAddBtn = document.createElement("button");
         bcAddBtn.type = "button";
-        bcAddBtn.className = `indexos-home-edit-only ${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`;
+        bcAddBtn.className = `index-home-edit-only ${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`;
         bcAddBtn.innerHTML = `${ADD_WIDGET_SVG}<span>${ht("添加组件", "Add Widget")}</span>`;
         bcAddBtn.title = ht("打开主页组件库，点击即可添加组件", "Open Homepage Widget Picker");
         bcAddBtn.addEventListener("click", (ev) => {
@@ -184,7 +184,7 @@ export function createSlashHoistObserver(protyleEl: HTMLElement): MutationObserv
         if (hoisting) return;
         const listBox = hintEl.querySelector<HTMLElement>(":scope > div") ?? hintEl;
         const rawButtons = Array.from(
-            listBox.querySelectorAll<HTMLButtonElement>(':scope > button[data-id^="indexos-home-widget-"]')
+            listBox.querySelectorAll<HTMLButtonElement>(':scope > button[data-id^="index-home-widget-"]')
         );
         if (rawButtons.length === 0) return;
 
@@ -208,10 +208,10 @@ export function createSlashHoistObserver(protyleEl: HTMLElement): MutationObserv
             for (const dup of duplicateButtons) dup.remove();
             const frag = document.createDocumentFragment();
             for (const btn of uniqueButtons) frag.appendChild(btn);
-            listBox.querySelector(".indexos-home-slash-sep")?.remove();
+            listBox.querySelector(".index-home-slash-sep")?.remove();
             if (listBox.children.length > uniqueButtons.length) {
                 const sep = document.createElement("div");
-                sep.className = "b3-menu__separator indexos-home-slash-sep";
+                sep.className = "b3-menu__separator index-home-slash-sep";
                 frag.appendChild(sep);
             }
             listBox.prepend(frag);

@@ -129,7 +129,7 @@ async function renderSupertagsInPanel(panel: HTMLElement, query: string, docCont
     }
 
     const header = document.createElement("div");
-    header.style.cssText = "font-size: 11px; font-weight: bold; color: var(--indexos-accent-primary); border-bottom: 1px solid var(--b3-border-color); padding-bottom: 2px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between;";
+    header.style.cssText = "font-size: 11px; font-weight: bold; color: var(--index-accent-primary); border-bottom: 1px solid var(--b3-border-color); padding-bottom: 2px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between;";
     header.innerHTML = `<span>超级标签</span><span style="opacity: 0.6; font-size: 9px; background: var(--b3-theme-surface); padding: 1px 4px; border-radius: 4px;">${matched.length}</span>`;
     panel.appendChild(header);
 
@@ -150,7 +150,7 @@ async function renderSupertagsInPanel(panel: HTMLElement, query: string, docCont
         
         const isChecked = currentTags.some(t => t.toLowerCase() === item.typeName.toLowerCase());
 
-        let labelHtml = `<svg class="b3-list-item__graphic" style="width: 12px; height: 12px; color: var(--indexos-accent-primary); margin-right: 6px;"><use xlink:href="#iconTags"></use></svg><span class="b3-list-item__text" style="font-weight: 500; color: var(--b3-theme-on-background);">#${item.typeName}</span>`;
+        let labelHtml = `<svg class="b3-list-item__graphic" style="width: 12px; height: 12px; color: var(--index-accent-primary); margin-right: 6px;"><use xlink:href="#iconTags"></use></svg><span class="b3-list-item__text" style="font-weight: 500; color: var(--b3-theme-on-background);">#${item.typeName}</span>`;
         if (item.hasDataSchema) {
             labelHtml += `<span style="font-size: 9px; opacity: 0.7; margin-left: 4px;">📊</span>`;
         }
@@ -190,8 +190,8 @@ async function renderSupertagsInPanel(panel: HTMLElement, query: string, docCont
 }
 
 function transformTagMenu(menuFilter: HTMLElement, inputEl: HTMLInputElement) {
-    if (menuFilter.classList.contains("indexos-transformed")) return;
-    menuFilter.classList.add("indexos-transformed");
+    if (menuFilter.classList.contains("index-transformed")) return;
+    menuFilter.classList.add("index-transformed");
 
     const menuEl = menuFilter.closest(".b3-menu") as HTMLElement;
     if (menuEl) {
@@ -210,7 +210,7 @@ function transformTagMenu(menuFilter: HTMLElement, inputEl: HTMLInputElement) {
     nativeList.parentNode?.insertBefore(rowContainer, nativeList);
 
     const supertagPanel = document.createElement("div");
-    supertagPanel.className = "indexos-supertags-panel";
+    supertagPanel.className = "index-supertags-panel";
     supertagPanel.style.cssText = "flex: 0.9; overflow-y: auto; height: 100%; padding: 8px; display: flex; flex-direction: column; background: var(--b3-theme-background); border-right: 1px solid var(--b3-border-color); box-sizing: border-box;";
     
     rowContainer.appendChild(supertagPanel);
@@ -263,8 +263,8 @@ export function destroyTagMenuInterceptor() {
         tagMenuObserver.disconnect();
         tagMenuObserver = null;
     }
-    document.querySelectorAll(".indexos-supertags-panel").forEach(el => el.remove());
-    document.querySelectorAll(".indexos-transformed").forEach(el => {
-        el.classList.remove("indexos-transformed");
+    document.querySelectorAll(".index-supertags-panel").forEach(el => el.remove());
+    document.querySelectorAll(".index-transformed").forEach(el => {
+        el.classList.remove("index-transformed");
     });
 }

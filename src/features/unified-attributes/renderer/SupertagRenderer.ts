@@ -119,7 +119,7 @@ export class SupertagRenderer {
                 window.dispatchEvent(new CustomEvent("index-widget-refresh"));
             }, 120);
         };
-        window.addEventListener("indexos:tx-flushed", this.txFlushedHandler);
+        window.addEventListener("index:tx-flushed", this.txFlushedHandler);
 
         this.badgeRefreshHandler = (e: Event) => {
             const customEvent = e as CustomEvent<{ tagName?: string }>;
@@ -143,7 +143,7 @@ export class SupertagRenderer {
             this.observer = null;
         }
         if (this.txFlushedHandler) {
-            window.removeEventListener("indexos:tx-flushed", this.txFlushedHandler);
+            window.removeEventListener("index:tx-flushed", this.txFlushedHandler);
             this.txFlushedHandler = null;
         }
         if (this.badgeRefreshHandler) {
@@ -159,7 +159,7 @@ export class SupertagRenderer {
      */
     public static clearAllPills() {
         closeBlockPropertyPopover();
-        document.querySelectorAll(".indexos-supertag-container, .indexos-supertag-pill, .indexos-supertag-wrapper, .index-doc-supertags, .index-block-meta-container, .indexos-page-property-panel").forEach(el => el.remove());
+        document.querySelectorAll(".index-supertag-container, .index-supertag-pill, .index-supertag-wrapper, .index-doc-supertags, .index-block-meta-container, .index-page-property-panel").forEach(el => el.remove());
     }
 
     /**
@@ -212,7 +212,7 @@ export class SupertagRenderer {
             else titleEl.removeAttribute("custom-supertags");
 
             this.renderSingleBlockElement(titleEl);
-            titleEl.querySelectorAll(".indexos-page-property-panel").forEach(el => el.remove());
+            titleEl.querySelectorAll(".index-page-property-panel").forEach(el => el.remove());
         } catch (e) {
             console.error("[SupertagRenderer] Failed to render document tags:", e);
         }
@@ -371,7 +371,7 @@ export class SupertagRenderer {
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "indexos-btn-inline index-tag-pinned-action";
+        btn.className = "index-btn-inline index-tag-pinned-action";
         btn.textContent = displayName;
         btn.title = entry.methodName || displayName;
         btn.style.cssText = "white-space: nowrap;";
@@ -448,7 +448,7 @@ export class SupertagRenderer {
                 padding: 0 2px;
                 transform: translateY(-0.5px);
                 cursor: pointer;
-                color: ${isCompleted ? "var(--indexos-accent-primary)" : "var(--indexos-text-muted)"};
+                color: ${isCompleted ? "var(--index-accent-primary)" : "var(--index-text-muted)"};
             `;
             btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
             btn.addEventListener("click", async (e) => {
@@ -500,7 +500,7 @@ export class SupertagRenderer {
             padding: 0 2px;
             border-radius: 3px;
             background: transparent;
-            color: var(--indexos-accent-badge-text);
+            color: var(--index-accent-badge-text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Symbol", sans-serif;
             font-weight: 600;
             font-size: 11px;
@@ -576,7 +576,7 @@ export class SupertagRenderer {
 
                 if (values.length === 0) {
                     const emptyChip = document.createElement("span");
-                    emptyChip.style.cssText = "display:inline-flex;align-items:center;gap:2px;padding:1px 5px;border-radius:3px;background:rgba(40,81,127,0.06);border:1px dashed rgba(40,81,127,0.28);color:var(--indexos-text-muted);font-weight:500;";
+                    emptyChip.style.cssText = "display:inline-flex;align-items:center;gap:2px;padding:1px 5px;border-radius:3px;background:rgba(40,81,127,0.06);border:1px dashed rgba(40,81,127,0.28);color:var(--index-text-muted);font-weight:500;";
                     emptyChip.innerHTML = `<span>${this.escapeHtml(shortName)}</span><span style="font-size:9px;opacity:0.7;">▾</span>`;
                     pill.appendChild(emptyChip);
                     pill.title = `点击选择 ${shortName}`;
@@ -621,12 +621,12 @@ export class SupertagRenderer {
                     ? "rgba(220, 38, 38, 0.12)"
                     : info.isToday
                         ? "rgba(217, 119, 6, 0.14)"
-                        : "var(--indexos-accent-badge-bg)";
+                        : "var(--index-accent-badge-bg)";
                 pill.style.color = info.isOverdue
                     ? "#DC2626"
                     : info.isToday
                         ? "#D97706"
-                        : "var(--indexos-accent-badge-text)";
+                        : "var(--index-accent-badge-text)";
                 pill.title = val ? `目标日期: ${val}（点击修改）` : "点击设置日期";
             };
             renderDate(blockEl.getAttribute(attrKey) || "");
@@ -663,7 +663,7 @@ export class SupertagRenderer {
                 for (let i = 1; i <= 5; i++) {
                     const star = document.createElement("span");
                     star.textContent = i <= score ? "★" : "☆";
-                    star.style.cssText = `display: inline-flex; align-items: center; justify-content: center; height: 13px; transform: translateY(-0.5px); cursor: pointer; font-size: 13px; line-height: 1; color: ${i <= score ? "var(--indexos-detached-gold, #D9A74A)" : "rgba(40, 81, 127, 0.4)"}; ${i <= score ? "filter: drop-shadow(0 0 1px rgba(217, 167, 74, 0.45));" : ""}`;
+                    star.style.cssText = `display: inline-flex; align-items: center; justify-content: center; height: 13px; transform: translateY(-0.5px); cursor: pointer; font-size: 13px; line-height: 1; color: ${i <= score ? "var(--index-detached-gold, #D9A74A)" : "rgba(40, 81, 127, 0.4)"}; ${i <= score ? "filter: drop-shadow(0 0 1px rgba(217, 167, 74, 0.45));" : ""}`;
                     this.bindPillClick(star, async () => {
                         const nextScore = score === i ? 0 : i;
                         const nextVal = nextScore > 0
@@ -688,7 +688,7 @@ export class SupertagRenderer {
         // 5. 聚合型行内展示：progress / sum / avg / count / due (点击打开融合了清单的超级标签属性面板)
         const renderProgressHtml = (percent: number) => `
             <span style="display:inline-flex;align-items:center;width:36px;height:5px;border-radius:999px;background:rgba(40,81,127,0.18);overflow:hidden;">
-                <span style="width:${percent}%;height:100%;border-radius:999px;background:var(--indexos-accent-primary,#28517F);transition:width 0.2s ease;"></span>
+                <span style="width:${percent}%;height:100%;border-radius:999px;background:var(--index-accent-primary,#28517F);transition:width 0.2s ease;"></span>
             </span>
         `;
 
@@ -713,7 +713,7 @@ export class SupertagRenderer {
                 pill.title = `配置预期类型为 ${config.aggregateFieldType}，实际字段类型为 ${targetSchema.type}`;
                 return;
             }
-            pill.style.color = "var(--indexos-accent-badge-text)";
+            pill.style.color = "var(--index-accent-badge-text)";
 
             const total = items.length;
             if (op === "progress") {
@@ -791,7 +791,7 @@ export class SupertagRenderer {
         pinnedActionEl?: HTMLElement
     ): HTMLElement {
         const pill = document.createElement("div");
-        pill.className = "index-supertag-pill indexos-supertag-chip";
+        pill.className = "index-supertag-pill index-supertag-chip";
         pill.setAttribute("data-supertag", tagName.replace(/^#/, "").trim().toLowerCase());
         
         pill.style.cssText = `
@@ -800,9 +800,9 @@ export class SupertagRenderer {
             gap: 4px;
             padding: ${isSmall ? "0px 6px" : "2px 8px"};
             border-radius: 3px;
-            background-color: var(--indexos-accent-badge-bg);
-            border: 1px solid var(--indexos-border-light);
-            color: var(--indexos-accent-badge-text);
+            background-color: var(--index-accent-badge-bg);
+            border: 1px solid var(--index-border-light);
+            color: var(--index-accent-badge-text);
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
             font-weight: 600;
             font-size: ${isSmall ? "10px" : "11px"};
