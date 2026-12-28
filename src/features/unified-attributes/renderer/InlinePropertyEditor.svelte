@@ -17,6 +17,7 @@
         type DisplayWidgetConfig,
         type WidgetRowItem
     } from "./display-widget";
+    import AttributeFieldControl from "../shared/AttributeFieldControl.svelte";
 
     export let blockId: string;
     export let onClose: (() => void) | undefined = undefined;
@@ -33,17 +34,6 @@
     let lastLoadedId = "";
     let pendingFlush: (() => Promise<void>) | null = null;
     let checklistSections: ChecklistSection[] = [];
-
-    const OPTION_COLORS: Record<string, { bg: string; fg: string }> = {
-        "1": { bg: "rgba(59, 130, 246, 0.14)", fg: "#2563EB" },
-        "2": { bg: "rgba(239, 68, 68, 0.14)", fg: "#DC2626" },
-        "3": { bg: "rgba(217, 167, 74, 0.18)", fg: "#B47B1E" },
-        "4": { bg: "rgba(14, 165, 233, 0.15)", fg: "#0284C7" },
-        "5": { bg: "rgba(139, 92, 246, 0.15)", fg: "#7C3AED" },
-        "6": { bg: "rgba(236, 72, 153, 0.14)", fg: "#DB2777" },
-        "7": { bg: "rgba(100, 116, 139, 0.15)", fg: "#475569" },
-        "8": { bg: "rgba(16, 185, 129, 0.15)", fg: "#059669" }
-    };
 
     async function loadChecklists(groups: BlockAttributeData["supertagGroups"] | undefined) {
         if (!groups || groups.length === 0 || !blockId) {
@@ -160,31 +150,6 @@
         }
     }
 
-    function parseMultiValues(raw: string): string[] {
-        if (!raw) return [];
-        const trimmed = raw.trim();
-        if (trimmed.startsWith("[")) {
-            try {
-                const parsed = JSON.parse(trimmed);
-                if (Array.isArray(parsed)) return parsed.map(String);
-            } catch {}
-        }
-        return trimmed.split(",").map(s => s.trim()).filter(Boolean);
-    }
-
-    async function toggleMultiOption(field: SupertagField, optionName: string) {
-        const current = parseMultiValues(field.value);
-        const exists = current.includes(optionName);
-        const next = exists ? current.filter(v => v !== optionName) : [...current, optionName];
-        await saveField(field, next.join(", "));
-    }
-
-    function getOptionStyle(field: SupertagField, value: string): string {
-        const opt = field.options?.find(o => o.name === value);
-        const palette = OPTION_COLORS[opt?.color || "1"] || OPTION_COLORS["1"];
-        return `background: ${palette.bg}; color: ${palette.fg};`;
-    }
-
     $: totalFields = data?.supertagGroups?.reduce((sum, g) => sum + g.fields.length, 0) || 0;
 </script>
 
@@ -248,84 +213,16 @@
                                     <div class="prop-row">
                                         <span class="prop-key" title={field.rawKey}>{field.label || field.key}</span>
                                         <div class="prop-val">
-                                            {#if field.type === "select"}
-                                                <select
-                                                    class="prop-select"
-                                                    style={field.value ? getOptionStyle(field, field.value) : ""}
-                                                    value={field.value || ""}
-                                                    on:change={(e) => saveField(field, e.currentTarget.value)}
-                                                >
-                                                    <option value="">—</option>
-                                                    {#each field.options || [] as opt}
-                                                        <option value={opt.name}>{opt.name}</option>
-                                                    {/each}
-                                                    {#if field.value && !(field.options || []).some(o => o.name === field.value)}
-                                                        <option value={field.value}>{field.value}</option>
-                                                    {/if}
-                                                </select>
-                                            {:else if field.type === "mSelect"}
-                                                <div class="multi-chips">
-                                                    {#each field.options || [] as opt}
-                                                        {@const active = parseMultiValues(field.value).includes(opt.name)}
-                                                        <button
-                                                            type="button"
-                                                            class="multi-chip"
-                                                            class:active
-                                                            style={active ? getOptionStyle(field, opt.name) : ""}
-                                                            on:click={() => toggleMultiOption(field, opt.name)}
-                                                        >
-                                                            {opt.name}
-                                                        </button>
-                                                    {/each}
-                                                </div>
-                                            {:else if field.type === "checkbox"}
-                                                <label class="prop-check-wrap">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={field.value === "true" || field.value === "1" || field.value === "checked"}
-                                                        on:change={(e) => saveField(field, e.currentTarget.checked ? "true" : "false")}
-                                                    />
-                                                    <span>{field.value === "true" ? "Done" : "Off"}</span>
-                                                </label>
-                                            {:else if field.type === "date"}
-                                                <input
-                                                    type="date"
-                                                    class="prop-input"
-                                                    value={field.value || ""}
-                                                    on:change={(e) => saveField(field, e.currentTarget.value)}
-                                                />
-                                            {:else if field.type === "number"}
-                                                <input
-                                                    type="number"
-                                                    class="prop-input"
-                                                    placeholder="—"
-                                                    value={field.value || ""}
-                                                    on:input={(e) => {
-                                                        const val = e.currentTarget.value;
-                                                        pendingFlush = () => saveField(field, val);
-                                                    }}
-                                                    on:change={(e) => saveField(field, e.currentTarget.value)}
-                                                    on:blur={(e) => saveField(field, e.currentTarget.value)}
-                                                />
-                                            {:else}
-                                                <input
-                                                    type="text"
-                                                    class="prop-input"
-                                                    placeholder="Empty"
-                                                    value={field.value || ""}
-                                                    on:input={(e) => {
-                                                        const val = e.currentTarget.value;
-                                                        pendingFlush = () => saveField(field, val);
-                                                    }}
-                                                    on:change={(e) => saveField(field, e.currentTarget.value)}
-                                                    on:blur={(e) => saveField(field, e.currentTarget.value)}
-                                                    on:keydown={(e) => {
-                                                        if (e.key === "Enter") {
-                                                            e.currentTarget.blur();
-                                                        }
-                                                    }}
-                                                />
-                                            {/if}
+                                            <AttributeFieldControl
+                                                type={field.type}
+                                                value={field.value || ""}
+                                                options={field.options || []}
+                                                variant="inline"
+                                                trueLabel="Done"
+                                                falseLabel="Off"
+                                                onDraftInput={(v) => { pendingFlush = () => saveField(field, v); }}
+                                                onCommit={(v) => void saveField(field, v)}
+                                            />
                                         </div>
                                     </div>
                                 {/each}
@@ -382,227 +279,24 @@
 </div>
 
 <style>
-    .index-inline-props {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        font-size: 12px;
-        color: var(--index-text-main, var(--b3-theme-on-background));
-        user-select: none;
-    }
-
-    .index-inline-props.is-popover {
-        width: 310px;
-        max-height: 360px;
-        display: flex;
-        flex-direction: column;
-        border: 1px solid var(--index-blue, #A1C4E6);
-        border-radius: 8px;
-        background: var(--index-bg-card, var(--b3-theme-background));
-        box-shadow: 0 8px 24px rgba(15, 36, 59, 0.18);
-        overflow: hidden;
-    }
-
-    .props-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 5px 10px;
-        background: var(--index-bg-base, var(--b3-theme-surface));
-        border-bottom: 1px solid var(--index-border-divider, var(--b3-border-color));
-    }
-
-    .props-header-left {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        flex-wrap: wrap;
-    }
-
-    .popover-title {
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--index-text-main);
-    }
-
-    .header-tags {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        flex-wrap: wrap;
-    }
-
-    .header-tag-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 1px 6px;
-        border-radius: 4px;
-        background: var(--index-accent-badge-bg, #DCEEFA);
-        color: var(--index-accent-badge-text, #28517F);
-    }
-
-    .tag-db-btn {
-        background: transparent;
-        border: none;
-        padding: 0;
-        font-size: 10px;
-        line-height: 1;
-        cursor: pointer;
-        opacity: 0.75;
-    }
-
-    .tag-db-btn:hover {
-        opacity: 1;
-    }
-
-    .props-header-right {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        flex-shrink: 0;
-    }
-
-    .jump-db-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        padding: 2px 7px;
-        border-radius: 4px;
-        border: 1px solid var(--index-border-light, rgba(161, 196, 230, 0.55));
-        background: var(--index-bg-card, var(--b3-theme-background));
-        color: var(--index-accent-badge-text, #28517F);
-        font-size: 10.5px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.15s;
-    }
-
-    .jump-db-btn:hover {
-        background: var(--index-accent-badge-bg, #DCEEFA);
-        border-color: var(--index-blue, #A1C4E6);
-    }
-
-    .props-body {
-        padding: 8px 10px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
-
-    .props-empty {
-        font-size: 11px;
-        color: var(--index-text-muted);
-        padding: 4px 2px;
-    }
-
-    .prop-group {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-    }
-
-    .prop-group-label {
-        font-family: ui-monospace, monospace;
-        font-size: 10px;
-        font-weight: 700;
-        color: var(--index-text-accent, #28517F);
-        margin-bottom: 2px;
-    }
-
-    .prop-grid {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-    }
-
-    .prop-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-    }
-
-    .prop-key {
-        width: 84px;
-        flex-shrink: 0;
-        font-family: ui-monospace, monospace;
-        font-size: 11px;
-        color: var(--index-text-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .prop-val {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        align-items: center;
-    }
-
-    .prop-input,
-    .prop-select {
-        width: 100%;
-        min-width: 0;
-        padding: 3px 6px;
-        font-size: 11.5px;
-        border-radius: 4px;
-        border: 1px solid transparent;
-        background: var(--index-bg-card, var(--b3-theme-background));
-        color: var(--index-text-main);
-        outline: none;
-        transition: border-color 0.15s, background 0.15s;
-    }
-
-    .prop-select {
-        width: auto;
-        max-width: 100%;
-        font-weight: 600;
-        cursor: pointer;
-        border-color: var(--index-border-subtle);
-    }
-
-    .prop-input:hover,
-    .prop-select:hover {
-        border-color: var(--index-border-light);
-    }
-
-    .prop-input:focus,
-    .prop-select:focus {
-        border-color: var(--index-accent-primary, #28517F);
-    }
-
-    .multi-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 3px;
-    }
-
-    .multi-chip {
-        padding: 1px 6px;
-        border-radius: 4px;
-        border: 1px solid var(--index-border-light);
-        background: transparent;
-        color: var(--index-text-muted);
-        font-size: 10.5px;
-        cursor: pointer;
-    }
-
-    .multi-chip.active {
-        font-weight: 600;
-        border-color: transparent;
-    }
-
-    .prop-check-wrap {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        font-size: 11px;
-        color: var(--index-text-main);
-        cursor: pointer;
-    }
+    .index-inline-props { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; color: var(--index-text-main, var(--b3-theme-on-background)); user-select: none; }
+    .index-inline-props.is-popover { width: 310px; max-height: 360px; display: flex; flex-direction: column; border: 1px solid var(--index-blue, #A1C4E6); border-radius: 8px; background: var(--index-bg-card, var(--b3-theme-background)); box-shadow: 0 8px 24px rgba(15, 36, 59, 0.18); overflow: hidden; }
+    .props-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px; background: var(--index-bg-base, var(--b3-theme-surface)); border-bottom: 1px solid var(--index-border-divider, var(--b3-border-color)); }
+    .props-header-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+    .popover-title { font-size: 11px; font-weight: 700; color: var(--index-text-main); }
+    .header-tags { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .header-tag-pill { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--index-accent-badge-bg, #DCEEFA); color: var(--index-accent-badge-text, #28517F); }
+    .tag-db-btn { background: transparent; border: none; padding: 0; font-size: 10px; line-height: 1; cursor: pointer; opacity: 0.75; }
+    .tag-db-btn:hover { opacity: 1; }
+    .props-header-right { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .jump-db-btn { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 4px; border: 1px solid var(--index-border-light, rgba(161, 196, 230, 0.55)); background: var(--index-bg-card, var(--b3-theme-background)); color: var(--index-accent-badge-text, #28517F); font-size: 10.5px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+    .jump-db-btn:hover { background: var(--index-accent-badge-bg, #DCEEFA); border-color: var(--index-blue, #A1C4E6); }
+    .props-body { padding: 8px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .props-empty { font-size: 11px; color: var(--index-text-muted); padding: 4px 2px; }
+    .prop-group { display: flex; flex-direction: column; gap: 4px; }
+    .prop-group-label { font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; color: var(--index-text-accent, #28517F); margin-bottom: 2px; }
+    .prop-grid { display: flex; flex-direction: column; gap: 5px; }
+    .prop-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .prop-key { width: 84px; flex-shrink: 0; font-family: ui-monospace, monospace; font-size: 11px; color: var(--index-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prop-val { flex: 1; min-width: 0; display: flex; align-items: center; }
 </style>

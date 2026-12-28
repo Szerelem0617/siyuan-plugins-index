@@ -1198,6 +1198,160 @@ button.b3-button.av__button[data-type="av-add-bottom"].index-btn-bordered:hover 
     color: var(--index-status-error, #DC2626);
 }
 
+/* ─── 通用控制台弹窗与表单原子样式 (.index-console-* / .index-section-card / .index-input / .index-chip) ─── */
+.index-console-dialog {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    gap: 12px;
+    box-sizing: border-box;
+    color: var(--index-text-main);
+    background: var(--index-bg-base);
+    overflow: hidden;
+}
+.index-console-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--index-border-divider);
+}
+.index-console-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--index-text-main);
+}
+.index-console-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 2px;
+}
+.index-console-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-shrink: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--index-border-divider);
+}
+.index-section-card {
+    border: 1px solid var(--index-border-light);
+    border-radius: 6px;
+    padding: 12px;
+    background: var(--index-bg-card);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.index-field-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--index-text-muted);
+}
+.index-input,
+.index-select-btn {
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 12px;
+    padding: 5px 9px;
+    min-height: 30px;
+    background: var(--index-bg-surface);
+    color: var(--index-text-main);
+    border: 1px solid var(--index-border-light);
+    border-radius: 5px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.index-input.compact,
+.index-select-btn.compact {
+    min-height: 27px;
+    padding: 3px 7px;
+    font-size: 11.5px;
+}
+.index-input.mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.index-input.is-disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+.index-input:focus {
+    border-color: var(--index-accent-primary);
+    box-shadow: 0 0 0 2px var(--index-accent-glow);
+}
+.index-input::placeholder {
+    color: var(--index-text-muted);
+    opacity: 0.75;
+}
+.index-select-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    text-align: left;
+}
+.index-select-btn:hover {
+    border-color: var(--index-accent-primary);
+}
+.index-chip {
+    border: 1px solid var(--index-border-light);
+    background: var(--index-bg-container);
+    color: var(--index-text-accent);
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.index-chip:hover {
+    border-color: var(--index-accent-primary);
+    background: var(--index-bg-highlight);
+    color: var(--index-accent-primary);
+}
+.index-chip.is-active {
+    background: var(--index-accent-primary);
+    border-color: var(--index-accent-primary);
+    color: var(--index-btn-primary-text, #fff);
+    font-weight: 600;
+}
+.index-chip.is-exclude {
+    background: var(--index-status-warning);
+    border-color: var(--index-status-warning);
+    color: var(--index-btn-primary-text, #fff);
+    font-weight: 600;
+}
+.index-chip.mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+}
+.index-chip.accent {
+    background: var(--index-accent-badge-bg);
+    color: var(--index-accent-badge-text);
+    font-weight: 600;
+}
+.index-error-bar {
+    font-size: 11px;
+    color: var(--index-status-error, #DC2626);
+    background: rgba(220, 38, 38, 0.08);
+    padding: 6px 10px;
+    border-radius: 4px;
+    word-break: break-word;
+    flex-shrink: 0;
+}
+
 /* ─── 行内命令按钮与虚拟按钮（迁移自 inline-button.ts） ─── */
 @keyframes index-laser-sweep {
     0% { transform: translateX(-150%) skewX(-20deg); }

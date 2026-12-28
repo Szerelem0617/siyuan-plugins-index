@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { openIndexDropdown } from "../../../../ui/components/index-dropdown";
+    import CommandParamInputs from "../../components/CommandParamInputs.svelte";
 
     export let dialog: any;
     export let commandName: string;
@@ -51,21 +51,6 @@
         });
     });
 
-    function normalizeSelectOptions(param: any): Array<{ value: string; label: string }> {
-        const raw = param?.options || param?.values || [];
-        return raw.map((item: any) =>
-            item && typeof item === "object"
-                ? { value: String(item.value ?? item.label ?? ""), label: String(item.label ?? item.value ?? "") }
-                : { value: String(item), label: String(item) }
-        );
-    }
-
-    function getSelectDisplayLabel(param: any, val: unknown): string {
-        const strVal = String(val ?? "");
-        const matched = normalizeSelectOptions(param).find(o => o.value === strVal);
-        return matched ? matched.label : strVal;
-    }
-
     async function handleSave() {
         saving = true;
         try {
@@ -94,10 +79,10 @@
     }
 </script>
 
-<div class="fn__flex-column index-unified-config" style="height: 100%; box-sizing: border-box; padding: 16px; gap: 12px; background: var(--index-bg-base); color: var(--index-text-main);">
+<div class="index-console-dialog index-unified-config">
     <!-- 头部信息 -->
-    <div style="display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
-        <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); display: flex; align-items: center; gap: 6px;">
+    <div class="index-console-header">
+        <div class="index-console-title">
             <span>⚙️</span>
             <span>配置命令：<span style="color: var(--index-accent-primary);">{commandName}</span></span>
         </div>
@@ -107,9 +92,9 @@
     {#if !inputOnly}
         <!-- 顶部 Tab 导航 (规范级 Segmented TabBar) -->
         <div class="index-tabbar">
-            <button 
+            <button
                 type="button"
-                class="index-tab-item" 
+                class="index-tab-item"
                 class:active={activeTab === 'input'}
                 on:click={() => activeTab = "input"}
             >
@@ -118,9 +103,9 @@
                     <span class="index-tab-badge">{paramsSchema.length}</span>
                 {/if}
             </button>
-            <button 
+            <button
                 type="button"
-                class="index-tab-item" 
+                class="index-tab-item"
                 class:active={activeTab === 'output'}
                 on:click={() => activeTab = "output"}
             >
@@ -133,124 +118,23 @@
     {/if}
 
     <!-- 内容区域 -->
-    <div style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px;">
+    <div class="index-console-body">
         {#if activeTab === "input"}
-            <!-- Input Tab 视图 -->
             {#if paramsSchema.length === 0}
-                <div style="text-align: center; color: var(--index-text-muted); padding: 50px 0; font-size: 13px;">
-                    🌱 此命令没有需要配置的输入参数（无参命令）。
-                </div>
+                <div class="index-empty-state">🌱 此命令没有需要配置的输入参数（无参命令）。</div>
             {:else}
-                {#each visibleParams as param}
-                    <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--index-bg-container); padding: 10px 12px; border-radius: 4px; border: 1px solid var(--index-border-light);">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <span style="font-weight: 600; font-size: 13px; color: var(--index-text-main);">
-                                {param.label || param.key}
-                                {#if param.required}
-                                    <span style="color: var(--index-status-error); margin-left: 2px;">*</span>
-                                {/if}
-                            </span>
-                            <span style="font-family: monospace; font-size: 11px; color: var(--index-text-muted);">
-                                {param.key} ({param.type})
-                            </span>
-                        </div>
-
-                        {#if param.type === "enum" || param.type === "select"}
-                            {@const selectOpts = normalizeSelectOptions(param)}
-                            <div class="b3-form__icon fn__block">
-                                <button
-                                    class="b3-select fn__block fn__flex"
-                                    style="align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 4px 8px; border: 1px solid var(--index-border-light); background: var(--index-bg-container); border-radius: 4px; cursor: pointer;"
-                                    on:click={(e) => openIndexDropdown({
-                                        event: e,
-                                        options: selectOpts,
-                                        selectedValue: String(inputValues[param.key] ?? ""),
-                                        onSelect: (val) => {
-                                            inputValues[param.key] = val;
-                                        }
-                                    })}
-                                >
-                                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                        {getSelectDisplayLabel(param, inputValues[param.key])}
-                                    </span>
-                                    <svg class="dropdown-arrow" style="width: 10px; height: 10px; opacity: 0.5; flex-shrink: 0; margin-left: 4px;"><use xlink:href="#iconDown"></use></svg>
-                                </button>
-                            </div>
-                        {:else if param.type === "boolean"}
-                            <label class="fn__flex" style="align-items: center; gap: 8px; cursor: pointer; height: 28px;">
-                                <input type="checkbox" class="b3-switch fn__flex-center" bind:checked={inputValues[param.key]} />
-                                <span style="font-size: 12px; color: var(--index-text-muted);">
-                                    {inputValues[param.key] ? "已开启 (true)" : "已关闭 (false)"}
-                                </span>
-                            </label>
-                        {:else}
-                            <input 
-                                type="text" 
-                                class="b3-input fn__block" 
-                                style="box-sizing: border-box; width: 100%; font-family: monospace; background: var(--index-bg-surface); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
-                                placeholder={param.description || (param.default !== undefined ? String(param.default) : "")}
-                                bind:value={inputValues[param.key]} 
-                            />
-                        {/if}
-
-                        {#if param.type === "blockid" || param.key === "target" || param.key === "id"}
-                            <div style="display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px;">
-                                <span style="font-size: 10px; color: var(--index-text-muted); margin-right: 2px; align-self: center;">快捷拓扑:</span>
-                                {#each [
-                                    { label: "自身", token: "{{self.id}}" },
-                                    { label: "当前文档", token: "{{doc.id}}" },
-                                    { label: "后一文档", token: "{{doc.next.id}}" },
-                                    { label: "前一文档", token: "{{doc.prev.id}}" },
-                                    { label: "父级文档", token: "{{doc.parent.id}}" },
-                                    { label: "前一块", token: "{{prev.id}}" },
-                                    { label: "后一块", token: "{{next.id}}" },
-                                    { label: "父容器块", token: "{{parent.id}}" },
-                                    { label: "页面首块", token: "{{block.id}}" },
-                                    { label: "笔记本", token: "{{notebook.id}}" },
-                                    { label: "交互输入", token: "{{prompt:请输入目标ID}}" }
-                                ] as pill}
-                                    <button 
-                                        type="button"
-                                        class="b3-chip" 
-                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--index-bg-container); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
-                                        on:click={() => inputValues[param.key] = pill.token}
-                                    >
-                                        {pill.label}
-                                    </button>
-                                {/each}
-                            </div>
-                        {:else if param.type === "string" || param.type === "text"}
-                            <div style="display: flex; flex-wrap: wrap; gap: 4px; padding-top: 2px;">
-                                <span style="font-size: 10px; color: var(--index-text-muted); margin-right: 2px; align-self: center;">快捷变量:</span>
-                                {#each [
-                                    { label: "选中文本", token: "{{selection}}" },
-                                    { label: "当前块文本", token: "{{self.content}}" },
-                                    { label: "当前文档标题", token: "{{doc.title}}" }
-                                ] as pill}
-                                    <button
-                                        type="button"
-                                        class="b3-chip"
-                                        style="font-size: 10px; padding: 1px 6px; cursor: pointer; border-radius: 3px; background: var(--index-bg-container); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
-                                        on:click={() => inputValues[param.key] = inputValues[param.key] ? `${inputValues[param.key]}${pill.token}` : pill.token}
-                                    >
-                                        {pill.label}
-                                    </button>
-                                {/each}
-                            </div>
-                        {/if}
-
-                        {#if param.description}
-                            <div style="font-size: 11px; color: var(--index-text-muted); line-height: 1.4; padding-left: 2px;">
-                                💡 {param.description}
-                            </div>
-                        {/if}
-                    </div>
-                {/each}
+                <CommandParamInputs
+                    params={visibleParams}
+                    values={inputValues}
+                    mode="card"
+                    showBuiltInTokens={true}
+                    onChange={(k, v) => { inputValues = { ...inputValues, [k]: v }; }}
+                />
 
                 {#if hasHiddenParams}
-                    <div style="padding-top: 6px;">
-                        <button 
-                            class="b3-button b3-button--text" 
+                    <div style="padding-top: 4px;">
+                        <button
+                            class="b3-button b3-button--text"
                             style="font-size: 11px; color: var(--index-accent-primary); padding: 2px 0;"
                             on:click={() => showHidden = !showHidden}
                         >
@@ -259,16 +143,12 @@
                     </div>
                 {/if}
             {/if}
-
         {:else}
-            <!-- Output Tab 视图 -->
             {#if outputsSchema.length === 0}
-                <div style="text-align: center; color: var(--index-text-muted); padding: 50px 0; font-size: 13px;">
-                    🌿 此命令无可导出的出参变量。
-                </div>
+                <div class="index-empty-state">🌿 此命令无可导出的出参变量。</div>
             {:else}
                 {#each outputsSchema as outParam}
-                    <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; background: var(--index-bg-container); padding: 10px 12px; border-radius: 4px; border: 1px solid var(--index-border-light);">
+                    <div class="index-section-card">
                         <div style="display: flex; align-items: center; justify-content: space-between;">
                             <span style="font-weight: 600; font-size: 13px; color: var(--index-text-main);">
                                 {outParam.label || outParam.key}
@@ -277,17 +157,14 @@
                                 {outParam.key}
                             </span>
                         </div>
-
-                        <input 
-                            type="text" 
-                            class="b3-input fn__block" 
-                            style="font-family: monospace; box-sizing: border-box; width: 100%; background: var(--index-bg-surface); border: 1px solid var(--index-border-light); color: var(--index-text-main);"
+                        <input
+                            type="text"
+                            class="index-input mono"
                             placeholder="如: &#123;&#123;var.{outParam.key}&#125;&#125;"
-                            bind:value={outputAliasMap[outParam.key]} 
+                            bind:value={outputAliasMap[outParam.key]}
                         />
-
                         {#if outParam.description}
-                            <div style="font-size: 11px; color: var(--index-text-muted); line-height: 1.4; padding-left: 2px;">
+                            <div style="font-size: 11px; color: var(--index-text-muted); line-height: 1.4;">
                                 💡 {outParam.description}
                             </div>
                         {/if}
@@ -298,7 +175,7 @@
     </div>
 
     <!-- 底部操作区 -->
-    <div style="display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--index-border-divider);">
+    <div class="index-console-footer">
         <button class="b3-button b3-button--outline" on:click={() => dialog.destroy()}>取消</button>
         <button class="b3-button b3-button--primary" on:click={handleSave} disabled={saving}>
             {saving ? "保存中..." : "保存全部配置"}

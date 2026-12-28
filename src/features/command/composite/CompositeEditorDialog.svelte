@@ -192,10 +192,10 @@
     }
 </script>
 
-<div class="fn__flex-column" style="height: 100%; padding: 16px; box-sizing: border-box; gap: 10px;">
+<div class="index-console-dialog">
     <!-- 头部标题 -->
-    <div style="display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;">
-        <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); display: flex; align-items: center; gap: 6px;">
+    <div class="index-console-header">
+        <div class="index-console-title">
             <span>🧩</span>
             <span>复合命令 (Composite Command) 编排中心</span>
         </div>
@@ -395,12 +395,10 @@
     </div>
 
     {#if error}
-        <div style="font-size: 11px; color: var(--index-status-error); background: rgba(220, 38, 38, 0.08); padding: 6px 10px; border-radius: 4px; word-break: break-all; flex-shrink: 0;">
-            {error}
-        </div>
+        <div class="index-error-bar">{error}</div>
     {/if}
 
-    <div class="fn__flex" style="justify-content: flex-end; gap: 8px; flex-shrink: 0; padding-top: 8px; border-top: 1px solid var(--index-border-divider);">
+    <div class="index-console-footer">
         <button class="b3-button b3-button--cancel" on:click={() => dialog.destroy()}>取消</button>
         <button class="b3-button b3-button--text" on:click={handleSave} disabled={saving}>
             {saving ? "保存中..." : "保存并全量同步"}

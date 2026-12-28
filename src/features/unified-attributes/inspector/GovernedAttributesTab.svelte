@@ -1,10 +1,11 @@
 <script lang="ts">
-    import type { BlockAttributeData, SupertagField, AVDatabaseField } from "./attribute-model";
+    import type { BlockAttributeData } from "./attribute-model";
     import { updateBlockAttributeValue, toggleSupertagOnBlock } from "./attribute-model";
     import { getPhysicalAttrKey } from "../core/supertag-schema";
     import { getUnifiedSupertagList } from "../core/supertag-entity";
     import { post } from "../../../shared/api-client/request";
     import { Menu, showMessage } from "siyuan";
+    import AttributeFieldControl from "../shared/AttributeFieldControl.svelte";
 
     export let blockId: string;
     export let data: BlockAttributeData;
@@ -175,29 +176,6 @@
         await onReload();
         showMessage(`✓ 已为 #${tag} 挂载专属属性: ${cleanKey}`);
     }
-
-    function handleCheckboxToggle(field: SupertagField, e: Event) {
-        const target = e.target as HTMLInputElement;
-        field.value = target?.checked ? 'true' : 'false';
-        onBlockFieldChange(field.rawKey, field.value);
-    }
-
-    function handleAVCheckboxToggle(avId: string, field: AVDatabaseField, itemId: string, e: Event) {
-        const target = e.target as HTMLInputElement;
-        field.displayValue = target?.checked ? 'true' : 'false';
-        onAVCellChange(avId, field.keyId, itemId, field.displayValue, field.colType);
-    }
-
-    const COLOR_MAP: Record<string, { bg: string; text: string; border: string }> = {
-        "1": { bg: "rgba(59, 130, 246, 0.12)", text: "#2563EB", border: "rgba(59, 130, 246, 0.3)" },  // Blue
-        "2": { bg: "rgba(16, 185, 129, 0.12)", text: "#059669", border: "rgba(16, 185, 129, 0.3)" },  // Green
-        "3": { bg: "rgba(245, 158, 11, 0.12)", text: "#D97706", border: "rgba(245, 158, 11, 0.3)" },  // Amber/Orange
-        "4": { bg: "rgba(239, 68, 68, 0.12)", text: "#DC2626", border: "rgba(239, 68, 68, 0.3)" },    // Red
-        "5": { bg: "rgba(139, 92, 246, 0.12)", text: "#7C3AED", border: "rgba(139, 92, 246, 0.3)" },  // Purple
-        "6": { bg: "rgba(236, 72, 153, 0.12)", text: "#DB2777", border: "rgba(236, 72, 153, 0.3)" },  // Pink
-        "7": { bg: "rgba(20, 184, 166, 0.12)", text: "#0D9488", border: "rgba(20, 184, 166, 0.3)" },  // Teal
-        "8": { bg: "rgba(107, 114, 128, 0.12)", text: "#4B5563", border: "rgba(107, 114, 128, 0.3)" }  // Gray
-    };
 </script>
 
 <div class="governed-tab-container">
@@ -265,80 +243,13 @@
                                     </div>
 
                                     <div class="field-control-wrap">
-                                        {#if field.type === 'select' || field.type === 'mSelect'}
-                                            <div class="capsules-flow">
-                                                {#if field.options && field.options.length > 0}
-                                                    {#each field.options as opt}
-                                                        {@const c = COLOR_MAP[opt.color] || COLOR_MAP["1"]}
-                                                        {@const isSelected = field.type === 'mSelect'
-                                                            ? (field.value || "").split(/[,;\s]+/).includes(opt.name)
-                                                            : field.value === opt.name}
-                                                        <button
-                                                            class="capsule-opt {isSelected ? 'selected' : ''}"
-                                                            style="background: {isSelected ? c.bg : 'var(--index-bg-card)'}; color: {isSelected ? c.text : 'var(--index-text-main)'}; border-color: {isSelected ? c.border : 'var(--index-border-light)'};"
-                                                            on:click={() => {
-                                                                if (field.type === 'mSelect') {
-                                                                    const currentList = (field.value || "").split(/[,;\s]+/).filter(Boolean);
-                                                                    const nextList = currentList.includes(opt.name)
-                                                                        ? currentList.filter(x => x !== opt.name)
-                                                                        : [...currentList, opt.name];
-                                                                    field.value = nextList.join(", ");
-                                                                } else {
-                                                                    field.value = (field.value === opt.name ? "" : opt.name);
-                                                                }
-                                                                onBlockFieldChange(field.rawKey, field.value);
-                                                            }}
-                                                        >
-                                                            {opt.name}
-                                                        </button>
-                                                    {/each}
-                                                {:else}
-                                                    <input
-                                                        type="text"
-                                                        class="b3-text-field"
-                                                        style="font-size: 11px; height: 26px; width: 100%;"
-                                                        placeholder="输入选项值..."
-                                                        bind:value={field.value}
-                                                        on:change={() => onBlockFieldChange(field.rawKey, field.value)}
-                                                    />
-                                                {/if}
-                                            </div>
-                                        {:else if field.type === 'date'}
-                                            <input
-                                                type="date"
-                                                class="b3-text-field"
-                                                style="font-size: 11px; height: 26px; width: 100%;"
-                                                bind:value={field.value}
-                                                on:change={() => onBlockFieldChange(field.rawKey, field.value)}
-                                            />
-                                        {:else if field.type === 'checkbox'}
-                                            <label class="switch-row">
-                                                <input
-                                                    type="checkbox"
-                                                    class="b3-switch"
-                                                    checked={field.value === 'true' || field.value === '1'}
-                                                    on:change={(e) => handleCheckboxToggle(field, e)}
-                                                />
-                                                <span style="font-size: 11px;">{field.value === 'true' ? 'True (开启)' : 'False (关闭)'}</span>
-                                            </label>
-                                        {:else if field.type === 'number'}
-                                            <input
-                                                type="number"
-                                                class="b3-text-field"
-                                                style="font-size: 11px; height: 26px; width: 100%;"
-                                                bind:value={field.value}
-                                                on:change={() => onBlockFieldChange(field.rawKey, field.value)}
-                                            />
-                                        {:else}
-                                            <textarea
-                                                class="b3-text-field"
-                                                style="font-size: 11px; width: 100%; resize: vertical;"
-                                                rows="2"
-                                                bind:value={field.value}
-                                                on:change={() => onBlockFieldChange(field.rawKey, field.value)}
-                                                placeholder="输入属性值..."
-                                            ></textarea>
-                                        {/if}
+                                        <AttributeFieldControl
+                                            type={field.type}
+                                            value={field.value || ""}
+                                            options={field.options || []}
+                                            variant="dock"
+                                            onCommit={(v) => { field.value = v; void onBlockFieldChange(field.rawKey, v); }}
+                                        />
                                     </div>
                                 </div>
                             {/each}
@@ -417,62 +328,18 @@
                                     </div>
 
                                     <div class="field-control-wrap">
-                                        {#if avField.isReadonly}
-                                            <div class="readonly-display-box">{avField.displayValue || '(计算中或空)'}</div>
-                                        {:else if avField.colType === 'select' || avField.colType === 'mSelect'}
-                                            <div class="capsules-flow">
-                                                {#if avField.options}
-                                                    {#each avField.options as opt}
-                                                        {@const c = COLOR_MAP[opt.color] || COLOR_MAP["1"]}
-                                                        <button
-                                                            class="capsule-opt {avField.displayValue === opt.name ? 'selected' : ''}"
-                                                            style="background: {avField.displayValue === opt.name ? c.bg : 'var(--index-bg-card)'}; color: {avField.displayValue === opt.name ? c.text : 'var(--index-text-main)'}; border-color: {avField.displayValue === opt.name ? c.border : 'var(--index-border-light)'};"
-                                                            on:click={() => {
-                                                                avField.displayValue = (avField.displayValue === opt.name ? "" : opt.name);
-                                                                onAVCellChange(avGroup.avId, avField.keyId, avGroup.itemId, avField.displayValue, avField.colType);
-                                                            }}
-                                                        >
-                                                            {opt.name}
-                                                        </button>
-                                                    {/each}
-                                                {/if}
-                                            </div>
-                                        {:else if avField.colType === 'date'}
-                                            <input
-                                                type="date"
-                                                class="b3-text-field"
-                                                style="font-size: 11px; width: 100%;"
-                                                bind:value={avField.displayValue}
-                                                on:change={() => onAVCellChange(avGroup.avId, avField.keyId, avGroup.itemId, avField.displayValue, avField.colType)}
-                                            />
-                                        {:else if avField.colType === 'checkbox'}
-                                            <label class="switch-row">
-                                                <input
-                                                    type="checkbox"
-                                                    class="b3-switch"
-                                                    checked={avField.displayValue === 'true' || avField.displayValue === '1'}
-                                                    on:change={(e) => handleAVCheckboxToggle(avGroup.avId, avField, avGroup.itemId, e)}
-                                                />
-                                                <span style="font-size: 11px;">{avField.displayValue === 'true' ? '已勾选 (true)' : '未勾选 (false)'}</span>
-                                            </label>
-                                        {:else if avField.colType === 'number'}
-                                            <input
-                                                type="number"
-                                                class="b3-text-field"
-                                                style="font-size: 11px; height: 26px; width: 100%;"
-                                                bind:value={avField.displayValue}
-                                                on:change={() => onAVCellChange(avGroup.avId, avField.keyId, avGroup.itemId, avField.displayValue, avField.colType)}
-                                            />
-                                        {:else}
-                                            <textarea
-                                                class="b3-text-field"
-                                                style="font-size: 11px; width: 100%; resize: vertical;"
-                                                rows="2"
-                                                bind:value={avField.displayValue}
-                                                on:change={() => onAVCellChange(avGroup.avId, avField.keyId, avGroup.itemId, avField.displayValue, avField.colType)}
-                                                placeholder="输入单元格值..."
-                                            ></textarea>
-                                        {/if}
+                                        <AttributeFieldControl
+                                            type={avField.colType}
+                                            value={avField.displayValue || ""}
+                                            options={avField.options || []}
+                                            readonly={avField.isReadonly}
+                                            allowMultiToggle={false}
+                                            variant="dock"
+                                            placeholder="输入单元格值..."
+                                            trueLabel="已勾选 (true)"
+                                            falseLabel="未勾选 (false)"
+                                            onCommit={(v) => { avField.displayValue = v; void onAVCellChange(avGroup.avId, avField.keyId, avGroup.itemId, v, avField.colType); }}
+                                        />
                                     </div>
                                 </div>
                             {/each}
@@ -780,57 +647,7 @@
         border: none;
     }
 
-    .field-control-wrap {
-        width: 100%;
-    }
-
-    .capsules-flow {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-    }
-
-    .capsule-opt {
-        border-radius: 12px;
-        padding: 2px 8px;
-        font-size: 10px;
-        cursor: pointer;
-        border: 1px solid transparent;
-        transition: all 0.15s;
-    }
-
-    .capsule-opt.selected {
-        font-weight: 700;
-        box-shadow: 0 0 0 1px currentColor;
-    }
-
-    .switch-row {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        cursor: pointer;
-    }
-
-    .readonly-display-box {
-        font-size: 11px;
-        padding: 4px 6px;
-        background: var(--index-bg-base, var(--b3-theme-surface));
-        border: 1px solid var(--index-border-light, var(--b3-border-color));
-        border-radius: 4px;
-        color: var(--index-text-muted, var(--b3-theme-on-surface-light));
-        font-style: italic;
-    }
-
-    .add-tag-field-wrap {
-        margin-top: 4px;
-    }
-
-    .inline-add-field-box {
-        display: flex;
-        gap: 4px;
-        background: var(--index-bg-surface, var(--b3-theme-background));
-        border: 1px solid var(--index-border-light, var(--b3-border-color));
-        border-radius: 4px;
-        padding: 4px;
-    }
+    .field-control-wrap { width: 100%; }
+    .add-tag-field-wrap { margin-top: 4px; }
+    .inline-add-field-box { display: flex; gap: 4px; background: var(--index-bg-surface, var(--b3-theme-background)); border: 1px solid var(--index-border-light, var(--b3-border-color)); border-radius: 4px; padding: 4px; }
 </style>

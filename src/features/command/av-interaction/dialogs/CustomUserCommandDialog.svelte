@@ -190,12 +190,12 @@ ${outputLines}
     }
 </script>
 
-<div class="user-cmd-dialog">
+<div class="index-modal-shell">
     <!-- 顶部标题栏 -->
-    <div class="dialog-header">
+    <div class="index-modal-header">
         <div class="header-left">
             <span class="header-badge">USER.*</span>
-            <span class="header-title">{isEditMode ? "编辑自定义命令" : "创建自定义命令"}</span>
+            <span class="index-modal-title">{isEditMode ? "编辑自定义命令" : "创建自定义命令"}</span>
         </div>
         <button type="button" class="index-icon-btn" title="关闭" on:click={() => dialog?.destroy()}>✕</button>
     </div>
@@ -226,14 +226,14 @@ ${outputLines}
     </div>
 
     <!-- 主体内容区 -->
-    <div class="dialog-body">
+    <div class="index-console-body dialog-body">
         {#if activeTab === "script"}
             <!-- 基础信息卡片 -->
-            <div class="section-card">
+            <div class="index-section-card">
                 <div class="grid-two">
                     <div class="field-col">
                         <div class="field-label-row">
-                            <span class="field-label">命令 ID <span class="req">*</span></span>
+                            <span class="index-field-label">命令 ID <span class="req">*</span></span>
                             <span class="id-preview" title={fullId}>{fullId}</span>
                         </div>
                         <input
@@ -248,7 +248,7 @@ ${outputLines}
 
                     <div class="field-col">
                         <div class="field-label-row">
-                            <span class="field-label">命令名称 <span class="req">*</span></span>
+                            <span class="index-field-label">命令名称 <span class="req">*</span></span>
                         </div>
                         <input
                             type="text"
@@ -260,7 +260,7 @@ ${outputLines}
                 </div>
 
                 <div class="field-col">
-                    <span class="field-label">备注说明（可选）</span>
+                    <span class="index-field-label">备注说明（可选）</span>
                     <input
                         type="text"
                         class="index-input"
@@ -271,27 +271,27 @@ ${outputLines}
             </div>
 
             <!-- 脚本编辑卡片（自适应撑满剩余空间） -->
-            <div class="section-card script-card">
+            <div class="index-section-card script-card">
                 <div class="script-toolbar">
                     <div class="script-title-wrap">
-                        <span class="field-label">执行脚本（JS / Index DSL）</span>
+                        <span class="index-field-label">执行脚本（JS / Index DSL）</span>
                         <div class="snippet-pills">
                             {#each validParams as p}
-                                <button type="button" class="mini-pill param-pill" title={`插入入参 params.${p.key}`} on:click={() => insertSnippet(`const ${p.key.trim()} = params.${p.key.trim()};`)}>
+                                <button type="button" class="index-chip mono accent" title={`插入入参 params.${p.key}`} on:click={() => insertSnippet(`const ${p.key.trim()} = params.${p.key.trim()};`)}>
                                     params.{p.key.trim()}
                                 </button>
                             {/each}
-                            <button type="button" class="mini-pill" on:click={() => insertSnippet(`await dispatch("index.showToast", { message: "完成" });`)}>+ Toast</button>
-                            <button type="button" class="mini-pill" on:click={() => insertSnippet(`await post("/api/notification/pushMsg", { msg: "Hello", timeout: 3000 });`)}>+ API</button>
+                            <button type="button" class="index-chip mono" on:click={() => insertSnippet(`await dispatch("index.showToast", { message: "完成" });`)}>+ Toast</button>
+                            <button type="button" class="index-chip mono" on:click={() => insertSnippet(`await post("/api/notification/pushMsg", { msg: "Hello", timeout: 3000 });`)}>+ API</button>
                         </div>
                     </div>
-                    <button type="button" class="prompt-btn" on:click={copyAiPromptTemplate}>
+                    <button type="button" class="index-chip accent prompt-btn" on:click={copyAiPromptTemplate}>
                         📋 复制 AI Prompt
                     </button>
                 </div>
 
                 <textarea
-                    class="code-editor"
+                    class="index-input mono code-editor"
                     spellcheck="false"
                     bind:value={codeContent}
                     placeholder={"// 通过 params.xxx 读取入参，通过 return { ... } 暴露出参"}
@@ -303,15 +303,15 @@ ${outputLines}
             </div>
         {:else}
             <!-- 入参配置卡片 -->
-            <div class="section-card">
+            <div class="index-section-card">
                 <div class="io-header">
                     <div class="io-title-group">
                         <span class="io-title">📥 输入参数 (Input Params)</span>
                         <span class="io-sub">声明后可在复合命令步骤与金色按钮中可视化配置，脚本内通过 <code>params.变量名</code> 读取</span>
                     </div>
                     <div class="io-actions">
-                        <button type="button" class="mini-pill" on:click={addBlockIdParam}>+ 目标块 ID</button>
-                        <button type="button" class="mini-pill accent" on:click={addParam}>+ 添加入参</button>
+                        <button type="button" class="index-chip mono" on:click={addBlockIdParam}>+ 目标块 ID</button>
+                        <button type="button" class="index-chip mono accent" on:click={addParam}>+ 添加入参</button>
                     </div>
                 </div>
 
@@ -344,7 +344,7 @@ ${outputLines}
                                     <svg class="dropdown-arrow"><use xlink:href="#iconDown"></use></svg>
                                 </button>
                                 <input type="text" class="index-input mono compact" bind:value={param.defaultVal} placeholder="&#123;&#123;self.id&#125;&#125;" />
-                                <button type="button" class="del-btn" title="删除入参" on:click={() => removeParam(idx)}>✕</button>
+                                <button type="button" class="index-icon-btn danger" title="删除入参" on:click={() => removeParam(idx)}>✕</button>
                             </div>
                         {/each}
                     </div>
@@ -352,14 +352,14 @@ ${outputLines}
             </div>
 
             <!-- 出参配置卡片 -->
-            <div class="section-card">
+            <div class="index-section-card">
                 <div class="io-header">
                     <div class="io-title-group">
                         <span class="io-title">📤 输出变量 (Output Vars)</span>
                         <span class="io-sub">脚本末尾 <code>return {"{ key: value }"}</code> 返回对应键，复合命令后续步骤可用 <code>{"{{var.key}}"}</code> 引用</span>
                     </div>
                     <div class="io-actions">
-                        <button type="button" class="mini-pill accent" on:click={addOutput}>+ 添加出参</button>
+                        <button type="button" class="index-chip mono accent" on:click={addOutput}>+ 添加出参</button>
                     </div>
                 </div>
 
@@ -378,7 +378,7 @@ ${outputLines}
                                 <input type="text" class="index-input mono compact" bind:value={out.key} placeholder="result" />
                                 <input type="text" class="index-input compact" bind:value={out.label} placeholder="处理结果" />
                                 <span class="token-preview">{out.key.trim() ? `{{var.${out.key.trim()}}}` : "—"}</span>
-                                <button type="button" class="del-btn" title="删除出参" on:click={() => removeOutput(idx)}>✕</button>
+                                <button type="button" class="index-icon-btn danger" title="删除出参" on:click={() => removeOutput(idx)}>✕</button>
                             </div>
                         {/each}
                     </div>
@@ -388,7 +388,7 @@ ${outputLines}
     </div>
 
     <!-- 底部操作区 -->
-    <div class="dialog-footer">
+    <div class="index-console-footer dialog-footer">
         <button type="button" class="b3-button b3-button--outline" on:click={() => dialog?.destroy()}>取消</button>
         <button type="button" class="b3-button b3-button--primary" on:click={handleSubmit}>
             {isEditMode ? "保存修改" : "创建并启用"}
@@ -397,392 +397,50 @@ ${outputLines}
 </div>
 
 <style>
-    .user-cmd-dialog {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        background: var(--index-bg-base);
-        color: var(--index-text-main);
-        box-sizing: border-box;
-        overflow: hidden;
-    }
-
-    .dialog-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 11px 16px;
-        background: var(--index-bg-container);
-        border-bottom: 1px solid var(--index-border-light);
-        flex-shrink: 0;
-    }
-
-    .header-left {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
+    .header-left { display: flex; align-items: center; gap: 8px; }
     .header-badge {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 10px;
-        font-weight: 700;
-        padding: 2px 7px;
-        border-radius: 3px;
-        background: var(--index-accent-badge-bg);
-        color: var(--index-accent-badge-text);
-        letter-spacing: 0.04em;
+        font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 3px;
+        background: var(--index-accent-badge-bg); color: var(--index-accent-badge-text); letter-spacing: 0.04em;
     }
-
-    .header-title {
-        font-size: 14px;
-        font-weight: 700;
-        color: var(--index-text-main);
-    }
-
-    .tabbar-wrap {
-        padding: 10px 16px 0 16px;
-        flex-shrink: 0;
-    }
-
-    .dialog-body {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-        padding: 12px 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-    }
-
-    .section-card {
-        background: var(--index-bg-container);
-        border: 1px solid var(--index-border-light);
-        border-radius: 4px;
-        padding: 12px 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-    }
-
-    .script-card {
-        flex: 1;
-        min-height: 190px;
-    }
-
-    .grid-two {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
-    }
-
-    .field-col {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-        min-width: 0;
-    }
-
-    .field-label-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-    }
-
-    .field-label {
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--index-text-muted);
-    }
-
-    .req {
-        color: var(--index-status-error);
-    }
-
+    .tabbar-wrap { padding: 10px 16px 0; flex-shrink: 0; }
+    .dialog-body { padding: 12px 16px; gap: 12px; }
+    .dialog-footer { padding: 10px 16px; background: var(--index-bg-container); }
+    .script-card { flex: 1; min-height: 190px; }
+    .grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .req { color: var(--index-status-error); }
     .id-preview {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 10px;
-        color: var(--index-accent-primary);
-        background: var(--index-accent-badge-bg);
-        padding: 1px 6px;
-        border-radius: 3px;
-        max-width: 150px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
+        color: var(--index-accent-primary); background: var(--index-accent-badge-bg);
+        padding: 1px 6px; border-radius: 3px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-
-    .index-input,
-    .index-select-btn {
-        width: 100%;
-        height: 30px;
-        padding: 0 9px;
-        font-size: 12px;
-        background: var(--index-bg-surface);
-        color: var(--index-text-main);
-        border: 1px solid var(--index-border-light);
-        border-radius: 4px;
-        box-sizing: border-box;
-        outline: none;
-        transition: border-color 0.15s, box-shadow 0.15s;
+    .dropdown-arrow { width: 10px; height: 10px; opacity: 0.55; flex-shrink: 0; }
+    .script-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .script-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .snippet-pills { display: flex; gap: 4px; flex-wrap: wrap; }
+    .prompt-btn { padding: 3px 9px; }
+    .code-editor { flex: 1; min-height: 135px; padding: 10px; line-height: 1.5; resize: none; white-space: pre; overflow: auto; }
+    .script-hint { font-size: 11px; color: var(--index-text-muted); line-height: 1.4; }
+    .script-hint code, .io-sub code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px;
+        background: var(--index-bg-surface); padding: 1px 4px; border-radius: 3px; border: 1px solid var(--index-border-divider);
     }
-
-    .index-input.compact,
-    .index-select-btn.compact {
-        height: 27px;
-        padding: 0 7px;
-        font-size: 11.5px;
-    }
-
-    .index-input.mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-
-    .index-input.is-disabled {
-        opacity: 0.65;
-        cursor: not-allowed;
-    }
-
-    .index-input:focus {
-        border-color: var(--index-accent-primary);
-        box-shadow: 0 0 0 2px var(--index-accent-glow);
-    }
-
-    .index-select-btn {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        cursor: pointer;
-        text-align: left;
-    }
-
-    .index-select-btn:hover {
-        border-color: var(--index-accent-primary);
-    }
-
-    .dropdown-arrow {
-        width: 10px;
-        height: 10px;
-        opacity: 0.55;
-        flex-shrink: 0;
-    }
-
-    .script-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        flex-wrap: wrap;
-    }
-
-    .script-title-wrap {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-    }
-
-    .snippet-pills {
-        display: flex;
-        gap: 4px;
-        flex-wrap: wrap;
-    }
-
-    .mini-pill {
-        font-size: 10px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        padding: 2px 7px;
-        border-radius: 3px;
-        background: var(--index-bg-surface);
-        color: var(--index-text-muted);
-        border: 1px solid var(--index-border-light);
-        cursor: pointer;
-        transition: all 0.12s;
-    }
-
-    .mini-pill:hover {
-        color: var(--index-accent-primary);
-        border-color: var(--index-accent-primary);
-        background: var(--index-bg-highlight);
-    }
-
-    .mini-pill.param-pill,
-    .mini-pill.accent {
-        background: var(--index-accent-badge-bg);
-        color: var(--index-accent-badge-text);
-        border-color: var(--index-border-light);
-        font-weight: 600;
-    }
-
-    .prompt-btn {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 3px 9px;
-        border-radius: 4px;
-        background: var(--index-accent-badge-bg);
-        color: var(--index-accent-badge-text);
-        border: 1px solid var(--index-border-light);
-        cursor: pointer;
-        transition: all 0.15s;
-    }
-
-    .prompt-btn:hover {
-        border-color: var(--index-accent-primary);
-        box-shadow: 0 1px 4px var(--index-accent-glow);
-    }
-
-    .code-editor {
-        flex: 1;
-        min-height: 135px;
-        width: 100%;
-        padding: 10px;
-        box-sizing: border-box;
-        font-family: var(--b3-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
-        font-size: 12px;
-        line-height: 1.5;
-        background: var(--index-bg-surface);
-        color: var(--index-text-main);
-        border: 1px solid var(--index-border-light);
-        border-radius: 4px;
-        resize: none;
-        outline: none;
-        white-space: pre;
-        overflow: auto;
-    }
-
-    .code-editor:focus {
-        border-color: var(--index-accent-primary);
-        box-shadow: 0 0 0 2px var(--index-accent-glow);
-    }
-
-    .script-hint {
-        font-size: 11px;
-        color: var(--index-text-muted);
-        line-height: 1.4;
-    }
-
-    .script-hint code,
-    .io-sub code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 10.5px;
-        background: var(--index-bg-surface);
-        padding: 1px 4px;
-        border-radius: 3px;
-        border: 1px solid var(--index-border-divider);
-    }
-
-    .io-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 10px;
-        flex-wrap: wrap;
-    }
-
-    .io-title-group {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        flex: 1;
-        min-width: 240px;
-    }
-
-    .io-title {
-        font-size: 12.5px;
-        font-weight: 700;
-        color: var(--index-text-main);
-    }
-
-    .io-sub {
-        font-size: 11px;
-        color: var(--index-text-muted);
-        line-height: 1.4;
-    }
-
-    .io-actions {
-        display: flex;
-        gap: 6px;
-        flex-shrink: 0;
-    }
-
-    .io-empty {
-        text-align: center;
-        font-size: 11.5px;
-        color: var(--index-text-muted);
-        padding: 14px 0;
-        background: var(--index-bg-surface);
-        border: 1px dashed var(--index-border-light);
-        border-radius: 4px;
-    }
-
-    .io-table {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-    }
-
-    .io-row {
-        display: grid;
-        gap: 6px;
-        align-items: center;
-    }
-
-    .param-grid {
-        grid-template-columns: 1.1fr 1.1fr 0.85fr 1.25fr 24px;
-    }
-
-    .output-grid {
-        grid-template-columns: 1.1fr 1.3fr 1.1fr 24px;
-    }
-
-    .io-row-head {
-        font-size: 10.5px;
-        font-weight: 600;
-        color: var(--index-text-muted);
-        padding: 0 2px;
-    }
-
+    .io-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .io-title-group { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 240px; }
+    .io-title { font-size: 12.5px; font-weight: 700; color: var(--index-text-main); }
+    .io-sub { font-size: 11px; color: var(--index-text-muted); line-height: 1.4; }
+    .io-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .io-empty { text-align: center; font-size: 11.5px; color: var(--index-text-muted); padding: 14px 0; background: var(--index-bg-surface); border: 1px dashed var(--index-border-light); border-radius: 4px; }
+    .io-table { display: flex; flex-direction: column; gap: 6px; }
+    .io-row { display: grid; gap: 6px; align-items: center; }
+    .param-grid { grid-template-columns: 1.1fr 1.1fr 0.85fr 1.25fr 24px; }
+    .output-grid { grid-template-columns: 1.1fr 1.3fr 1.1fr 24px; }
+    .io-row-head { font-size: 10.5px; font-weight: 600; color: var(--index-text-muted); padding: 0 2px; }
     .token-preview {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        color: var(--index-accent-primary);
-        background: var(--index-bg-surface);
-        padding: 4px 7px;
-        border-radius: 4px;
-        border: 1px solid var(--index-border-divider);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .del-btn {
-        width: 24px;
-        height: 24px;
-        border: none;
-        background: transparent;
-        color: var(--index-text-muted);
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 11px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .del-btn:hover {
-        color: var(--index-status-error);
-        background: rgba(239, 68, 68, 0.12);
-    }
-
-    .dialog-footer {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 8px;
-        padding: 10px 16px;
-        background: var(--index-bg-container);
-        border-top: 1px solid var(--index-border-light);
-        flex-shrink: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--index-accent-primary);
+        background: var(--index-bg-surface); padding: 4px 7px; border-radius: 4px; border: 1px solid var(--index-border-divider);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
 </style>

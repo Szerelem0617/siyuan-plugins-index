@@ -111,8 +111,8 @@
     }
 </script>
 
-<div class="fn__flex-column" style="height: 100%; padding: 16px; box-sizing: border-box; gap: 10px;">
-    <div style="font-size: 14px; font-weight: 600; color: var(--index-text-main); flex-shrink: 0;">🧭 UI 入口（位置 → 命令）</div>
+<div class="index-console-dialog">
+    <div class="index-console-header"><div class="index-console-title">🧭 UI 入口（位置 → 命令）</div></div>
 
     {#if loading}
         <div style="text-align: center; padding: 40px; opacity: 0.6; font-size: 12px;">加载中...</div>
@@ -129,7 +129,7 @@
                 >
                     <span>{pos}</span>
                     {#if (cfg.positions[pos] || []).length > 0}
-                        <span class="pos-count">{(cfg.positions[pos] || []).length}</span>
+                        <span class="pos-count index-dock-pill">{(cfg.positions[pos] || []).length}</span>
                     {/if}
                 </button>
             {/each}
@@ -185,8 +185,8 @@
                             {#each BLOCK_TYPES as t}
                                 <button
                                     type="button"
-                                    class="type-chip"
-                                    class:active={typesOf(cmd.id).includes(t)}
+                                    class="index-chip"
+                                    class:is-active={typesOf(cmd.id).includes(t)}
                                     on:click={() => setTypes(cmd.id, t)}
                                 >{t}</button>
                             {/each}
@@ -206,7 +206,7 @@
         </div>
         </div>
 
-        <div class="fn__flex" style="justify-content: flex-end; gap: 8px; flex-shrink: 0;">
+        <div class="index-console-footer">
             <button class="b3-button b3-button--cancel" on:click={() => dialog.destroy()}>取消</button>
             <button class="b3-button b3-button--text" on:click={handleSave} disabled={saving}>保存并刷新</button>
         </div>
@@ -256,34 +256,8 @@
         box-shadow: 0 2px 6px var(--index-accent-glow);
     }
 
-    .pos-count {
-        font-size: 10px;
-        font-weight: 600;
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: var(--index-accent-badge-bg);
-        color: var(--index-accent-badge-text);
-    }
-
     .pos-btn.active .pos-count {
         background: rgba(255, 255, 255, 0.22);
         color: var(--index-btn-primary-text);
-    }
-
-    .type-chip {
-        font-size: 10px;
-        padding: 2px 7px;
-        border-radius: 4px;
-        border: 1px solid var(--index-border-light);
-        background: var(--index-bg-container);
-        color: var(--index-text-main);
-        cursor: pointer;
-    }
-
-    .type-chip.active {
-        background: var(--index-accent-primary);
-        color: var(--index-btn-primary-text, #fff);
-        border-color: var(--index-accent-primary);
-        font-weight: 600;
     }
 </style>

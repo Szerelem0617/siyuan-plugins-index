@@ -6,10 +6,6 @@
         createDefaultRule,
         summarizeRuleTrigger,
         summarizeRuleSteps,
-        deriveShortTagButtonLabel,
-        AUTO_TRIGGER_OPTIONS,
-        CREATED_SCOPE_OPTIONS,
-        FILTER_OPTIONS,
         type SupertagRule,
         type SupertagRuleTrigger
     } from "../../utils/supertag-rules";
@@ -19,8 +15,9 @@
     import { commandRegistry, type CommandDef } from "../../registry/command-registry";
     import { getActiveLayer2CommandDefs } from "../../registration";
     import { supertagStore } from "../../../unified-attributes/store/supertag-store";
-    import { PRESET_CONDITIONS } from "../../../unified-attributes/core/condition-evaluator";
     import { refreshSupertagRegistry } from "../../utils/sync-service";
+    import CommandParamInputs from "../../components/CommandParamInputs.svelte";
+    import SupertagTriggerSection from "./SupertagTriggerSection.svelte";
 
     export let dialog: Dialog;
     export let supertag: string = "";
@@ -53,7 +50,6 @@
     });
 
     $: editingTriggerSummary = editingRule ? summarizeRuleTrigger(editingRule) : null;
-    $: hasManualTrigger = Boolean(editingRule?.triggers?.includes("manual"));
     $: hasBlockCreatedTrigger = Boolean(editingRule?.triggers?.includes("block_created"));
     $: otherPinnedRule = editingRule
         ? rules.find((r, i) => i !== editingIndex && r.triggers.includes("manual") && r.pinToTag)
@@ -356,11 +352,11 @@
     }
 </script>
 
-<div class="rules-dialog">
+<div class="index-console-dialog">
     {#if viewMode === "list"}
         <!-- ═══════════════ 视图 1：动作与规则清单 ═══════════════ -->
-        <div class="dialog-header">
-            <div class="header-title">
+        <div class="index-console-header">
+            <div class="index-console-title">
                 <span>🏷️</span>
                 <span class="tag-name">#{supertag}</span>
                 <span class="header-sub">动作与触发规则</span>
@@ -373,7 +369,7 @@
             </button>
         </div>
 
-        <div class="list-body">
+        <div class="index-console-body">
             {#if rules.length === 0}
                 <div class="empty-state index-empty-state">
                     <div class="empty-icon">✨</div>
@@ -417,22 +413,22 @@
         </div>
     {:else if editingRule}
         <!-- ═══════════════ 视图 2：单条编辑（先配「做什么」，「触发方式」默认折叠） ═══════════════ -->
-        <div class="dialog-header">
+        <div class="index-console-header">
             <button type="button" class="back-btn" on:click={backToList}>
                 ← 返回动作列表
             </button>
             <div class="header-sub">#{supertag}</div>
         </div>
 
-        <div class="editor-body">
+        <div class="index-console-body">
             <!-- 区块 ①：做什么（默认直接展示） -->
-            <div class="section-card">
+            <div class="index-section-card">
                 <div class="field-row">
-                    <label class="field-label" for="rule-action-name">动作名称</label>
+                    <label class="index-field-label field-label" for="rule-action-name">动作名称</label>
                     <input
                         id="rule-action-name"
                         type="text"
-                        class="text-input"
+                        class="index-input"
                         placeholder="如：🚀 立项为项目（留空则按触发方式自动命名）"
                         bind:value={editingRule.name}
                     />
@@ -440,11 +436,11 @@
 
                 {#if knownSubtags.length > 0}
                     <div class="field-row">
-                        <span class="field-label">适用标签</span>
-                        <div class="token-chips" style="margin-top: 0;">
+                        <span class="index-field-label field-label">适用标签</span>
+                        <div class="token-chips">
                             <button
                                 type="button"
-                                class="mini-chip"
+                                class="index-chip"
                                 class:is-active={!editingRule.targetTags || editingRule.targetTags.length === 0}
                                 on:click={clearTargetTags}
                             >
@@ -452,7 +448,7 @@
                             </button>
                             <button
                                 type="button"
-                                class="mini-chip"
+                                class="index-chip"
                                 class:is-active={Boolean(editingRule.targetTags?.length) && editingRule.targetMode !== "exclude"}
                                 title="仅对勾选的标签生效"
                                 on:click={() => setTargetMode("include")}
@@ -461,7 +457,7 @@
                             </button>
                             <button
                                 type="button"
-                                class="mini-chip"
+                                class="index-chip"
                                 class:is-exclude={editingRule.targetMode === "exclude"}
                                 title="排除勾选的标签，其余（含未来新增子标签）自动继承"
                                 on:click={() => setTargetMode("exclude")}
@@ -471,7 +467,7 @@
                             <span style="width: 1px; height: 14px; background: var(--index-border-light); align-self: center; margin: 0 2px;"></span>
                             <button
                                 type="button"
-                                class="mini-chip"
+                                class="index-chip"
                                 class:is-active={(editingRule.targetTags || []).includes(cleanRootTag) && editingRule.targetMode !== "exclude"}
                                 class:is-exclude={(editingRule.targetTags || []).includes(cleanRootTag) && editingRule.targetMode === "exclude"}
                                 title={`主标签 #${cleanRootTag}`}
@@ -482,7 +478,7 @@
                             {#each knownSubtags as st}
                                 <button
                                     type="button"
-                                    class="mini-chip"
+                                    class="index-chip"
                                     class:is-active={(editingRule.targetTags || []).includes(st) && editingRule.targetMode !== "exclude"}
                                     class:is-exclude={(editingRule.targetTags || []).includes(st) && editingRule.targetMode === "exclude"}
                                     title={`#${st}`}
@@ -527,63 +523,14 @@
                                 {#if isExpanded}
                                     <div class="step-params">
                                         {#if cmdDef?.params && cmdDef.params.length > 0}
-                                            {@const upstreamTokens = getStepUpstreamTokens(sIdx)}
-                                            {#each cmdDef.params as p}
-                                                <div class="param-item">
-                                                    <div class="param-head">
-                                                        <span class="param-label">{p.label || p.key}</span>
-                                                        {#if p.description}
-                                                            <span class="param-desc">{p.description}</span>
-                                                        {/if}
-                                                    </div>
-                                                    {#if (p.type === "enum" || p.type === "select") && Array.isArray(p.values || p.options)}
-                                                        <select
-                                                            class="select-input"
-                                                            value={step.params[p.key] ?? p.default ?? ""}
-                                                            on:change={(e) => updateStepParam(step.uid, p.key, e.currentTarget.value)}
-                                                        >
-                                                            <option value="">-- 默认 --</option>
-                                                            {#each (p.values || p.options) as opt}
-                                                                <option value={typeof opt === "object" ? opt.value : opt}>{typeof opt === "object" ? opt.label : opt}</option>
-                                                            {/each}
-                                                        </select>
-                                                    {:else if p.key === "data" || p.key === "content" || p.type === "text"}
-                                                        <textarea
-                                                            class="textarea-input"
-                                                            rows="2"
-                                                            placeholder={p.default !== undefined ? String(p.default) : `输入 ${p.label || p.key}`}
-                                                            value={step.params[p.key] ?? ""}
-                                                            on:input={(e) => updateStepParam(step.uid, p.key, e.currentTarget.value)}
-                                                        ></textarea>
-                                                    {:else}
-                                                        <input
-                                                            type="text"
-                                                            class="text-input"
-                                                            placeholder={p.default !== undefined ? String(p.default) : `输入 ${p.label || p.key}`}
-                                                            value={step.params[p.key] ?? ""}
-                                                            on:input={(e) => updateStepParam(step.uid, p.key, e.currentTarget.value)}
-                                                        />
-                                                    {/if}
-
-                                                    {#if p.type !== "enum" && p.type !== "select" && upstreamTokens.length > 0 && (p.key === "id" || p.key === "parent" || p.key === "title" || p.key === "data" || p.key === "attrs")}
-                                                        <div class="token-chips">
-                                                            {#each upstreamTokens as tok}
-                                                                <button
-                                                                    type="button"
-                                                                    class="mini-chip"
-                                                                    on:click={() => {
-                                                                        const cur = step.params[p.key] || "";
-                                                                        const nextVal = (p.key === "id" || p.key === "parent") ? tok.token : (cur ? `${cur}${tok.token}` : tok.token);
-                                                                        updateStepParam(step.uid, p.key, nextVal);
-                                                                    }}
-                                                                >
-                                                                    {tok.label}
-                                                                </button>
-                                                            {/each}
-                                                        </div>
-                                                    {/if}
-                                                </div>
-                                            {/each}
+                                            <CommandParamInputs
+                                                params={cmdDef.params}
+                                                values={step.params}
+                                                mode="step"
+                                                allowTextarea={true}
+                                                upstreamTokens={getStepUpstreamTokens(sIdx)}
+                                                onChange={(k, v) => updateStepParam(step.uid, k, v)}
+                                            />
                                         {:else}
                                             <div class="no-params">此命令无需额外参数。</div>
                                         {/if}
@@ -603,7 +550,7 @@
                         <div class="step-picker">
                             <input
                                 type="text"
-                                class="text-input"
+                                class="index-input"
                                 placeholder="搜索命令名称或 ID..."
                                 bind:value={stepSearchQuery}
                             />
@@ -623,169 +570,24 @@
                 </div>
             </div>
 
-            <!-- 区块 ②：触发方式（默认折叠；不配置时默认 ;; 面板 + 标签菜单；支持多选触发） -->
-            <div class="section-card">
-                <button type="button" class="trigger-collapse-header" on:click={() => showTriggerSection = !showTriggerSection}>
-                    <span class="trigger-collapse-title">
-                        <span>{showTriggerSection ? "▾" : "▸"}</span>
-                        <span>触发方式</span>
-                    </span>
-                    <span class="trigger-collapse-summary">
-                        {editingTriggerSummary?.meta || editingTriggerSummary?.title || "手动(;; / 菜单)"}
-                    </span>
-                </button>
-
-                {#if showTriggerSection}
-                    <div class="trigger-body">
-                        <div class="sub-hint">点击启用触发方式（可多选），已选中的需点击右侧 × 移除；全不选则默认「;; 面板 + 块菜单」。</div>
-
-                        <div class="trigger-chips">
-                            <span class="trigger-chip" class:selected={hasManualTrigger}>
-                                <button type="button" class="trigger-chip-main" on:click={() => enableTrigger("manual")}>
-                                    🔘 手动触发
-                                </button>
-                                {#if hasManualTrigger}
-                                    <button type="button" class="trigger-chip-close" title="移除手动触发" on:click={() => removeTrigger("manual")}>×</button>
-                                {/if}
-                            </span>
-                            {#each AUTO_TRIGGER_OPTIONS as opt}
-                                {@const isSelected = editingRule.triggers.includes(opt.id)}
-                                <span class="trigger-chip" class:selected={isSelected}>
-                                    <button type="button" class="trigger-chip-main" on:click={() => enableTrigger(opt.id)}>
-                                        {opt.icon} {opt.label}
-                                    </button>
-                                    {#if isSelected}
-                                        <button type="button" class="trigger-chip-close" title={`移除「${opt.label}」`} on:click={() => removeTrigger(opt.id)}>×</button>
-                                    {/if}
-                                </span>
-                            {/each}
-                        </div>
-
-                        {#if hasManualTrigger}
-                            <div class="sub-panel">
-                                <div class="sub-panel-title">手动入口</div>
-                                <div class="inline-options-row">
-                                    <label class="check-item">
-                                        <input type="checkbox" bind:checked={editingRule.showInSlash} />
-                                        <span>;; 命令面板</span>
-                                    </label>
-                                    <label class="check-item">
-                                        <input type="checkbox" bind:checked={editingRule.showInMenu} />
-                                        <span>块/标签菜单</span>
-                                    </label>
-                                    <label class="check-item">
-                                        <input type="checkbox" bind:checked={editingRule.pinToTag} />
-                                        <span>📌 绑定到超级标签</span>
-                                    </label>
-                                    <label class="check-item">
-                                        <input type="checkbox" bind:checked={editingRule.showInButton} />
-                                        <span>🧱 块下方按钮</span>
-                                    </label>
-                                </div>
-
-                                {#if editingRule.pinToTag}
-                                    <div class="pin-config-row">
-                                        <label class="field-label" for="tag-btn-label">标签极短词</label>
-                                        <input
-                                            id="tag-btn-label"
-                                            type="text"
-                                            class="text-input"
-                                            style="max-width: 160px;"
-                                            placeholder={deriveShortTagButtonLabel(editingRule.name)}
-                                            bind:value={editingRule.tagButtonLabel}
-                                        />
-                                        <span class="pin-preview">
-                                            预览：#{supertag} │ <span class="pin-preview-btn">{deriveShortTagButtonLabel(editingRule.name, editingRule.tagButtonLabel)}</span> ×
-                                        </span>
-                                    </div>
-                                    {#if otherPinnedRule}
-                                        <div class="pin-note">
-                                            每个超级标签仅保留 1 个标签快捷按钮，保存后将自动替换「{otherPinnedRule.name || "原动作"}」。
-                                        </div>
-                                    {/if}
-                                {/if}
-                            </div>
-                        {/if}
-
-                        {#if hasBlockCreatedTrigger}
-                            <div class="sub-panel">
-                                <div class="sub-panel-title">新内容创建监听范围</div>
-                                <div class="two-col-row">
-                                    <div class="field-row">
-                                        <label class="field-label" for="auto-scope-select">监听范围</label>
-                                        <select id="auto-scope-select" class="select-input" bind:value={editingRule.scope}>
-                                            {#each CREATED_SCOPE_OPTIONS as s}
-                                                <option value={s.id}>{s.label}</option>
-                                            {/each}
-                                        </select>
-                                    </div>
-                                    <div class="field-row">
-                                        <label class="field-label" for="auto-filter-select">内容类型</label>
-                                        <select id="auto-filter-select" class="select-input" bind:value={editingRule.filter}>
-                                            {#each FILTER_OPTIONS as f}
-                                                <option value={f.id}>{f.icon} {f.label}</option>
-                                            {/each}
-                                        </select>
-                                    </div>
-                                </div>
-                                {#if editingRule.scope === "children"}
-                                    <label class="check-item">
-                                        <input type="checkbox" bind:checked={editingRule.includeDescendantDocs} />
-                                        <span>同时继承监听全部子孙后代文档（不推荐常规开启）</span>
-                                    </label>
-                                    {#if editingRule.includeDescendantDocs}
-                                        <div class="pin-note">
-                                            ⚠️ 仅建议用于根文档（Root）统一管理整棵文档树：禁止在祖先/后代文档重复挂载同类根标签；3 秒内连续跨 4 层级联触发将自动熔断防死循环。
-                                        </div>
-                                        <div class="preset-chips" style="margin-top: 2px;">
-                                            <span class="field-label" style="align-self: center;">快捷限定层级：</span>
-                                            {#each [1, 2, 3, 4] as lvl}
-                                                <button
-                                                    type="button"
-                                                    class="mini-chip"
-                                                    class:is-active={editingRule.condition === `relative_depth == ${lvl}`}
-                                                    on:click={() => { if (editingRule) editingRule.condition = `relative_depth == ${lvl}`; }}
-                                                >
-                                                    第 {lvl} 层
-                                                </button>
-                                            {/each}
-                                        </div>
-                                    {/if}
-                                {/if}
-                            </div>
-                        {/if}
-
-                        <div class="sub-panel">
-                            <div class="sub-panel-title">附加条件（可选）</div>
-                            <input
-                                type="text"
-                                class="text-input"
-                                placeholder="如：status == 'Done'（控制自动触发条件或标签按钮显隐）"
-                                bind:value={editingRule.condition}
-                            />
-                            <div class="preset-chips">
-                                {#each PRESET_CONDITIONS.slice(0, 4) as preset}
-                                    <button
-                                        type="button"
-                                        class="mini-chip"
-                                        on:click={() => { if (editingRule) editingRule.condition = preset.filter; }}
-                                    >
-                                        {preset.label}
-                                    </button>
-                                {/each}
-                            </div>
-                        </div>
-                    </div>
-                {/if}
-            </div>
+            <!-- 区块 ②：触发方式 -->
+            <SupertagTriggerSection
+                {supertag}
+                bind:editingRule
+                bind:showTriggerSection
+                triggerSummaryText={editingTriggerSummary?.meta || editingTriggerSummary?.title || "手动(;; / 菜单)"}
+                {otherPinnedRule}
+                onEnableTrigger={enableTrigger}
+                onRemoveTrigger={removeTrigger}
+            />
         </div>
     {/if}
 
     {#if error}
-        <div class="error-bar">{error}</div>
+        <div class="index-error-bar">{error}</div>
     {/if}
 
-    <div class="dialog-footer">
+    <div class="index-console-footer">
         {#if viewMode === "edit" && editingRule}
             <button type="button" class="ghost-btn" on:click={handleSaveAsGlobalComposite} disabled={saving}>
                 另存为全局命令
@@ -800,703 +602,54 @@
 </div>
 
 <style>
-    .rules-dialog {
-        height: 100%;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-        padding: 16px;
-        gap: 12px;
-        box-sizing: border-box;
-        color: var(--index-text-main);
-        background: var(--index-bg-base);
-        overflow: hidden;
-    }
-
-    .dialog-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        flex-shrink: 0;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--index-border-divider);
-    }
-
-    .header-title {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 14px;
-        font-weight: 600;
-    }
-
-    .tag-name {
-        color: var(--index-accent-primary);
-    }
-
-    .header-sub {
-        font-size: 12px;
-        font-weight: 500;
-        color: var(--index-text-muted);
-    }
-
-    .primary-btn {
-        border: none;
-        border-radius: 6px;
-        padding: 6px 12px;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        background: var(--index-accent-primary);
-        color: var(--index-btn-primary-text, #fff);
-        transition: background-color 0.15s ease;
-    }
-
-    .primary-btn:hover {
-        background: var(--index-accent-hover, #1E40AF);
-    }
-
-    .back-btn {
-        border: none;
-        background: transparent;
-        color: var(--index-accent-primary);
-        font-size: 13px;
-        font-weight: 600;
-        cursor: pointer;
-        padding: 4px 6px;
-        border-radius: 5px;
-    }
-
-    .back-btn:hover {
-        background: var(--index-bg-highlight);
-    }
-
-    .list-body,
-    .editor-body {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        padding-right: 2px;
-    }
-
-    .empty-state {
-        flex: 1;
-        padding: 36px 20px;
-        border: 1px dashed var(--index-border-light);
-        border-radius: 10px;
-        background: var(--index-bg-surface);
-        color: var(--index-text-main);
-    }
-
-    .empty-icon {
-        font-size: 24px;
-    }
-
-    .empty-title {
-        font-size: 14px;
-        font-weight: 600;
-    }
-
-    .empty-desc {
-        font-size: 12px;
-        color: var(--index-text-muted);
-        max-width: 390px;
-        line-height: 1.5;
-    }
-
-    .rule-card {
-        border: 1px solid var(--index-border-light);
-        border-radius: 8px;
-        padding: 10px 12px;
-        background: var(--index-bg-card);
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        cursor: pointer;
-        transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
-    }
-
-    .rule-card:hover {
-        border-color: var(--index-accent-primary);
-        background: var(--index-bg-highlight);
-        box-shadow: 0 2px 6px var(--index-accent-glow);
-    }
-
-    .rule-card-top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-    }
-
-    .rule-when {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-wrap: wrap;
-        min-width: 0;
-    }
-
-    .rule-icon {
-        font-size: 13px;
-    }
-
-    .rule-title {
-        font-size: 13px;
-        font-weight: 600;
-    }
-
-    .rule-meta {
-        font-size: 11px;
-        color: var(--index-text-accent);
-        background: var(--index-accent-badge-bg);
-        padding: 1px 6px;
-        border-radius: 4px;
-    }
-
-    .rule-actions {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        flex-shrink: 0;
-    }
-
-    .rule-do {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-        font-size: 12px;
-        color: var(--index-text-muted);
-        padding-left: 2px;
-    }
-
-    .do-arrow {
-        color: var(--index-accent-primary);
-        font-weight: 600;
-    }
-
-    .do-text {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .ghost-btn {
-        border: none;
-        background: transparent;
-        color: var(--index-text-muted);
-        font-size: 12px;
-        padding: 3px 7px;
-        border-radius: 4px;
-        cursor: pointer;
-    }
-
-    .ghost-btn:hover {
-        background: var(--index-bg-highlight);
-        color: var(--index-text-main);
-    }
-
-    .ghost-btn.danger:hover {
-        color: var(--index-status-error, #dc2626);
-    }
-
-    .section-card {
-        border: 1px solid var(--index-border-light);
-        border-radius: 8px;
-        padding: 12px;
-        background: var(--index-bg-card);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-    }
-
-    .section-label {
-        font-size: 12px;
-        font-weight: 700;
-        color: var(--index-text-accent);
-    }
-
-    .trigger-collapse-header {
-        width: 100%;
-        border: none;
-        background: transparent;
-        padding: 0;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        cursor: pointer;
-        color: var(--index-text-main);
-    }
-
-    .trigger-collapse-title {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 12px;
-        font-weight: 700;
-        color: var(--index-text-accent);
-    }
-
-    .trigger-collapse-summary {
-        font-size: 11px;
-        color: var(--index-text-accent);
-        background: var(--index-accent-badge-bg);
-        padding: 2px 8px;
-        border-radius: 4px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 70%;
-    }
-
-    .trigger-body {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        padding-top: 8px;
-        border-top: 1px solid var(--index-border-divider);
-    }
-
-    .sub-hint {
-        font-size: 11px;
-        color: var(--index-text-muted);
-    }
-
-    .trigger-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-
-    .trigger-chip {
-        display: inline-flex;
-        align-items: center;
-        border: 1px solid var(--index-border-light);
-        background: var(--index-bg-surface);
-        color: var(--index-text-muted);
-        border-radius: 6px;
-        overflow: hidden;
-        transition: all 0.15s ease;
-    }
-
-    .trigger-chip:hover {
-        border-color: var(--index-accent-primary);
-        color: var(--index-text-main);
-    }
-
-    .trigger-chip.selected {
-        border-color: var(--index-accent-primary);
-        background: var(--index-accent-badge-bg);
-        color: var(--index-accent-primary);
-    }
-
-    .trigger-chip-main {
-        border: none;
-        background: transparent;
-        color: inherit;
-        font-size: 12px;
-        font-weight: inherit;
-        padding: 4px 9px;
-        cursor: pointer;
-    }
-
-    .trigger-chip.selected .trigger-chip-main {
-        font-weight: 600;
-        padding-right: 4px;
-    }
-
-    .trigger-chip-close {
-        border: none;
-        background: transparent;
-        color: inherit;
-        font-size: 13px;
-        line-height: 1;
-        padding: 4px 7px 4px 2px;
-        cursor: pointer;
-        opacity: 0.65;
-    }
-
-    .trigger-chip-close:hover {
-        opacity: 1;
-        color: var(--index-status-error, #dc2626);
-    }
-
-    .sub-panel {
-        padding: 10px;
-        border-radius: 6px;
-        border: 1px solid var(--index-border-divider);
-        background: var(--index-bg-surface);
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
-
-    .sub-panel-title {
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--index-text-accent);
-    }
-
-    .pin-config-row {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .pin-preview {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        font-size: 11px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        padding: 2px 7px;
-        border-radius: 4px;
-        background: var(--index-accent-badge-bg);
-        color: var(--index-accent-badge-text);
-        border: 1px solid var(--index-border-light);
-    }
-
-    .pin-preview-btn {
-        display: inline-flex;
-        align-items: center;
-        padding: 0 6px;
-        height: 15px;
-        border-radius: 3px;
-        border: 1px solid var(--index-blue, #A1C4E6);
-        background: linear-gradient(
-            125deg,
-            color-mix(in srgb, var(--index-ice-base, #DCEEFA) 80%, #FFFFFF 20%) 0%,
-            color-mix(in srgb, var(--index-blue, #A1C4E6) 70%, #FFFFFF 30%) 50%,
-            color-mix(in srgb, var(--index-blue, #A1C4E6) 85%, var(--index-accent-primary, #007ACC) 15%) 100%
-        );
-        color: var(--index-text-main);
-        font-size: 10px;
-        font-weight: 600;
-        box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85), 0 1px 2px rgba(0, 122, 204, 0.12);
-    }
-
-    .pin-note {
-        font-size: 11px;
-        color: var(--index-detached-gold, #b45309);
-    }
-
-    .field-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .field-label {
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--index-text-accent);
-        white-space: nowrap;
-        min-width: 56px;
-    }
-
-    .two-col-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
-    }
-
-    .text-input,
-    .select-input,
-    .textarea-input {
-        flex: 1;
-        width: 100%;
-        box-sizing: border-box;
-        font-size: 12px;
-        padding: 6px 10px;
-        border-radius: 6px;
-        border: 1px solid var(--index-blue, #A1C4E6);
-        background: var(--index-bg-container);
-        color: var(--index-text-main);
-        font-family: inherit;
-        box-shadow: inset 0 1px 2px rgba(15, 36, 59, 0.04);
-        transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-
-    .text-input:focus,
-    .select-input:focus,
-    .textarea-input:focus {
-        outline: none;
-        border-color: var(--index-accent-primary);
-        box-shadow: 0 0 0 2px var(--index-accent-glow);
-    }
-
-    .text-input::placeholder,
-    .textarea-input::placeholder {
-        color: var(--index-text-muted);
-        opacity: 0.75;
-    }
-
-    .inline-options-row {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 14px;
-        font-size: 12px;
-    }
-
-    .check-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        cursor: pointer;
-    }
-
-    .preset-chips,
-    .token-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-top: 4px;
-    }
-
-    .mini-chip {
-        border: 1px solid var(--index-border-light);
-        background: var(--index-bg-container);
-        color: var(--index-text-accent);
-        font-size: 11px;
-        padding: 2px 7px;
-        border-radius: 4px;
-        cursor: pointer;
-    }
-
-    .mini-chip:hover {
-        border-color: var(--index-accent-primary);
-        background: var(--index-bg-highlight);
-        color: var(--index-accent-primary);
-    }
-
-    .mini-chip.is-active {
-        background: var(--index-accent-primary);
-        border-color: var(--index-accent-primary);
-        color: var(--index-btn-primary-text);
-        font-weight: 600;
-    }
-
-    .mini-chip.is-exclude {
-        background: var(--index-status-warning);
-        border-color: var(--index-status-warning);
-        color: var(--index-btn-primary-text);
-        font-weight: 600;
-    }
-
-    .steps-empty {
-        font-size: 12px;
-        color: var(--index-text-muted);
-        padding: 12px;
-        text-align: center;
-        border: 1px dashed var(--index-border-light);
-        border-radius: 6px;
-        background: var(--index-bg-surface);
-    }
-
-    .steps-list {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-    }
-
-    .step-card {
-        border: 1px solid var(--index-border-light);
-        border-radius: 6px;
-        background: var(--index-bg-surface);
-        overflow: hidden;
-    }
-
-    .step-card.expanded {
-        border-color: var(--index-accent-primary);
-        box-shadow: 0 2px 6px var(--index-accent-glow);
-    }
-
-    .step-header {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 10px;
-        cursor: pointer;
-    }
-
-    .step-header:hover {
-        background: var(--index-bg-highlight);
-    }
-
-    .step-num {
-        width: 18px;
-        height: 18px;
-        border-radius: 999px;
-        background: var(--index-accent-primary);
-        color: var(--index-btn-primary-text, #fff);
-        font-size: 11px;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-    }
-
-    .step-name {
-        font-size: 12px;
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    .step-summary {
-        flex: 1;
-        min-width: 0;
-        font-size: 11px;
-        color: var(--index-text-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .step-tools {
-        margin-left: auto;
-        display: flex;
-        gap: 2px;
-        flex-shrink: 0;
-    }
-
-    .step-params {
-        padding: 10px;
-        border-top: 1px solid var(--index-border-divider);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        background: var(--index-bg-card);
-    }
-
-    .param-item {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-    }
-
-    .param-head {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-    }
-
-    .param-label {
-        font-size: 12px;
-        font-weight: 600;
-    }
-
-    .param-desc {
-        font-size: 11px;
-        color: var(--index-text-muted);
-    }
-
-    .no-params {
-        font-size: 12px;
-        color: var(--index-text-muted);
-    }
-
-    .add-step-wrap {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
-
-    .add-step-btn {
-        align-self: flex-start;
-        border: 1px dashed var(--index-accent-primary);
-        background: var(--index-bg-surface);
-        color: var(--index-accent-primary);
-        font-size: 12px;
-        font-weight: 600;
-        padding: 5px 12px;
-        border-radius: 6px;
-        cursor: pointer;
-    }
-
-    .add-step-btn:hover {
-        background: var(--index-bg-highlight);
-    }
-
-    .step-picker {
-        border: 1px solid var(--index-border-light);
-        border-radius: 6px;
-        padding: 8px;
-        background: var(--index-bg-surface);
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-    }
-
-    .picker-list {
-        max-height: 180px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-    }
-
-    .picker-item {
-        border: none;
-        background: transparent;
-        text-align: left;
-        padding: 6px 8px;
-        border-radius: 5px;
-        cursor: pointer;
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 10px;
-    }
-
-    .picker-item:hover {
-        background: var(--index-bg-highlight);
-    }
-
-    .picker-name {
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--index-text-main);
-        white-space: nowrap;
-    }
-
-    .picker-desc {
-        font-size: 11px;
-        color: var(--index-text-muted);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .picker-empty {
-        font-size: 12px;
-        color: var(--index-text-muted);
-        text-align: center;
-        padding: 12px;
-    }
-
-    .error-bar {
-        font-size: 11px;
-        color: var(--index-status-error, #dc2626);
-        background: rgba(220, 38, 38, 0.08);
-        padding: 6px 10px;
-        border-radius: 4px;
-        flex-shrink: 0;
-    }
-
-    .dialog-footer {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
-        padding-top: 8px;
-        border-top: 1px solid var(--index-border-divider);
-    }
+    .tag-name { color: var(--index-accent-primary); }
+    .header-sub { font-size: 12px; font-weight: 500; color: var(--index-text-muted); }
+    .primary-btn { border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; background: var(--index-accent-primary); color: var(--index-btn-primary-text, #fff); transition: background-color 0.15s ease; }
+    .primary-btn:hover { background: var(--index-accent-hover, #1E40AF); }
+    .back-btn { border: none; background: transparent; color: var(--index-accent-primary); font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: 5px; }
+    .back-btn:hover { background: var(--index-bg-highlight); }
+    .empty-state { flex: 1; padding: 36px 20px; border: 1px dashed var(--index-border-light); border-radius: 10px; background: var(--index-bg-surface); color: var(--index-text-main); }
+    .empty-icon { font-size: 24px; }
+    .empty-title { font-size: 14px; font-weight: 600; }
+    .empty-desc { font-size: 12px; color: var(--index-text-muted); max-width: 390px; line-height: 1.5; }
+    .rule-card { border: 1px solid var(--index-border-light); border-radius: 8px; padding: 10px 12px; background: var(--index-bg-card); display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
+    .rule-card:hover { border-color: var(--index-accent-primary); background: var(--index-bg-highlight); box-shadow: 0 2px 6px var(--index-accent-glow); }
+    .rule-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .rule-when { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+    .rule-icon { font-size: 13px; }
+    .rule-title { font-size: 13px; font-weight: 600; }
+    .rule-meta { font-size: 11px; color: var(--index-text-accent); background: var(--index-accent-badge-bg); padding: 1px 6px; border-radius: 4px; }
+    .rule-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .rule-do { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--index-text-muted); padding-left: 2px; }
+    .do-arrow { color: var(--index-accent-primary); font-weight: 600; }
+    .do-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ghost-btn { border: none; background: transparent; color: var(--index-text-muted); font-size: 12px; padding: 3px 7px; border-radius: 4px; cursor: pointer; }
+    .ghost-btn:hover { background: var(--index-bg-highlight); color: var(--index-text-main); }
+    .ghost-btn.danger:hover { color: var(--index-status-error, #dc2626); }
+    .section-label { font-size: 12px; font-weight: 700; color: var(--index-text-accent); }
+    .field-row { display: flex; align-items: center; gap: 8px; }
+    .field-label { color: var(--index-text-accent); white-space: nowrap; min-width: 56px; }
+    .token-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .steps-empty { font-size: 12px; color: var(--index-text-muted); padding: 12px; text-align: center; border: 1px dashed var(--index-border-light); border-radius: 6px; background: var(--index-bg-surface); }
+    .steps-list { display: flex; flex-direction: column; gap: 6px; }
+    .step-card { border: 1px solid var(--index-border-light); border-radius: 6px; background: var(--index-bg-surface); overflow: hidden; }
+    .step-card.expanded { border-color: var(--index-accent-primary); box-shadow: 0 2px 6px var(--index-accent-glow); }
+    .step-header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; }
+    .step-header:hover { background: var(--index-bg-highlight); }
+    .step-num { width: 18px; height: 18px; border-radius: 999px; background: var(--index-accent-primary); color: var(--index-btn-primary-text, #fff); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .step-name { font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .step-summary { flex: 1; min-width: 0; font-size: 11px; color: var(--index-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .step-tools { margin-left: auto; display: flex; gap: 2px; flex-shrink: 0; }
+    .step-params { padding: 10px; border-top: 1px solid var(--index-border-divider); display: flex; flex-direction: column; gap: 10px; background: var(--index-bg-card); }
+    .no-params { font-size: 12px; color: var(--index-text-muted); }
+    .add-step-wrap { display: flex; flex-direction: column; gap: 8px; }
+    .add-step-btn { align-self: flex-start; border: 1px dashed var(--index-accent-primary); background: var(--index-bg-surface); color: var(--index-accent-primary); font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+    .add-step-btn:hover { background: var(--index-bg-highlight); }
+    .step-picker { border: 1px solid var(--index-border-light); border-radius: 6px; padding: 8px; background: var(--index-bg-surface); display: flex; flex-direction: column; gap: 6px; }
+    .picker-list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+    .picker-item { border: none; background: transparent; text-align: left; padding: 6px 8px; border-radius: 5px; cursor: pointer; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .picker-item:hover { background: var(--index-bg-highlight); }
+    .picker-name { font-size: 12px; font-weight: 600; color: var(--index-text-main); white-space: nowrap; }
+    .picker-desc { font-size: 11px; color: var(--index-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .picker-empty { font-size: 12px; color: var(--index-text-muted); text-align: center; padding: 12px; }
 </style>

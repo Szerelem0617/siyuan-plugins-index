@@ -12,7 +12,7 @@
     } from "../registry/command-registry";
     import { generateRuleScript, parseRuleScript } from "./script-dsl";
     import { outputsOf, outputName, suggestBinding, getCompositeOutputToken } from "./composite-auto-context";
-    import { openIndexDropdown } from "../../../ui/components/index-dropdown";
+    import CommandParamInputs from "../components/CommandParamInputs.svelte";
 
     /** 可复用的命令序列编辑器：支持多步/重复命令（角标序号流）+ 多维元数据筛选 + 入参独立设置 + 茵蒂克丝金高亮 */
     export let initialScript: string | null = null;
@@ -552,59 +552,15 @@
             <!-- 入参表单列表 -->
             {#if currentEditingParams.length > 0}
                 <div style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px;">
-                    {#each currentEditingParams as schema}
-                        {@const sug = getAutoSuggestion(currentEditingStep.uid, schema)}
-                        <div style="display: flex; flex-direction: column; gap: 3px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between;">
-                                <span style="font-size: 10px; color: var(--index-text-muted);">
-                                    {schema.label || schema.key}
-                                    <code style="font-size: 9px; opacity: 0.7;">{schema.key}</code>
-                                </span>
-                                {#if sug}
-                                    <div style="font-size: 10px; color: var(--index-text-muted); display: flex; align-items: center; gap: 3px;">
-                                        <span style="color: var(--index-detached-gold, #D9A74A); font-weight: 600;">推荐:</span>
-                                        <span
-                                            role="button"
-                                            tabindex="0"
-                                            class="b3-chip"
-                                            style="font-family: monospace; font-size: 10px; cursor: pointer; padding: 1px 4px; color: var(--index-detached-gold, #D9A74A); background: var(--index-detached-gold-bg, rgba(217, 167, 74, 0.12)); border: 1px dashed var(--index-detached-gold, #D9A74A);"
-                                            title="点击将智能推导变量填入输入框"
-                                            on:click={() => setStepParam(schema.key, sug.varName)}
-                                            on:keydown={e => (e.key === 'Enter' || e.key === ' ') && setStepParam(schema.key, sug.varName)}
-                                        >{sug.varName}</span>
-                                    </div>
-                                {/if}
-                            </div>
-                            {#if (schema.type === "select" || schema.type === "enum") && Array.isArray(schema.options) && schema.options.length > 0}
-                                {@const selectOpts = schema.options.map(o => typeof o === "object" ? { value: String(o.value ?? o.label ?? ""), label: String(o.label ?? o.value ?? "") } : { value: String(o), label: String(o) })}
-                                {@const curSelectVal = String((currentEditingStep.params || {})[schema.key] ?? schema.default ?? "")}
-                                {@const matchedOpt = selectOpts.find(o => o.value === curSelectVal)}
-                                <button
-                                    type="button"
-                                    style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; border-radius: 4px; background: var(--index-bg-container); color: var(--index-text-main); cursor: pointer;"
-                                    on:click={(e) => openIndexDropdown({
-                                        event: e,
-                                        options: selectOpts,
-                                        selectedValue: curSelectVal,
-                                        minWidth: 220,
-                                        onSelect: (val) => setStepParam(schema.key, val)
-                                    })}
-                                >
-                                    <span>{matchedOpt ? matchedOpt.label : (curSelectVal || "请选择...")}</span>
-                                    <svg style="width: 10px; height: 10px; opacity: 0.5;"><use xlink:href="#iconDown"></use></svg>
-                                </button>
-                            {:else}
-                                <input
-                                    type="text"
-                                    style="font-size: 11px; padding: 4px 8px; border: 1px solid {(currentEditingStep.params || {})[schema.key] ? 'var(--index-detached-gold, #D9A74A)' : 'var(--index-border-light)'}; border-radius: 4px; background: var(--index-bg-container); color: var(--index-text-main);"
-                                    value={(currentEditingStep.params || {})[schema.key] || ""}
-                                    placeholder={sug ? `默认: ${sug.varName} (智能推导)` : (schema.default !== undefined ? `默认: ${schema.default}` : (schema.description || "空 = 继承缺省；支持 {{变量}}"))}
-                                    on:focus={() => { activeParam = schema.key; }}
-                                    on:input={e => setStepParam(schema.key, e.currentTarget.value)}
-                                />
-                            {/if}
-                        </div>
-                    {/each}
+                    <CommandParamInputs
+                        params={currentEditingParams}
+                        values={currentEditingStep.params || {}}
+                        mode="compact"
+                        highlightOverridden={true}
+                        getSuggestion={(schema) => getAutoSuggestion(currentEditingStep.uid, schema)}
+                        onFocusParam={(k) => { activeParam = k; }}
+                        onChange={(k, v) => setStepParam(k, v)}
+                    />
 
                     <!-- 展开/隐藏控制参数 -->
                     <div style="display: flex; justify-content: center; margin-top: 4px;">
