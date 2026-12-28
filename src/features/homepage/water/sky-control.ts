@@ -10,6 +10,7 @@ import type { WeatherKind, WeatherMode } from "./weather-model";
 
 export const WIND_MIN = 0.30;
 export const WIND_MAX = 2.00;
+export type WaterEffectTestKind = "sakura" | "autumn" | "ice";
 
 export interface SkyControlState {
     weatherMode: WeatherMode;
@@ -22,6 +23,7 @@ export interface SkyControlState {
 
 type StateListener = (state: SkyControlState) => void;
 type WeatherSelectHandler = (mode: WeatherMode) => void;
+type EffectTestHandler = (kind: WaterEffectTestKind) => void;
 
 const state: SkyControlState = {
     weatherMode: "auto",
@@ -34,6 +36,7 @@ const state: SkyControlState = {
 
 const listeners = new Set<StateListener>();
 const weatherHandlers = new Set<WeatherSelectHandler>();
+const effectTestHandlers = new Set<EffectTestHandler>();
 
 function computeDayOfYear(date: Date): number {
     const start = new Date(date.getFullYear(), 0, 1);
@@ -64,6 +67,19 @@ export function registerSkyWeatherHandler(handler: WeatherSelectHandler): () => 
     return () => {
         weatherHandlers.delete(handler);
     };
+}
+
+export function registerEffectTestHandler(handler: EffectTestHandler): () => void {
+    effectTestHandlers.add(handler);
+    return () => {
+        effectTestHandlers.delete(handler);
+    };
+}
+
+export function triggerEffectTest(kind: WaterEffectTestKind): void {
+    for (const fn of effectTestHandlers) {
+        fn(kind);
+    }
 }
 
 export function syncSkyWeatherFromSurface(mode: WeatherMode, resolved: WeatherKind): void {

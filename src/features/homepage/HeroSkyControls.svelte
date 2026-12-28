@@ -7,6 +7,7 @@
         setSkyPreviewDate,
         setSkyPreviewHour,
         subscribeSkyControl,
+        triggerEffectTest,
         type SkyControlState
     } from "./water/sky-control";
     import { formatHourClock, getLocalDayHour } from "./water/sky-model";
@@ -379,6 +380,31 @@
                     </div>
                 {/if}
             </span>
+            <span class="sub-dot">·</span>
+            <button
+                type="button"
+                class="hero-inline-btn hero-sky-trigger"
+                on:click={() => triggerEffectTest("sakura")}
+                title={ht("测试春樱飘落（从画外入画）", "Test sakura petals")}
+            >
+                🌸 {ht("春樱", "Sakura")}
+            </button>
+            <button
+                type="button"
+                class="hero-inline-btn hero-sky-trigger"
+                on:click={() => triggerEffectTest("autumn")}
+                title={ht("测试秋叶飘落（红枫与银杏）", "Test autumn leaves")}
+            >
+                🍁 {ht("秋叶", "Autumn")}
+            </button>
+            <button
+                type="button"
+                class="hero-inline-btn hero-sky-trigger"
+                on:click={() => triggerEffectTest("ice")}
+                title={ht("测试水面浮冰（点击可叠加多块并支持水波推动）", "Test floating ice floe")}
+            >
+                🧊 {ht("浮冰", "Ice")}
+            </button>
         {/if}
     </div>
 

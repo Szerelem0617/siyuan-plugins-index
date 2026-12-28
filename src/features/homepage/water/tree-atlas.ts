@@ -1,34 +1,53 @@
 /**
  * water/tree-atlas.ts
  *
- * 0KB 磁盘体积的过程化 1024×1024 真 3D 植物学临水双树图集（模块级一次性 Canvas2D 预烘焙，耗时 ~35ms）：
+ * 0KB 磁盘体积的过程化真 3D 植物学临水双树资产生成器（模块级一次性预烘焙，耗时 ~18ms）：
  *
- * 架构核心——「正立 3D 世界空间真实生长 → 135° 完美对角刚体投射至主页左上角」：
- * 1. 两棵伴生树完全在真实正立 3D 世界空间（+wy 竖直朝天、-wy 重力向下、wx 左右舒展、wz 前后景深）中生长：
- *    - 宽阔舒展的自然穹顶树冠（而非竖直扫帚枝），5 级精细分枝（10~14 微段顺滑曲线，~50:1 剧烈粗细级差），
- *      外层拥有大量纤细轻盈的蕾丝状末梢枝，贴近真实冬树摄影剪影。
- * 2. 100% 真重力 C1 连续积雪脊（彻底杜绝侧面挂雪、圆球棉花团与节段锯齿）：
- *    - 竖直/陡峭主干（flatness < 0.24）自然滑落积雪，露出沧桑深色 3D 圆柱树皮；
- *    - 各级横展与弧弯枝条严格在朝天上表面（+wy）形成连续平滑起伏的蓬松厚雪脊，子枝起点平滑汇入分杈谷底；
- *    - 极细平缓末梢顶缘轻覆薄霜，陡峭细梢保持水墨游丝质感。
- * 3. 135° 精确刚体投影（左上角 90° 画框天然等距映射整棵正立树冠 |wx| <= wy + 55，零裁切、零断枝）：
- *    - 红枫主干自左缘入画、银杏主干自上缘入画，双干紧邻相依、树冠在 3D 空间前后错落交织。
- *
- * 四通道零串色纯线性滤波编码（100% 兼容 WebGL1 Mipmap 双线性滤波）：
- * - R 通道：枝干与细梢轮廓不透明度
- * - G 通道：分季节叶片优先级（0=无叶；0.28~0.44=盛夏外层浓叶；0.54~0.74=夏秋主力叶；0.86~1.00=初春枝梢嫩芽）
- * - B 通道：双树种与真 3D 光影深度（0.04~0.44=红枫枝/叶，0.56~0.96=银杏枝/叶，树皮与叶片共域零串色）
- * - A 通道：寒冬重力积雪层
+ * 架构核心——「正立 3D 世界空间真实生长 → 135° 对角刚体投射 + 枝雪/动态叶片彻底解耦」：
+ * 1. 静态枝干与积雪图集（`woodAtlas`, 1024×1024）：
+ *    - R 通道：枝干与细梢轮廓不透明度
+ *    - B 通道：双树种与真 3D 圆柱树皮光影（0.04~0.44=红枫，0.56~0.96=银杏，绝不被叶片像素覆写串色）
+ *    - A 通道：寒冬 C1 连续真重力积雪脊
+ * 2. 独立高清叶片模板图集（`leafSpriteAtlas`, 512×256，4×2 网格，每格 128×128，零黑边抗锯齿）：
+ *    - (0, 0)：饱满五裂红枫叶     (0, 1)：焦枯蜷缩干枫叶
+ *    - (1, 0)：饱满双裂银杏扇叶   (1, 1)：焦枯折皱干银杏叶
+ *    - (2, 0)：早春细长新芽       (3, 0)：画外飘落春樱花瓣
+ * 3. 全量独立 3D 叶片记录（`leaves`, 按 z 深度由远及近排序）：
+ *    - 每片叶子的叶柄锚点严格生长在真实细枝线段上（零悬空孤叶），并附带本地树干刚度与独立发芽/落叶日。
  */
 
 export const TREE_ATLAS_SIZE = 1024;
+export const LEAF_SPRITE_W = 512;
+export const LEAF_SPRITE_H = 256;
+
+export interface TreeLeafRecord {
+    readonly anchorU: number;
+    readonly anchorV: number;
+    readonly z: number;
+    readonly sizeUv: number;
+    readonly angle: number;
+    readonly treeId: 0 | 1;
+    readonly tone: number;
+    readonly coarseWood: number;
+    readonly isBud: boolean;
+    readonly sproutDay: number;
+    readonly dropDay: number;
+    readonly rand1: number;
+    readonly rand2: number;
+}
+
+export interface TreeAssets {
+    readonly woodAtlas: Uint8Array;
+    readonly leafSpriteAtlas: Uint8Array;
+    readonly leaves: readonly TreeLeafRecord[];
+}
 
 // 精确 135° 刚体顺时针旋转：将正立对称树冠无截断映射进主页左上角 90° 区域（+wy 朝天轴 → (+0.7071, +0.7071)）
 const REFLECTION_ROT_RAD = (135 * Math.PI) / 180;
 const REFLECTION_COS = Math.cos(REFLECTION_ROT_RAD);
 const REFLECTION_SIN = Math.sin(REFLECTION_ROT_RAD);
 
-let cachedTreeAtlas: Uint8Array | null = null;
+let cachedTreeAssets: TreeAssets | null = null;
 
 function createPrng(seed: number): () => number {
     let s = seed >>> 0;
@@ -56,30 +75,21 @@ interface WorldBranchSeg {
     snowWave0: number;
     snowWave1: number;
     crotchBoost0: number;
-}
-
-interface WorldLeafAnchor {
-    x: number;
-    y: number;
-    z: number;
-    vx: number;
-    vy: number;
-    scale: number;
-    depth: number;
-    treeId: 0 | 1;
     isTip: boolean;
 }
 
-interface LeafInstance {
-    x: number;
-    y: number;
-    z: number;
-    angle: number;
-    size: number;
-    prioByte: number;
-    hueByte: number;
+interface ProjectedTwigSeg {
+    px0: number;
+    py0: number;
+    px1: number;
+    py1: number;
+    pr0: number;
+    pr1: number;
+    sAvg: number;
+    zAvg: number;
+    depth: number;
     treeId: 0 | 1;
-    isBud: boolean;
+    isTip: boolean;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -101,18 +111,34 @@ function evalSnowWave(arcDist: number, phase: number): number {
     return 0.86 + 0.16 * Math.sin(arcDist * 0.055 + phase) + 0.08 * Math.sin(arcDist * 0.13 + phase * 1.7);
 }
 
-function drawMapleLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, size: number): void {
+function drawMapleLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
+    ctx.translate(ox, oy);
+
+    // 纤细叶柄
+    ctx.strokeStyle = "#d8d8d8";
+    ctx.lineWidth = size * 0.045;
+    ctx.lineCap = "round";
     ctx.beginPath();
+    ctx.moveTo(-size * 0.14, 0);
+    ctx.lineTo(size * 0.04, 0);
+    ctx.stroke();
+
+    // 五裂掌状红枫轮廓 + 柔和叶片通透渐变（高亮度底色配合抗锯齿零黑边）
+    const grad = ctx.createRadialGradient(size * 0.24, 0, size * 0.04, size * 0.48, 0, size * 0.68);
+    grad.addColorStop(0, "#d8d8d8");
+    grad.addColorStop(0.55, "#f2f2f2");
+    grad.addColorStop(1, "#ffffff");
+    ctx.fillStyle = grad;
+
     const lobes: readonly [number, number][] = [
-        [-1.18, 0.44],
-        [-0.58, 0.78],
+        [-1.18, 0.46],
+        [-0.58, 0.80],
         [0.0, 1.00],
-        [0.58, 0.78],
-        [1.18, 0.44]
+        [0.58, 0.80],
+        [1.18, 0.46]
     ];
+    ctx.beginPath();
     ctx.moveTo(0, 0);
     for (let i = 0; i < lobes.length; i++) {
         const [a, len] = lobes[i];
@@ -122,53 +148,320 @@ function drawMapleLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, angl
     }
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
-}
 
-function drawGinkgoLeaf(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, size: number): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(size * 0.45, -size * 0.62, size * 0.92, -size * 0.54);
-    ctx.quadraticCurveTo(size * 1.06, -size * 0.16, size * 0.84, 0);
-    ctx.quadraticCurveTo(size * 1.06, size * 0.16, size * 0.92, size * 0.54);
-    ctx.quadraticCurveTo(size * 0.45, size * 0.62, 0, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-}
-
-function drawSpringBud(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, size: number): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(size * 0.52, -size * 0.54, size * 1.0, 0);
-    ctx.quadraticCurveTo(size * 0.52, size * 0.54, 0, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-}
-
-function paintLeafShape(
-    ctx: CanvasRenderingContext2D,
-    treeId: 0 | 1,
-    x: number,
-    y: number,
-    ang: number,
-    sz: number,
-    isBud: boolean
-): void {
-    if (isBud) {
-        drawSpringBud(ctx, x, y, ang, sz);
-    } else if (treeId === 0) {
-        drawMapleLeaf(ctx, x, y, ang, sz);
-    } else {
-        drawGinkgoLeaf(ctx, x, y, ang, sz);
+    // 柔和放射叶脉明暗细节
+    ctx.strokeStyle = "rgba(186, 186, 186, 0.55)";
+    ctx.lineWidth = size * 0.024;
+    for (let i = 0; i < lobes.length; i++) {
+        const [a, len] = lobes[i];
+        const r = size * len * 0.72;
+        ctx.beginPath();
+        ctx.moveTo(size * 0.03, 0);
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        ctx.stroke();
     }
+    ctx.restore();
+}
+
+function drawGinkgoLeafSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // 真实银杏标志性纤长叶柄
+    ctx.strokeStyle = "#d4d4d4";
+    ctx.lineWidth = size * 0.040;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.22, 0);
+    ctx.lineTo(size * 0.14, 0);
+    ctx.stroke();
+
+    // 真实宽阔舒展的银杏扇面（~112° 宽扇、微波浪圆润外缘、中央仅极浅微凹，绝非双耳/蝴蝶翅膀！）
+    const grad = ctx.createRadialGradient(size * 0.18, 0, size * 0.04, size * 0.56, 0, size * 0.80);
+    grad.addColorStop(0, "#d4d4d4");
+    grad.addColorStop(0.56, "#f2f2f2");
+    grad.addColorStop(1, "#ffffff");
+    ctx.fillStyle = grad;
+
+    const fanStart = size * 0.08;
+    const fanRad = size * 0.82;
+    ctx.beginPath();
+    ctx.moveTo(fanStart, 0);
+    // 两侧平滑舒展的楔形叶基
+    const halfSpan = 0.94; // ~54° 每侧，总展角 ~108°
+    const steps = 28;
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const a = -halfSpan + t * halfSpan * 2;
+        const absA = Math.abs(a);
+        // 真实银杏扇缘：圆润宽扇 + 极浅自然中凹（仅 7% 深度）+ 微弱波浪起伏
+        const centerDimple = 0.075 * Math.exp(-absA * absA * 28.0);
+        const edgeWave = 0.022 * Math.sin(a * 9.0) * (1.0 - absA / halfSpan);
+        const sideTaper = 0.055 * (absA / halfSpan);
+        const r = fanRad * (1.0 - centerDimple - sideTaper + edgeWave);
+        ctx.lineTo(fanStart + Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // 细腻扇形放射叶脉
+    ctx.strokeStyle = "rgba(184, 184, 184, 0.45)";
+    ctx.lineWidth = size * 0.018;
+    for (let i = -4; i <= 4; i++) {
+        const a = i * 0.18;
+        ctx.beginPath();
+        ctx.moveTo(fanStart + size * 0.04, 0);
+        ctx.lineTo(fanStart + Math.cos(a) * fanRad * 0.82, Math.sin(a) * fanRad * 0.82);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function drawSpringBudSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    const grad = ctx.createLinearGradient(0, 0, size, 0);
+    grad.addColorStop(0, "#dadada");
+    grad.addColorStop(0.55, "#f4f4f4");
+    grad.addColorStop(1, "#ffffff");
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(size * 0.52, -size * 0.50, size * 1.0, 0);
+    ctx.quadraticCurveTo(size * 0.52, size * 0.50, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(186, 186, 186, 0.50)";
+    ctx.lineWidth = size * 0.025;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.04, 0);
+    ctx.lineTo(size * 0.80, 0);
+    ctx.stroke();
+    ctx.restore();
+}
+
+/**
+ * 焦枯蜷缩干枫叶（Cell (0, 1)）：叶片失水向内不对称卷缩、裂尖干枯钩曲、深暗中脉褶皱，彻底告别鲜活饱满轮廓
+ */
+function drawWitheredMapleSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // 干脆细弯叶柄
+    ctx.strokeStyle = "#b8b8b8";
+    ctx.lineWidth = size * 0.042;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.14, size * 0.02);
+    ctx.quadraticCurveTo(-size * 0.04, -size * 0.03, size * 0.06, 0);
+    ctx.stroke();
+
+    // 不对称失水蜷缩五裂（两侧叶裂严重内卷变窄、上下不对称干瘪）
+    const grad = ctx.createLinearGradient(0, -size * 0.32, size * 0.85, size * 0.34);
+    grad.addColorStop(0, "#a8a8a8");
+    grad.addColorStop(0.42, "#dcdcdc");
+    grad.addColorStop(0.76, "#b4b4b4");
+    grad.addColorStop(1, "#e6e6e6");
+    ctx.fillStyle = grad;
+
+    const curledLobes: readonly [number, number][] = [
+        [-0.86, 0.34],
+        [-0.36, 0.66],
+        [0.06, 0.86],
+        [0.44, 0.58],
+        [0.92, 0.28]
+    ];
+    ctx.beginPath();
+    ctx.moveTo(size * 0.02, 0);
+    for (let i = 0; i < curledLobes.length; i++) {
+        const [a, len] = curledLobes[i];
+        const r = size * len;
+        ctx.quadraticCurveTo(
+            Math.cos(a - 0.14) * r * 0.64,
+            Math.sin(a - 0.14) * r * 0.64,
+            Math.cos(a) * r,
+            Math.sin(a) * r
+        );
+        ctx.quadraticCurveTo(
+            Math.cos(a + 0.13) * r * 0.44,
+            Math.sin(a + 0.13) * r * 0.44,
+            Math.cos(a + 0.20) * r * 0.20,
+            Math.sin(a + 0.20) * r * 0.20
+        );
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // 深刻枯裂褶皱与暗色干脉
+    ctx.strokeStyle = "rgba(116, 116, 116, 0.82)";
+    ctx.lineWidth = size * 0.032;
+    for (let i = 0; i < curledLobes.length; i++) {
+        const [a, len] = curledLobes[i];
+        const r = size * len * 0.78;
+        ctx.beginPath();
+        ctx.moveTo(size * 0.04, 0);
+        ctx.quadraticCurveTo(Math.cos(a + 0.08) * r * 0.48, Math.sin(a + 0.08) * r * 0.48, Math.cos(a) * r, Math.sin(a) * r);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+/**
+ * 失水枯萎干银杏叶（Cell (1, 1)）：完整保留真实宽扇轮廓（绝不撕成两片虫翅！），
+ * 仅扇缘微微干皱波卷、一侧略微失水收窄、放射褶皱加深，与参考图真实枯银杏一致
+ */
+function drawWitheredGinkgoSprite(ctx: CanvasRenderingContext2D, ox: number, oy: number, size: number): void {
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    ctx.strokeStyle = "#b8b8b8";
+    ctx.lineWidth = size * 0.038;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.22, -size * 0.02);
+    ctx.quadraticCurveTo(-size * 0.04, size * 0.02, size * 0.12, 0);
+    ctx.stroke();
+
+    const grad = ctx.createRadialGradient(size * 0.20, 0, size * 0.04, size * 0.54, 0, size * 0.76);
+    grad.addColorStop(0, "#bababa");
+    grad.addColorStop(0.55, "#e0e0e0");
+    grad.addColorStop(0.84, "#c4c4c4");
+    grad.addColorStop(1, "#a8a8a8");
+    ctx.fillStyle = grad;
+
+    const fanStart = size * 0.08;
+    const fanRad = size * 0.80;
+    const minA = -0.82;
+    const maxA = 0.74; // 一侧轻微失水微卷，保留饱满扇形识别度
+    const steps = 26;
+    ctx.beginPath();
+    ctx.moveTo(fanStart, 0);
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const a = minA + t * (maxA - minA);
+        const absA = Math.abs(a);
+        const dimple = 0.11 * Math.exp(-absA * absA * 22.0);
+        const crinkle = 0.045 * Math.sin(a * 11.5 + 0.6) + 0.025 * Math.cos(a * 17.0);
+        const r = fanRad * (1.0 - dimple - 0.05 * absA + crinkle);
+        ctx.lineTo(fanStart + Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // 干枯放射褶皱暗纹
+    ctx.strokeStyle = "rgba(120, 120, 120, 0.72)";
+    ctx.lineWidth = size * 0.024;
+    const creases = [-0.52, -0.26, -0.05, 0.18, 0.44];
+    for (let i = 0; i < creases.length; i++) {
+        const a = creases[i];
+        ctx.beginPath();
+        ctx.moveTo(fanStart + size * 0.04, 0);
+        ctx.lineTo(fanStart + Math.cos(a) * fanRad * 0.80, Math.sin(a) * fanRad * 0.80);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+/**
+ * 画外飘落春樱花瓣（Cell (3, 0)）：以单元中心为重心，顶端带精致樱瓣缺口，轻透柔和渐变
+ */
+function drawSakuraPetalSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    const grad = ctx.createRadialGradient(-radius * 0.35, 0, radius * 0.06, radius * 0.15, 0, radius * 1.15);
+    grad.addColorStop(0, "#dedede");
+    grad.addColorStop(0.55, "#f5f5f5");
+    grad.addColorStop(1, "#ffffff");
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.moveTo(-radius * 0.88, 0);
+    ctx.bezierCurveTo(-radius * 0.42, -radius * 0.74, radius * 0.56, -radius * 0.80, radius * 0.92, -radius * 0.24);
+    ctx.quadraticCurveTo(radius * 0.64, -radius * 0.04, radius * 0.58, 0);
+    ctx.quadraticCurveTo(radius * 0.64, radius * 0.04, radius * 0.92, radius * 0.24);
+    ctx.bezierCurveTo(radius * 0.56, radius * 0.80, -radius * 0.42, radius * 0.74, -radius * 0.88, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // 极轻花瓣基部柔脉
+    ctx.strokeStyle = "rgba(205, 205, 205, 0.42)";
+    ctx.lineWidth = radius * 0.045;
+    ctx.beginPath();
+    ctx.moveTo(-radius * 0.74, 0);
+    ctx.lineTo(radius * 0.42, 0);
+    ctx.stroke();
+    ctx.restore();
+}
+
+/**
+ * 预烘焙 512×256（4×2 单元，每格 128×128）高清植物叶片与樱瓣模板图集：
+ * - 透明背景 RGB 统一预填充为中性亮灰（236），彻底消除 WebGL 双线性/Mipmap 过滤边缘黑晕！
+ * - 上排 (0..2, 0) 与下排 (0..1, 1) 叶柄锚点严格对齐 (0.22, 0.50)，支持鲜叶↔枯叶像素级形态融合；
+ * - Cell (3, 0) 为画外春樱花瓣（以单元中心 (0.50, 0.50) 为重心）。
+ */
+function buildLeafSpriteAtlas(): Uint8Array {
+    const w = LEAF_SPRITE_W;
+    const h = LEAF_SPRITE_H;
+    const cell = 128;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("[Homepage Water] 2D canvas unavailable for leaf sprite atlas.");
+    ctx.clearRect(0, 0, w, h);
+
+    const ox = cell * 0.22;
+    const oy = cell * 0.50;
+    const leafSpan = cell * 0.68;
+
+    // Row 0：饱满鲜叶 + 早春嫩芽 + 画外春樱花瓣
+    drawMapleLeafSprite(ctx, ox, oy, leafSpan);
+    drawGinkgoLeafSprite(ctx, cell + ox, oy, leafSpan);
+    drawSpringBudSprite(ctx, cell * 2 + ox, oy, leafSpan * 0.94);
+    drawSakuraPetalSprite(ctx, cell * 3 + cell * 0.50, oy, cell * 0.38);
+
+    // Row 1：失水焦枯卷缩干枫叶 + 干银杏叶（与 Row 0 严格同列，着色器直接 v + 0.5 形态融合）
+    drawWitheredMapleSprite(ctx, ox, cell + oy, leafSpan);
+    drawWitheredGinkgoSprite(ctx, cell + ox, cell + oy, leafSpan);
+
+    const src = ctx.getImageData(0, 0, w, h).data;
+    const out = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+        const off = i * 4;
+        const a = src[off + 3];
+        // 保留焦枯暗褶皱（下限允许到 110），透明背景填中性亮灰避免 Mipmap 黑边
+        const shade = a > 12 ? clamp(Math.round(src[off]), 110, 255) : 236;
+        out[off] = shade;
+        out[off + 1] = shade;
+        out[off + 2] = shade;
+        out[off + 3] = a;
+    }
+    return out;
+}
+
+/**
+ * 模拟 WebGL `texture2D(u_treeTex, uv, 3.2).r` 的局部模糊树干覆盖度，
+ * 令挂在粗干旁与细梢端的每片叶子拥有与主着色器一致的风动柔韧刚度。
+ */
+function sampleCoarseWoodAlpha(woodImg: Uint8ClampedArray, size: number, px: number, py: number): number {
+    const cx = clamp(Math.round(px), 0, size - 1);
+    const cy = clamp(Math.round(py), 0, size - 1);
+    let sum = 0;
+    let count = 0;
+    for (let dy = -6; dy <= 6; dy += 3) {
+        const sy = clamp(cy + dy, 0, size - 1);
+        const row = sy * size;
+        for (let dx = -6; dx <= 6; dx += 3) {
+            const sx = clamp(cx + dx, 0, size - 1);
+            sum += woodImg[(row + sx) * 4 + 3];
+            count++;
+        }
+    }
+    return sum / (count * 255);
 }
 
 function makeLayerCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -230,18 +523,16 @@ function projectWorldDir(vx: number, vy: number): [number, number] {
     return [rx / len, ry / len];
 }
 
-export function getOrBuildTreeAtlas(): Uint8Array {
-    if (cachedTreeAtlas) return cachedTreeAtlas;
+export function getOrBuildTreeAssets(): TreeAssets {
+    if (cachedTreeAssets) return cachedTreeAssets;
     const size = TREE_ATLAS_SIZE;
     const rand = createPrng(20270214);
 
     const [, woodCtx] = makeLayerCanvas(size);
-    const [, leafPrioCtx] = makeLayerCanvas(size);
     const [, hueCtx] = makeLayerCanvas(size);
     const [, snowCtx] = makeLayerCanvas(size);
 
     const segments: WorldBranchSeg[] = [];
-    const anchors: WorldLeafAnchor[] = [];
     let branchCount = 0;
 
     // 135° 映射下，自然树冠圆锥 |wx| <= wy + 52 与主页左上角 90° 画框完美重合，无任何生硬截枝
@@ -353,7 +644,8 @@ export function getOrBuildTreeAtlas(): Uint8Array {
                 flat1: curFlat,
                 snowWave0: prevWave,
                 snowWave1: curWave,
-                crotchBoost0: s === 0 ? crotchFlare : 0
+                crotchBoost0: s === 0 ? crotchFlare : 0,
+                isTip: false
             });
 
             // 中段不规则侧枝萌发（既有宽展主侧枝，也有从粗干直接生出的苍劲短节枝）
@@ -403,20 +695,6 @@ export function getOrBuildTreeAtlas(): Uint8Array {
                         depth === 1 && !isSpur ? 0.28 : 0.10
                     );
                 }
-            }
-
-            if (depth >= 2 && (s >= 2 || depth >= 3) && inNaturalCrown(nx, ny)) {
-                anchors.push({
-                    x: nx,
-                    y: ny,
-                    z: nz,
-                    vx,
-                    vy,
-                    scale: depth === 2 ? 1.04 : depth === 3 ? 0.85 : 0.65,
-                    depth,
-                    treeId,
-                    isTip: false
-                });
             }
 
             cx = nx;
@@ -533,18 +811,8 @@ export function getOrBuildTreeAtlas(): Uint8Array {
                     0
                 );
             }
-        } else if (inNaturalCrown(cx, cy)) {
-            anchors.push({
-                x: cx,
-                y: cy,
-                z: cz,
-                vx,
-                vy,
-                scale: depth >= 4 ? 0.68 : 0.86,
-                depth,
-                treeId,
-                isTip: true
-            });
+        } else if (segments.length > 0 && inNaturalCrown(cx, cy)) {
+            segments[segments.length - 1].isTip = true;
         }
     }
 
@@ -562,6 +830,7 @@ export function getOrBuildTreeAtlas(): Uint8Array {
     // 画家算法：按 3D 深度 z 由远及近绘制枝干、3D 圆柱树皮光影与 C1 连续真重力积雪脊
     // =========================================================================
     segments.sort((a, b) => (a.z0 + a.z1) - (b.z0 + b.z1));
+    const twigSegs: ProjectedTwigSeg[] = [];
 
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
@@ -571,6 +840,22 @@ export function getOrBuildTreeAtlas(): Uint8Array {
         const pr1 = Math.max(0.38, seg.r1 * s1);
         const zAvg = (seg.z0 + seg.z1) * 0.5;
         const zFactor = clamp((zAvg + 140) / 280, 0, 1);
+
+        if (seg.depth >= 2) {
+            twigSegs.push({
+                px0,
+                py0,
+                px1,
+                py1,
+                pr0,
+                pr1,
+                sAvg: (s0 + s1) * 0.5,
+                zAvg,
+                depth: seg.depth,
+                treeId: seg.treeId,
+                isTip: seg.isTip
+            });
+        }
 
         // 1. 枝干轮廓掩膜（R 通道）
         woodCtx.fillStyle = "#ffffff";
@@ -682,146 +967,148 @@ export function getOrBuildTreeAtlas(): Uint8Array {
         }
     }
 
-    // =========================================================================
-    // 真 3D 体积叶簇生成与画家算法排序（按真实朝天受光与 z 深度着立体明暗）
-    // =========================================================================
-    const summerLeaves: LeafInstance[] = [];
-    const autumnLeaves: LeafInstance[] = [];
-    const springBuds: LeafInstance[] = [];
-
-    for (let i = 0; i < anchors.length; i++) {
-        const a = anchors[i];
-        const [ax, ay, aScale] = projectWorldPoint(a.x, a.y, a.z);
-        const [dvx, dvy] = projectWorldDir(a.vx, a.vy);
-        const baseAng = Math.atan2(dvy, dvx);
-        const baseZTone = clamp((a.z + 135) / 270, 0, 1);
-
-        // Pass 1：盛夏外层浓密团簇
-        const suCount = a.depth >= 4 ? 2 + Math.floor(rand() * 3) : 3 + Math.floor(rand() * 4);
-        for (let k = 0; k < suCount; k++) {
-            const spreadR = (0.28 + 0.74 * rand()) * (38 * a.scale * aScale);
-            const rAng = rand() * Math.PI * 2;
-            const lx = ax + Math.cos(rAng) * spreadR;
-            const ly = ay + Math.sin(rAng) * spreadR;
-            const lz = a.z + (rand() - 0.5) * 44;
-            if (lx < 18 || ly < 18) continue;
-            const edgeGuard = Math.min((size - 58 - lx) / 72, (size - 58 - ly) / 72);
-            if (edgeGuard <= 0.06) continue;
-
-            const leafSize = (10.8 + rand() * 8.4) * a.scale * aScale * Math.min(1, edgeGuard);
-            const skyFace = clamp(((lx - ax) * skyX + (ly - ay) * skyY) / Math.max(1, 38 * a.scale), -1, 1) * 0.22;
-            const rimBoost = (spreadR / Math.max(1, 38 * a.scale * aScale)) * 0.22 - 0.08;
-            const tone = clamp(0.18 + baseZTone * 0.42 + skyFace + rimBoost + (rand() - 0.5) * 0.18, 0, 1);
-
-            summerLeaves.push({
-                x: lx,
-                y: ly,
-                z: lz,
-                angle: baseAng + (rand() - 0.5) * 2.6,
-                size: leafSize,
-                prioByte: Math.round((0.20 + rand() * 0.22) * 255),
-                hueByte: encodeToneByte(a.treeId, tone),
-                treeId: a.treeId,
-                isBud: false
-            });
-        }
-
-        // Pass 2：夏秋主力全尺寸红枫/银杏叶簇（外梢迎风叶 0.44..0.60 先落，内膛背风全尺寸叶 0.60..0.78 最后滞留变枯再落，彻底避免与春芽重叠或缩小）
-        const auCount = a.depth >= 4 ? 2 + Math.floor(rand() * 3) : 3 + Math.floor(rand() * 3);
-        for (let k = 0; k < auCount; k++) {
-            const spreadR = Math.pow(rand(), 0.78) * (30 * a.scale * aScale);
-            const rAng = rand() * Math.PI * 2;
-            const lx = ax + Math.cos(rAng) * spreadR;
-            const ly = ay + Math.sin(rAng) * spreadR;
-            const lz = a.z + (rand() - 0.5) * 36;
-            if (lx < 18 || ly < 18) continue;
-            const edgeGuard = Math.min((size - 58 - lx) / 72, (size - 58 - ly) / 72);
-            if (edgeGuard <= 0.06) continue;
-
-            const leafSize = (10.6 + rand() * 7.8) * a.scale * aScale * Math.min(1, edgeGuard);
-            const skyFace = clamp(((lx - ax) * skyX + (ly - ay) * skyY) / Math.max(1, 30 * a.scale), -1, 1) * 0.24;
-            const rimBoost = (spreadR / Math.max(1, 30 * a.scale * aScale)) * 0.24 - 0.08;
-            const tone = clamp(0.20 + baseZTone * 0.44 + skyFace + rimBoost + (rand() - 0.5) * 0.18, 0, 1);
-            const prio = a.isTip || a.depth >= 4
-                ? 0.44 + rand() * 0.16
-                : 0.48 + rand() * 0.30;
-
-            autumnLeaves.push({
-                x: lx,
-                y: ly,
-                z: lz,
-                angle: baseAng + (rand() - 0.5) * 2.4,
-                size: leafSize,
-                prioByte: Math.round(prio * 255),
-                hueByte: encodeToneByte(a.treeId, tone),
-                treeId: a.treeId,
-                isBud: false
-            });
-        }
-
-        // Pass 3：早春专属枝梢嫩芽（独立编码在 0.88..1.00，仅由春季 budShow 激活，秋冬落叶期永不显露）
-        if (a.depth >= 3 && (a.isTip || rand() < 0.22)) {
-            const budCount = a.isTip ? 2 + Math.floor(rand() * 2) : 1 + Math.floor(rand() * 2);
-            for (let k = 0; k < budCount; k++) {
-                const spreadR = (3.5 + rand() * 12.0) * a.scale * aScale;
-                const rAng = baseAng + (rand() - 0.5) * 1.9;
-                const lx = ax + Math.cos(rAng) * spreadR;
-                const ly = ay + Math.sin(rAng) * spreadR;
-                const lz = a.z + (rand() - 0.5) * 16;
-                if (lx < 16 || ly < 16) continue;
-                const edgeGuard = Math.min((size - 50 - lx) / 62, (size - 50 - ly) / 62);
-                if (edgeGuard <= 0.08) continue;
-
-                const budSize = (10.5 + rand() * 6.0) * a.scale * aScale * Math.min(1, edgeGuard);
-                const tone = clamp(0.32 + baseZTone * 0.48 + (rand() - 0.5) * 0.22, 0, 1);
-
-                springBuds.push({
-                    x: lx,
-                    y: ly,
-                    z: lz,
-                    angle: rAng,
-                    size: budSize,
-                    prioByte: 255,
-                    hueByte: encodeToneByte(a.treeId, tone),
-                    treeId: a.treeId,
-                    isBud: true
-                });
-            }
-        }
-    }
-
-    const drawLeafPass = (list: LeafInstance[]): void => {
-        list.sort((a, b) => a.z - b.z);
-        for (let i = 0; i < list.length; i++) {
-            const lf = list[i];
-            leafPrioCtx.fillStyle = `rgb(${lf.prioByte},${lf.prioByte},${lf.prioByte})`;
-            paintLeafShape(leafPrioCtx, lf.treeId, lf.x, lf.y, lf.angle, lf.size, lf.isBud);
-            hueCtx.fillStyle = `rgb(${lf.hueByte},${lf.hueByte},${lf.hueByte})`;
-            paintLeafShape(hueCtx, lf.treeId, lf.x, lf.y, lf.angle, lf.size, lf.isBud);
-        }
-    };
-
-    drawLeafPass(summerLeaves);
-    drawLeafPass(autumnLeaves);
-    drawLeafPass(springBuds);
-
+    // 提取纯净静态枝干与积雪图集（不再混入叶片像素，树皮 3D 圆柱光影保持 100% 锐利无串色）
     const woodImg = woodCtx.getImageData(0, 0, size, size).data;
-    const prioImg = leafPrioCtx.getImageData(0, 0, size, size).data;
     const hueImg = hueCtx.getImageData(0, 0, size, size).data;
     const snowImg = snowCtx.getImageData(0, 0, size, size).data;
 
     const total = size * size;
-    const out = new Uint8Array(total * 4);
+    const woodAtlas = new Uint8Array(total * 4);
     for (let i = 0; i < total; i++) {
         const off = i * 4;
         const wood = woodImg[off + 3];
-        const prio = prioImg[off];
-        out[off] = wood;
-        out[off + 1] = prio;
-        out[off + 2] = prio > 4 || wood > 4 ? hueImg[off] : 128;
-        out[off + 3] = snowImg[off + 3];
+        woodAtlas[off] = wood;
+        woodAtlas[off + 1] = 0;
+        woodAtlas[off + 2] = wood > 4 ? hueImg[off] : 128;
+        woodAtlas[off + 3] = snowImg[off + 3];
     }
 
-    cachedTreeAtlas = out;
-    return out;
+    // =========================================================================
+    // 真 3D 贴枝独立叶片生成（叶柄原点 100% 落在真实细枝线段边缘 ≤1.5px 内，彻底根治孤立悬空叶！）：
+    // - 落叶时间线严格与初雪错开：9/22(265) 渐疏 → 11月底主冠落尽 → 11/28~12/12(332..346) 仅余 ~11% 蜷缩枯叶 →
+    //   12/12~12/18 净空裸枝 → 12/18(352) 后才开始积雪（零“枯叶叠雪”冲突！）
+    // =========================================================================
+    const leaves: TreeLeafRecord[] = [];
+    const invSpanScale = 1 / (0.68 * size);
+    const sampleCount = (expected: number): number => {
+        const whole = Math.floor(expected);
+        return whole + (rand() < expected - whole ? 1 : 0);
+    };
+
+    for (let i = 0; i < twigSegs.length; i++) {
+        const tw = twigSegs[i];
+        const dx = tw.px1 - tw.px0;
+        const dy = tw.py1 - tw.py0;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 2.2) continue;
+
+        const mx = (tw.px0 + tw.px1) * 0.5;
+        const my = (tw.py0 + tw.py1) * 0.5;
+        if (mx < 16 || my < 16) continue;
+        const edgeGuard = Math.min((size - 48 - mx) / 64, (size - 48 - my) / 64);
+        if (edgeGuard <= 0.10) continue;
+
+        const twigAng = Math.atan2(dy, dx);
+        const pnx = -dy / segLen;
+        const pny = dx / segLen;
+        const depthScale = tw.depth === 2 ? 1.08 : tw.depth === 3 ? 0.90 : 0.74;
+        const baseZTone = clamp((tw.zAvg + 135) / 270, 0, 1);
+        const isOuter = tw.isTip || tw.depth >= 4;
+
+        const addTwigLeaf = (isBud: boolean, tier: "summer" | "autumn" | "bud", sideSign: number, tAlong: number): void => {
+            const tx = tw.px0 + dx * tAlong;
+            const ty = tw.py0 + dy * tAlong;
+            const tr = tw.pr0 + (tw.pr1 - tw.pr0) * tAlong;
+            // 叶柄起点严格贴合细枝轮廓（偏差 ≤ 枝半径 + 0.9px），彻底杜绝半空悬叶
+            const stemOff = sideSign * (tr * 0.65 + rand() * 0.90);
+            const lx = tx + pnx * stemOff;
+            const ly = ty + pny * stemOff;
+            if (lx < 14 || ly < 14 || lx > size - 22 || ly > size - 22) return;
+
+            const lz = tw.zAvg + (rand() - 0.5) * (isBud ? 12 : 24);
+            // 叶片沿细枝两侧自然斜展（叶柄贴枝、叶片本身向外伸展构建丰盈树冠）
+            const fanSpread = isBud
+                ? sideSign * (0.28 + rand() * 0.58)
+                : sideSign * (0.38 + rand() * 1.05);
+            const leafAng = twigAng + fanSpread;
+            const tipDirX = Math.cos(leafAng);
+            const tipDirY = Math.sin(leafAng);
+            const skyFace = clamp(tipDirX * skyX + tipDirY * skyY, -1, 1) * 0.24;
+            const tone = clamp(0.22 + baseZTone * 0.44 + skyFace + (rand() - 0.5) * 0.18, 0, 1);
+
+            const rawSize = isBud
+                ? (10.5 + rand() * 5.8)
+                : tier === "summer"
+                    ? (12.8 + rand() * 8.4)
+                    : (12.2 + rand() * 7.8);
+            const leafSize = rawSize * depthScale * tw.sAvg * Math.min(1, edgeGuard);
+
+            let sproutDay: number;
+            let dropDay: number;
+            if (isBud) {
+                sproutDay = 62 + rand() * 16;
+                dropDay = 102 + rand() * 16;
+            } else if (tier === "summer") {
+                sproutDay = 90 + rand() * 34;
+                dropDay = 265 + (isOuter ? 0 : 10) + rand() * 33;
+            } else {
+                sproutDay = isOuter ? 74 + rand() * 24 : 80 + rand() * 26;
+                const clingRoll = rand();
+                // ~11% 干枯残叶挂枝至 12/12(day 346)，与 12/18(day 352) 初雪留出 6 天纯净裸枝缓冲带
+                dropDay = isOuter
+                    ? (clingRoll < 0.08 ? 332 + rand() * 14 : 292 + rand() * 34)
+                    : (clingRoll < 0.22 ? 332 + rand() * 14 : 304 + rand() * 28);
+            }
+
+            leaves.push({
+                anchorU: lx / size,
+                anchorV: ly / size,
+                z: lz,
+                sizeUv: leafSize * invSpanScale,
+                angle: leafAng,
+                treeId: tw.treeId,
+                tone,
+                coarseWood: sampleCoarseWoodAlpha(woodImg, size, lx, ly),
+                isBud,
+                sproutDay,
+                dropDay,
+                rand1: rand(),
+                rand2: rand()
+            });
+        };
+
+        // Pass 1：盛夏外层丰盈贴枝叶（每 ~13px 细枝生 1 片，交替左右舒展）
+        const suCount = sampleCount(segLen / (tw.depth === 2 ? 15.5 : 13.0));
+        for (let k = 0; k < suCount; k++) {
+            const side = ((k + i) & 1) === 0 ? 1 : -1;
+            addTwigLeaf(false, "summer", side, 0.08 + rand() * 0.86);
+        }
+
+        // Pass 2：夏秋主力贴枝叶 + 初冬蜷缩枯叶（每 ~11.5px 细枝生 1 片，梢端必带 1 片）
+        const auCount = sampleCount(segLen / (tw.depth === 2 ? 14.5 : 11.5)) + (tw.isTip ? 1 : 0);
+        for (let k = 0; k < auCount; k++) {
+            const side = ((k + i + 1) & 1) === 0 ? 1 : -1;
+            const tPos = tw.isTip && k === auCount - 1 ? 0.78 + rand() * 0.20 : 0.08 + rand() * 0.88;
+            addTwigLeaf(false, "autumn", side, tPos);
+        }
+
+        // Pass 3：早春细梢嫩芽（3月3日~3月19日萌发，严格晚于2月24日积雪融尽）
+        if (tw.depth >= 3) {
+            const budCount = sampleCount(segLen / 32.0) + (tw.isTip && rand() < 0.55 ? 1 : 0);
+            for (let k = 0; k < budCount; k++) {
+                const side = ((k + i) & 1) === 0 ? 1 : -1;
+                const tPos = tw.isTip && k === budCount - 1 ? 0.80 + rand() * 0.18 : 0.20 + rand() * 0.74;
+                addTwigLeaf(true, "bud", side, tPos);
+            }
+        }
+    }
+
+    leaves.sort((a, b) => a.z - b.z);
+
+    cachedTreeAssets = {
+        woodAtlas,
+        leafSpriteAtlas: buildLeafSpriteAtlas(),
+        leaves
+    };
+    return cachedTreeAssets;
 }

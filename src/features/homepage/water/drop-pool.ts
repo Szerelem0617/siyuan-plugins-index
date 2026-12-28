@@ -31,23 +31,28 @@ export class LakeDropPool {
         this.clear();
     }
 
-    public spawn(nx: number, ny: number, nowMs: number): void {
-        // 优先复用空闲槽；若 8 个均活跃则回收最老（振幅已最弱）的槽位
-        let target = this.slots[0];
+    public spawn(nx: number, ny: number, nowMs: number, strengthScale = 1.0): void {
+        const nextStrength = (0.88 + Math.random() * 0.24) * strengthScale;
+        // 优先复用空闲槽；若 8 个均活跃，轻涟漪（落叶/花瓣触水）不抢占新鲜的强点击波，只回收最老槽位
+        let target: DropSlot | null = null;
         for (let i = 0; i < MAX_DROPS; i++) {
             const s = this.slots[i];
             if (!s.active) {
                 target = s;
                 break;
             }
-            if (s.bornMs < target.bornMs) {
+            if (strengthScale < 0.5 && s.strength > 0.65 && (nowMs - s.bornMs) < 1600) {
+                continue;
+            }
+            if (!target || s.bornMs < target.bornMs) {
                 target = s;
             }
         }
+        if (!target) return;
         target.nx = nx;
         target.ny = ny;
         target.bornMs = nowMs;
-        target.strength = 0.88 + Math.random() * 0.24;
+        target.strength = nextStrength;
         target.active = true;
     }
 

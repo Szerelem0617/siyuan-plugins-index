@@ -89,19 +89,19 @@ export const TREE_PHENOLOGY_KEYS: readonly TreePhenologyKey[] = [
     { dayOfYear: 21, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 1.00 },
     { dayOfYear: 35, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.92 },
     { dayOfYear: 46, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.34 },
-    { dayOfYear: 56, matureCut: 0.84, budShow: 0.00, witherAmt: 0.45, snowCover: 0.00 },
+    { dayOfYear: 55, matureCut: 0.84, budShow: 0.00, witherAmt: 0.45, snowCover: 0.00 },
     { dayOfYear: 72, matureCut: 0.84, budShow: 0.85, witherAmt: 0.00, snowCover: 0.00 },
     { dayOfYear: 92, matureCut: 0.72, budShow: 1.00, witherAmt: 0.00, snowCover: 0.00 },
     { dayOfYear: 112, matureCut: 0.38, budShow: 0.45, witherAmt: 0.00, snowCover: 0.00 },
     { dayOfYear: 136, matureCut: 0.20, budShow: 0.00, witherAmt: 0.00, snowCover: 0.00 },
     { dayOfYear: 258, matureCut: 0.22, budShow: 0.00, witherAmt: 0.00, snowCover: 0.00 },
-    { dayOfYear: 287, matureCut: 0.34, budShow: 0.00, witherAmt: 0.06, snowCover: 0.00 },
-    { dayOfYear: 306, matureCut: 0.50, budShow: 0.00, witherAmt: 0.58, snowCover: 0.00 },
-    { dayOfYear: 320, matureCut: 0.68, budShow: 0.00, witherAmt: 0.96, snowCover: 0.00 },
-    { dayOfYear: 332, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.00 },
-    { dayOfYear: 344, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.00 },
-    { dayOfYear: 354, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.64 },
-    { dayOfYear: 361, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.28 }
+    { dayOfYear: 282, matureCut: 0.34, budShow: 0.00, witherAmt: 0.14, snowCover: 0.00 },
+    { dayOfYear: 305, matureCut: 0.50, budShow: 0.00, witherAmt: 0.54, snowCover: 0.00 },
+    { dayOfYear: 324, matureCut: 0.70, budShow: 0.00, witherAmt: 0.92, snowCover: 0.00 },
+    { dayOfYear: 336, matureCut: 0.82, budShow: 0.00, witherAmt: 1.00, snowCover: 0.00 },
+    { dayOfYear: 352, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.00 },
+    { dayOfYear: 358, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.64 },
+    { dayOfYear: 363, matureCut: 0.84, budShow: 0.00, witherAmt: 1.00, snowCover: 0.28 }
 ];
 
 // 6 锚点 24 小时浅色通透镜湖调色盘（0:00 月宵沉静深邃 → 5:45 破晓 → 9:00 清晨 → 13:00 晴空 → 17:45 暮金 → 20:15 蓝调）
