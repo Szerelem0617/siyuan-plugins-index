@@ -46,8 +46,33 @@
         return d.toLocaleDateString("en-US", { month: "short", day: "numeric", weekday: "short" });
     }
 
-    function formatDateInputValue(d: Date): string {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    function daysInMonth(year: number, month1Based: number): number {
+        return new Date(year, month1Based, 0).getDate();
+    }
+
+    function stepPreviewDate(part: "year" | "month" | "day", delta: 1 | -1): void {
+        const base = skyState.previewDate ?? new Date();
+        let y = base.getFullYear();
+        let m = base.getMonth() + 1;
+        let d = base.getDate();
+        let next: Date;
+        if (part === "year") {
+            y = Math.max(1970, Math.min(2099, y + delta));
+            next = new Date(y, m - 1, Math.min(d, daysInMonth(y, m)));
+        } else if (part === "month") {
+            m += delta;
+            if (m > 12) { m = 1; y = Math.min(2099, y + 1); }
+            else if (m < 1) { m = 12; y = Math.max(1970, y - 1); }
+            next = new Date(y, m - 1, Math.min(d, daysInMonth(y, m)));
+        } else {
+            next = new Date(y, m - 1, d + delta);
+        }
+        setSkyPreviewDate(next);
+    }
+
+    function handleDateColWheel(part: "year" | "month" | "day", ev: WheelEvent): void {
+        if (Math.abs(ev.deltaY) < 2) return;
+        stepPreviewDate(part, ev.deltaY < 0 ? 1 : -1);
     }
 
     function formatGreetingForHour(h: number): string {
@@ -73,10 +98,10 @@
     $: previewTimeActive = skyState.skySurfaceActive && (isDraggingHour || skyState.previewHour !== null);
     $: displayClockStr = previewTimeActive ? formatSliderClock(activeHour) : clockStr;
     $: displayGreetingStr = previewTimeActive ? formatGreetingForHour(activeHour % 24) : greetingStr;
+    $: activeDateObj = skyState.previewDate ?? new Date();
     $: displayDateStr = skyState.skySurfaceActive && skyState.previewDate !== null
         ? formatDisplayDate(skyState.previewDate)
         : dateStr;
-    $: dateInputValue = formatDateInputValue(skyState.previewDate ?? new Date());
     $: resolvedWeatherPreset = getWeatherPreset(skyState.resolvedWeather);
 
     function toggleSkyPopover(kind: Exclude<SkyPopoverKind, null>, ev: MouseEvent): void {
@@ -107,13 +132,6 @@
         const target = Math.max(0, Math.min(24, val));
         draftHour = target;
         setSkyPreviewHour(target);
-    }
-
-    function handleDateInputChange(ev: Event): void {
-        const [y, m, d] = (ev.currentTarget as HTMLInputElement).value.split("-").map(Number);
-        if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return;
-        setSkyPreviewDate(new Date(y, m - 1, d));
-        openSkyPopover = null;
     }
 
     function pickWeather(mode: WeatherMode): void {
@@ -230,13 +248,41 @@
                         {displayDateStr}
                     </button>
                     {#if openSkyPopover === "date"}
-                        <div class="hero-sky-popover hero-sky-popover--minimal" role="dialog" aria-label={ht("日期", "Date")}>
-                            <input type="date" class="hero-sky-native-input" value={dateInputValue} on:change={handleDateInputChange} />
+                        <div class="hero-sky-popover hero-sky-popover--date" role="dialog" aria-label={ht("日期", "Date")}>
+                            <div class="date-stepper-col is-year" on:wheel|preventDefault={(ev) => handleDateColWheel("year", ev)}>
+                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("year", 1)} aria-label={ht("下一年", "Next year")}>
+                                    <svg viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
+                                </button>
+                                <span class="date-step-val">{activeDateObj.getFullYear()}<small>{ht("年", "Y")}</small></span>
+                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("year", -1)} aria-label={ht("上一年", "Previous year")}>
+                                    <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
+                                </button>
+                            </div>
+                            <span class="date-step-sep">/</span>
+                            <div class="date-stepper-col" on:wheel|preventDefault={(ev) => handleDateColWheel("month", ev)}>
+                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("month", 1)} aria-label={ht("下一月", "Next month")}>
+                                    <svg viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
+                                </button>
+                                <span class="date-step-val">{String(activeDateObj.getMonth() + 1).padStart(2, "0")}<small>{ht("月", "M")}</small></span>
+                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("month", -1)} aria-label={ht("上一月", "Previous month")}>
+                                    <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
+                                </button>
+                            </div>
+                            <span class="date-step-sep">/</span>
+                            <div class="date-stepper-col" on:wheel|preventDefault={(ev) => handleDateColWheel("day", ev)}>
+                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("day", 1)} aria-label={ht("下一天", "Next day")}>
+                                    <svg viewBox="0 0 12 12"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
+                                </button>
+                                <span class="date-step-val">{String(activeDateObj.getDate()).padStart(2, "0")}<small>{ht("日", "D")}</small></span>
+                                <button type="button" class="date-step-btn" on:click={() => stepPreviewDate("day", -1)} aria-label={ht("上一天", "Previous day")}>
+                                    <svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
+                                </button>
+                            </div>
                             {#if skyState.previewDate !== null}
                                 <button
                                     type="button"
-                                    class="hero-sky-minimal-reset"
-                                    on:click={() => { setSkyPreviewDate(null); openSkyPopover = null; }}
+                                    class="hero-sky-minimal-reset date-step-reset"
+                                    on:click={() => { setSkyPreviewDate(null); }}
                                 >
                                     {ht("今天", "Today")}
                                 </button>
@@ -499,20 +545,87 @@
         gap: 2px;
     }
 
-    .hero-sky-native-input {
-        height: 28px;
-        padding: 0 8px;
-        border-radius: 8px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-hero);
-        font-family: var(--b3-font-family);
-        font-size: 12.5px;
-        font-variant-numeric: tabular-nums;
-        outline: none;
+    .hero-sky-popover--date {
+        flex-direction: row;
+        align-items: center;
+        gap: 3px;
+        padding: 6px 10px;
     }
 
-    .hero-sky-native-input:focus { border-color: var(--home-glass-border-strong); }
+    .date-stepper-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        min-width: 40px;
+    }
+
+    .date-stepper-col.is-year {
+        min-width: 56px;
+    }
+
+    .date-step-btn {
+        width: 100%;
+        height: 20px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--home-text-sub);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .date-step-btn svg {
+        width: 11px;
+        height: 11px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .date-step-btn:hover {
+        background: var(--home-glass-soft);
+        border-color: var(--home-glass-border);
+        color: var(--index-accent-primary);
+    }
+
+    .date-step-btn:active {
+        transform: scale(0.92);
+    }
+
+    .date-step-val {
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1.3;
+        color: var(--home-text-hero);
+        font-variant-numeric: tabular-nums;
+        user-select: none;
+        white-space: nowrap;
+    }
+
+    .date-step-val small {
+        margin-left: 1px;
+        font-size: 10px;
+        font-weight: 500;
+        color: var(--home-text-sub);
+    }
+
+    .date-step-sep {
+        font-size: 12px;
+        color: var(--home-text-sub);
+        opacity: 0.4;
+        user-select: none;
+    }
+
+    .date-step-reset {
+        margin-left: 5px;
+    }
 
     .hero-sky-minimal-reset {
         height: 26px;

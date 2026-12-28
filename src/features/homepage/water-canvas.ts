@@ -39,7 +39,6 @@ const CALM_FRAME_MS = 29;
 // 限制 WebGL 内部像素上限（约 1280×720），在高分屏/外接 4K 屏下显著削减片元填充率，柔和云水无肉眼画质损失
 const MAX_CANVAS_PIXELS = 921_600;
 const PRECIP_PERIOD_SEC = 120;
-const SKY_GLIDE_DURATION_MS = 10000;
 const CLICK_IGNORE_SELECTOR = `.index-home-corner-bar, .hero-sky-trigger, .hero-sky-popover, .protyle-wysiwyg .index-glass-panel, .protyle-wysiwyg .omni-pill, .protyle-wysiwyg .av`;
 
 function windAmpToSpeed(amp: number): number {
@@ -67,28 +66,36 @@ function evaluateAutoWindDir(dayOfYear: number, dayHour: number, year: number): 
     return flip + sway * 0.48;
 }
 
-interface ValueGlide {
-    startVal: number;
-    delta: number;
-    startMs: number;
-    durationMs: number;
-    wrapPeriod?: number;
-}
-
 function shortestCircularDelta(from: number, to: number, period: number): number {
     let d = ((to - from) % period + period) % period;
     if (d > period * 0.5) d -= period;
     return d;
 }
 
-function evalGlide(glide: ValueGlide, nowMs: number): { value: number; done: boolean } {
-    const t = Math.min(1, Math.max(0, (nowMs - glide.startMs) / glide.durationMs));
-    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    const raw = glide.startVal + glide.delta * eased;
-    const value = glide.wrapPeriod
-        ? ((raw % glide.wrapPeriod) + glide.wrapPeriod) % glide.wrapPeriod
+/**
+ * 零延迟自适应指数追赶：t=0 即以最大初速度起动（彻底消除 ease-in-out 前 1.5~2s 停滞感）；
+ * 连续多次调节目标时自动原地合并为单条平滑轨迹，不重置速度、不叠加计时器、不增加额外渲染开销。
+ */
+function stepChase(
+    cur: number,
+    target: number,
+    dtSec: number,
+    opts: { maxSpan: number; fastRate: number; slowRate: number; eps: number; wrapPeriod?: number }
+): { value: number; moving: boolean } {
+    const diff = opts.wrapPeriod
+        ? shortestCircularDelta(cur, target, opts.wrapPeriod)
+        : target - cur;
+    if (Math.abs(diff) <= opts.eps) {
+        return { value: target, moving: false };
+    }
+    const spanT = Math.min(1, Math.abs(diff) / opts.maxSpan);
+    const rate = opts.fastRate - spanT * (opts.fastRate - opts.slowRate);
+    const alpha = 1 - Math.exp(-dtSec * rate);
+    const raw = cur + diff * alpha;
+    const value = opts.wrapPeriod
+        ? ((raw % opts.wrapPeriod) + opts.wrapPeriod) % opts.wrapPeriod
         : raw;
-    return { value, done: t >= 1 };
+    return { value, moving: true };
 }
 
 export interface HomeWaterSurfaceOptions {
@@ -168,8 +175,9 @@ export class HomeWaterSurface {
     private animDay: number;
     private lastTargetHour: number | null;
     private lastTargetDay: number | null;
-    private hourGlide: ValueGlide | null = null;
-    private dayGlide: ValueGlide | null = null;
+    private lastTargetYear: number | null;
+    private skyChasing = false;
+    private lastSkyStepMs = 0;
     private resolvedWind = 1.0;
     private windAmpMul = 1.0;
     private windSpeedMul = 1.0;
@@ -205,17 +213,19 @@ export class HomeWaterSurface {
         const initState = getSkyControlState();
         this.lastTargetHour = initState.previewHour;
         this.lastTargetDay = initState.previewDayOfYear;
+        this.lastTargetYear = initState.previewDate?.getFullYear() ?? null;
         this.animHour = initState.previewHour ?? getLocalDayHour();
         this.animDay = initState.previewDayOfYear ?? getLocalDayOfYear();
-        const initResolved = this.resolveWeather(this.animDay, this.animHour);
+        const initYear = this.lastTargetYear ?? new Date().getFullYear();
+        const initResolved = this.resolveWeather(this.animDay, this.animHour, initYear);
         this.weather = new WeatherTransitionController(initResolved);
         syncSkyWeatherFromSurface(this.weatherMode, initResolved);
-        this.resolvedWind = evaluateAutoWind(this.animDay, this.animHour, new Date().getFullYear(), initResolved);
+        this.resolvedWind = evaluateAutoWind(this.animDay, this.animHour, initYear, initResolved);
         this.windAmpMul = this.resolvedWind;
         this.windSpeedMul = windAmpToSpeed(this.resolvedWind);
         this.windTargetAmp = this.resolvedWind;
         this.windTargetSpeed = this.windSpeedMul;
-        this.windDirAngle = evaluateAutoWindDir(this.animDay, this.animHour, new Date().getFullYear());
+        this.windDirAngle = evaluateAutoWindDir(this.animDay, this.animHour, initYear);
         this.windTargetDirAngle = this.windDirAngle;
         this.onWeatherChange = options?.onWeatherChange;
         this.seed = [Math.random(), Math.random(), Math.random(), Math.random()];
@@ -251,44 +261,29 @@ export class HomeWaterSurface {
         this.reducedMotionQuery.addEventListener("change", this.handleReducedMotionChange);
 
         this.unsubSkyControl = subscribeSkyControl((st) => {
-            const now = performance.now();
-            if (st.previewHour !== this.lastTargetHour) {
-                const targetH = st.previewHour ?? getLocalDayHour();
-                this.lastTargetHour = st.previewHour;
-                if (this.reducedMotion) {
-                    this.animHour = targetH;
-                    this.hourGlide = null;
-                } else {
-                    // 严格沿滑块线性位移过渡（如 00:00 拉到 24:00 完整掠过整日昼夜，与滑块方向与幅度 1:1 统一）
-                    const delta = targetH - this.animHour;
-                    this.hourGlide = Math.abs(delta) > 0.002
-                        ? { startVal: this.animHour, delta, startMs: now, durationMs: SKY_GLIDE_DURATION_MS }
-                        : null;
-                    if (!this.hourGlide) this.animHour = targetH;
-                }
-                if (this.isVisibleActive()) {
-                    this.renderOnce(now);
-                    this.ensureLoop();
-                }
+            const nextYear = st.previewDate?.getFullYear() ?? null;
+            const changed =
+                st.previewHour !== this.lastTargetHour ||
+                st.previewDayOfYear !== this.lastTargetDay ||
+                nextYear !== this.lastTargetYear;
+            if (!changed) return;
+
+            this.lastTargetHour = st.previewHour;
+            this.lastTargetDay = st.previewDayOfYear;
+            this.lastTargetYear = nextYear;
+
+            if (this.reducedMotion) {
+                this.animHour = st.previewHour ?? getLocalDayHour();
+                this.animDay = st.previewDayOfYear ?? getLocalDayOfYear();
+                this.skyChasing = false;
+                if (this.isVisibleActive()) this.renderOnce();
+                return;
             }
-            if (st.previewDayOfYear !== this.lastTargetDay) {
-                const targetD = st.previewDayOfYear ?? getLocalDayOfYear();
-                this.lastTargetDay = st.previewDayOfYear;
-                if (this.reducedMotion) {
-                    this.animDay = targetD;
-                    this.dayGlide = null;
-                } else {
-                    const delta = shortestCircularDelta(this.animDay, targetD, 365);
-                    this.dayGlide = Math.abs(delta) > 0.05
-                        ? { startVal: this.animDay, delta, startMs: now, durationMs: SKY_GLIDE_DURATION_MS, wrapPeriod: 365 }
-                        : null;
-                    if (!this.dayGlide) this.animDay = targetD;
-                }
-                if (this.isVisibleActive()) {
-                    this.renderOnce(now);
-                    this.ensureLoop();
-                }
-            }
+
+            // 多次连续调节直接合并到最新目标，由下一帧 rAF 统一推进（零同步重绘浪费、零速度重置）
+            this.skyChasing = true;
+            this.lastPaintMs = 0;
+            this.ensureLoop();
         });
         this.unsubWeatherHandler = registerSkyWeatherHandler((mode) => {
             this.setWeather(mode);
@@ -449,9 +444,9 @@ export class HomeWaterSurface {
         }
     }
 
-    private resolveWeather(dayOfYear: number, dayHour: number): WeatherKind {
+    private resolveWeather(dayOfYear: number, dayHour: number, year = this.lastTargetYear ?? new Date().getFullYear()): WeatherKind {
         if (this.weatherMode === "auto") {
-            return evaluateAutoWeather(dayOfYear, dayHour, new Date().getFullYear());
+            return evaluateAutoWeather(dayOfYear, dayHour, year);
         }
         return this.weatherMode;
     }
@@ -459,15 +454,17 @@ export class HomeWaterSurface {
     public setWeather(mode: WeatherMode, immediate = false): void {
         const dayHour = this.lastTargetHour ?? getLocalDayHour();
         const dayOfYear = this.lastTargetDay ?? getLocalDayOfYear();
+        const year = this.lastTargetYear ?? new Date().getFullYear();
         const resolved = mode === "auto"
-            ? evaluateAutoWeather(dayOfYear, dayHour, new Date().getFullYear())
+            ? evaluateAutoWeather(dayOfYear, dayHour, year)
             : mode;
         if (this.weatherMode === mode && this.weather.target === resolved && !immediate) return;
         this.weatherMode = mode;
         this.weather.setTarget(resolved, immediate || this.reducedMotion, false);
         syncSkyWeatherFromSurface(mode, resolved);
         if (this.isVisibleActive()) {
-            this.renderOnce();
+            this.lastPaintMs = 0;
+            if (immediate || this.reducedMotion) this.renderOnce();
             this.ensureLoop();
         }
     }
@@ -640,45 +637,54 @@ export class HomeWaterSurface {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, this.treeTex);
 
-        if (this.hourGlide) {
-            const r = evalGlide(this.hourGlide, nowMs);
-            this.animHour = r.value;
-            if (r.done) this.hourGlide = null;
-        } else if (this.lastTargetHour === null) {
-            this.animHour = getLocalDayHour();
-        }
-        if (this.dayGlide) {
-            const r = evalGlide(this.dayGlide, nowMs);
-            this.animDay = r.value;
-            if (r.done) this.dayGlide = null;
-        } else if (this.lastTargetDay === null) {
-            this.animDay = getLocalDayOfYear();
+        const targetH = this.lastTargetHour ?? getLocalDayHour();
+        const targetD = this.lastTargetDay ?? getLocalDayOfYear();
+        const targetYear = this.lastTargetYear ?? new Date().getFullYear();
+        const dtSky = this.lastSkyStepMs > 0 ? Math.min(0.08, Math.max(0.004, (nowMs - this.lastSkyStepMs) / 1000)) : 0.016;
+        this.lastSkyStepMs = nowMs;
+
+        if (this.reducedMotion) {
+            this.animHour = targetH;
+            this.animDay = targetD;
+            this.skyChasing = false;
+        } else {
+            const hStep = stepChase(this.animHour, targetH, dtSky, {
+                maxSpan: 16,
+                fastRate: 0.72,
+                slowRate: 0.44,
+                eps: 0.004
+            });
+            const dStep = stepChase(this.animDay, targetD, dtSky, {
+                maxSpan: 140,
+                fastRate: 0.68,
+                slowRate: 0.42,
+                eps: 0.04,
+                wrapPeriod: 365
+            });
+            this.animHour = hStep.value;
+            this.animDay = dStep.value;
+            this.skyChasing = hStep.moving || dStep.moving;
         }
 
         const dayHour = ((this.animHour % 24) + 24) % 24;
         const dayOfYear = this.animDay;
         const dark = isDarkTheme();
         if (this.weatherMode === "auto") {
-            const targetH = this.lastTargetHour ?? getLocalDayHour();
-            const targetD = this.lastTargetDay ?? getLocalDayOfYear();
-            const resolved = evaluateAutoWeather(targetD, targetH, new Date().getFullYear());
+            const resolved = evaluateAutoWeather(targetD, targetH, targetYear);
             if (resolved !== this.weather.target) {
-                const slowNatural = this.lastTargetHour === null && this.lastTargetDay === null;
+                const slowNatural = this.lastTargetHour === null && this.lastTargetDay === null && this.lastTargetYear === null;
                 this.weather.setTarget(resolved, this.reducedMotion, slowNatural);
                 syncSkyWeatherFromSurface("auto", resolved);
             }
         }
         {
-            const targetH = this.lastTargetHour ?? getLocalDayHour();
-            const targetD = this.lastTargetDay ?? getLocalDayOfYear();
-            const year = new Date().getFullYear();
-            const nextWind = evaluateAutoWind(targetD, targetH, year, this.weather.target);
+            const nextWind = evaluateAutoWind(targetD, targetH, targetYear, this.weather.target);
             if (Math.abs(nextWind - this.resolvedWind) > 0.015) {
                 this.resolvedWind = nextWind;
                 this.windTargetAmp = nextWind;
                 this.windTargetSpeed = windAmpToSpeed(nextWind);
             }
-            this.windTargetDirAngle = evaluateAutoWindDir(targetD, targetH, year);
+            this.windTargetDirAngle = evaluateAutoWindDir(targetD, targetH, targetYear);
         }
         if (this.reducedMotion) {
             this.weather.setTarget(this.weather.target, true);
@@ -784,8 +790,7 @@ export class HomeWaterSurface {
             Math.cos(this.windTargetDirAngle - this.windDirAngle)
         ));
         const skyGliding =
-            this.hourGlide !== null ||
-            this.dayGlide !== null ||
+            this.skyChasing ||
             Math.abs(this.windTargetAmp - this.windAmpMul) > 0.01 ||
             windDirDelta > 0.01 ||
             this.windAmpMul > 1.05;

@@ -237,7 +237,7 @@ export class WeatherTransitionController {
     public lightning = 0;
     public lightningX = 0.24;
 
-    private transitionRate = 0.44;
+    private transitionRate = 0.56;
     private lastStepMs = 0;
     private nextBoltCountdown = 4.2;
     private boltElapsed = -1;
@@ -258,7 +258,7 @@ export class WeatherTransitionController {
 
     public setTarget(kind: WeatherKind, immediate = false, slowNatural = false): void {
         this.target = kind;
-        this.transitionRate = slowNatural ? 0.24 : 0.44;
+        this.transitionRate = slowNatural ? 0.24 : 0.56;
         if (immediate) {
             const p = getWeatherPreset(kind);
             this.blend.overcast = p.overcast;
@@ -298,11 +298,9 @@ export class WeatherTransitionController {
     }
 
     public step(nowMs: number): void {
-        if (this.lastStepMs <= 0) {
-            this.lastStepMs = nowMs;
-            return;
-        }
-        const dt = Math.min(0.12, Math.max(0, (nowMs - this.lastStepMs) / 1000));
+        const dt = this.lastStepMs > 0
+            ? Math.min(0.12, Math.max(0, (nowMs - this.lastStepMs) / 1000))
+            : 0.016;
         this.lastStepMs = nowMs;
         if (dt <= 0) return;
 

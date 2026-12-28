@@ -1067,8 +1067,10 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
 
     // 物理积雪与融雪形态（自然物候 + 手动「飘雪」天气联动）：
     // 初雪与化雪时优先在平缓粗枝脊上凝积/残留，细梢与薄边先融化，大雪时全冠厚实覆雪！
-    float snowCut = mix(0.90, 0.06, snowCover);
-    float snowA = smoothstep(snowCut - 0.14, snowCut + 0.14, snowRaw) * smoothstep(0.0, 0.18, snowCover) * mix(0.72, 1.0, snowCover);
+    // 下限严格锁在 > 0（0.015），杜绝大雪期（snowCover → 1）将空水面 snowRaw=0 误判为积雪！
+    float snowCut = mix(0.90, 0.14, snowCover);
+    float snowLo = max(0.015, snowCut - 0.14);
+    float snowA = smoothstep(snowLo, snowCut + 0.14, snowRaw) * smoothstep(0.0, 0.18, snowCover) * mix(0.72, 1.0, snowCover);
 
     // 彻底杜绝「冬季叶子变小逆生长」：
     // - 成熟全尺寸叶（0.20..0.78）按 matureCut 锐利逐片凋落（只变枯、变少，绝不向内缩成小芽）；
@@ -1226,7 +1228,9 @@ vec3 compositeTreeReflection(vec3 baseWater, vec2 uv, float aspect, vec2 nTotal,
         coverA = clamp(coverA + leafA * (1.0 - coverA * 0.25), 0.0, 1.0);
     }
     if (snowA > 0.01) {
-        float snowMix = smoothstep(0.14, 0.64, snowA);
+        // 枝干上方有木质底色时按积雪厚度平滑覆盖；超出枝干轮廓的纯雪边缘（coverA → 0）必须为 100% 纯雪色，杜绝混入深色树皮形成暗晕
+        float snowOnWood = smoothstep(0.14, 0.64, snowA);
+        float snowMix = mix(1.0, snowOnWood, coverA);
         treeCol = mix(treeCol, snowCol, snowMix);
         coverA = max(coverA, snowA * 0.96);
     }
