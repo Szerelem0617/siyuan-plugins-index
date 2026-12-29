@@ -4,48 +4,72 @@
     import { openJumpBlock } from "../home-actions";
     import { glanceBlock, handleGlanceClick } from "../home-glance";
     import { getBlockTypeGlyph } from "../deck/deck-types";
+    import { ht } from "../home-ui";
+    import JumpCollectionPane from "../deck/JumpCollectionPane.svelte";
 
     export let app: App;
     export let items: BlockJumpItem[] = [];
     export let loading = false;
-    export let emptyText = "暂无内容";
+    export let emptyText = ht("暂无内容", "No items");
+    export let summaryLabel = "";
+    export let resetKey = "";
 </script>
 
-{#if loading && items.length === 0}
-    <div class="ix-bento-empty">正在加载…</div>
-{:else if items.length === 0}
-    <div class="ix-bento-empty">{emptyText}</div>
-{:else}
-    <div class="ix-bento-grid">
-        {#each items as blk (blk.id)}
-            <button
-                type="button"
-                class="ix-bento-item"
-                on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, blk), () => openJumpBlock(app, blk), "focus-block-grid")}
-                title={`${blk.notebookName}${blk.hpath}`}
-            >
-                <span class="ix-bento-glyph">
-                    {#if blk.iconIsImage}
-                        <img src={`/emojis/${blk.iconText}`} alt="" />
-                    {:else if blk.iconText}
-                        {blk.iconText}
-                    {:else}
-                        <span class="type-glyph">{getBlockTypeGlyph(blk.type)}</span>
-                    {/if}
-                </span>
-                <span class="ix-bento-main">
-                    <span class="ix-bento-item-title">{blk.title}</span>
-                    <span class="ix-bento-item-meta">{blk.notebookName}{blk.hpath}</span>
-                </span>
-                {#if blk.updated}
-                    <span class="ix-bento-item-time">{formatRelativeSiYuanTime(blk.updated)}</span>
-                {/if}
-            </button>
-        {/each}
-    </div>
-{/if}
+<JumpCollectionPane
+    {items}
+    {loading}
+    {emptyText}
+    {resetKey}
+    loadingText={ht("正在加载…", "Loading…")}
+>
+    <svelte:fragment slot="toolbar" let:total>
+        <slot name="toolbar" {total}>
+            <span class="fbg-summary">
+                {summaryLabel ? `${summaryLabel} · ` : ""}{ht(`共 ${total} 条`, `${total} items`)}
+            </span>
+        </slot>
+    </svelte:fragment>
+
+    <svelte:fragment slot="toolbar-right">
+        <slot name="toolbar-right" />
+    </svelte:fragment>
+
+    <button
+        slot="item"
+        let:item
+        type="button"
+        class="ix-bento-item"
+        on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, item), () => openJumpBlock(app, item), "focus-block-grid")}
+        title={`${item.notebookName}${item.hpath}`}
+    >
+        <span class="ix-bento-glyph">
+            {#if item.iconIsImage}
+                <img src={`/emojis/${item.iconText}`} alt="" />
+            {:else if item.iconText}
+                {item.iconText}
+            {:else}
+                <span class="type-glyph">{getBlockTypeGlyph(item.type)}</span>
+            {/if}
+        </span>
+        <span class="ix-bento-main">
+            <span class="ix-bento-item-title">{item.title}</span>
+            <span class="ix-bento-item-meta">{item.notebookName}{item.hpath}</span>
+        </span>
+        {#if item.updated}
+            <span class="ix-bento-item-time">{formatRelativeSiYuanTime(item.updated)}</span>
+        {/if}
+    </button>
+</JumpCollectionPane>
 
 <style>
+    .fbg-summary {
+        font-size: 11.5px;
+        color: var(--home-text-sub);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
     .type-glyph {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 11px;

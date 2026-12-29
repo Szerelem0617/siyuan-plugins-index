@@ -68,6 +68,34 @@ export interface OnThisDayNote extends WorkspaceDocSummary {
     yearsAgo: number;
 }
 
+export interface DormantNote extends WorkspaceDocSummary {
+    path: string;
+    dormantDays: number;
+}
+
+export interface KnowledgeHubItem extends WorkspaceDocSummary {
+    score: number;
+}
+
+export interface KnowledgeHubData {
+    hotDocs: KnowledgeHubItem[];
+    backlinkHubs: KnowledgeHubItem[];
+}
+
+export interface WorkspaceDatabaseItem {
+    avId: string;
+    blockId: string;
+    rootId: string;
+    name: string;
+    notebookName: string;
+    hpath: string;
+    updated: string;
+    rowCount: number;
+    colCount: number;
+    viewCount: number;
+    primaryLayout: string;
+}
+
 function extractAttrFromIAL(ial: string, key: string): string {
     if (!ial) return "";
     const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -612,4 +640,162 @@ export async function fetchOnThisDayDocuments(excludeDocId = ""): Promise<OnThis
                 yearsAgo: Math.max(1, curYear - createdYear)
             };
         });
+}
+
+/** 捞出超过指定天数未更新的沉睡文档（供知识回顾复习或顺手清理） */
+export async function fetchDormantDocuments(days = 90, limit = 6, excludeDocId = ""): Promise<DormantNote[]> {
+    const safeDays = Math.max(30, days);
+    const safeLimit = Math.max(1, Math.min(limit, 16));
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - safeDays);
+    const cutoffPrefix = `${cutoff.getFullYear()}${String(cutoff.getMonth() + 1).padStart(2, "0")}${String(cutoff.getDate()).padStart(2, "0")}000000`;
+
+    const [sqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT id, box, path, hpath, content, updated, ial
+                   FROM blocks
+                   WHERE type = 'd'
+                     AND updated < '${cutoffPrefix}'
+                   ORDER BY RANDOM()
+                   LIMIT ${safeLimit * 2 + 6}`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const nowMs = Date.now();
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    return rows
+        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
+        .slice(0, safeLimit)
+        .map(r => {
+            const base = mapDocSummaryRow(r, notebookMap);
+            const updatedMs = parseSiYuanTimestamp(base.updated);
+            const dormantDays = Number.isFinite(updatedMs)
+                ? Math.max(safeDays, Math.floor((nowMs - updatedMs) / 86_400_000))
+                : safeDays;
+            return {
+                ...base,
+                path: String(r.path || ""),
+                dormantDays
+            };
+        });
+}
+
+/** 查询近期高频活跃文档（沉睡笔记的反面）与全库反链核心枢纽文档（用于可视看板「热点枢纽」） */
+export async function fetchKnowledgeHub(limit = 8, excludeDocId = ""): Promise<KnowledgeHubData> {
+    const safeLimit = Math.max(4, Math.min(limit, 16));
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 30);
+    const startPrefix = `${start.getFullYear()}${String(start.getMonth() + 1).padStart(2, "0")}${String(start.getDate()).padStart(2, "0")}000000`;
+
+    const [hotRes, refRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT d.id, d.box, d.hpath, d.content, d.updated, d.ial, COUNT(b.id) AS score
+                   FROM blocks b
+                   JOIN blocks d ON b.root_id = d.id AND d.type = 'd'
+                   WHERE b.updated >= '${startPrefix}'
+                   GROUP BY d.id
+                   ORDER BY score DESC, d.updated DESC
+                   LIMIT ${safeLimit + 6}`
+        }),
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT d.id, d.box, d.hpath, d.content, d.updated, d.ial, COUNT(r.id) AS score
+                   FROM refs r
+                   JOIN blocks d ON r.def_block_root_id = d.id AND d.type = 'd'
+                   GROUP BY d.id
+                   ORDER BY score DESC, d.updated DESC
+                   LIMIT ${safeLimit + 6}`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const mapHubRows = (rows: any[]): KnowledgeHubItem[] =>
+        (Array.isArray(rows) ? rows : [])
+            .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box) && Number(r.score || 0) > 0)
+            .slice(0, safeLimit)
+            .map(r => ({
+                ...mapDocSummaryRow(r, notebookMap),
+                score: Number(r.score || 0)
+            }));
+
+    return {
+        hotDocs: mapHubRows(hotRes?.data),
+        backlinkHubs: mapHubRows(refRes?.data)
+    };
+}
+
+/** 检索全库思源属性视图（AV 数据库），按 avId 去重并拉取真实名称、行数与视图数（自动跳过内部 Vault） */
+export async function fetchWorkspaceDatabases(limit = 24): Promise<WorkspaceDatabaseItem[]> {
+    const safeLimit = Math.max(4, Math.min(limit, 36));
+    const [sqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT id, root_id, box, hpath, updated, markdown
+                   FROM blocks
+                   WHERE type = 'av'
+                   ORDER BY updated DESC
+                   LIMIT 80`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    const uniqueCandidates: Array<{
+        avId: string;
+        blockId: string;
+        rootId: string;
+        notebookName: string;
+        hpath: string;
+        updated: string;
+    }> = [];
+    const seenAvIds = new Set<string>();
+
+    for (const row of rows) {
+        if (!row?.id || isVaultNotebook(notebookMap, row.box)) continue;
+        const md = String(row.markdown || "");
+        const match = md.match(/data-av-id="([^"]+)"/);
+        const avId = match?.[1];
+        if (!avId || seenAvIds.has(avId)) continue;
+        seenAvIds.add(avId);
+        const box = String(row.box || "");
+        uniqueCandidates.push({
+            avId,
+            blockId: String(row.id),
+            rootId: String(row.root_id || row.id),
+            notebookName: notebookMap.get(box) || box,
+            hpath: String(row.hpath || ""),
+            updated: String(row.updated || "")
+        });
+        if (uniqueCandidates.length >= safeLimit) break;
+    }
+
+    const detailed = await Promise.all(
+        uniqueCandidates.map(async (cand): Promise<WorkspaceDatabaseItem | null> => {
+            const avRes = await fetchSyncPost("/api/av/getAttributeView", { id: cand.avId });
+            const av = avRes?.data?.av;
+            if (!av) return null;
+            const keyValues: any[] = Array.isArray(av.keyValues) ? av.keyValues : [];
+            const primaryKv = keyValues.find(kv => kv?.key?.type === "block") ?? keyValues[0];
+            const rowCount = Array.isArray(primaryKv?.values) ? primaryKv.values.length : 0;
+            const views: any[] = Array.isArray(av.views) ? av.views : [];
+            const docTail = cand.hpath.split("/").filter(Boolean).pop() ?? "";
+            const rawName = typeof av.name === "string" ? av.name.trim() : "";
+            return {
+                avId: cand.avId,
+                blockId: cand.blockId,
+                rootId: cand.rootId,
+                name: rawName || docTail || ht("未命名数据库", "Untitled Database"),
+                notebookName: cand.notebookName,
+                hpath: cand.hpath,
+                updated: cand.updated,
+                rowCount,
+                colCount: keyValues.length,
+                viewCount: Math.max(1, views.length),
+                primaryLayout: String(views[0]?.type ?? "table")
+            };
+        })
+    );
+
+    return detailed.filter((item): item is WorkspaceDatabaseItem => item !== null);
 }

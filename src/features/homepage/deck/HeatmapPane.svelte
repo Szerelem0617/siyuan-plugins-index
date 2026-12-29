@@ -140,6 +140,16 @@
                 </span>
             </div>
 
+            <div class="legend-scale" title={ht("按每日更新块数着色", "Colored by daily updated blocks")}>
+                <span>{ht("少", "Less")}</span>
+                <span class="heat-cell lvl-0"></span>
+                <span class="heat-cell lvl-1"></span>
+                <span class="heat-cell lvl-2"></span>
+                <span class="heat-cell lvl-3"></span>
+                <span class="heat-cell lvl-4"></span>
+                <span>{ht("多", "More")}</span>
+            </div>
+
             <div class="range-switch" role="group" aria-label={ht("时间范围", "Range")}>
                 <button
                     type="button"
@@ -200,26 +210,15 @@
             </div>
         </div>
     </div>
-
-    <div class="heatmap-footer">
-        <span class="legend-note">{ht("按每日更新块数统计", "Daily updated blocks")}</span>
-        <div class="legend-scale">
-            <span>{ht("少", "Less")}</span>
-            <span class="heat-cell lvl-0"></span>
-            <span class="heat-cell lvl-1"></span>
-            <span class="heat-cell lvl-2"></span>
-            <span class="heat-cell lvl-3"></span>
-            <span class="heat-cell lvl-4"></span>
-            <span>{ht("多", "More")}</span>
-        </div>
-    </div>
 </div>
 
 <style>
     .hm-wrap {
+        flex: 1;
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        justify-content: space-between;
+        gap: 8px;
     }
 
     .hm-toolbar {
@@ -227,6 +226,7 @@
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
+        min-height: 28px;
         gap: 8px;
     }
 
@@ -318,14 +318,14 @@
         display: grid;
         gap: 3px;
         padding-left: 20px;
-        height: 14px;
+        height: 13px;
     }
 
     .month-label {
         font-size: 10px;
         color: var(--home-text-sub);
         white-space: nowrap;
-        line-height: 14px;
+        line-height: 13px;
     }
 
     .matrix-wrap {
@@ -339,7 +339,7 @@
         flex-shrink: 0;
         display: grid;
         grid-template-rows: repeat(7, 1fr);
-        gap: 3px;
+        gap: 2px;
         font-size: 9.5px;
         color: var(--home-text-sub);
         opacity: 0.78;
@@ -355,15 +355,15 @@
     .week-col {
         display: grid;
         grid-template-rows: repeat(7, 1fr);
-        gap: 3px;
+        gap: 2px;
     }
 
     .heat-cell {
         width: 100%;
         aspect-ratio: 1;
         min-width: 10px;
-        max-width: 15px;
-        border-radius: 3.5px;
+        max-width: 12px;
+        border-radius: 3px;
         border: 1px solid rgba(161, 196, 230, 0.22);
         transition: transform 0.12s ease, border-color 0.12s ease;
     }
@@ -400,24 +400,20 @@
         box-shadow: 0 0 8px var(--index-accent-glow);
     }
 
-    .heatmap-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 10.5px;
-        color: var(--home-text-sub);
-    }
-
     .legend-scale {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 3px;
+        font-size: 10px;
+        color: var(--home-text-sub);
     }
 
     .legend-scale .heat-cell {
-        width: 11px;
-        height: 11px;
-        min-width: 11px;
+        width: 9px;
+        height: 9px;
+        min-width: 9px;
+        max-width: 9px;
+        border-radius: 2.5px;
         pointer-events: none;
     }
 </style>

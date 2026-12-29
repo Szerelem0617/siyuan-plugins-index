@@ -103,6 +103,8 @@ export class NativeHomeController {
     private homeProtyle: Protyle | null = null;
     private homeOverlayDocId = "";
     private homeOverlayVisible = false;
+    private underlyingTabId = "";
+    private underlyingRootId = "";
     private suppressAutoHideUntil = 0;
     private fileTreeClickHandler: ((ev: MouseEvent) => void) | null = null;
     private tabBarClickHandler: ((ev: MouseEvent) => void) | null = null;
@@ -129,6 +131,39 @@ export class NativeHomeController {
 
     public isAutoHideSuppressed(): boolean {
         return Date.now() < this.suppressAutoHideUntil;
+    }
+
+    private getFocusedCenterTabId(): string {
+        const focusedTab = document.querySelector<HTMLElement>(
+            '.layout__center .layout__wnd--active .layout-tab-bar li[data-type="tab-header"].item--focus'
+        ) ?? document.querySelector<HTMLElement>(
+            '.layout__center .layout-tab-bar li[data-type="tab-header"].item--focus'
+        );
+        return focusedTab?.getAttribute("data-id") || "";
+    }
+
+    private getUnderlyingCenterDocId(): string {
+        const protyleEl = Array.from(
+            document.querySelectorAll<HTMLElement>(".layout__center .protyle.fn__flex-1:not(.fn__none)")
+        ).find(el => !el.closest(".index-home-overlay"));
+        return protyleEl?.querySelector<HTMLElement>(".protyle-background, .protyle-title")?.getAttribute("data-node-id") || "";
+    }
+
+    private captureUnderlyingCenterTab(): void {
+        this.underlyingTabId = this.getFocusedCenterTabId();
+        this.underlyingRootId = this.getUnderlyingCenterDocId();
+    }
+
+    /**
+     * 收起左/右/底侧边栏时，思源 Dock.toggleModel 会自动调用 switchTab 重新聚焦主区底层原有页签并触发 switch-protyle；
+     * 若命中底层原本已打开的同一页签/文档，则忽略该次自动隐藏，避免主页被意外收起。
+     */
+    public shouldIgnoreProtyleAutoHide(switchedRootId: string): boolean {
+        if (this.isAutoHideSuppressed()) return true;
+        if (!this.homeOverlayVisible || !this.underlyingRootId) return false;
+        if (switchedRootId !== this.underlyingRootId) return false;
+        const currentTabId = this.getFocusedCenterTabId();
+        return !this.underlyingTabId || !currentTabId || currentTabId === this.underlyingTabId;
     }
 
     public closeHomeTabs(showAfter = false): void {
@@ -246,6 +281,9 @@ export class NativeHomeController {
             document.addEventListener("keydown", this.homeKeydownHandler);
         }
 
+        if (!this.homeOverlayVisible) {
+            this.captureUnderlyingCenterTab();
+        }
         this.homeOverlayVisible = true;
         centerEl.classList.add("index-home-stage-active");
         this.dismissUnpinnedBlockPanels();
@@ -269,6 +307,8 @@ export class NativeHomeController {
         if (!this.homeOverlayVisible) return;
         closeHomeGlance();
         this.homeOverlayVisible = false;
+        this.underlyingTabId = "";
+        this.underlyingRootId = "";
         this.homeOverlayEl?.parentElement?.classList.remove("index-home-stage-active");
         this.homeOverlayEl?.classList.add("fn__none");
         this.homeProtyleHostEl?.classList.add("fn__none");
@@ -278,6 +318,8 @@ export class NativeHomeController {
     private destroyHomeOverlay(): void {
         this.homeOverlayVisible = false;
         this.homeOverlayDocId = "";
+        this.underlyingTabId = "";
+        this.underlyingRootId = "";
         this.homeOverlayEl?.parentElement?.classList.remove("index-home-stage-active");
         if (this.tabBarClickHandler) {
             document.removeEventListener("mousedown", this.tabBarClickHandler, true);
@@ -534,11 +576,25 @@ export class NativeHomeController {
                 const homeId = this.active ? this.config.homeDocId : "";
                 if (!homeId || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
                 const target = ev.target as HTMLElement | null;
-                const li = target?.closest<HTMLElement>(`.sy__file li[data-node-id="${homeId}"]`);
-                if (!li || target?.closest(".b3-list-item__toggle, [data-pin-toggle], .b3-list-item__action, [data-pin-more], [data-pin-new], .b3-list-item__icon")) return;
-                ev.preventDefault();
-                ev.stopPropagation();
-                this.showHomeOverlay(homeId);
+                if (!target) return;
+                const homeLi = target.closest<HTMLElement>(`.sy__file li[data-node-id="${homeId}"]`);
+                if (homeLi) {
+                    if (target.closest(".b3-list-item__toggle, [data-pin-toggle], .b3-list-item__action, [data-pin-more], [data-pin-new], .b3-list-item__icon")) return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    this.showHomeOverlay(homeId);
+                    return;
+                }
+                // 在主页展示期间，若用户主动点击侧边栏文档树/反链/大纲/标签等列表项跳转文档，解除底层同页签保护以正常离开主页
+                if (
+                    this.homeOverlayVisible &&
+                    target.closest(".layout__dockl, .layout__dockr, .layout__dockb") &&
+                    target.closest(".b3-list-item") &&
+                    !target.closest(".b3-list-item__toggle, [data-pin-toggle], .b3-list-item__action, [data-pin-more], [data-pin-new], .b3-list-item__icon")
+                ) {
+                    this.underlyingTabId = "";
+                    this.underlyingRootId = "";
+                }
             };
             document.addEventListener("click", this.fileTreeClickHandler, true);
         }

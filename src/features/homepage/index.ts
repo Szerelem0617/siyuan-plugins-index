@@ -27,7 +27,8 @@ let activePlugin: Plugin | null = null;
 let widgetManager: HomepageWidgetManager | null = null;
 let homeController: NativeHomeController | null = null;
 let wsHandler: ((event: any) => void) | null = null;
-let protyleThemeHandler: (() => void) | null = null;
+let protyleThemeHandler: ((ev?: any) => void) | null = null;
+let protyleDynamicHandler: (() => void) | null = null;
 
 function hasAttrOp(detail: any): boolean {
     const txList = Array.isArray(detail?.data) ? detail.data : [detail?.data];
@@ -185,15 +186,19 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
             homeController?.closeHomeTabs(true);
             return;
         }
-        if (switchedRootId && homeId && switchedRootId !== homeId && !homeController?.isAutoHideSuppressed()) {
+        if (switchedRootId && homeId && switchedRootId !== homeId && !homeController?.shouldIgnoreProtyleAutoHide(switchedRootId)) {
             homeController?.hideHomeOverlay();
         }
+        homeController?.syncHomeThemeMark();
+    };
+    // loaded-protyle-dynamic 仅代表已打开文档滚动/resize 时的分块动态加载，绝不触发自动收起主页
+    protyleDynamicHandler = () => {
         homeController?.syncHomeThemeMark();
     };
 
     plugin.eventBus.on("ws-main", wsHandler);
     plugin.eventBus.on("loaded-protyle-static", protyleThemeHandler);
-    plugin.eventBus.on("loaded-protyle-dynamic", protyleThemeHandler);
+    plugin.eventBus.on("loaded-protyle-dynamic", protyleDynamicHandler);
     plugin.eventBus.on("switch-protyle", protyleThemeHandler);
 }
 
@@ -207,11 +212,14 @@ export function destroyHomepage(): void {
     }
     if (activePlugin && protyleThemeHandler) {
         activePlugin.eventBus.off("loaded-protyle-static", protyleThemeHandler);
-        activePlugin.eventBus.off("loaded-protyle-dynamic", protyleThemeHandler);
         activePlugin.eventBus.off("switch-protyle", protyleThemeHandler);
+    }
+    if (activePlugin && protyleDynamicHandler) {
+        activePlugin.eventBus.off("loaded-protyle-dynamic", protyleDynamicHandler);
     }
     wsHandler = null;
     protyleThemeHandler = null;
+    protyleDynamicHandler = null;
 
     homeController?.destroy();
     homeController = null;

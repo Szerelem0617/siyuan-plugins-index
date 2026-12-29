@@ -159,9 +159,11 @@
 
 <style>
     .ov-wrap {
+        flex: 1;
         display: flex;
         flex-direction: column;
-        gap: 11px;
+        justify-content: space-between;
+        gap: 8px;
     }
 
     .ov-stats {
@@ -182,7 +184,7 @@
         align-items: center;
         justify-content: center;
         gap: 3px;
-        padding: 10px 8px;
+        padding: 9px 8px;
         border-radius: var(--home-bento-radius-card);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
@@ -234,8 +236,8 @@
     .ov-week {
         display: flex;
         flex-direction: column;
-        gap: 7px;
-        padding: 9px 12px;
+        gap: 6px;
+        padding: 8px 12px;
         border-radius: var(--home-bento-radius-card);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft);

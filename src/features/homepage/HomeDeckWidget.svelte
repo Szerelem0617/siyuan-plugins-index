@@ -1,11 +1,12 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { fetchSyncPost, showMessage, type App } from "siyuan";
+    import { fetchSyncPost, type App } from "siyuan";
     import { isDevInitSysEnabled } from "../command/registration";
     import { supertagStore } from "../unified-attributes/store/supertag-store";
     import {
         fetchBlocksByBookmark,
         fetchBlocksBySiYuanTag,
+        fetchDormantDocuments,
         fetchOnThisDayDocuments,
         fetchPendingTodos,
         fetchRandomDocuments,
@@ -17,14 +18,15 @@
         fetchWorkspaceSupertags,
         formatRelativeSiYuanTime,
         type BlockJumpItem,
+        type DormantNote,
         type OnThisDayNote,
         type TodayTodoItem,
         type WorkspaceDocSummary,
         type WorkspaceNamedCount
     } from "./home-queries";
-    import { openJumpBlock, openRootDocument, toggleTodoBlock } from "./home-actions";
+    import { openRootDocument } from "./home-actions";
     import { fetchFlashcardOverview, openNativeFlashcardReview, type FlashcardOverview } from "./home-flashcards";
-    import { glanceBlock, glanceDoc, handleGlanceClick } from "./home-glance";
+    import { glanceDoc, handleGlanceClick } from "./home-glance";
     import { ht } from "./home-ui";
     import {
         BUILTIN_TABS,
@@ -46,8 +48,11 @@
     import HeatmapPane from "./deck/HeatmapPane.svelte";
     import HabitPane from "./deck/HabitPane.svelte";
     import TodayOverviewPane from "./deck/TodayOverviewPane.svelte";
+    import PomodoroPane from "./deck/PomodoroPane.svelte";
     import TimeProgressPane from "./deck/TimeProgressPane.svelte";
-    import MilestonesPane from "./deck/MilestonesPane.svelte";
+    import KnowledgeHubPane from "./deck/KnowledgeHubPane.svelte";
+    import DatabasesPane from "./deck/DatabasesPane.svelte";
+    import JumpCollectionPane from "./deck/JumpCollectionPane.svelte";
     import KnowledgePane from "./deck/KnowledgePane.svelte";
     import FocusBlockGrid from "./focus/FocusBlockGrid.svelte";
     import TodayTodosView from "./focus/TodayTodosView.svelte";
@@ -81,11 +86,11 @@
     let drillSupertag: string | null = null;
     let drillBlocks: Record<string, BlockJumpItem[]> = {};
     let drillLoading = false;
-    let completingTodoIds = new Set<string>();
     let blockItemsByTabId: Record<string, BlockJumpItem[]> = {};
     let flashcardOverview: FlashcardOverview | null = null;
     let randomDocs: WorkspaceDocSummary[] = [];
     let onThisDayDocs: OnThisDayNote[] = [];
+    let dormantDocs: DormantNote[] = [];
     let loading = true;
 
     // 子 Pane 实例引用与徽标回传
@@ -93,19 +98,45 @@
     let habitPaneRef: HabitPane | null = null;
     let todayOverviewPaneRef: TodayOverviewPane | null = null;
     let timeProgressPaneRef: TimeProgressPane | null = null;
-    let milestonesPaneRef: MilestonesPane | null = null;
+    let knowledgeHubPaneRef: KnowledgeHubPane | null = null;
+    let databasesPaneRef: DatabasesPane | null = null;
     let habitBadgeText = "";
-    let milestonesBadgeCount = tabSettings.milestones?.items?.length || 0;
 
     // ─── 拖拽与弹窗态 ───
     let panelEl: HTMLElement | null = null;
+    let tabsStripEl: HTMLDivElement | null = null;
+    let canScrollTabsLeft = false;
+    let canScrollTabsRight = false;
+
+    function updateTabsScrollMask(): void {
+        if (!tabsStripEl) return;
+        const { scrollLeft, scrollWidth, clientWidth } = tabsStripEl;
+        canScrollTabsLeft = scrollLeft > 2;
+        canScrollTabsRight = scrollLeft + clientWidth < scrollWidth - 2;
+    }
+
+    function handleTabsWheel(ev: WheelEvent): void {
+        if (!tabsStripEl || tabsStripEl.scrollWidth <= tabsStripEl.clientWidth + 1) return;
+        const delta = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+        if (!delta) return;
+        ev.preventDefault();
+        tabsStripEl.scrollLeft += delta;
+        updateTabsScrollMask();
+    }
+
+    function scrollActiveTabIntoView(): void {
+        requestAnimationFrame(() => {
+            const activeEl = tabsStripEl?.querySelector<HTMLElement>(".focus-tab.active");
+            activeEl?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+            updateTabsScrollMask();
+        });
+    }
     let draggingTabId: string | null = null;
     let draggingOverviewKey: string | null = null;
-    let dragOverTabId: string | null = null;
-    let dragOverSide: "before" | "after" = "after";
+    let previewTab: DeckTabItem | null = null;
+    let previewInsertIndex: number | null = null;
     let tabBarDropHover = false;
     let mergeHover = false;
-    let mergeWillMix = false;
     let addModalOpen = false;
 
     function persistConfig(): void {
@@ -131,9 +162,11 @@
     $: deckTone = resolveDeckTone(deckId, tabs);
     $: activeTabObj = tabs.find(t => t.id === activeTabId) || tabs[0];
     $: existingTabIds = new Set(tabs.map(t => t.id));
+    $: todayTaskIdSet = new Set([...todayDailyTasks.map(t => t.id), ...todayCreatedTasks.map(t => t.id)]);
     $: todayPendingCount =
         todayDailyTasks.filter(t => !t.checked).length +
-        todayCreatedTasks.filter(t => !t.checked).length;
+        todayCreatedTasks.filter(t => !t.checked).length +
+        todoItems.filter(t => !todayTaskIdSet.has(t.id)).length;
 
     $: activeBlockItems = activeTabObj ? (blockItemsByTabId[activeTabObj.id] || []) : [];
     $: activeDrillKey = activeTabObj?.kind === "bookmarks" && drillBookmark
@@ -148,14 +181,16 @@
     async function loadTabData(tab: DeckTabItem, force = false): Promise<void> {
         const excludeId = getHomeDocId?.() || "";
         if (tab.kind === "recent") {
-            recentItems = await fetchRecentDocuments(limit, excludeId);
+            recentItems = await fetchRecentDocuments(Math.max(limit, 16), excludeId);
         } else if (tab.kind === "today-todos") {
-            const data = await fetchTodayTodos(40);
+            const [data, pending] = await Promise.all([
+                fetchTodayTodos(40),
+                fetchPendingTodos(24)
+            ]);
             todayDailyNoteIds = data.dailyNoteIds;
             todayDailyTasks = data.dailyNoteTasks;
             todayCreatedTasks = data.createdTodayTasks;
-        } else if (tab.kind === "todos") {
-            todoItems = await fetchPendingTodos(24);
+            todoItems = pending;
         } else if (tab.kind === "bookmarks") {
             allBookmarks = await fetchWorkspaceBookmarks();
             if (drillBookmark && !allBookmarks.some(b => b.name === drillBookmark)) {
@@ -203,10 +238,14 @@
             flashcardOverview = await fetchFlashcardOverview();
         } else if (tab.kind === "random") {
             if (force || randomDocs.length === 0) {
-                randomDocs = await fetchRandomDocuments(6, excludeId);
+                randomDocs = await fetchRandomDocuments(8, excludeId);
             }
         } else if (tab.kind === "onthisday") {
             onThisDayDocs = await fetchOnThisDayDocuments(excludeId);
+        } else if (tab.kind === "dormant") {
+            if (force || dormantDocs.length === 0) {
+                dormantDocs = await fetchDormantDocuments(90, 16, excludeId);
+            }
         } else if (tab.kind === "heatmap") {
             await heatmapPaneRef?.refresh(force);
         } else if (tab.kind === "habits") {
@@ -215,8 +254,10 @@
             await todayOverviewPaneRef?.refresh();
         } else if (tab.kind === "time-progress") {
             timeProgressPaneRef?.refresh();
-        } else if (tab.kind === "milestones") {
-            milestonesPaneRef?.refresh();
+        } else if (tab.kind === "knowledge-hub") {
+            await knowledgeHubPaneRef?.refresh();
+        } else if (tab.kind === "databases") {
+            await databasesPaneRef?.refresh();
         }
     }
 
@@ -243,6 +284,7 @@
         if (activeTabId === id) return;
         activeTabId = id;
         persistConfig();
+        scrollActiveTabIntoView();
         const target = tabs.find(t => t.id === id);
         if (!target) return;
         if ((target.kind === "bookmark" || target.kind === "tag" || target.kind === "supertag") && !blockItemsByTabId[id]) {
@@ -259,6 +301,8 @@
             void loadTabData(target);
         } else if (target.kind === "onthisday" && onThisDayDocs.length === 0) {
             void loadTabData(target);
+        } else if (target.kind === "dormant" && dormantDocs.length === 0) {
+            void loadTabData(target);
         }
     }
 
@@ -269,6 +313,7 @@
         activeTabId = item.id;
         persistConfig();
         addModalOpen = false;
+        scrollActiveTabIntoView();
         void loadTabData(item);
     }
 
@@ -318,41 +363,15 @@
     }
 
     function handleTodayTodoToggled(ev: CustomEvent<{ id: string; checked: boolean }>): void {
-        if (!tabs.some(t => t.kind === "todos")) return;
         if (ev.detail.checked) {
             todoItems = todoItems.filter(t => t.id !== ev.detail.id);
         } else {
-            void loadTabData(BUILTIN_TABS.todos.tab);
+            void fetchPendingTodos(24).then(list => { todoItems = list; });
         }
     }
 
     async function handleTodayTodoAdded(): Promise<void> {
         await loadTabData(BUILTIN_TABS["today-todos"].tab);
-        if (tabs.some(t => t.kind === "todos")) {
-            await loadTabData(BUILTIN_TABS.todos.tab);
-        }
-    }
-
-    async function handleCompleteTodo(todo: BlockJumpItem, ev: MouseEvent): Promise<void> {
-        ev.stopPropagation();
-        if (completingTodoIds.has(todo.id)) return;
-        completingTodoIds = new Set([...completingTodoIds, todo.id]);
-        try {
-            const ok = await toggleTodoBlock(todo.id, true);
-            if (ok) {
-                todoItems = todoItems.filter(t => t.id !== todo.id);
-                if (tabs.some(t => t.kind === "today-todos")) {
-                    void loadTabData(BUILTIN_TABS["today-todos"].tab);
-                }
-                showMessage(`已完成：${todo.title.slice(0, 24)}`, 2000);
-            } else {
-                showMessage("勾选失败，请点击跳转原文操作", 2500, "error");
-            }
-        } finally {
-            const next = new Set(completingTodoIds);
-            next.delete(todo.id);
-            completingTodoIds = next;
-        }
     }
 
     // ─── 页签拖拽（精准左右插入线 / 任意跨卡自由混搭变灰 / 拖出卡片外复用思源原生块横线精准落位） ───
@@ -364,24 +383,16 @@
         return ev.clientX < rect.left + rect.width * 0.5 ? "before" : "after";
     }
 
-    function insertTabAt(list: DeckTabItem[], item: DeckTabItem, targetTabId?: string, side: "before" | "after" = "after"): DeckTabItem[] {
+    function insertTabAtIndex(list: DeckTabItem[], item: DeckTabItem, index?: number | null): DeckTabItem[] {
         const next = [...list];
-        if (!targetTabId) {
-            next.push(item);
-            return next;
-        }
-        const idx = next.findIndex(t => t.id === targetTabId);
-        if (idx === -1) {
-            next.push(item);
-            return next;
-        }
-        next.splice(side === "before" ? idx : idx + 1, 0, item);
+        const safeIdx = typeof index === "number" && index >= 0 && index <= next.length ? index : next.length;
+        next.splice(safeIdx, 0, item);
         return next;
     }
 
-    function spawnTabInSelf(spawned: DeckTabItem, targetTabId?: string, side: "before" | "after" = "after"): void {
+    function spawnTabInSelf(spawned: DeckTabItem, index?: number | null): void {
         if (!tabs.some(t => t.id === spawned.id)) {
-            tabs = insertTabAt(tabs, spawned, targetTabId, side);
+            tabs = insertTabAtIndex(tabs, spawned, index);
             activeTabId = spawned.id;
             persistConfig();
             if (drillBlocks[spawned.id]) {
@@ -398,9 +409,23 @@
 
     function clearLocalDragHover(): void {
         mergeHover = false;
-        mergeWillMix = false;
-        dragOverTabId = null;
+        previewTab = null;
+        previewInsertIndex = null;
         tabBarDropHover = false;
+    }
+
+    function setTabInsertPreview(drag: NonNullable<ReturnType<typeof getActiveDeckTabDrag>>, rawIdx: number): void {
+        if (drag.sourceBlockId === blockId && !drag.spawnOnly) {
+            const fromIdx = tabs.findIndex(t => t.id === drag.tab.id);
+            // 原位前后两侧属无变化，不弹出多余占位
+            if (fromIdx !== -1 && (rawIdx === fromIdx || rawIdx === fromIdx + 1)) {
+                previewTab = null;
+                previewInsertIndex = null;
+                return;
+            }
+        }
+        previewTab = drag.tab;
+        previewInsertIndex = Math.max(0, Math.min(tabs.length, rawIdx));
     }
 
     function handleTabDragStart(tab: DeckTabItem, ev: DragEvent): void {
@@ -409,6 +434,7 @@
             sourceBlockId: blockId,
             sourceDeckId: deckId,
             sourceTabCount: tabs.length,
+            sourceProtyleEl: panelEl?.closest<HTMLElement>(".protyle") || null,
             tab,
             tabSetting: extractTabSetting(tab.kind),
             droppedInTarget: false,
@@ -424,9 +450,12 @@
     function handleTabDragOver(targetTabId: string, ev: DragEvent): void {
         const drag = getActiveDeckTabDrag();
         if (!drag) return;
+        const targetIdx = tabs.findIndex(t => t.id === targetTabId);
+        if (targetIdx === -1) return;
         const side = computeDropSide(ev);
+        const rawIdx = side === "before" ? targetIdx : targetIdx + 1;
 
-        // 支持：1) 本卡书签/标签/Supertag 芯片固定；2) 本卡页签排序；3) 任意外部 Deck 页签精确插入到左右侧
+        // 支持：1) 本卡书签/标签/Supertag 芯片固定；2) 本卡页签排序；3) 任意外部 Deck 页签精确插入并金色预览占位
         if (drag.sourceBlockId === blockId) {
             if (drag.spawnOnly) {
                 if (!tabs.some(t => t.id === drag.tab.id)) {
@@ -434,8 +463,7 @@
                     drag.clearCardHover = clearLocalDragHover;
                     clearExternalProtyleDropIndicator();
                     if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
-                    dragOverTabId = targetTabId;
-                    dragOverSide = side;
+                    setTabInsertPreview(drag, rawIdx);
                     tabBarDropHover = true;
                 }
                 return;
@@ -445,8 +473,10 @@
                 drag.clearCardHover = clearLocalDragHover;
                 clearExternalProtyleDropIndicator();
                 if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-                dragOverTabId = targetTabId;
-                dragOverSide = side;
+                setTabInsertPreview(drag, rawIdx);
+            } else {
+                previewTab = null;
+                previewInsertIndex = null;
             }
             return;
         }
@@ -456,52 +486,69 @@
             drag.clearCardHover = clearLocalDragHover;
             clearExternalProtyleDropIndicator();
             if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-            dragOverTabId = targetTabId;
-            dragOverSide = side;
+            setTabInsertPreview(drag, rawIdx);
             mergeHover = true;
-            mergeWillMix = resolveDeckTone(deckId, [...tabs, drag.tab]) === "mixed";
+        }
+    }
+
+    async function commitInternalDropAt(drag: NonNullable<ReturnType<typeof getActiveDeckTabDrag>>, insertIdx: number | null): Promise<void> {
+        if (drag.sourceBlockId === blockId) {
+            if (drag.spawnOnly) {
+                spawnTabInSelf(drag.tab, insertIdx);
+                drag.droppedInTarget = true;
+                clearLocalDragHover();
+                return;
+            }
+
+            const fromIdx = tabs.findIndex(t => t.id === drag.tab.id);
+            if (fromIdx !== -1 && typeof insertIdx === "number" && insertIdx !== fromIdx && insertIdx !== fromIdx + 1) {
+                const next = [...tabs];
+                const [moved] = next.splice(fromIdx, 1);
+                const adjustedIdx = fromIdx < insertIdx ? insertIdx - 1 : insertIdx;
+                next.splice(Math.max(0, Math.min(next.length, adjustedIdx)), 0, moved);
+                tabs = next;
+                persistConfig();
+            }
+            drag.droppedInTarget = true;
+            clearLocalDragHover();
+            return;
+        }
+
+        if (canAcceptExternalTab()) {
+            await acceptExternalDrag(drag, insertIdx);
         }
     }
 
     async function handleTabDrop(targetTabId: string, ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
         if (!drag) return;
+        const targetIdx = tabs.findIndex(t => t.id === targetTabId);
         const side = computeDropSide(ev);
+        const dropIdx = previewInsertIndex ?? (targetIdx >= 0 ? (side === "before" ? targetIdx : targetIdx + 1) : tabs.length);
 
-        if (drag.sourceBlockId === blockId) {
+        if (drag.sourceBlockId === blockId || canAcceptExternalTab()) {
             ev.preventDefault();
             ev.stopPropagation();
-
-            if (drag.spawnOnly) {
-                spawnTabInSelf(drag.tab, targetTabId, side);
-                drag.droppedInTarget = true;
-                dragOverTabId = null;
-                tabBarDropHover = false;
-                return;
-            }
-
-            const fromIdx = tabs.findIndex(t => t.id === drag.tab.id);
-            const toIdx = tabs.findIndex(t => t.id === targetTabId);
-            if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
-                const next = [...tabs];
-                const [moved] = next.splice(fromIdx, 1);
-                const adjustedTargetIdx = next.findIndex(t => t.id === targetTabId);
-                if (adjustedTargetIdx !== -1) {
-                    next.splice(side === "before" ? adjustedTargetIdx : adjustedTargetIdx + 1, 0, moved);
-                    tabs = next;
-                    persistConfig();
-                }
-            }
-            drag.droppedInTarget = true;
-            dragOverTabId = null;
-            return;
+            await commitInternalDropAt(drag, dropIdx);
         }
+    }
 
-        if (canAcceptExternalTab()) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            await acceptExternalDrag(drag, targetTabId, side);
-        }
+    function handleGhostDragOver(ev: DragEvent): void {
+        const drag = getActiveDeckTabDrag();
+        if (!drag) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        drag.clearCardHover = clearLocalDragHover;
+        clearExternalProtyleDropIndicator();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = drag.spawnOnly ? "copy" : "move";
+    }
+
+    async function handleGhostDrop(ev: DragEvent): Promise<void> {
+        const drag = getActiveDeckTabDrag();
+        if (!drag) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        await commitInternalDropAt(drag, previewInsertIndex);
     }
 
     function canAcceptTabBarSpawn(): boolean {
@@ -511,12 +558,24 @@
 
     function handleTabBarDragOver(ev: DragEvent): void {
         const drag = getActiveDeckTabDrag();
-        if (!drag || !canAcceptTabBarSpawn()) return;
-        ev.preventDefault();
-        drag.clearCardHover = clearLocalDragHover;
-        clearExternalProtyleDropIndicator();
-        if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
-        tabBarDropHover = true;
+        if (!drag) return;
+        if (canAcceptTabBarSpawn()) {
+            ev.preventDefault();
+            drag.clearCardHover = clearLocalDragHover;
+            clearExternalProtyleDropIndicator();
+            if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+            if (previewInsertIndex === null) setTabInsertPreview(drag, tabs.length);
+            tabBarDropHover = true;
+            return;
+        }
+        if (canAcceptExternalTab()) {
+            ev.preventDefault();
+            drag.clearCardHover = clearLocalDragHover;
+            clearExternalProtyleDropIndicator();
+            if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+            if (previewInsertIndex === null) setTabInsertPreview(drag, tabs.length);
+            mergeHover = true;
+        }
     }
 
     function handleTabBarDragLeave(ev: DragEvent): void {
@@ -528,27 +587,26 @@
         }
     }
 
-    function handleTabBarDrop(ev: DragEvent): void {
-        tabBarDropHover = false;
-        dragOverTabId = null;
+    async function handleTabBarDrop(ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
-        if (!drag || !canAcceptTabBarSpawn()) return;
+        const dropIdx = previewInsertIndex ?? tabs.length;
+        if (!drag || (!canAcceptTabBarSpawn() && !canAcceptExternalTab())) {
+            tabBarDropHover = false;
+            return;
+        }
         ev.preventDefault();
         ev.stopPropagation();
-        drag.droppedInTarget = true;
-        spawnTabInSelf(drag.tab);
+        await commitInternalDropAt(drag, dropIdx);
     }
 
-    async function acceptExternalDrag(drag: NonNullable<ReturnType<typeof getActiveDeckTabDrag>>, targetTabId?: string, side: "before" | "after" = "after"): Promise<void> {
-        mergeHover = false;
-        mergeWillMix = false;
-        dragOverTabId = null;
+    async function acceptExternalDrag(drag: NonNullable<ReturnType<typeof getActiveDeckTabDrag>>, insertIdx?: number | null): Promise<void> {
+        clearLocalDragHover();
         clearExternalProtyleDropIndicator();
         drag.droppedInTarget = true;
         if (drag.tabSetting !== undefined && SETTING_TAB_KINDS.has(drag.tab.kind as keyof DeckTabSettings)) {
             tabSettings = { ...tabSettings, [drag.tab.kind]: drag.tabSetting };
         }
-        tabs = insertTabAt(tabs, drag.tab, targetTabId, side);
+        tabs = insertTabAtIndex(tabs, drag.tab, insertIdx);
         activeTabId = drag.tab.id;
         persistConfig();
         await drag.removeTabFromSource();
@@ -558,7 +616,7 @@
     function handlePanelDragOver(ev: DragEvent): void {
         const drag = getActiveDeckTabDrag();
         if (!drag || !canAcceptExternalTab() || !panelEl) return;
-        // 卡片四周 14px 外边缘留给思源原生块横/竖线落位，卡片主体内则进入合并态
+        // 卡片四周 14px 外边缘留给思源原生块横/竖线落位，卡片主体内则进入合并态并在顶栏末尾显示金色预览页签
         const rect = panelEl.getBoundingClientRect();
         if (
             ev.clientY < rect.top + 14 ||
@@ -566,25 +624,22 @@
             ev.clientX < rect.left + 14 ||
             ev.clientX > rect.right - 14
         ) {
-            mergeHover = false;
-            mergeWillMix = false;
+            clearLocalDragHover();
             return;
         }
         ev.preventDefault();
         drag.clearCardHover = clearLocalDragHover;
         clearExternalProtyleDropIndicator();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+        if (previewInsertIndex === null) setTabInsertPreview(drag, tabs.length);
         mergeHover = true;
-        mergeWillMix = resolveDeckTone(deckId, [...tabs, drag.tab]) === "mixed";
     }
 
     function handlePanelDragLeave(ev: DragEvent): void {
-        if (!mergeHover || !panelEl) return;
+        if ((!mergeHover && previewInsertIndex === null) || !panelEl) return;
         const related = ev.relatedTarget as Node | null;
         if (!related || !panelEl.contains(related)) {
-            mergeHover = false;
-            mergeWillMix = false;
-            dragOverTabId = null;
+            clearLocalDragHover();
         }
     }
 
@@ -593,7 +648,7 @@
         if (!drag || !canAcceptExternalTab() || !mergeHover) return;
         ev.preventDefault();
         ev.stopPropagation();
-        await acceptExternalDrag(drag);
+        await acceptExternalDrag(drag, previewInsertIndex);
     }
 
     async function tearOffTabOutside(
@@ -643,12 +698,10 @@
         const extDrop = drag?.externalDrop || null;
         setActiveDeckTabDrag(null);
         draggingTabId = null;
-        dragOverTabId = null;
-        mergeHover = false;
-        mergeWillMix = false;
+        clearLocalDragHover();
 
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
-        // 单页签卡片仅在拖到「其他块」的原生横线处时执行整体搬迁；多页签卡片可在卡片外任意拆分
+        // 单页签卡片仅在拖到「其他块」的落位线处时执行整体搬迁；多页签卡片可在卡片外任意拆分
         if (tabs.length <= 1 && (!extDrop || extDrop.targetBlockId === blockId)) return;
         await tearOffTabOutside(drag.tab, ev, true, drag.tabSetting, extDrop);
     }
@@ -660,6 +713,7 @@
             sourceBlockId: blockId,
             sourceDeckId: deckId,
             sourceTabCount: tabs.length,
+            sourceProtyleEl: panelEl?.closest<HTMLElement>(".protyle") || null,
             tab,
             spawnOnly: true,
             droppedInTarget: false,
@@ -677,10 +731,7 @@
         const extDrop = drag?.externalDrop || null;
         setActiveDeckTabDrag(null);
         draggingOverviewKey = null;
-        dragOverTabId = null;
-        tabBarDropHover = false;
-        mergeHover = false;
-        mergeWillMix = false;
+        clearLocalDragHover();
 
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
         await tearOffTabOutside(drag.tab, ev, false, undefined, extDrop);
@@ -688,7 +739,14 @@
 
     onMount(() => {
         void refresh();
+        if (!tabsStripEl) return;
+        updateTabsScrollMask();
+        const ro = new ResizeObserver(() => updateTabsScrollMask());
+        ro.observe(tabsStripEl);
+        return () => ro.disconnect();
     });
+
+    $: tabs, activeTabId, requestAnimationFrame(updateTabsScrollMask);
 </script>
 
 <div
@@ -704,11 +762,31 @@
         class="ix-bento-head"
         on:dragover={handleTabBarDragOver}
         on:dragleave={handleTabBarDragLeave}
-        on:drop={handleTabBarDrop}
+        on:drop={(ev) => void handleTabBarDrop(ev)}
     >
         <div class="tabs-bar-wrap">
-            <div class="focus-tabs" class:is-spawn-target={tabBarDropHover} role="tablist">
-                {#each tabs as tab (tab.id)}
+            <div
+                bind:this={tabsStripEl}
+                class="focus-tabs"
+                class:is-spawn-target={tabBarDropHover || previewInsertIndex !== null}
+                class:mask-left={canScrollTabsLeft && !canScrollTabsRight}
+                class:mask-right={!canScrollTabsLeft && canScrollTabsRight}
+                class:mask-both={canScrollTabsLeft && canScrollTabsRight}
+                role="tablist"
+                on:scroll={updateTabsScrollMask}
+                on:wheel={handleTabsWheel}
+            >
+                {#each tabs as tab, idx (tab.id)}
+                    {#if previewTab && previewInsertIndex === idx}
+                        <div
+                            class="focus-tab-ghost"
+                            role="presentation"
+                            on:dragover={handleGhostDragOver}
+                            on:drop={(ev) => void handleGhostDrop(ev)}
+                        >
+                            <span>{getTabIcon(previewTab)} {previewTab.label}</span>
+                        </div>
+                    {/if}
                     <button
                         type="button"
                         role="tab"
@@ -716,25 +794,20 @@
                         class="focus-tab"
                         class:active={activeTabId === tab.id}
                         class:is-dragging={draggingTabId === tab.id}
-                        class:is-drop-before={dragOverTabId === tab.id && dragOverSide === "before"}
-                        class:is-drop-after={dragOverTabId === tab.id && dragOverSide === "after"}
                         aria-selected={activeTabId === tab.id}
                         title={tabs.length > 1
-                            ? ht("拖动可排序，拖到卡片外横线处可拆分，拖入其他卡片可合并", "Drag to reorder, drop on line to split, or drop onto any card to merge")
+                            ? ht("拖动可排序，拖到卡片外落位线处可拆分，拖入其他卡片可合并", "Drag to reorder, drop on line to split, or drop onto any card to merge")
                             : ht("拖入任意卡片可合并为页签", "Drag onto any deck to merge")}
                         on:click={() => switchTab(tab.id)}
                         on:dragstart={(ev) => handleTabDragStart(tab, ev)}
                         on:dragover={(ev) => handleTabDragOver(tab.id, ev)}
-                        on:dragleave={() => { if (dragOverTabId === tab.id) dragOverTabId = null; }}
                         on:drop={(ev) => void handleTabDrop(tab.id, ev)}
                         on:dragend={(ev) => void handleTabDragEnd(ev)}
                     >
-                        <span class="drag-grip" aria-hidden="true">⋮⋮</span>
+                        <span class="drag-grip index-home-edit-only" aria-hidden="true">⋮⋮</span>
                         <span>{getTabIcon(tab)} {tab.label}</span>
                         {#if tab.kind === "today-todos" && todayPendingCount > 0}
                             <span class="ix-bento-badge">{todayPendingCount}</span>
-                        {:else if tab.kind === "todos" && todoItems.length > 0}
-                            <span class="ix-bento-badge">{todoItems.length}</span>
                         {:else if tab.kind === "bookmarks" && allBookmarks.length > 0}
                             <span class="ix-bento-badge">{allBookmarks.length}</span>
                         {:else if tab.kind === "tags" && allTags.length > 0}
@@ -745,12 +818,12 @@
                             <span class="ix-bento-badge">{blockItemsByTabId[tab.id].length}</span>
                         {:else if tab.kind === "habits" && habitBadgeText}
                             <span class="ix-bento-badge">{habitBadgeText}</span>
-                        {:else if tab.kind === "milestones" && milestonesBadgeCount > 0}
-                            <span class="ix-bento-badge">{milestonesBadgeCount}</span>
                         {:else if tab.kind === "flashcards" && flashcardOverview && flashcardOverview.totalDue > 0}
                             <span class="ix-bento-badge due">{flashcardOverview.totalDue}</span>
                         {:else if tab.kind === "onthisday" && onThisDayDocs.length > 0}
                             <span class="ix-bento-badge">{onThisDayDocs.length}</span>
+                        {:else if tab.kind === "dormant" && dormantDocs.length > 0}
+                            <span class="ix-bento-badge">{dormantDocs.length}</span>
                         {/if}
                         <span
                             class="tab-close-btn index-home-edit-only"
@@ -765,6 +838,16 @@
                         </span>
                     </button>
                 {/each}
+                {#if previewTab && previewInsertIndex === tabs.length}
+                    <div
+                        class="focus-tab-ghost"
+                        role="presentation"
+                        on:dragover={handleGhostDragOver}
+                        on:drop={(ev) => void handleGhostDrop(ev)}
+                    >
+                        <span>{getTabIcon(previewTab)} {previewTab.label}</span>
+                    </div>
+                {/if}
             </div>
 
             <button
@@ -779,16 +862,6 @@
         </div>
 
         <div class="header-right">
-            {#if tabBarDropHover}
-                <span class="merge-hint">{ht("+ 松开固定为页签", "+ Drop to pin tab")}</span>
-            {:else if mergeHover}
-                <span class="merge-hint">
-                    {mergeWillMix
-                        ? ht("+ 松开合并为自由组合卡", "+ Drop to create mixed deck")
-                        : ht("+ 松开合并为页签", "+ Drop to merge")}
-                </span>
-            {/if}
-
             {#if activeTabObj?.kind === "habits"}
                 <button
                     type="button"
@@ -798,22 +871,13 @@
                 >
                     {ht("+ 添加习惯", "+ Habit")}
                 </button>
-            {:else if activeTabObj?.kind === "milestones"}
-                <button
-                    type="button"
-                    class="deck-action-btn"
-                    on:click={() => milestonesPaneRef?.openAddModal()}
-                    title={ht("添加重要日期或里程碑", "Add milestone")}
-                >
-                    {ht("+ 添加节点", "+ Add")}
-                </button>
             {:else if activeTabObj?.kind === "time-progress"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn index-home-edit-only"
                     on:click={() => timeProgressPaneRef?.openSettings()}
-                    title={ht("配置显示的进度维度", "Configure progress bars")}
-                    aria-label={ht("配置时光进度", "Configure time progress")}
+                    title={ht("配置显示的周期进度维度", "Configure time cycle bars")}
+                    aria-label={ht("配置周期进度", "Configure time cycles")}
                 >
                     ✎
                 </button>
@@ -826,17 +890,17 @@
                 >
                     ▶ {ht("开始复习", "Study")}
                 </button>
-            {:else if activeTabObj?.kind === "random"}
+            {:else if activeTabObj?.kind === "random" || activeTabObj?.kind === "dormant"}
                 <button
                     type="button"
                     class="deck-subtle-btn"
                     disabled={loading}
                     on:click={() => void refreshActive()}
-                    title={ht("换一批随机笔记", "Shuffle notes")}
+                    title={activeTabObj.kind === "dormant" ? ht("换一批沉睡笔记", "Shuffle dormant notes") : ht("换一批随机笔记", "Shuffle notes")}
                 >
                     {ht("↻ 换一批", "↻ Shuffle")}
                 </button>
-            {:else}
+            {:else if activeTabObj?.kind !== "pomodoro"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
@@ -855,44 +919,48 @@
         {#key activeTabId}
             <div class="ix-bento-pane">
                 {#if activeTabObj?.kind === "recent"}
-                    {#if loading && recentItems.length === 0}
-                        <div class="ix-bento-empty">{ht("正在读取…", "Loading…")}</div>
-                    {:else if recentItems.length === 0}
-                        <div class="ix-bento-empty">{ht("暂无最近编辑文档", "No recent documents")}</div>
-                    {:else}
-                        <div class="ix-bento-grid">
-                            {#each recentItems as doc, idx (doc.id)}
-                                {@const isFresh = idx === 0 && isFreshlyEdited(doc.updated)}
-                                <button
-                                    type="button"
-                                    class="ix-bento-item"
-                                    class:is-fresh={isFresh}
-                                    on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id), "recent-doc")}
-                                    title={`${doc.notebookName}${doc.hpath}`}
-                                >
-                                    <span class="ix-bento-glyph">
-                                        {#if doc.iconIsImage}
-                                            <img src={`/emojis/${doc.iconText}`} alt="" />
-                                        {:else}
-                                            {doc.iconText || "📄"}
-                                        {/if}
-                                    </span>
-                                    <span class="ix-bento-main">
-                                        <span class="ix-bento-item-title">{doc.title}</span>
-                                        <span class="ix-bento-item-meta">{doc.notebookName}</span>
-                                    </span>
-                                    {#if doc.updated}
-                                        <span class="ix-bento-item-time" class:is-fresh={isFresh}>
-                                            {#if isFresh}
-                                                <span class="fresh-dot" aria-hidden="true"></span>
-                                            {/if}
-                                            {formatRelativeSiYuanTime(doc.updated)}
-                                        </span>
+                    <JumpCollectionPane
+                        items={recentItems}
+                        {loading}
+                        resetKey="recent"
+                        loadingText={ht("正在读取…", "Loading…")}
+                        emptyText={ht("暂无最近编辑文档", "No recent documents")}
+                    >
+                        <span slot="toolbar" let:total class="recent-toolbar-hint">
+                            {ht(`最近更新 ${total} 篇 · ⌥+点击悬浮预览`, `${total} recently edited · Alt+Click to Glance`)}
+                        </span>
+
+                        <button
+                            slot="item"
+                            let:item
+                            let:index
+                            type="button"
+                            class="ix-bento-item"
+                            class:is-fresh={index === 0 && isFreshlyEdited(item.updated)}
+                            on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id), "recent-doc")}
+                            title={`${item.notebookName}${item.hpath}`}
+                        >
+                            <span class="ix-bento-glyph">
+                                {#if item.iconIsImage}
+                                    <img src={`/emojis/${item.iconText}`} alt="" />
+                                {:else}
+                                    {item.iconText || "📄"}
+                                {/if}
+                            </span>
+                            <span class="ix-bento-main">
+                                <span class="ix-bento-item-title">{item.title}</span>
+                                <span class="ix-bento-item-meta">{item.notebookName}</span>
+                            </span>
+                            {#if item.updated}
+                                <span class="ix-bento-item-time" class:is-fresh={index === 0 && isFreshlyEdited(item.updated)}>
+                                    {#if index === 0 && isFreshlyEdited(item.updated)}
+                                        <span class="fresh-dot" aria-hidden="true"></span>
                                     {/if}
-                                </button>
-                            {/each}
-                        </div>
-                    {/if}
+                                    {formatRelativeSiYuanTime(item.updated)}
+                                </span>
+                            {/if}
+                        </button>
+                    </JumpCollectionPane>
                 {:else if activeTabObj?.kind === "today-todos"}
                     <TodayTodosView
                         {app}
@@ -900,44 +968,14 @@
                         bind:dailyNoteIds={todayDailyNoteIds}
                         bind:dailyTasks={todayDailyTasks}
                         bind:createdTasks={todayCreatedTasks}
+                        bind:pendingTodos={todoItems}
                         on:toggled={handleTodayTodoToggled}
                         on:added={() => void handleTodayTodoAdded()}
                     />
-                {:else if activeTabObj?.kind === "todos"}
-                    {#if loading && todoItems.length === 0}
-                        <div class="ix-bento-empty">{ht("正在扫描未完成待办…", "Scanning open tasks…")}</div>
-                    {:else if todoItems.length === 0}
-                        <div class="ix-bento-empty">{ht("太棒了，当前没有未完成的待办事项", "All caught up — no pending todos")}</div>
-                    {:else}
-                        <div class="ix-bento-grid">
-                            {#each todoItems as todo (todo.id)}
-                                <div class="ix-bento-item ix-todo-item">
-                                    <button
-                                        type="button"
-                                        class="ix-todo-check"
-                                        disabled={completingTodoIds.has(todo.id)}
-                                        on:click={(ev) => void handleCompleteTodo(todo, ev)}
-                                        title={ht("标记为已完成", "Mark done")}
-                                        aria-label={`完成待办 ${todo.title}`}
-                                    ></button>
-                                    <button
-                                        type="button"
-                                        class="ix-todo-jump"
-                                        on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, todo), () => openJumpBlock(app, todo), "todo")}
-                                        title={`${todo.notebookName}${todo.hpath}`}
-                                    >
-                                        <span class="ix-bento-main">
-                                            <span class="ix-bento-item-title">{todo.title}</span>
-                                            <span class="ix-bento-item-meta">{todo.notebookName}{todo.hpath}</span>
-                                        </span>
-                                        {#if todo.updated}
-                                            <span class="ix-bento-item-time">{formatRelativeSiYuanTime(todo.updated)}</span>
-                                        {/if}
-                                    </button>
-                                </div>
-                            {/each}
-                        </div>
-                    {/if}
+                {:else if activeTabObj?.kind === "supertags" && !isDevInitSysEnabled()}
+                    <div class="ix-bento-empty">
+                        {ht("✦ Supertag 为实验功能，请在插件设置中开启「开发者模式」后使用", "✦ Supertag is experimental — enable Developer Mode in plugin settings to use")}
+                    </div>
                 {:else if activeTabObj && (activeTabObj.kind === "bookmarks" || activeTabObj.kind === "tags" || activeTabObj.kind === "supertags")}
                     {@const itemKind = activeTabObj.kind === "tags" ? "tag" : activeTabObj.kind === "supertags" ? "supertag" : "bookmark"}
                     <BookmarkTagExplorer
@@ -965,6 +1003,12 @@
                         {app}
                         items={activeBlockItems}
                         {loading}
+                        resetKey={activeTabObj.id}
+                        summaryLabel={activeTabObj.kind === "bookmark"
+                            ? `🔖 ${activeTabObj.value}`
+                            : activeTabObj.kind === "supertag"
+                                ? `✦ #${activeTabObj.value}`
+                                : `#${activeTabObj.value}#`}
                         emptyText={activeTabObj.kind === "bookmark"
                             ? `暂无属于书签「${activeTabObj.value}」的块`
                             : activeTabObj.kind === "supertag"
@@ -989,20 +1033,26 @@
                         bind:this={todayOverviewPaneRef}
                         {app}
                     />
+                {:else if activeTabObj?.kind === "pomodoro"}
+                    <PomodoroPane />
                 {:else if activeTabObj?.kind === "time-progress"}
                     <TimeProgressPane
                         bind:this={timeProgressPaneRef}
                         config={tabSettings["time-progress"] || {}}
                         on:change={(ev) => updateTabSetting("time-progress", ev.detail)}
                     />
-                {:else if activeTabObj?.kind === "milestones"}
-                    <MilestonesPane
-                        bind:this={milestonesPaneRef}
-                        config={tabSettings.milestones || {}}
-                        bind:badgeCount={milestonesBadgeCount}
-                        on:change={(ev) => updateTabSetting("milestones", ev.detail)}
+                {:else if activeTabObj?.kind === "knowledge-hub"}
+                    <KnowledgeHubPane
+                        bind:this={knowledgeHubPaneRef}
+                        {app}
+                        excludeDocId={getHomeDocId?.() || ""}
                     />
-                {:else if activeTabObj && (activeTabObj.kind === "flashcards" || activeTabObj.kind === "random" || activeTabObj.kind === "onthisday")}
+                {:else if activeTabObj?.kind === "databases"}
+                    <DatabasesPane
+                        bind:this={databasesPaneRef}
+                        {app}
+                    />
+                {:else if activeTabObj && (activeTabObj.kind === "flashcards" || activeTabObj.kind === "random" || activeTabObj.kind === "onthisday" || activeTabObj.kind === "dormant")}
                     <KnowledgePane
                         {app}
                         mode={activeTabObj.kind}
@@ -1010,7 +1060,9 @@
                         {flashcardOverview}
                         {randomDocs}
                         {onThisDayDocs}
+                        {dormantDocs}
                         on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
+                        on:docDeleted={(ev) => { dormantDocs = dormantDocs.filter(d => d.id !== ev.detail); }}
                     />
                 {/if}
             </div>
@@ -1028,48 +1080,126 @@
 {/if}
 
 <style>
+    .recent-toolbar-hint {
+        font-size: 11.5px;
+        color: var(--home-text-sub);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
     .focus-panel.merge-hover {
-        border-color: var(--deck-accent, var(--index-accent-primary));
-        box-shadow: var(--home-glass-specular), 0 0 0 2px var(--deck-accent-glow, var(--index-accent-glow)), var(--home-glass-shadow-hover);
+        border-color: rgba(217, 167, 74, 0.88);
+        box-shadow: var(--home-glass-specular), 0 0 0 2px rgba(217, 167, 74, 0.34), 0 0 18px rgba(217, 167, 74, 0.22), var(--home-glass-shadow-hover);
+    }
+
+    .focus-panel > :global(.ix-bento-head) {
+        height: var(--home-bento-header-height);
+        flex-wrap: nowrap;
+        gap: 8px;
     }
 
     .tabs-bar-wrap {
+        flex: 1 1 auto;
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 6px;
         min-width: 0;
     }
 
     .focus-tabs {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 100%;
         display: inline-flex;
-        flex-wrap: wrap;
-        gap: 4px;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 3px;
         padding: 2px;
         border-radius: 8px;
         background: var(--home-glass-soft);
         border: 1px solid var(--home-glass-divider);
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
         transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
 
+    .focus-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .focus-tabs.mask-right {
+        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+        mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    }
+
+    .focus-tabs.mask-left {
+        -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 22px, #000 100%);
+        mask-image: linear-gradient(90deg, transparent 0%, #000 22px, #000 100%);
+    }
+
+    .focus-tabs.mask-both {
+        -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 20px, #000 calc(100% - 20px), transparent 100%);
+        mask-image: linear-gradient(90deg, transparent 0%, #000 20px, #000 calc(100% - 20px), transparent 100%);
+    }
+
     .focus-tabs.is-spawn-target {
-        border-color: var(--deck-accent, var(--index-accent-primary));
-        box-shadow: 0 0 0 2px var(--deck-accent-glow, var(--index-accent-glow));
+        border-color: rgba(217, 167, 74, 0.82);
+        box-shadow: 0 0 0 2px rgba(217, 167, 74, 0.28);
+    }
+
+    /* 卡片内实时金色预览占位页签：直观展示松手后新页签的落位与内容 */
+    .focus-tab-ghost {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1.5px dashed #D9A74A;
+        background: linear-gradient(135deg, rgba(251, 211, 120, 0.34) 0%, rgba(217, 167, 74, 0.22) 100%);
+        color: #8C5C08;
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+        box-shadow: 0 0 0 2px rgba(217, 167, 74, 0.22), 0 2px 10px rgba(217, 167, 74, 0.32);
+        animation: ghostGoldPulse 1.1s ease-in-out infinite;
+    }
+
+    :global(html[data-theme-mode="dark"]) .focus-tab-ghost,
+    :global(.theme-dark) .focus-tab-ghost {
+        border-color: #F5C76B;
+        background: linear-gradient(135deg, rgba(245, 199, 107, 0.28) 0%, rgba(217, 167, 74, 0.18) 100%);
+        color: #FDE68A;
+        box-shadow: 0 0 0 2px rgba(245, 199, 107, 0.24), 0 0 14px rgba(245, 199, 107, 0.34);
+    }
+
+    @keyframes ghostGoldPulse {
+        0%, 100% {
+            box-shadow: 0 0 0 2px rgba(217, 167, 74, 0.22), 0 2px 10px rgba(217, 167, 74, 0.30);
+        }
+        50% {
+            box-shadow: 0 0 0 3px rgba(217, 167, 74, 0.36), 0 2px 14px rgba(217, 167, 74, 0.48);
+        }
     }
 
     .focus-tab {
         position: relative;
+        flex-shrink: 0;
         display: inline-flex;
         align-items: center;
-        gap: 5px;
+        gap: 4px;
         height: 26px;
-        padding: 0 10px 0 8px;
+        padding: 0 8px 0 7px;
         border: 1px solid transparent;
         border-radius: 6px;
         background: transparent;
         color: var(--home-text-sub);
         font-size: 12px;
         font-weight: 600;
+        white-space: nowrap;
         cursor: grab;
         transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
     }
@@ -1086,30 +1216,7 @@
     }
 
     .focus-tab.is-dragging {
-        opacity: 0.42;
-    }
-
-    /* 卡片内 Tab 精确左右插入竖线（同思源原生蓝色高亮） */
-    .focus-tab.is-drop-before::before,
-    .focus-tab.is-drop-after::after {
-        content: "";
-        position: absolute;
-        top: 2px;
-        bottom: 2px;
-        width: 3px;
-        border-radius: 999px;
-        background: var(--deck-accent, var(--index-accent-primary));
-        box-shadow: 0 0 6px var(--deck-accent-glow, var(--index-accent-glow));
-        pointer-events: none;
-        z-index: 3;
-    }
-
-    .focus-tab.is-drop-before::before {
-        left: -4px;
-    }
-
-    .focus-tab.is-drop-after::after {
-        right: -4px;
+        opacity: 0.36;
     }
 
     .drag-grip {
@@ -1151,6 +1258,7 @@
     }
 
     .tab-add-btn {
+        flex-shrink: 0;
         width: 26px;
         height: 26px;
         border-radius: var(--home-bento-radius-control);
@@ -1225,15 +1333,6 @@
     .deck-subtle-btn:hover:not(:disabled) {
         border-color: var(--deck-accent, var(--index-accent-primary));
         color: var(--deck-accent, var(--index-accent-primary));
-    }
-
-    .merge-hint {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 2px 8px;
-        border-radius: 3px;
-        background: var(--deck-chip-bg, var(--home-chip-active-bg));
-        color: var(--deck-chip-text, var(--index-accent-badge-text));
     }
 
     .ix-bento-item.is-fresh {

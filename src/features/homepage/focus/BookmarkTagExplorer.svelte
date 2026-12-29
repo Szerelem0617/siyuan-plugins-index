@@ -1,6 +1,8 @@
 <script lang="ts">
     import type { App } from "siyuan";
     import type { BlockJumpItem, WorkspaceNamedCount } from "../home-queries";
+    import { ht } from "../home-ui";
+    import JumpCollectionPane from "../deck/JumpCollectionPane.svelte";
     import FocusBlockGrid from "./FocusBlockGrid.svelte";
 
     export let app: App;
@@ -21,160 +23,114 @@
 
     $: isTag = kind === "tag";
     $: isSupertag = kind === "supertag";
-    $: groupLabel = isSupertag ? "全部 Supertag" : isTag ? "全部标签" : "全部书签";
-    $: emptyGroupLabel = isSupertag ? "可用 Supertag" : isTag ? "工作区标签" : "工作区书签";
+    $: groupLabel = isSupertag ? ht("全部 Supertag", "All Supertags") : isTag ? ht("全部标签", "All Tags") : ht("全部书签", "All Bookmarks");
+    $: emptyGroupLabel = isSupertag ? ht("可用 Supertag", "Supertags") : isTag ? ht("工作区标签", "tags") : ht("工作区书签", "bookmarks");
     $: chipPrefix = isSupertag ? "✦" : isTag ? "#" : "🔖";
 </script>
 
 {#if selectedName}
-    <div class="drill-wrap">
-        <div class="drill-bar">
-            <div class="drill-crumb">
-                <button type="button" class="drill-back-btn" on:click={onBack}>
-                    ← {groupLabel}
-                </button>
-                <span class="drill-sep">/</span>
-                <span
-                    class="drill-current"
-                    draggable="true"
-                    title="拖到页签栏固定为页签，或拖出卡片外拆分为独立卡"
-                    on:dragstart={(ev) => onDragStart(selectedName, ev)}
-                    on:dragend={onDragEnd}
-                >
-                    {isSupertag ? `✦ #${selectedName}` : isTag ? `#${selectedName}` : `🔖 ${selectedName}`}
-                </span>
-            </div>
+    <FocusBlockGrid
+        {app}
+        items={drillItems}
+        loading={drillLoading}
+        resetKey={`${kind}:${selectedName}`}
+        emptyText={isSupertag
+            ? `暂无带有 #${selectedName} 超级标签的内容`
+            : `暂无属于 ${isTag ? `标签 #${selectedName}#` : `书签「${selectedName}」`} 的块`}
+    >
+        <div slot="toolbar" class="drill-crumb">
+            <button type="button" class="drill-back-btn" on:click={onBack}>
+                ← {groupLabel}
+            </button>
+            <span class="drill-sep">/</span>
+            <span
+                class="drill-current"
+                draggable="true"
+                title={ht("拖到页签栏固定为页签，或拖出卡片外拆分为独立卡", "Drag to pin as tab or split into a card")}
+                on:dragstart={(ev) => onDragStart(selectedName, ev)}
+                on:dragend={onDragEnd}
+            >
+                {isSupertag ? `✦ #${selectedName}` : isTag ? `#${selectedName}` : `🔖 ${selectedName}`}
+            </span>
+        </div>
+
+        <svelte:fragment slot="toolbar-right">
             {#if !pinnedTabIds.has(`${kind}:${selectedName}`)}
                 <button
                     type="button"
                     class="drill-pin-btn"
                     on:click={() => onPin(selectedName)}
-                    title="将此项固定为独立页签"
+                    title={ht("将此项固定为独立页签", "Pin as standalone tab")}
                 >
-                    + 固定为页签
+                    + {ht("固定页签", "Pin")}
                 </button>
             {/if}
-        </div>
-
-        <FocusBlockGrid
-            {app}
-            items={drillItems}
-            loading={drillLoading}
-            emptyText={isSupertag
-                ? `暂无带有 #${selectedName} 超级标签的内容`
-                : `暂无属于 ${isTag ? `标签 #${selectedName}#` : `书签「${selectedName}」`} 的块`}
-        />
-    </div>
-{:else if loading && entries.length === 0}
-    <div class="ix-bento-empty">正在读取{emptyGroupLabel}…</div>
-{:else if entries.length === 0}
-    <div class="ix-bento-empty">暂无{emptyGroupLabel}</div>
+        </svelte:fragment>
+    </FocusBlockGrid>
 {:else}
-    <div class="overview-chip-grid">
-        {#each entries as entry (entry.name)}
-            {@const dragKey = `${kind}:${entry.name}`}
-            <button
-                type="button"
-                draggable="true"
-                class="overview-chip"
-                class:is-dragging={draggingKey === dragKey}
-                title="点击查看内容；拖到页签栏或卡片外可拆分为专属页签"
-                on:click={() => onSelect(entry.name)}
-                on:dragstart={(ev) => onDragStart(entry.name, ev)}
-                on:dragend={onDragEnd}
-            >
-                <span class="overview-chip-grip" aria-hidden="true">⋮⋮</span>
-                <span class="overview-chip-prefix">{chipPrefix}</span>
-                <span class="overview-chip-name">{entry.name}</span>
-                <span class="overview-chip-count">{entry.count}</span>
-            </button>
-        {/each}
-    </div>
+    <JumpCollectionPane
+        items={entries}
+        {loading}
+        resetKey={`overview:${kind}`}
+        loadingText={`正在读取${emptyGroupLabel}…`}
+        emptyText={`暂无${emptyGroupLabel}`}
+    >
+        <span slot="toolbar" let:total class="overview-hint">
+            {ht(`共 ${total} 项 · 点击查看，拖拽可拆为独立页签`, `${total} items · click to open, drag to pin`)}
+        </span>
+
+        <button
+            slot="item"
+            let:item
+            type="button"
+            draggable="true"
+            class="ix-bento-item overview-card"
+            class:is-dragging={draggingKey === `${kind}:${item.name}`}
+            title={ht("点击查看内容；拖到页签栏或卡片外可拆分为专属页签", "Click to view; drag to pin or split")}
+            on:click={() => onSelect(item.name)}
+            on:dragstart={(ev) => onDragStart(item.name, ev)}
+            on:dragend={onDragEnd}
+        >
+            <span class="ix-bento-glyph overview-glyph">{chipPrefix}</span>
+            <span class="ix-bento-main">
+                <span class="ix-bento-item-title">{item.name}</span>
+                <span class="ix-bento-item-meta">{ht(`${item.count} 条关联内容`, `${item.count} blocks`)}</span>
+            </span>
+            <span class="overview-grip" aria-hidden="true">⋮⋮</span>
+        </button>
+    </JumpCollectionPane>
 {/if}
 
 <style>
-    .overview-chip-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .overview-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        max-width: 100%;
-        padding: 7px 11px 7px 8px;
-        border-radius: var(--home-bento-radius-card);
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        box-shadow: var(--home-glass-specular);
-        color: var(--home-text-hero);
-        font-size: 12.5px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease, opacity 0.14s ease;
-    }
-
-    .overview-chip:hover {
-        background: var(--home-glass-hover);
-        border-color: var(--home-glass-border-hover);
-        transform: translateY(-1px);
-    }
-
-    .overview-chip.is-dragging {
-        opacity: 0.45;
-    }
-
-    .overview-chip-grip {
-        font-size: 9px;
-        letter-spacing: -1px;
-        color: var(--home-text-sub);
-        opacity: 0.34;
-        cursor: grab;
-        transition: opacity 0.14s ease;
-    }
-
-    .overview-chip:hover .overview-chip-grip {
-        opacity: 0.82;
-    }
-
-    .overview-chip-prefix {
+    .overview-hint {
         font-size: 11.5px;
-        color: var(--index-accent-primary);
-        flex-shrink: 0;
-    }
-
-    .overview-chip-name {
+        color: var(--home-text-sub);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
 
-    .overview-chip-count {
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-badge-text);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10.5px;
-        font-weight: 600;
+    .overview-card.is-dragging {
+        opacity: 0.45;
+    }
+
+    .overview-glyph {
+        color: var(--deck-chip-text, var(--index-accent-primary));
+        font-weight: 700;
+    }
+
+    .overview-grip {
+        font-size: 10px;
+        letter-spacing: -1px;
+        color: var(--home-text-sub);
+        opacity: 0.3;
+        cursor: grab;
         flex-shrink: 0;
+        transition: opacity 0.14s ease;
     }
 
-    .drill-wrap {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-    }
-
-    .drill-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--home-glass-divider);
+    .overview-card:hover .overview-grip {
+        opacity: 0.8;
     }
 
     .drill-crumb {
@@ -200,7 +156,7 @@
 
     .drill-back-btn:hover {
         background: var(--home-glass-strong);
-        border-color: var(--index-accent-primary);
+        border-color: var(--deck-accent, var(--index-accent-primary));
         color: var(--home-text-hero);
     }
 
@@ -208,10 +164,11 @@
         font-size: 11px;
         color: var(--home-text-sub);
         opacity: 0.55;
+        flex-shrink: 0;
     }
 
     .drill-current {
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 700;
         color: var(--home-text-hero);
         overflow: hidden;
@@ -222,19 +179,21 @@
 
     .drill-pin-btn {
         height: 24px;
-        padding: 0 9px;
+        padding: 0 8px;
         border-radius: 6px;
-        border: 1px solid var(--home-glass-border-strong);
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-primary);
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--deck-chip-text, var(--index-accent-primary));
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
+        white-space: nowrap;
         flex-shrink: 0;
-        transition: border-color 0.14s ease;
+        transition: background 0.14s ease, border-color 0.14s ease;
     }
 
     .drill-pin-btn:hover {
-        border-color: var(--index-accent-primary);
+        background: var(--home-glass-strong);
+        border-color: var(--deck-accent, var(--index-accent-primary));
     }
 </style>

@@ -240,10 +240,10 @@
         transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
-    .widget-card[data-tone="quick-jump"] { --card-accent: #3B82C4; }
-    .widget-card[data-tone="today-focus"] { --card-accent: #1E9678; }
-    .widget-card[data-tone="visual-board"] { --card-accent: #6461DC; }
-    .widget-card[data-tone="knowledge-review"] { --card-accent: #C28123; }
+    .widget-card[data-tone="quick-jump"] { --card-accent: var(--home-season-ginkgo); }
+    .widget-card[data-tone="today-focus"] { --card-accent: var(--home-season-maple); }
+    .widget-card[data-tone="visual-board"] { --card-accent: var(--home-season-sakura); }
+    .widget-card[data-tone="knowledge-review"] { --card-accent: var(--home-season-lake); }
     .widget-card[data-tone="home-hero"] { --card-accent: var(--index-accent-primary); }
 
     .widget-card:hover:not(:disabled),

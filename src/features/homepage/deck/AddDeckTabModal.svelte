@@ -158,10 +158,10 @@
         background: var(--home-deck-dot, var(--index-accent-primary));
     }
 
-    .group-heading[data-tone="quick-jump"] { --home-deck-dot: #3B82C4; }
-    .group-heading[data-tone="today-focus"] { --home-deck-dot: #1E9678; }
-    .group-heading[data-tone="visual-board"] { --home-deck-dot: #6461DC; }
-    .group-heading[data-tone="knowledge-review"] { --home-deck-dot: #C28123; }
+    .group-heading[data-tone="quick-jump"] { --home-deck-dot: var(--home-season-ginkgo); }
+    .group-heading[data-tone="today-focus"] { --home-deck-dot: var(--home-season-maple); }
+    .group-heading[data-tone="visual-board"] { --home-deck-dot: var(--home-season-sakura); }
+    .group-heading[data-tone="knowledge-review"] { --home-deck-dot: var(--home-season-lake); }
 
     .picker-option {
         display: flex;

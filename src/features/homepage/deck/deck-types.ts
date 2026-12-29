@@ -6,7 +6,6 @@
  * - 思源原生块拖拽横线：拖出卡片外时直接复用思源 Protyle 的 `.dragover__top` / `.dragover__bottom` 横线指示，松手精准插入到目标块上方或下方。
  */
 
-import { isDevInitSysEnabled } from "../../command/registration";
 import type { HabitDefinition } from "../home-habits";
 import { parseSiYuanTimestamp } from "../home-queries";
 
@@ -26,16 +25,18 @@ export type DeckTabKind =
     | "bookmark"
     | "tag"
     | "supertag"
-    | "todos"
     | "habits"
     | "today-todos"
     | "today-overview"
+    | "pomodoro"
     | "heatmap"
     | "time-progress"
-    | "milestones"
+    | "knowledge-hub"
+    | "databases"
     | "flashcards"
     | "random"
-    | "onthisday";
+    | "onthisday"
+    | "dormant";
 
 export interface DeckTabItem {
     id: string;
@@ -52,6 +53,14 @@ export interface HabitsTabConfig {
     habits?: HabitDefinition[];
 }
 
+export interface TimeMilestoneItem {
+    id: string;
+    title: string;
+    startDate: string;
+    targetDate: string;
+    icon?: string;
+}
+
 export interface TimeProgressTabConfig {
     showDay?: boolean;
     showWeek?: boolean;
@@ -60,24 +69,13 @@ export interface TimeProgressTabConfig {
     showLife?: boolean;
     birthYear?: number;
     lifeExpectancy?: number;
-}
-
-export interface CountdownMilestone {
-    id: string;
-    title: string;
-    date: string;
-    icon?: string;
-}
-
-export interface MilestonesTabConfig {
-    items?: CountdownMilestone[];
+    milestones?: TimeMilestoneItem[];
 }
 
 export interface DeckTabSettings {
     heatmap?: HeatmapTabConfig;
     habits?: HabitsTabConfig;
     "time-progress"?: TimeProgressTabConfig;
-    milestones?: MilestonesTabConfig;
 }
 
 export interface DeckPersistedConfig {
@@ -115,6 +113,7 @@ export interface ActiveDeckTabDrag {
     sourceBlockId: string;
     sourceDeckId: DeckId;
     sourceTabCount: number;
+    sourceProtyleEl: HTMLElement | null;
     tab: DeckTabItem;
     tabSetting?: unknown;
     spawnOnly?: boolean;
@@ -132,16 +131,18 @@ const ALL_VALID_KINDS = new Set<DeckTabKind>([
     "bookmark",
     "tag",
     "supertag",
-    "todos",
     "habits",
     "today-todos",
     "today-overview",
+    "pomodoro",
     "heatmap",
     "time-progress",
-    "milestones",
+    "knowledge-hub",
+    "databases",
     "flashcards",
     "random",
-    "onthisday"
+    "onthisday",
+    "dormant"
 ]);
 
 export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "supertag">, BuiltinTabMeta> = {
@@ -167,14 +168,7 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         tab: { id: "supertags", kind: "supertags", label: "Supertag" },
         nameEn: "Supertags",
         desc: "两步浏览全部 Supertag · 可拖出单项成页签",
-        descEn: "Browse all supertags · drag any item out",
-        devOnly: true
-    },
-    todos: {
-        tab: { id: "todos", kind: "todos", label: "未完成待办" },
-        nameEn: "Open Todos",
-        desc: "聚合全库未勾选任务列表",
-        descEn: "Unchecked tasks across workspace"
+        descEn: "Browse all supertags · drag any item out"
     },
     habits: {
         tab: { id: "habits", kind: "habits", label: "习惯养成" },
@@ -185,14 +179,20 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
     "today-todos": {
         tab: { id: "today-todos", kind: "today-todos", label: "今日任务" },
         nameEn: "Today Tasks",
-        desc: "今日日记与今日新建待办聚合，支持行内速建",
-        descEn: "Daily note & today tasks with inline quick-add"
+        desc: "今日日记、今日新建与全库未完成待办统一推进",
+        descEn: "Daily note, today tasks & all open todos in one place"
     },
     "today-overview": {
         tab: { id: "today-overview", kind: "today-overview", label: "今日速览" },
         nameEn: "Today Overview",
         desc: "今日更新、未完待办、待复习与本周七天节律",
         descEn: "Today's edits, open todos, due cards & weekly rhythm"
+    },
+    pomodoro: {
+        tab: { id: "pomodoro", kind: "pomodoro", label: "番茄专注" },
+        nameEn: "Pomodoro",
+        desc: "极简专注计时器与今日番茄计数",
+        descEn: "Minimal focus timer with daily session counter"
     },
     heatmap: {
         tab: { id: "heatmap", kind: "heatmap", label: "创作热力图" },
@@ -203,14 +203,20 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
     "time-progress": {
         tab: { id: "time-progress", kind: "time-progress", label: "时光进度" },
         nameEn: "Time Progress",
-        desc: "今日、本周、本月、今年与人生进度条",
-        descEn: "Day, week, month, year & life bars"
+        desc: "日/周/月/年/人生周期与自定义里程碑节点进度条",
+        descEn: "Cycle bars & custom milestone progress bars"
     },
-    milestones: {
-        tab: { id: "milestones", kind: "milestones", label: "里程碑" },
-        nameEn: "Milestones",
-        desc: "重要目标日期倒计时与天数提醒",
-        descEn: "Target date countdown milestones"
+    "knowledge-hub": {
+        tab: { id: "knowledge-hub", kind: "knowledge-hub", label: "热点枢纽" },
+        nameEn: "Knowledge Hubs",
+        desc: "近期高频活跃文档与全库反链枢纽直达（沉睡笔记的反面）",
+        descEn: "Most active recent notes & top backlink hubs"
+    },
+    databases: {
+        tab: { id: "databases", kind: "databases", label: "数据库速览" },
+        nameEn: "Databases",
+        desc: "全库思源属性视图（AV）条目统计与一键直达",
+        descEn: "SiYuan Attribute View databases & row stats"
     },
     flashcards: {
         tab: { id: "flashcards", kind: "flashcards", label: "待复习" },
@@ -229,6 +235,12 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         nameEn: "On This Day",
         desc: "回看往年同一天写下的笔记",
         descEn: "Notes created on this date in past years"
+    },
+    dormant: {
+        tab: { id: "dormant", kind: "dormant", label: "沉睡笔记" },
+        nameEn: "Dormant Notes",
+        desc: "捞出 90 天以上未更新的旧文档，支持复习或顺手清理",
+        descEn: "Surface notes untouched for 90+ days to revisit or delete"
     }
 };
 
@@ -237,9 +249,10 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "quick-jump",
         name: "快速跳转",
         nameEn: "Quick Jump",
-        desc: "最近编辑、书签、标签、Supertag 与未完成待办直达，支持拖拽拆合",
-        descEn: "Recent docs, bookmarks, tags, supertags & open todos — drag to split or merge",
+        desc: "最近编辑、书签、标签与 Supertag 直达，支持拖拽拆合",
+        descEn: "Recent docs, bookmarks, tags & supertags — drag to split or merge",
         defaultTabs: [BUILTIN_TABS.recent.tab],
+        // `+` 弹窗严格只推本组 4 项；同时兼容热点枢纽、数据库速览与沉睡笔记拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "recent",
             "bookmarks",
@@ -248,52 +261,60 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
             "bookmark",
             "tag",
             "supertag",
-            "todos"
+            "knowledge-hub",
+            "databases",
+            "dormant"
         ]),
-        builtinOptions: ["recent", "bookmarks", "tags", "supertags", "todos"]
+        builtinOptions: ["recent", "bookmarks", "tags", "supertags"]
     },
     "today-focus": {
         id: "today-focus",
         name: "今日焦点",
         nameEn: "Today Focus",
-        desc: "习惯养成、今日任务与今日速览，聚焦当下推进",
-        descEn: "Habits, today's tasks & daily overview",
+        desc: "习惯养成、今日任务、今日速览与番茄专注，聚焦当下行动",
+        descEn: "Habits, today tasks, daily overview & Pomodoro focus",
         defaultTabs: [BUILTIN_TABS.habits.tab],
+        // `+` 弹窗严格只推本组 4 项；同时兼容待复习（闪卡）拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "habits",
             "today-todos",
-            "today-overview"
+            "today-overview",
+            "pomodoro",
+            "flashcards"
         ]),
-        builtinOptions: ["habits", "today-todos", "today-overview"]
+        builtinOptions: ["habits", "today-todos", "today-overview", "pomodoro"]
     },
     "visual-board": {
         id: "visual-board",
         name: "可视看板",
         nameEn: "Visual Board",
-        desc: "创作热力图、时光进度、里程碑倒计时与今日速览",
-        descEn: "Activity heatmap, time progress, milestones & daily overview",
+        desc: "创作热力图、时光进度、热点枢纽与数据库速览",
+        descEn: "Activity heatmap, time progress, knowledge hubs & AV databases",
         defaultTabs: [BUILTIN_TABS.heatmap.tab],
+        // `+` 弹窗严格只推本组 4 项；同时兼容今日速览拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "heatmap",
             "time-progress",
-            "milestones",
+            "knowledge-hub",
+            "databases",
             "today-overview"
         ]),
-        builtinOptions: ["heatmap", "time-progress", "milestones", "today-overview"]
+        builtinOptions: ["heatmap", "time-progress", "knowledge-hub", "databases"]
     },
     "knowledge-review": {
         id: "knowledge-review",
         name: "知识回顾",
         nameEn: "Knowledge Review",
-        desc: "思源闪卡待复习、随机漫步旧笔记与往年今日回溯",
-        descEn: "SiYuan flashcards, random note rediscovery & On This Day",
+        desc: "思源闪卡待复习、随机漫步、往年今日与沉睡笔记清理",
+        descEn: "Flashcards, random walk, On This Day & dormant notes",
         defaultTabs: [BUILTIN_TABS.flashcards.tab],
         nativeKinds: new Set<DeckTabKind>([
             "flashcards",
             "random",
-            "onthisday"
+            "onthisday",
+            "dormant"
         ]),
-        builtinOptions: ["flashcards", "random", "onthisday"]
+        builtinOptions: ["flashcards", "random", "onthisday", "dormant"]
     }
 };
 
@@ -307,8 +328,7 @@ export const DECK_ORDER: readonly DeckId[] = [
 export const SETTING_TAB_KINDS = new Set<keyof DeckTabSettings>([
     "heatmap",
     "habits",
-    "time-progress",
-    "milestones"
+    "time-progress"
 ]);
 
 /** 根据卡片当前包含的所有页签实时推导外观主题色：全属同组显对应色，跨组混搭显第 5 种云雾灰 (mixed) */
@@ -325,13 +345,13 @@ export function resolveDeckTone(deckId: DeckId, tabs: readonly DeckTabItem[]): D
     return "mixed";
 }
 
-/** 单个页签拖出拆成独立卡片时，解析其应归属的原生 Deck 身份 */
+/** 单个页签拖出拆成独立卡片时，优先按主归属组（builtinOptions）恢复其原生 Deck 颜色 */
 export function getNativeDeckForTab(kind: DeckTabKind, preferredDeckId: DeckId): DeckId {
-    if (DECK_DEFINITIONS[preferredDeckId].nativeKinds.has(kind)) {
-        return preferredDeckId;
+    if (kind === "bookmark" || kind === "tag" || kind === "supertag") {
+        return "quick-jump";
     }
     for (const id of DECK_ORDER) {
-        if (DECK_DEFINITIONS[id].nativeKinds.has(kind)) {
+        if (DECK_DEFINITIONS[id].builtinOptions.includes(kind)) {
             return id;
         }
     }
@@ -339,13 +359,11 @@ export function getNativeDeckForTab(kind: DeckTabKind, preferredDeckId: DeckId):
 }
 
 export function getBuiltinOptionsForDeck(deckId: DeckId): BuiltinTabMeta[] {
-    const devEnabled = isDevInitSysEnabled();
     const def = DECK_DEFINITIONS[deckId];
     const list: BuiltinTabMeta[] = [];
     for (const kind of def.builtinOptions) {
         const meta = BUILTIN_TABS[kind as keyof typeof BUILTIN_TABS];
         if (!meta) continue;
-        if (meta.devOnly && !devEnabled) continue;
         list.push(meta);
     }
     return list;
@@ -371,45 +389,56 @@ export function getAllGroupedBuiltinOptions(): Array<{ deckId: DeckId; groupName
 }
 
 let currentTabDrag: ActiveDeckTabDrag | null = null;
-let highlightedBlockEl: HTMLElement | null = null;
 let externalDragListenersBound = false;
 
 type ExternalDropSide = "before" | "after" | "left" | "right";
 
-const ALL_DRAGOVER_CLASSES = ["dragover__top", "dragover__bottom", "dragover__left", "dragover__right"] as const;
 const OUTER_DROP_EDGE_PX = 14;
 
-let dragTipEl: HTMLDivElement | null = null;
+let dragLineEl: HTMLDivElement | null = null;
 
-function hideExternalDragTip(): void {
-    if (dragTipEl) {
-        dragTipEl.remove();
-        dragTipEl = null;
+function hideExternalDragVisuals(): void {
+    if (dragLineEl) {
+        dragLineEl.remove();
+        dragLineEl = null;
     }
 }
 
-function showExternalDragTip(clientX: number, clientY: number, drag: ActiveDeckTabDrag, side: ExternalDropSide): void {
+function renderExternalDropOverlay(targetEl: HTMLElement, side: ExternalDropSide): void {
     if (typeof document === "undefined" || !document.body) return;
-    if (!dragTipEl) {
-        const el = document.createElement("div");
-        el.className = "index-home-drag-tip";
-        document.body.appendChild(el);
-        dragTipEl = el;
+
+    // 挂载在 document.body 的视口级晶金落位线（免疫主题 ::after 覆盖与 overflow 裁剪）
+    if (!dragLineEl) {
+        const line = document.createElement("div");
+        line.className = "index-home-drop-line";
+        document.body.appendChild(line);
+        dragLineEl = line;
     }
-    const actionLabel = drag.spawnOnly
-        ? "生成卡片"
-        : drag.sourceTabCount > 1
-            ? "拆分卡片"
-            : "移动卡片";
-    const sideLabel =
-        side === "before" ? "插入上方"
-            : side === "after" ? "插入下方"
-                : side === "left" ? "插入左侧栏"
-                    : "插入右侧栏";
-    dragTipEl.textContent = `${getTabIcon(drag.tab)} ${drag.tab.label} · ${actionLabel} · ${sideLabel}`;
-    const tipX = Math.min(window.innerWidth - 220, Math.max(12, clientX + 16));
-    const tipY = Math.min(window.innerHeight - 40, Math.max(12, clientY + 18));
-    dragTipEl.style.transform = `translate3d(${tipX}px, ${tipY}px, 0)`;
+    const r = targetEl.getBoundingClientRect();
+    const isHorizontal = side === "before" || side === "after";
+    dragLineEl.classList.toggle("is-horizontal", isHorizontal);
+    dragLineEl.classList.toggle("is-vertical", !isHorizontal);
+    if (side === "before") {
+        dragLineEl.style.left = `${Math.round(r.left + 8)}px`;
+        dragLineEl.style.top = `${Math.round(r.top - 7)}px`;
+        dragLineEl.style.width = `${Math.max(24, Math.round(r.width - 16))}px`;
+        dragLineEl.style.height = "2.5px";
+    } else if (side === "after") {
+        dragLineEl.style.left = `${Math.round(r.left + 8)}px`;
+        dragLineEl.style.top = `${Math.round(r.bottom + 4)}px`;
+        dragLineEl.style.width = `${Math.max(24, Math.round(r.width - 16))}px`;
+        dragLineEl.style.height = "2.5px";
+    } else if (side === "left") {
+        dragLineEl.style.left = `${Math.round(r.left - 9)}px`;
+        dragLineEl.style.top = `${Math.round(r.top + 8)}px`;
+        dragLineEl.style.width = "2.5px";
+        dragLineEl.style.height = `${Math.max(24, Math.round(r.height - 16))}px`;
+    } else {
+        dragLineEl.style.left = `${Math.round(r.right + 6)}px`;
+        dragLineEl.style.top = `${Math.round(r.top + 8)}px`;
+        dragLineEl.style.width = "2.5px";
+        dragLineEl.style.height = `${Math.max(24, Math.round(r.height - 16))}px`;
+    }
 }
 
 export function getActiveDeckTabDrag(): ActiveDeckTabDrag | null {
@@ -417,11 +446,7 @@ export function getActiveDeckTabDrag(): ActiveDeckTabDrag | null {
 }
 
 export function clearExternalProtyleDropIndicator(): void {
-    if (highlightedBlockEl) {
-        highlightedBlockEl.classList.remove(...ALL_DRAGOVER_CLASSES);
-        highlightedBlockEl = null;
-    }
-    hideExternalDragTip();
+    hideExternalDragVisuals();
     if (currentTabDrag) {
         currentTabDrag.externalDrop = null;
     }
@@ -430,7 +455,7 @@ export function clearExternalProtyleDropIndicator(): void {
 function isInCardInternalZone(hitEl: HTMLElement | null, clientX: number, clientY: number): boolean {
     const hitPanel = hitEl?.closest<HTMLElement>(".focus-panel");
     if (!hitPanel) return false;
-    // 光标落在页签栏内时始终交由卡片内部处理（排序 / 精准左右插入 / 芯片固定）
+    // 光标落在页签栏内时始终交由卡片内部处理（排序 / 金色预览占位 / 芯片固定）
     if (hitEl?.closest(".tabs-bar-wrap")) return true;
     const pr = hitPanel.getBoundingClientRect();
     return (
@@ -439,6 +464,24 @@ function isInCardInternalZone(hitEl: HTMLElement | null, clientX: number, client
         clientX >= pr.left + OUTER_DROP_EDGE_PX &&
         clientX <= pr.right - OUTER_DROP_EDGE_PX
     );
+}
+
+function resolveActiveProtyleForDrag(
+    drag: ActiveDeckTabDrag,
+    hitEl: HTMLElement | null
+): HTMLElement | null {
+    // 1. 优先使用光标当前所在的可见主 Protyle（排除文档标题等嵌套 FragmentEditor）
+    const hitProtyle = hitEl?.closest<HTMLElement>(".protyle:not(.protyle-lite-fragment)");
+    if (hitProtyle && hitProtyle.getBoundingClientRect().height > 0) {
+        return hitProtyle;
+    }
+    // 2. 其次直接使用发起拖拽的源卡片所属 Protyle（免疫多标签/隐藏主页副本干扰，也支持普通文档）
+    if (drag.sourceProtyleEl && drag.sourceProtyleEl.isConnected && drag.sourceProtyleEl.getBoundingClientRect().height > 0) {
+        return drag.sourceProtyleEl;
+    }
+    // 3. 兜底查找可见的主页 Protyle（过滤 0 高度隐藏节点）
+    const candidates = Array.from(document.querySelectorAll<HTMLElement>('.protyle[data-index-home="true"]'));
+    return candidates.find(el => el.getBoundingClientRect().height > 0) || null;
 }
 
 function resolveClosestChildInVerticalContainer(
@@ -462,14 +505,14 @@ function resolveClosestChildInVerticalContainer(
 }
 
 function resolveProtyleDropTarget(
-    homeWysiwyg: HTMLElement,
+    wysiwyg: HTMLElement,
     clientX: number,
     clientY: number,
     hitEl: HTMLElement | null
 ): { el: HTMLElement; blockId: string; side: ExternalDropSide } | null {
     // 1. 直接命中某个非超级块内容块（含多栏超级块内的单列卡片或纵排子卡）
     const directBlock = hitEl?.closest<HTMLElement>('[data-node-id]:not(.protyle-wysiwyg)');
-    if (directBlock && homeWysiwyg.contains(directBlock)) {
+    if (directBlock && wysiwyg.contains(directBlock)) {
         const blockType = directBlock.getAttribute("data-type");
         const blockId = directBlock.getAttribute("data-node-id") || "";
 
@@ -486,7 +529,6 @@ function resolveProtyleDropTarget(
                 if (clientX > rect.right - colEdge) {
                     return { el: directBlock, blockId, side: "right" };
                 }
-                // 横排超级块直接子块的上下边缘：整行横线落在外层横排超级块上方/下方，与真实插入位置 1:1 对应
                 const parentId = parentSb.getAttribute("data-node-id") || "";
                 if (parentId) {
                     return {
@@ -538,8 +580,8 @@ function resolveProtyleDropTarget(
         }
     }
 
-    // 3. 光标落在卡片外空白湖面或两侧留白：吸附最近的顶层块（若位于横排超级块左右外侧则吸附为新增左右栏）
-    const topHit = resolveClosestChildInVerticalContainer(homeWysiwyg, clientY);
+    // 3. 光标落在卡片外空白画布或两侧留白：吸附最近的顶层块（若位于横排超级块左右外侧则吸附为新增左右栏）
+    const topHit = resolveClosestChildInVerticalContainer(wysiwyg, clientY);
     if (topHit && topHit.el.getAttribute("data-type") === "NodeSuperBlock" && topHit.el.getAttribute("data-sb-layout") === "col") {
         const sbRect = topHit.el.getBoundingClientRect();
         if (clientY >= sbRect.top + OUTER_DROP_EDGE_PX && clientY <= sbRect.bottom - OUTER_DROP_EDGE_PX) {
@@ -562,29 +604,35 @@ function handleDocumentDragOverCapture(ev: DragEvent): void {
     const drag = currentTabDrag;
     if (!drag) return;
 
-    const homeProtyle = document.querySelector<HTMLElement>('.protyle[data-index-home="true"]:not(.fn__none)');
-    const homeWysiwyg = homeProtyle?.querySelector<HTMLElement>(".protyle-wysiwyg");
-    if (!homeProtyle || !homeWysiwyg) {
+    const hitEl = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null) || (ev.target as HTMLElement | null);
+    const activeProtyle = resolveActiveProtyleForDrag(drag, hitEl);
+    // 必须严格取直属正文编辑区 `:scope > .protyle-content > .protyle-wysiwyg`：
+    // 思源 v3.9 的 .protyle-top > .protyle-title 内嵌了 DocumentTitleEditor，其内部也带有 .protyle-wysiwyg，
+    // 且主页下 .protyle-top 为 display:none；若用 querySelector(".protyle-wysiwyg") 会误命中被隐藏的 1 行标题编辑器！
+    const activeWysiwyg =
+        activeProtyle?.querySelector<HTMLElement>(":scope > .protyle-content > .protyle-wysiwyg") || null;
+
+    if (!activeProtyle || !activeWysiwyg) {
         clearExternalProtyleDropIndicator();
         return;
     }
 
-    // 使用 capture 阶段先于思源 customBlockRender 的 stopPropagation 捕获拖拽位置
-    const hitEl = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null) || (ev.target as HTMLElement | null);
-
-    // 卡片内部区域（合并/排序/页签栏）：放行给卡片自身的 Svelte 事件处理器
+    // 卡片内部区域（合并/排序/金色页签预览）：放行给卡片自身的 Svelte 事件处理器
     if (isInCardInternalZone(hitEl, ev.clientX, ev.clientY)) {
         clearExternalProtyleDropIndicator();
         return;
     }
 
-    // 主页锁定态不允许向文档拆分/搬迁块
-    if (homeProtyle.getAttribute("data-index-home-locked") === "true") {
+    // 锁定态不允许向文档拆分/搬迁块
+    const isLocked =
+        activeProtyle.getAttribute("data-index-home-locked") === "true" ||
+        activeWysiwyg.getAttribute("contenteditable") === "false";
+    if (isLocked) {
         clearExternalProtyleDropIndicator();
         return;
     }
 
-    const hit = resolveProtyleDropTarget(homeWysiwyg, ev.clientX, ev.clientY, hitEl);
+    const hit = resolveProtyleDropTarget(activeWysiwyg, ev.clientX, ev.clientY, hitEl);
     if (!hit) {
         clearExternalProtyleDropIndicator();
         return;
@@ -603,15 +651,7 @@ function handleDocumentDragOverCapture(ev: DragEvent): void {
         ev.dataTransfer.dropEffect = drag.spawnOnly ? "copy" : "move";
     }
 
-    if (highlightedBlockEl && highlightedBlockEl !== hit.el) {
-        highlightedBlockEl.classList.remove(...ALL_DRAGOVER_CLASSES);
-    }
-    highlightedBlockEl = hit.el;
-    hit.el.classList.toggle("dragover__top", hit.side === "before");
-    hit.el.classList.toggle("dragover__bottom", hit.side === "after");
-    hit.el.classList.toggle("dragover__left", hit.side === "left");
-    hit.el.classList.toggle("dragover__right", hit.side === "right");
-    showExternalDragTip(ev.clientX, ev.clientY, drag, hit.side);
+    renderExternalDropOverlay(hit.el, hit.side);
 
     drag.externalDrop = {
         targetBlockId: hit.blockId,
@@ -675,7 +715,7 @@ export function parseDeckConfig(
     const def = DECK_DEFINITIONS[deckId];
     let tabs: DeckTabItem[] = def.defaultTabs.map(t => ({ ...t }));
     let activeTabId = tabs[0].id;
-    let limit = 8;
+    let limit = 16;
     let tabSettings: DeckTabSettings = {};
 
     try {
@@ -721,16 +761,18 @@ export function getTabIcon(tab: DeckTabItem): string {
         case "tag": return "🏷️";
         case "supertags":
         case "supertag": return "✦";
-        case "todos": return "☑";
         case "habits": return "💧";
         case "today-todos": return "📅";
         case "today-overview": return "📊";
+        case "pomodoro": return "🍅";
         case "heatmap": return "❖";
         case "time-progress": return "⏳";
-        case "milestones": return "🎯";
+        case "knowledge-hub": return "🔥";
+        case "databases": return "🗃";
         case "flashcards": return "🃏";
         case "random": return "🎲";
         case "onthisday": return "🗓";
+        case "dormant": return "🍂";
     }
 }
 
