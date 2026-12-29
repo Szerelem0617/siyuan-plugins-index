@@ -20,9 +20,11 @@
         type BlockJumpItem,
         type DormantNote,
         type OnThisDayNote,
+        type SupertagEntityBlockItem,
         type TodayTodoItem,
         type WorkspaceDocSummary,
-        type WorkspaceNamedCount
+        type WorkspaceNamedCount,
+        type WorkspaceSupertagSummary
     } from "./home-queries";
     import { openRootDocument } from "./home-actions";
     import { fetchFlashcardOverview, openNativeFlashcardReview, type FlashcardOverview } from "./home-flashcards";
@@ -49,6 +51,7 @@
     import HabitPane from "./deck/HabitPane.svelte";
     import TodayOverviewPane from "./deck/TodayOverviewPane.svelte";
     import PomodoroPane from "./deck/PomodoroPane.svelte";
+    import TimeblockPane from "./deck/TimeblockPane.svelte";
     import TimeProgressPane from "./deck/TimeProgressPane.svelte";
     import KnowledgeHubPane from "./deck/KnowledgeHubPane.svelte";
     import DatabasesPane from "./deck/DatabasesPane.svelte";
@@ -57,6 +60,7 @@
     import FocusBlockGrid from "./focus/FocusBlockGrid.svelte";
     import TodayTodosView from "./focus/TodayTodosView.svelte";
     import BookmarkTagExplorer from "./focus/BookmarkTagExplorer.svelte";
+    import SupertagExplorer from "./focus/SupertagExplorer.svelte";
 
     export let app: App;
     export let deckId: DeckId;
@@ -80,11 +84,12 @@
     let todoItems: BlockJumpItem[] = [];
     let allBookmarks: WorkspaceNamedCount[] = [];
     let allTags: WorkspaceNamedCount[] = [];
-    let allSupertags: WorkspaceNamedCount[] = [];
-    let drillBookmark: string | null = null;
-    let drillTag: string | null = null;
-    let drillSupertag: string | null = null;
+    let allSupertags: WorkspaceSupertagSummary[] = [];
+    let btKind: "bookmark" | "tag" = "bookmark";
+    let drillSimple: { kind: "bookmark" | "tag"; name: string } | null = null;
+    let drillSupertagName: string | null = null;
     let drillBlocks: Record<string, BlockJumpItem[]> = {};
+    let drillSupertagBlocks: Record<string, SupertagEntityBlockItem[]> = {};
     let drillLoading = false;
     let blockItemsByTabId: Record<string, BlockJumpItem[]> = {};
     let flashcardOverview: FlashcardOverview | null = null;
@@ -169,14 +174,13 @@
         todoItems.filter(t => !todayTaskIdSet.has(t.id)).length;
 
     $: activeBlockItems = activeTabObj ? (blockItemsByTabId[activeTabObj.id] || []) : [];
-    $: activeDrillKey = activeTabObj?.kind === "bookmarks" && drillBookmark
-        ? `bookmark:${drillBookmark}`
-        : activeTabObj?.kind === "tags" && drillTag
-            ? `tag:${drillTag}`
-            : activeTabObj?.kind === "supertags" && drillSupertag
-                ? `supertag:${drillSupertag}`
-                : "";
-    $: activeDrillItems = activeDrillKey ? (drillBlocks[activeDrillKey] || []) : [];
+    $: activeSimpleDrillKey = activeTabObj?.kind === "bookmarks-tags" && drillSimple
+        ? `${drillSimple.kind}:${drillSimple.name}`
+        : "";
+    $: activeSimpleDrillItems = activeSimpleDrillKey ? (drillBlocks[activeSimpleDrillKey] || []) : [];
+    $: activeSupertagDrillItems = activeTabObj?.kind === "supertags" && drillSupertagName
+        ? (drillSupertagBlocks[drillSupertagName] || [])
+        : [];
 
     async function loadTabData(tab: DeckTabItem, force = false): Promise<void> {
         const excludeId = getHomeDocId?.() || "";
@@ -191,39 +195,46 @@
             todayDailyTasks = data.dailyNoteTasks;
             todayCreatedTasks = data.createdTodayTasks;
             todoItems = pending;
-        } else if (tab.kind === "bookmarks") {
-            allBookmarks = await fetchWorkspaceBookmarks();
-            if (drillBookmark && !allBookmarks.some(b => b.name === drillBookmark)) {
-                drillBookmark = null;
-            } else if (drillBookmark) {
-                const list = await fetchBlocksByBookmark(drillBookmark, 24);
-                drillBlocks = { ...drillBlocks, [`bookmark:${drillBookmark}`]: list };
-            }
-        } else if (tab.kind === "tags") {
-            allTags = await fetchWorkspaceSiYuanTags();
-            if (drillTag && !allTags.some(t => t.name === drillTag)) {
-                drillTag = null;
-            } else if (drillTag) {
-                const list = await fetchBlocksBySiYuanTag(drillTag, 24);
-                drillBlocks = { ...drillBlocks, [`tag:${drillTag}`]: list };
+        } else if (tab.kind === "bookmarks-tags") {
+            const [bmList, tagList] = await Promise.all([
+                fetchWorkspaceBookmarks(),
+                fetchWorkspaceSiYuanTags()
+            ]);
+            allBookmarks = bmList;
+            allTags = tagList;
+            if (drillSimple) {
+                const { kind, name } = drillSimple;
+                const pool = kind === "tag" ? allTags : allBookmarks;
+                if (!pool.some(e => e.name === name)) {
+                    drillSimple = null;
+                } else {
+                    const list = kind === "bookmark"
+                        ? await fetchBlocksByBookmark(name, 24)
+                        : await fetchBlocksBySiYuanTag(name, 24);
+                    drillBlocks = { ...drillBlocks, [`${kind}:${name}`]: list };
+                }
             }
         } else if (tab.kind === "supertags") {
             if (!isDevInitSysEnabled()) {
                 allSupertags = [];
-                drillSupertag = null;
+                drillSupertagName = null;
                 return;
             }
             await supertagStore.init();
             const enabled = supertagStore
                 .getAll()
                 .filter(s => s.enabled)
-                .map(s => ({ name: s.name, desc: s.description || "" }));
+                .map(s => ({
+                    name: s.name,
+                    desc: s.description || "",
+                    fieldCount: Array.isArray(s.schema) ? s.schema.length : 0
+                }));
             allSupertags = await fetchWorkspaceSupertags(enabled);
-            if (drillSupertag && !allSupertags.some(s => s.name === drillSupertag)) {
-                drillSupertag = null;
-            } else if (drillSupertag) {
-                const list = await fetchSupertagBlocks(drillSupertag, 24);
-                drillBlocks = { ...drillBlocks, [`supertag:${drillSupertag}`]: list };
+            if (drillSupertagName && !allSupertags.some(s => s.name === drillSupertagName)) {
+                drillSupertagName = null;
+            } else if (drillSupertagName) {
+                const list = await fetchSupertagBlocks(drillSupertagName, 36);
+                drillSupertagBlocks = { ...drillSupertagBlocks, [drillSupertagName]: list };
             }
         } else if (tab.kind === "bookmark" && tab.value) {
             const list = await fetchBlocksByBookmark(tab.value, 24);
@@ -247,7 +258,7 @@
                 dormantDocs = await fetchDormantDocuments(90, 16, excludeId);
             }
         } else if (tab.kind === "heatmap") {
-            await heatmapPaneRef?.refresh(force);
+            await heatmapPaneRef?.refresh();
         } else if (tab.kind === "habits") {
             await habitPaneRef?.refresh();
         } else if (tab.kind === "today-overview") {
@@ -289,9 +300,7 @@
         if (!target) return;
         if ((target.kind === "bookmark" || target.kind === "tag" || target.kind === "supertag") && !blockItemsByTabId[id]) {
             void loadTabData(target);
-        } else if (target.kind === "bookmarks" && allBookmarks.length === 0) {
-            void loadTabData(target);
-        } else if (target.kind === "tags" && allTags.length === 0) {
+        } else if (target.kind === "bookmarks-tags" && allBookmarks.length === 0 && allTags.length === 0) {
             void loadTabData(target);
         } else if (target.kind === "supertags" && allSupertags.length === 0) {
             void loadTabData(target);
@@ -332,23 +341,27 @@
         persistConfig();
     }
 
-    async function openOverviewDrill(kind: "bookmark" | "tag" | "supertag", name: string): Promise<void> {
-        if (kind === "bookmark") {
-            drillBookmark = name;
-        } else if (kind === "tag") {
-            drillTag = name;
-        } else {
-            drillSupertag = name;
-        }
+    async function openSimpleDrill(kind: "bookmark" | "tag", name: string): Promise<void> {
+        btKind = kind;
+        drillSimple = { kind, name };
         const key = `${kind}:${name}`;
         drillLoading = !drillBlocks[key];
         try {
             const list = kind === "bookmark"
                 ? await fetchBlocksByBookmark(name, 24)
-                : kind === "supertag"
-                    ? await fetchSupertagBlocks(name, 24)
-                    : await fetchBlocksBySiYuanTag(name, 24);
+                : await fetchBlocksBySiYuanTag(name, 24);
             drillBlocks = { ...drillBlocks, [key]: list };
+        } finally {
+            drillLoading = false;
+        }
+    }
+
+    async function openSupertagDrill(name: string): Promise<void> {
+        drillSupertagName = name;
+        drillLoading = !drillSupertagBlocks[name];
+        try {
+            const list = await fetchSupertagBlocks(name, 36);
+            drillSupertagBlocks = { ...drillSupertagBlocks, [name]: list };
         } finally {
             drillLoading = false;
         }
@@ -356,7 +369,9 @@
 
     function pinSpecificOverviewTab(kind: "bookmark" | "tag" | "supertag", name: string): void {
         const item = makeSpecificTab(kind, name);
-        if (drillBlocks[item.id]) {
+        if (kind === "supertag" && drillSupertagBlocks[name]) {
+            blockItemsByTabId = { ...blockItemsByTabId, [item.id]: drillSupertagBlocks[name] };
+        } else if (drillBlocks[item.id]) {
             blockItemsByTabId = { ...blockItemsByTabId, [item.id]: drillBlocks[item.id] };
         }
         addTabAndActivate(item);
@@ -808,12 +823,6 @@
                         <span>{getTabIcon(tab)} {tab.label}</span>
                         {#if tab.kind === "today-todos" && todayPendingCount > 0}
                             <span class="ix-bento-badge">{todayPendingCount}</span>
-                        {:else if tab.kind === "bookmarks" && allBookmarks.length > 0}
-                            <span class="ix-bento-badge">{allBookmarks.length}</span>
-                        {:else if tab.kind === "tags" && allTags.length > 0}
-                            <span class="ix-bento-badge">{allTags.length}</span>
-                        {:else if tab.kind === "supertags" && allSupertags.length > 0}
-                            <span class="ix-bento-badge">{allSupertags.length}</span>
                         {:else if (tab.kind === "bookmark" || tab.kind === "tag" || tab.kind === "supertag") && (blockItemsByTabId[tab.id]?.length || 0) > 0}
                             <span class="ix-bento-badge">{blockItemsByTabId[tab.id].length}</span>
                         {:else if tab.kind === "habits" && habitBadgeText}
@@ -900,7 +909,7 @@
                 >
                     {ht("↻ 换一批", "↻ Shuffle")}
                 </button>
-            {:else if activeTabObj?.kind !== "pomodoro"}
+            {:else if activeTabObj?.kind !== "pomodoro" && activeTabObj?.kind !== "timeblock"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
@@ -972,31 +981,46 @@
                         on:toggled={handleTodayTodoToggled}
                         on:added={() => void handleTodayTodoAdded()}
                     />
-                {:else if activeTabObj?.kind === "supertags" && !isDevInitSysEnabled()}
-                    <div class="ix-bento-empty">
-                        {ht("✦ Supertag 为实验功能，请在插件设置中开启「开发者模式」后使用", "✦ Supertag is experimental — enable Developer Mode in plugin settings to use")}
-                    </div>
-                {:else if activeTabObj && (activeTabObj.kind === "bookmarks" || activeTabObj.kind === "tags" || activeTabObj.kind === "supertags")}
-                    {@const itemKind = activeTabObj.kind === "tags" ? "tag" : activeTabObj.kind === "supertags" ? "supertag" : "bookmark"}
+                {:else if activeTabObj?.kind === "bookmarks-tags"}
                     <BookmarkTagExplorer
                         {app}
-                        kind={itemKind}
-                        entries={itemKind === "tag" ? allTags : itemKind === "supertag" ? allSupertags : allBookmarks}
-                        selectedName={itemKind === "tag" ? drillTag : itemKind === "supertag" ? drillSupertag : drillBookmark}
-                        drillItems={activeDrillItems}
+                        activeKind={btKind}
+                        bookmarks={allBookmarks}
+                        tags={allTags}
+                        selectedName={drillSimple?.name ?? null}
+                        drillItems={activeSimpleDrillItems}
                         {loading}
                         {drillLoading}
                         draggingKey={draggingOverviewKey}
                         pinnedTabIds={existingTabIds}
-                        onSelect={(name) => void openOverviewDrill(itemKind, name)}
-                        onBack={() => {
-                            if (itemKind === "tag") drillTag = null;
-                            else if (itemKind === "supertag") drillSupertag = null;
-                            else drillBookmark = null;
-                        }}
-                        onPin={(name) => pinSpecificOverviewTab(itemKind, name)}
-                        onDragStart={(name, ev) => handleOverviewDragStart(itemKind, name, ev)}
+                        onKindChange={(k) => { btKind = k; drillSimple = null; }}
+                        onSelect={(k, name) => void openSimpleDrill(k, name)}
+                        onBack={() => { drillSimple = null; }}
+                        onPin={(k, name) => pinSpecificOverviewTab(k, name)}
+                        onDragStart={(k, name, ev) => handleOverviewDragStart(k, name, ev)}
                         onDragEnd={(ev) => void handleOverviewDragEnd(ev)}
+                    />
+                {:else if activeTabObj?.kind === "supertags"}
+                    <SupertagExplorer
+                        {app}
+                        devModeEnabled={isDevInitSysEnabled()}
+                        entries={allSupertags}
+                        selectedName={drillSupertagName}
+                        drillItems={activeSupertagDrillItems}
+                        {loading}
+                        {drillLoading}
+                        draggingKey={draggingOverviewKey}
+                        pinnedTabIds={existingTabIds}
+                        onSelect={(name) => void openSupertagDrill(name)}
+                        onBack={() => { drillSupertagName = null; }}
+                        onPin={(name) => pinSpecificOverviewTab("supertag", name)}
+                        onDragStart={(name, ev) => handleOverviewDragStart("supertag", name, ev)}
+                        onDragEnd={(ev) => void handleOverviewDragEnd(ev)}
+                    />
+                {:else if activeTabObj?.kind === "timeblock"}
+                    <TimeblockPane
+                        config={tabSettings.timeblock || {}}
+                        on:change={(ev) => updateTabSetting("timeblock", ev.detail)}
                     />
                 {:else if activeTabObj && (activeTabObj.kind === "bookmark" || activeTabObj.kind === "tag" || activeTabObj.kind === "supertag")}
                     <FocusBlockGrid
@@ -1018,8 +1042,8 @@
                 {:else if activeTabObj?.kind === "heatmap"}
                     <HeatmapPane
                         bind:this={heatmapPaneRef}
-                        config={tabSettings.heatmap || {}}
-                        on:change={(ev) => updateTabSetting("heatmap", ev.detail)}
+                        {app}
+                        excludeDocId={getHomeDocId?.() || ""}
                     />
                 {:else if activeTabObj?.kind === "habits"}
                     <HabitPane

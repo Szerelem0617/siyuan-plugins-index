@@ -26,6 +26,17 @@ export interface WorkspaceNamedCount {
     count: number;
 }
 
+export interface WorkspaceSupertagSummary extends WorkspaceNamedCount {
+    desc: string;
+    subtagCount: number;
+    fieldCount: number;
+}
+
+export interface SupertagEntityBlockItem extends BlockJumpItem {
+    status?: string;
+    subtag?: string;
+}
+
 export interface BlockJumpItem {
     id: string;
     rootId: string;
@@ -94,6 +105,19 @@ export interface WorkspaceDatabaseItem {
     colCount: number;
     viewCount: number;
     primaryLayout: string;
+}
+
+export interface MonthlyCalendarActivity {
+    countsByDate: Record<string, number>;
+    dailyNoteByDate: Record<string, string>;
+    totalEdits: number;
+    activeDays: number;
+    maxDaily: number;
+}
+
+export interface DayDocsResult {
+    dailyNoteId: string;
+    docs: WorkspaceDocSummary[];
 }
 
 function extractAttrFromIAL(ial: string, key: string): string {
@@ -351,11 +375,11 @@ export async function fetchBlocksBySiYuanTag(tagName: string, limit = 24): Promi
     return rows.filter(r => r?.id).map(r => mapBlockJumpRow(r, notebookMap));
 }
 
-/** 按 Supertag（含 #tag.* / #tag/* 子标签）聚合全库实体文档与块 */
-export async function fetchSupertagBlocks(tagName: string, limit = 24): Promise<BlockJumpItem[]> {
+/** 按 Supertag（含 #tag.* / #tag/* 子标签）聚合全库实体文档与块，保留独立状态与子标签元数据 */
+export async function fetchSupertagBlocks(tagName: string, limit = 36): Promise<SupertagEntityBlockItem[]> {
     const clean = tagName.replace(/^#+/, "").trim().toLowerCase();
     if (!clean) return [];
-    const safeLimit = Math.max(4, Math.min(limit, 48));
+    const safeLimit = Math.max(4, Math.min(limit, 60));
     const [sqlRes, notebookMap] = await Promise.all([
         fetchSyncPost("/api/query/sql", {
             stmt: `SELECT b.id, b.root_id, b.box, b.type, b.hpath, b.fcontent, b.content, b.updated, b.ial, a.value AS supertags_raw
@@ -369,34 +393,44 @@ export async function fetchSupertagBlocks(tagName: string, limit = 24): Promise<
     ]);
 
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
-    const out: BlockJumpItem[] = [];
+    const out: SupertagEntityBlockItem[] = [];
     for (const row of rows) {
         if (!row?.id || isVaultNotebook(notebookMap, row.box)) continue;
         const tags = parseSupertags(row.supertags_raw);
-        const matched = tags.some((t) => {
+        let matchedSubtag = "";
+        let matched = false;
+        for (const t of tags) {
             const l = t.toLowerCase();
-            return l === clean || l.startsWith(`${clean}.`) || l.startsWith(`${clean}/`);
-        });
+            if (l === clean) {
+                matched = true;
+            } else if (l.startsWith(`${clean}.`) || l.startsWith(`${clean}/`)) {
+                matched = true;
+                if (!matchedSubtag) {
+                    matchedSubtag = t.slice(clean.length + 1);
+                }
+            }
+        }
         if (!matched) continue;
-        const item = mapBlockJumpRow(row, notebookMap);
+        const base = mapBlockJumpRow(row, notebookMap);
         const ial = String(row.ial || "");
         const statusVal =
             extractAttrFromIAL(ial, `custom-tag--${clean}--status`) ||
             extractAttrFromIAL(ial, `custom-tag--${clean}--maturity`) ||
             extractAttrFromIAL(ial, `custom-tag--${clean}--domain`);
-        if (statusVal) {
-            item.hpath = `${statusVal} · ${item.hpath}`;
-        }
-        out.push(item);
+        out.push({
+            ...base,
+            ...(statusVal ? { status: statusVal } : {}),
+            ...(matchedSubtag ? { subtag: matchedSubtag } : {})
+        });
         if (out.length >= safeLimit) break;
     }
     return out;
 }
 
-/** 查询所有已启用 Supertag 及其关联块数量（与 fetchBlocksBySupertag 统一使用 attributes.custom-supertags 口径） */
+/** 查询所有已启用 Supertag 及其关联块数量与子标签数 */
 export async function fetchWorkspaceSupertags(
-    supertags: Array<{ name: string; desc?: string }>
-): Promise<WorkspaceNamedCount[]> {
+    supertags: Array<{ name: string; desc?: string; fieldCount?: number }>
+): Promise<WorkspaceSupertagSummary[]> {
     if (!supertags.length) return [];
     const [sqlRes, notebookMap] = await Promise.all([
         fetchSyncPost("/api/query/sql", {
@@ -411,23 +445,44 @@ export async function fetchWorkspaceSupertags(
 
     const normalizedNames = supertags.map(s => s.name.replace(/^#+/, "").trim().toLowerCase());
     const counts = new Map<string, number>();
+    const subtagSets = new Map<string, Set<string>>();
     const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
     for (const r of rows) {
         if (!r?.supertags_raw || isVaultNotebook(notebookMap, r.box)) continue;
         const blockTags = parseSupertags(r.supertags_raw).map(t => t.toLowerCase());
         if (blockTags.length === 0) continue;
         for (const clean of normalizedNames) {
-            if (blockTags.some(l => l === clean || l.startsWith(`${clean}.`) || l.startsWith(`${clean}/`))) {
+            let hit = false;
+            for (const l of blockTags) {
+                if (l === clean) {
+                    hit = true;
+                } else if (l.startsWith(`${clean}.`) || l.startsWith(`${clean}/`)) {
+                    hit = true;
+                    let set = subtagSets.get(clean);
+                    if (!set) {
+                        set = new Set<string>();
+                        subtagSets.set(clean, set);
+                    }
+                    set.add(l.slice(clean.length + 1));
+                }
+            }
+            if (hit) {
                 counts.set(clean, (counts.get(clean) || 0) + 1);
             }
         }
     }
 
     return supertags
-        .map((s, idx) => ({
-            name: s.name,
-            count: counts.get(normalizedNames[idx]) || 0
-        }))
+        .map((s, idx) => {
+            const key = normalizedNames[idx];
+            return {
+                name: s.name,
+                desc: s.desc || "",
+                count: counts.get(key) || 0,
+                subtagCount: subtagSets.get(key)?.size || 0,
+                fieldCount: s.fieldCount || 0
+            };
+        })
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
@@ -798,4 +853,95 @@ export async function fetchWorkspaceDatabases(limit = 24): Promise<WorkspaceData
     );
 
     return detailed.filter((item): item is WorkspaceDatabaseItem => item !== null);
+}
+
+/** 按月查询每日块更新数与当月日记文档映射（供「创作月历」热力图使用） */
+export async function fetchMonthlyCalendarActivity(year: number, month: number): Promise<MonthlyCalendarActivity> {
+    const ym = `${year}${String(month).padStart(2, "0")}`;
+    const startPrefix = `${ym}01000000`;
+    const endPrefix = `${ym}31235959`;
+
+    const [editRes, dailyRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT substr(updated, 1, 8) AS day, COUNT(*) AS cnt
+                   FROM blocks
+                   WHERE updated >= '${startPrefix}' AND updated <= '${endPrefix}'
+                   GROUP BY day`
+        }),
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT name, value, root_id, box
+                   FROM attributes
+                   WHERE name LIKE 'custom-dailynote-${ym}%'
+                     AND block_id = root_id`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const countsByDate: Record<string, number> = {};
+    let totalEdits = 0;
+    let activeDays = 0;
+    let maxDaily = 0;
+
+    for (const row of Array.isArray(editRes?.data) ? editRes.data : []) {
+        const raw = String(row?.day || "");
+        const cnt = Number(row?.cnt || 0);
+        if (raw.length !== 8 || cnt <= 0) continue;
+        const key = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+        countsByDate[key] = cnt;
+        totalEdits += cnt;
+        activeDays += 1;
+        if (cnt > maxDaily) maxDaily = cnt;
+    }
+
+    const dailyNoteByDate: Record<string, string> = {};
+    for (const row of Array.isArray(dailyRes?.data) ? dailyRes.data : []) {
+        if (!row?.root_id || isVaultNotebook(notebookMap, row.box)) continue;
+        const stamp = String(row.value || "");
+        if (stamp.length !== 8) continue;
+        const key = `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}`;
+        if (!dailyNoteByDate[key]) {
+            dailyNoteByDate[key] = String(row.root_id);
+        }
+    }
+
+    return { countsByDate, dailyNoteByDate, totalEdits, activeDays, maxDaily };
+}
+
+/** 查询指定日期（YYYY-MM-DD）新建或更新过的文档及当日日记 ID（供月历点击直达使用） */
+export async function fetchDocsByDateKey(dateKey: string, limit = 20, excludeDocId = ""): Promise<DayDocsResult> {
+    const stamp = dateKey.replace(/-/g, "");
+    if (!/^\d{8}$/.test(stamp)) return { dailyNoteId: "", docs: [] };
+    const safeLimit = Math.max(4, Math.min(limit, 40));
+
+    const [dailyRes, docsRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT DISTINCT root_id, box
+                   FROM attributes
+                   WHERE name = 'custom-dailynote-${stamp}'
+                     AND value = '${stamp}'
+                     AND block_id = root_id
+                   LIMIT 4`
+        }),
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT d.id, d.box, d.hpath, d.content, d.updated, d.ial, COUNT(b.id) AS day_edits
+                   FROM blocks b
+                   JOIN blocks d ON b.root_id = d.id AND d.type = 'd'
+                   WHERE b.updated >= '${stamp}000000' AND b.updated <= '${stamp}235959'
+                   GROUP BY d.id
+                   ORDER BY day_edits DESC, d.updated DESC
+                   LIMIT ${safeLimit + 4}`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const dailyRow = (Array.isArray(dailyRes?.data) ? dailyRes.data : [])
+        .find((r: any) => r?.root_id && !isVaultNotebook(notebookMap, r.box));
+    const dailyNoteId = dailyRow ? String(dailyRow.root_id) : "";
+
+    const docs = (Array.isArray(docsRes?.data) ? docsRes.data : [])
+        .filter((r: any) => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
+        .slice(0, safeLimit)
+        .map((r: any) => mapDocSummaryRow(r, notebookMap));
+
+    return { dailyNoteId, docs };
 }

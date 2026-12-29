@@ -19,20 +19,20 @@ export type DeckVisualTone = DeckId | "mixed";
 
 export type DeckTabKind =
     | "recent"
-    | "bookmarks"
-    | "tags"
+    | "bookmarks-tags"
     | "supertags"
+    | "databases"
     | "bookmark"
     | "tag"
     | "supertag"
     | "habits"
     | "today-todos"
-    | "today-overview"
+    | "timeblock"
     | "pomodoro"
+    | "today-overview"
     | "heatmap"
     | "time-progress"
     | "knowledge-hub"
-    | "databases"
     | "flashcards"
     | "random"
     | "onthisday"
@@ -43,10 +43,6 @@ export interface DeckTabItem {
     kind: DeckTabKind;
     label: string;
     value?: string;
-}
-
-export interface HeatmapTabConfig {
-    range?: "half" | "year";
 }
 
 export interface HabitsTabConfig {
@@ -72,10 +68,16 @@ export interface TimeProgressTabConfig {
     milestones?: TimeMilestoneItem[];
 }
 
+export interface TimeblockTabConfig {
+    view?: "day" | "week";
+    /** 按日期 YYYY-MM-DD 存储 36 位半小时编码串（06:00–24:00） */
+    days?: Record<string, string>;
+}
+
 export interface DeckTabSettings {
-    heatmap?: HeatmapTabConfig;
     habits?: HabitsTabConfig;
     "time-progress"?: TimeProgressTabConfig;
+    timeblock?: TimeblockTabConfig;
 }
 
 export interface DeckPersistedConfig {
@@ -125,20 +127,20 @@ export interface ActiveDeckTabDrag {
 
 const ALL_VALID_KINDS = new Set<DeckTabKind>([
     "recent",
-    "bookmarks",
-    "tags",
+    "bookmarks-tags",
     "supertags",
+    "databases",
     "bookmark",
     "tag",
     "supertag",
     "habits",
     "today-todos",
-    "today-overview",
+    "timeblock",
     "pomodoro",
+    "today-overview",
     "heatmap",
     "time-progress",
     "knowledge-hub",
-    "databases",
     "flashcards",
     "random",
     "onthisday",
@@ -152,23 +154,23 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         desc: "按更新时间排序的常用文档",
         descEn: "Recently updated documents"
     },
-    bookmarks: {
-        tab: { id: "bookmarks", kind: "bookmarks", label: "书签" },
-        nameEn: "Bookmarks",
-        desc: "两步浏览全部书签 · 可拖出单项成页签",
-        descEn: "Browse all bookmarks · drag any item out"
-    },
-    tags: {
-        tab: { id: "tags", kind: "tags", label: "标签" },
-        nameEn: "Tags",
-        desc: "两步浏览全部标签 · 可拖出单项成页签",
-        descEn: "Browse all tags · drag any item out"
+    "bookmarks-tags": {
+        tab: { id: "bookmarks-tags", kind: "bookmarks-tags", label: "标签书签" },
+        nameEn: "Tags & Bookmarks",
+        desc: "思源书签与 #标签# 二合一浏览，支持下钻与拖拽固定页签",
+        descEn: "Browse bookmarks & #tags#, drill down or drag to pin"
     },
     supertags: {
-        tab: { id: "supertags", kind: "supertags", label: "Supertag" },
+        tab: { id: "supertags", kind: "supertags", label: "超级标签" },
         nameEn: "Supertags",
-        desc: "两步浏览全部 Supertag · 可拖出单项成页签",
-        descEn: "Browse all supertags · drag any item out"
+        desc: "按超级标签浏览结构化实体，支持状态与子标签筛选（需开发者模式）",
+        descEn: "Browse Supertag entities with status & subtag filters (Dev Mode)"
+    },
+    databases: {
+        tab: { id: "databases", kind: "databases", label: "数据库" },
+        nameEn: "Databases",
+        desc: "全库思源属性视图（AV）条目统计与一键直达",
+        descEn: "SiYuan Attribute View databases & row stats"
     },
     habits: {
         tab: { id: "habits", kind: "habits", label: "习惯养成" },
@@ -182,11 +184,11 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         desc: "今日日记、今日新建与全库未完成待办统一推进",
         descEn: "Daily note, today tasks & all open todos in one place"
     },
-    "today-overview": {
-        tab: { id: "today-overview", kind: "today-overview", label: "今日速览" },
-        nameEn: "Today Overview",
-        desc: "今日更新、未完待办、待复习与本周七天节律",
-        descEn: "Today's edits, open todos, due cards & weekly rhythm"
+    timeblock: {
+        tab: { id: "timeblock", kind: "timeblock", label: "时间块" },
+        nameEn: "Timeblock",
+        desc: "单日半小时涂格 + 本周七天全景排期，直观规划与复盘时间",
+        descEn: "Day half-hour strip & full week timeblock grid"
     },
     pomodoro: {
         tab: { id: "pomodoro", kind: "pomodoro", label: "番茄专注" },
@@ -194,11 +196,17 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         desc: "极简专注计时器与今日番茄计数",
         descEn: "Minimal focus timer with daily session counter"
     },
+    "today-overview": {
+        tab: { id: "today-overview", kind: "today-overview", label: "今日速览" },
+        nameEn: "Today Overview",
+        desc: "今日更新、未完待办、待复习与本周七天节律",
+        descEn: "Today's edits, open todos, due cards & weekly rhythm"
+    },
     heatmap: {
-        tab: { id: "heatmap", kind: "heatmap", label: "创作热力图" },
-        nameEn: "Heatmap",
-        desc: "半年/全年块更新活跃网格与连续天数",
-        descEn: "Half-year / annual block edit grid"
+        tab: { id: "heatmap", kind: "heatmap", label: "创作月历" },
+        nameEn: "Activity Calendar",
+        desc: "按月查看写作热力并点击任意日期直达当日日记与文档",
+        descEn: "Monthly activity calendar — click any day to jump to docs"
     },
     "time-progress": {
         tab: { id: "time-progress", kind: "time-progress", label: "时光进度" },
@@ -211,12 +219,6 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         nameEn: "Knowledge Hubs",
         desc: "近期高频活跃文档与全库反链枢纽直达（沉睡笔记的反面）",
         descEn: "Most active recent notes & top backlink hubs"
-    },
-    databases: {
-        tab: { id: "databases", kind: "databases", label: "数据库速览" },
-        nameEn: "Databases",
-        desc: "全库思源属性视图（AV）条目统计与一键直达",
-        descEn: "SiYuan Attribute View databases & row stats"
     },
     flashcards: {
         tab: { id: "flashcards", kind: "flashcards", label: "待复习" },
@@ -249,57 +251,57 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "quick-jump",
         name: "快速跳转",
         nameEn: "Quick Jump",
-        desc: "最近编辑、书签、标签与 Supertag 直达，支持拖拽拆合",
-        descEn: "Recent docs, bookmarks, tags & supertags — drag to split or merge",
+        desc: "最近编辑、标签书签、超级标签与数据库直达",
+        descEn: "Recent docs, tags & bookmarks, supertags & AV databases",
         defaultTabs: [BUILTIN_TABS.recent.tab],
-        // `+` 弹窗严格只推本组 4 项；同时兼容热点枢纽、数据库速览与沉睡笔记拖入不变灰
+        // `+` 弹窗严格只推本组 4 项；同时兼容热点枢纽与沉睡笔记拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "recent",
-            "bookmarks",
-            "tags",
+            "bookmarks-tags",
             "supertags",
+            "databases",
             "bookmark",
             "tag",
             "supertag",
             "knowledge-hub",
-            "databases",
             "dormant"
         ]),
-        builtinOptions: ["recent", "bookmarks", "tags", "supertags"]
+        builtinOptions: ["recent", "bookmarks-tags", "supertags", "databases"]
     },
     "today-focus": {
         id: "today-focus",
         name: "今日焦点",
         nameEn: "Today Focus",
-        desc: "习惯养成、今日任务、今日速览与番茄专注，聚焦当下行动",
-        descEn: "Habits, today tasks, daily overview & Pomodoro focus",
+        desc: "习惯养成、今日任务、时间块与番茄专注，聚焦当下行动",
+        descEn: "Habits, today tasks, timeblocks & Pomodoro focus",
         defaultTabs: [BUILTIN_TABS.habits.tab],
-        // `+` 弹窗严格只推本组 4 项；同时兼容待复习（闪卡）拖入不变灰
+        // `+` 弹窗严格只推本组 4 项；同时兼容待复习与今日速览拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "habits",
             "today-todos",
-            "today-overview",
+            "timeblock",
             "pomodoro",
-            "flashcards"
+            "flashcards",
+            "today-overview"
         ]),
-        builtinOptions: ["habits", "today-todos", "today-overview", "pomodoro"]
+        builtinOptions: ["habits", "today-todos", "timeblock", "pomodoro"]
     },
     "visual-board": {
         id: "visual-board",
         name: "可视看板",
         nameEn: "Visual Board",
-        desc: "创作热力图、时光进度、热点枢纽与数据库速览",
-        descEn: "Activity heatmap, time progress, knowledge hubs & AV databases",
-        defaultTabs: [BUILTIN_TABS.heatmap.tab],
-        // `+` 弹窗严格只推本组 4 项；同时兼容今日速览拖入不变灰
+        desc: "今日速览、创作月历、时光进度与热点枢纽，洞察知识库态势",
+        descEn: "Daily overview, activity calendar, time progress & knowledge hubs",
+        defaultTabs: [BUILTIN_TABS["today-overview"].tab],
+        // `+` 弹窗严格只推本组 4 项；同时兼容数据库拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
+            "today-overview",
             "heatmap",
             "time-progress",
             "knowledge-hub",
-            "databases",
-            "today-overview"
+            "databases"
         ]),
-        builtinOptions: ["heatmap", "time-progress", "knowledge-hub", "databases"]
+        builtinOptions: ["today-overview", "heatmap", "time-progress", "knowledge-hub"]
     },
     "knowledge-review": {
         id: "knowledge-review",
@@ -326,9 +328,9 @@ export const DECK_ORDER: readonly DeckId[] = [
 ];
 
 export const SETTING_TAB_KINDS = new Set<keyof DeckTabSettings>([
-    "heatmap",
     "habits",
-    "time-progress"
+    "time-progress",
+    "timeblock"
 ]);
 
 /** 根据卡片当前包含的所有页签实时推导外观主题色：全属同组显对应色，跨组混搭显第 5 种云雾灰 (mixed) */
@@ -755,23 +757,23 @@ export function parseDeckConfig(
 export function getTabIcon(tab: DeckTabItem): string {
     switch (tab.kind) {
         case "recent": return "⏱";
-        case "bookmarks":
+        case "bookmarks-tags": return "🏷️";
+        case "supertags": return "✦";
+        case "databases": return "🗃";
         case "bookmark": return "🔖";
-        case "tags":
         case "tag": return "🏷️";
-        case "supertags":
         case "supertag": return "✦";
         case "habits": return "💧";
         case "today-todos": return "📅";
-        case "today-overview": return "📊";
+        case "timeblock": return "🧱";
         case "pomodoro": return "🍅";
-        case "heatmap": return "❖";
+        case "today-overview": return "📊";
+        case "heatmap": return "🗓";
         case "time-progress": return "⏳";
         case "knowledge-hub": return "🔥";
-        case "databases": return "🗃";
         case "flashcards": return "🃏";
         case "random": return "🎲";
-        case "onthisday": return "🗓";
+        case "onthisday": return "🕰";
         case "dormant": return "🍂";
     }
 }

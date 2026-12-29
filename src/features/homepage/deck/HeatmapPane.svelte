@@ -1,42 +1,63 @@
 <script lang="ts">
-    import { createEventDispatcher, onMount } from "svelte";
-    import { fetchActivityHeatmap, type ActivityHeatmapData } from "../home-queries";
-    import { ht } from "../home-ui";
-    import type { HeatmapTabConfig } from "./deck-types";
+    import { onMount } from "svelte";
+    import type { App } from "siyuan";
+    import {
+        fetchDocsByDateKey,
+        fetchMonthlyCalendarActivity,
+        formatRelativeSiYuanTime,
+        type MonthlyCalendarActivity,
+        type WorkspaceDocSummary
+    } from "../home-queries";
+    import { openRootDocument } from "../home-actions";
+    import { glanceDoc, handleGlanceClick } from "../home-glance";
+    import { ht, isZhLocale } from "../home-ui";
 
-    type RangeMode = "half" | "year";
+    export let app: App;
+    export let excludeDocId = "";
 
-    export let config: HeatmapTabConfig = {};
-
-    const dispatch = createEventDispatcher<{ change: HeatmapTabConfig }>();
-
-    let range: RangeMode = config.range === "year" ? "year" : "half";
-    let loading = true;
-    let data: ActivityHeatmapData = {
-        countsByDate: {},
-        totalEdits: 0,
-        activeDays: 0,
-        currentStreak: 0,
-        maxDaily: 0
-    };
-    let hoveredCell: { dateKey: string; count: number } | null = null;
-
-    interface HeatCell {
-        dateKey: string;
+    interface CalDayCell {
+        key: string;
+        day: number;
+        inMonth: boolean;
+        isToday: boolean;
+        isFuture: boolean;
         count: number;
         level: 0 | 1 | 2 | 3 | 4;
-        isFuture: boolean;
+        hasDaily: boolean;
     }
 
-    function setRange(next: RangeMode): void {
-        if (range === next) return;
-        range = next;
-        dispatch("change", { range });
-        void loadHeatmap(true);
-    }
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
-    function formatKey(d: Date): string {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    let viewYear = now.getFullYear();
+    let viewMonth = now.getMonth() + 1;
+    let selectedDateKey = todayKey;
+
+    let wrapEl: HTMLDivElement | null = null;
+    let isNarrow = false;
+    let narrowDrilled = false;
+
+    let monthLoading = false;
+    let dayLoading = false;
+    let monthData: MonthlyCalendarActivity = {
+        countsByDate: {},
+        dailyNoteByDate: {},
+        totalEdits: 0,
+        activeDays: 0,
+        maxDaily: 0
+    };
+    let dayDailyNoteId = "";
+    let dayDocs: WorkspaceDocSummary[] = [];
+    let dayPage = 0;
+
+    const DAY_PAGE_SIZE = 3;
+    const WEEKDAYS = isZhLocale()
+        ? ["一", "二", "三", "四", "五", "六", "日"]
+        : ["M", "T", "W", "T", "F", "S", "S"];
+
+    function formatKey(y: number, m: number, d: number): string {
+        return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     }
 
     function calcLevel(count: number, maxDaily: number): 0 | 1 | 2 | 3 | 4 {
@@ -44,376 +65,650 @@
         const cap = Math.max(8, maxDaily);
         const ratio = count / cap;
         if (ratio <= 0.25) return 1;
-        if (ratio <= 0.5) return 2;
-        if (ratio <= 0.78) return 3;
+        if (ratio <= 0.52) return 2;
+        if (ratio <= 0.8) return 3;
         return 4;
     }
 
-    $: totalWeeks = range === "year" ? 52 : 26;
+    function formatDateLabel(dateKey: string): string {
+        const parts = dateKey.split("-").map(Number);
+        if (parts.length !== 3) return dateKey;
+        return isZhLocale() ? `${parts[1]}月${parts[2]}日` : `${parts[1]}/${parts[2]}`;
+    }
 
-    $: gridModel = (() => {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const todayMs = today.getTime();
-
-        const end = new Date(today);
-        end.setDate(end.getDate() + (6 - end.getDay()));
-
-        const start = new Date(end);
-        start.setDate(start.getDate() - totalWeeks * 7 + 1);
-
-        const weeks: HeatCell[][] = [];
-        const monthLabels: Array<{ col: number; label: string }> = [];
-        let lastMonth = -1;
-
-        const cursor = new Date(start);
-        for (let w = 0; w < totalWeeks; w++) {
-            const col: HeatCell[] = [];
-            for (let d = 0; d < 7; d++) {
-                const key = formatKey(cursor);
-                const isFuture = cursor.getTime() > todayMs;
-                const count = isFuture ? 0 : (data.countsByDate[key] || 0);
-                if (d === 0) {
-                    const m = cursor.getMonth();
-                    if (m !== lastMonth) {
-                        monthLabels.push({ col: w, label: `${m + 1}月` });
-                        lastMonth = m;
-                    }
-                }
-                col.push({
-                    dateKey: key,
-                    count,
-                    level: isFuture ? 0 : calcLevel(count, data.maxDaily),
-                    isFuture
-                });
-                cursor.setDate(cursor.getDate() + 1);
-            }
-            weeks.push(col);
+    async function loadMonth(): Promise<void> {
+        monthLoading = true;
+        try {
+            monthData = await fetchMonthlyCalendarActivity(viewYear, viewMonth);
+        } finally {
+            monthLoading = false;
         }
+    }
 
-        return { weeks, monthLabels };
+    async function loadDay(dateKey: string): Promise<void> {
+        dayLoading = true;
+        dayPage = 0;
+        try {
+            const res = await fetchDocsByDateKey(dateKey, 18, excludeDocId);
+            dayDailyNoteId = res.dailyNoteId || monthData.dailyNoteByDate[dateKey] || "";
+            dayDocs = res.docs;
+        } finally {
+            dayLoading = false;
+        }
+    }
+
+    export async function refresh(): Promise<void> {
+        await Promise.all([loadMonth(), loadDay(selectedDateKey)]);
+    }
+
+    function shiftMonth(delta: number): void {
+        const d = new Date(viewYear, viewMonth - 1 + delta, 1);
+        viewYear = d.getFullYear();
+        viewMonth = d.getMonth() + 1;
+        const isCurrentMonth = viewYear === now.getFullYear() && viewMonth === now.getMonth() + 1;
+        selectedDateKey = isCurrentMonth ? todayKey : formatKey(viewYear, viewMonth, 1);
+        narrowDrilled = false;
+        void Promise.all([loadMonth(), loadDay(selectedDateKey)]);
+    }
+
+    function jumpToToday(): void {
+        viewYear = now.getFullYear();
+        viewMonth = now.getMonth() + 1;
+        selectedDateKey = todayKey;
+        narrowDrilled = false;
+        void Promise.all([loadMonth(), loadDay(todayKey)]);
+    }
+
+    function selectDay(cell: CalDayCell): void {
+        if (!cell.inMonth || cell.isFuture) return;
+        selectedDateKey = cell.key;
+        if (isNarrow) narrowDrilled = true;
+        void loadDay(cell.key);
+    }
+
+    $: isCurrentMonth = viewYear === now.getFullYear() && viewMonth === now.getMonth() + 1;
+
+    $: calendarWeeks = (() => {
+        const firstDay = new Date(viewYear, viewMonth - 1, 1);
+        const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+        const leadBlank = (firstDay.getDay() + 6) % 7;
+        const totalCells = Math.ceil((leadBlank + daysInMonth) / 7) * 7;
+
+        const cells: CalDayCell[] = [];
+        for (let i = 0; i < totalCells; i++) {
+            const dayNum = i - leadBlank + 1;
+            if (dayNum < 1 || dayNum > daysInMonth) {
+                cells.push({
+                    key: `pad-${i}`,
+                    day: 0,
+                    inMonth: false,
+                    isToday: false,
+                    isFuture: false,
+                    count: 0,
+                    level: 0,
+                    hasDaily: false
+                });
+                continue;
+            }
+            const key = formatKey(viewYear, viewMonth, dayNum);
+            const cellMs = new Date(viewYear, viewMonth - 1, dayNum).getTime();
+            const isFuture = cellMs > todayMs;
+            const count = isFuture ? 0 : (monthData.countsByDate[key] || 0);
+            cells.push({
+                key,
+                day: dayNum,
+                inMonth: true,
+                isToday: key === todayKey,
+                isFuture,
+                count,
+                level: isFuture ? 0 : calcLevel(count, monthData.maxDaily),
+                hasDaily: Boolean(monthData.dailyNoteByDate[key])
+            });
+        }
+        return cells;
     })();
 
-    const HEATMAP_REFRESH_MIN_MS = 120_000;
-    let lastLoadedAt = 0;
-
-    async function loadHeatmap(force = false): Promise<void> {
-        const now = Date.now();
-        if (!force && lastLoadedAt > 0 && now - lastLoadedAt < HEATMAP_REFRESH_MIN_MS) return;
-        loading = true;
-        try {
-            data = await fetchActivityHeatmap(range === "year" ? 370 : 190);
-            lastLoadedAt = Date.now();
-        } finally {
-            loading = false;
-        }
-    }
-
-    export async function refresh(force = false): Promise<void> {
-        await loadHeatmap(force);
-    }
+    $: weekRowsCount = Math.max(5, Math.ceil(calendarWeeks.length / 7));
+    $: selectedDayCount = monthData.countsByDate[selectedDateKey] || 0;
+    $: totalDayPages = Math.max(1, Math.ceil(dayDocs.length / DAY_PAGE_SIZE));
+    $: if (dayPage >= totalDayPages) dayPage = totalDayPages - 1;
+    $: visibleDayDocs = dayDocs.slice(dayPage * DAY_PAGE_SIZE, (dayPage + 1) * DAY_PAGE_SIZE);
 
     onMount(() => {
-        void loadHeatmap(true);
+        void refresh();
+        if (!wrapEl) return;
+        const checkWidth = (w: number) => {
+            isNarrow = w > 0 && w < 520;
+            if (!isNarrow) narrowDrilled = false;
+        };
+        checkWidth(wrapEl.clientWidth);
+        const ro = new ResizeObserver((entries) => {
+            const w = entries[0]?.contentRect.width;
+            if (typeof w === "number") checkWidth(w);
+        });
+        ro.observe(wrapEl);
+        return () => ro.disconnect();
     });
 </script>
 
-<div class="hm-wrap">
-    <div class="hm-toolbar">
-        <span class="hover-readout">
-            {#if hoveredCell}
-                {hoveredCell.dateKey} · <strong>{hoveredCell.count}</strong> {ht("个更新块", "blocks")}
-            {:else if loading && lastLoadedAt === 0}
-                {ht("正在统计活跃度…", "Loading activity…")}
-            {:else}
-                {ht(`近${range === "year" ? "一年" : "半年"}共`, range === "year" ? "Past year:" : "Past 6m:")} <strong>{data.totalEdits}</strong> {ht("次块更新", "edits")}
-            {/if}
-        </span>
-
-        <div class="hm-controls">
-            <div class="stat-pills">
-                <span class="stat-pill" title={ht("累计活跃天数", "Active days")}>
-                    {ht("活跃", "Active")} <strong>{data.activeDays}</strong>{ht("天", "d")}
-                </span>
-                <span class="stat-pill streak" title={ht("当前连续活跃天数", "Current streak")}>
-                    {ht("连续", "Streak")} <strong>{data.currentStreak}</strong>{ht("天", "d")}
+<div bind:this={wrapEl} class="cal-wrap" class:is-narrow={isNarrow}>
+    {#if !isNarrow || !narrowDrilled}
+        <section class="cal-left">
+            <div class="cal-nav">
+                <div class="cal-nav-left">
+                    <button type="button" class="cal-nav-btn" on:click={() => shiftMonth(-1)} aria-label={ht("上个月", "Previous month")}>‹</button>
+                    <span class="cal-month-title">{viewYear}.{String(viewMonth).padStart(2, "0")}</span>
+                    <button type="button" class="cal-nav-btn" disabled={isCurrentMonth} on:click={() => shiftMonth(1)} aria-label={ht("下个月", "Next month")}>›</button>
+                    {#if !isCurrentMonth}
+                        <button type="button" class="cal-today-btn" on:click={jumpToToday}>{ht("本月", "Now")}</button>
+                    {/if}
+                </div>
+                <span class="cal-month-stat" title={ht("本月活跃天数与更新块数", "Active days & edits this month")}>
+                    {monthLoading && monthData.activeDays === 0 ? "…" : ht(`${monthData.activeDays}天 · ${monthData.totalEdits}块`, `${monthData.activeDays}d · ${monthData.totalEdits}`)}
                 </span>
             </div>
 
-            <div class="legend-scale" title={ht("按每日更新块数着色", "Colored by daily updated blocks")}>
-                <span>{ht("少", "Less")}</span>
-                <span class="heat-cell lvl-0"></span>
-                <span class="heat-cell lvl-1"></span>
-                <span class="heat-cell lvl-2"></span>
-                <span class="heat-cell lvl-3"></span>
-                <span class="heat-cell lvl-4"></span>
-                <span>{ht("多", "More")}</span>
-            </div>
-
-            <div class="range-switch" role="group" aria-label={ht("时间范围", "Range")}>
-                <button
-                    type="button"
-                    class="range-btn"
-                    class:active={range === "half"}
-                    on:click={() => setRange("half")}
-                >
-                    {ht("半年", "6M")}
-                </button>
-                <button
-                    type="button"
-                    class="range-btn"
-                    class:active={range === "year"}
-                    on:click={() => setRange("year")}
-                >
-                    {ht("全年", "1Y")}
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <div class="heatmap-scroll">
-        <div class="heatmap-canvas">
-            <div class="month-row" style={`grid-template-columns: repeat(${totalWeeks}, 1fr);`}>
-                {#each gridModel.monthLabels as ml (ml.col)}
-                    <span class="month-label" style={`grid-column: ${ml.col + 1};`}>{ml.label}</span>
+            <div class="cal-weekdays" aria-hidden="true">
+                {#each WEEKDAYS as wd}
+                    <span>{wd}</span>
                 {/each}
             </div>
 
-            <div class="matrix-wrap">
-                <div class="weekday-col" aria-hidden="true">
-                    <span></span>
-                    <span>一</span>
-                    <span></span>
-                    <span>三</span>
-                    <span></span>
-                    <span>五</span>
-                    <span></span>
+            <div class="cal-grid" style={`grid-template-rows: repeat(${weekRowsCount}, minmax(0, 1fr));`}>
+                {#each calendarWeeks as cell (cell.key)}
+                    {#if !cell.inMonth}
+                        <span class="cal-cell is-pad" aria-hidden="true"></span>
+                    {:else}
+                        <button
+                            type="button"
+                            class={`cal-cell lvl-${cell.level}`}
+                            class:is-today={cell.isToday}
+                            class:is-selected={selectedDateKey === cell.key}
+                            class:is-future={cell.isFuture}
+                            disabled={cell.isFuture}
+                            on:click={() => selectDay(cell)}
+                            title={cell.isFuture
+                                ? ""
+                                : `${cell.key} · ${cell.count} ${ht("块更新", "edits")}${cell.hasDaily ? ht(" · 含日记", " · Daily Note") : ""}`}
+                        >
+                            <span>{cell.day}</span>
+                            {#if cell.hasDaily}
+                                <span class="cal-daily-dot" aria-hidden="true"></span>
+                            {/if}
+                        </button>
+                    {/if}
+                {/each}
+            </div>
+        </section>
+    {/if}
+
+    {#if !isNarrow || narrowDrilled}
+        <section class="cal-right">
+            <div class="cal-day-head">
+                <div class="cal-day-title-wrap">
+                    {#if isNarrow}
+                        <button type="button" class="cal-back-btn" on:click={() => { narrowDrilled = false; }}>
+                            ← {ht("月历", "Cal")}
+                        </button>
+                    {/if}
+                    <span class="cal-day-title">{formatDateLabel(selectedDateKey)}</span>
+                    <span class="cal-day-count">{ht(`${selectedDayCount} 块`, `${selectedDayCount}`)}</span>
                 </div>
 
-                <div class="weeks-grid" style={`grid-template-columns: repeat(${totalWeeks}, minmax(10px, 1fr));`}>
-                    {#each gridModel.weeks as week, wIdx (wIdx)}
-                        <div class="week-col">
-                            {#each week as cell (cell.dateKey)}
-                                <div
-                                    class={`heat-cell lvl-${cell.level}`}
-                                    class:is-future={cell.isFuture}
-                                    role="img"
-                                    aria-label={`${cell.dateKey}: ${cell.count} 个更新块`}
-                                    title={cell.isFuture ? "" : `${cell.dateKey} · ${cell.count} 个更新块`}
-                                    on:mouseenter={() => { if (!cell.isFuture) hoveredCell = { dateKey: cell.dateKey, count: cell.count }; }}
-                                    on:mouseleave={() => { hoveredCell = null; }}
-                                ></div>
-                            {/each}
+                <div class="cal-day-actions">
+                    {#if dayDailyNoteId}
+                        <button
+                            type="button"
+                            class="cal-daily-btn"
+                            on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, dayDailyNoteId, `${selectedDateKey} ${ht("日记", "Daily")}`), () => openRootDocument(app, dayDailyNoteId), "cal-daily")}
+                            title={ht("打开当日日记（⌥+点击悬浮预览）", "Open daily note (Alt+Click to Glance)")}
+                        >
+                            {ht("日记 ↗", "Daily ↗")}
+                        </button>
+                    {/if}
+                    {#if totalDayPages > 1}
+                        <div class="cal-pager">
+                            <button type="button" class="cal-page-btn" disabled={dayPage === 0} on:click={() => { dayPage -= 1; }} aria-label={ht("上一页", "Prev")}>‹</button>
+                            <span class="cal-page-num">{dayPage + 1}/{totalDayPages}</span>
+                            <button type="button" class="cal-page-btn" disabled={dayPage >= totalDayPages - 1} on:click={() => { dayPage += 1; }} aria-label={ht("下一页", "Next")}>›</button>
                         </div>
-                    {/each}
+                    {/if}
                 </div>
             </div>
-        </div>
-    </div>
+
+            <div class="cal-day-body">
+                {#if dayLoading && dayDocs.length === 0}
+                    <div class="cal-day-empty">{ht("正在读取当日文档…", "Loading documents…")}</div>
+                {:else if dayDocs.length === 0}
+                    <div class="cal-day-empty">{ht("这一天暂无文档更新记录", "No document edits on this day")}</div>
+                {:else}
+                    <div class="cal-doc-list">
+                        {#each visibleDayDocs as doc (doc.id)}
+                            <button
+                                type="button"
+                                class="cal-doc-item"
+                                on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id), "cal-day-doc")}
+                                title={`${doc.notebookName}${doc.hpath}`}
+                            >
+                                <span class="cal-doc-icon">
+                                    {#if doc.iconIsImage}
+                                        <img src={`/emojis/${doc.iconText}`} alt="" />
+                                    {:else}
+                                        {doc.iconText || "📄"}
+                                    {/if}
+                                </span>
+                                <span class="cal-doc-title">{doc.title}</span>
+                                <span class="cal-doc-meta">{doc.notebookName}</span>
+                                {#if doc.updated}
+                                    <span class="cal-doc-time">{formatRelativeSiYuanTime(doc.updated)}</span>
+                                {/if}
+                            </button>
+                        {/each}
+                    </div>
+                {/if}
+            </div>
+        </section>
+    {/if}
 </div>
 
 <style>
-    .hm-wrap {
-        flex: 1;
+    .cal-wrap {
+        display: flex;
+        align-items: stretch;
+        gap: 14px;
+        height: 151px;
+        min-width: 0;
+    }
+
+    .cal-left {
+        flex: 0 0 258px;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        gap: 8px;
+        gap: 4px;
+        min-width: 0;
     }
 
-    .hm-toolbar {
+    .cal-wrap.is-narrow .cal-left {
+        flex: 1 1 auto;
+    }
+
+    .cal-nav {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        flex-wrap: wrap;
-        min-height: 28px;
-        gap: 8px;
+        gap: 6px;
+        height: 24px;
     }
 
-    .hover-readout {
-        font-size: 11.5px;
-        color: var(--home-text-sub);
+    .cal-nav-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
     }
 
-    .hover-readout strong {
-        color: var(--index-accent-primary);
+    .cal-nav-btn {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 1px solid var(--home-glass-border);
+        border-radius: 5px;
+        background: var(--home-glass-soft);
+        color: var(--home-text-hero);
+        font-size: 13px;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .cal-nav-btn:hover:not(:disabled) {
+        background: var(--home-glass-strong);
+        border-color: var(--deck-accent, var(--index-accent-primary));
+    }
+
+    .cal-nav-btn:disabled {
+        opacity: 0.35;
+        cursor: default;
+    }
+
+    .cal-month-title {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--home-text-hero);
+        font-variant-numeric: tabular-nums;
     }
 
-    .hm-controls {
+    .cal-today-btn {
+        height: 20px;
+        padding: 0 6px;
+        border: 1px solid var(--home-glass-border);
+        border-radius: 5px;
+        background: var(--home-glass-soft);
+        color: var(--deck-chip-text, var(--index-accent-primary));
+        font-size: 10px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .cal-month-stat {
+        font-size: 10.5px;
+        color: var(--home-text-sub);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .cal-weekdays {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 3px;
+        height: 14px;
+        text-align: center;
+        font-size: 9.5px;
+        font-weight: 600;
+        color: var(--home-text-sub);
+        opacity: 0.78;
+    }
+
+    .cal-grid {
+        flex: 1;
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 3px;
+        min-height: 0;
+    }
+
+    .cal-cell {
+        position: relative;
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
-        gap: 8px;
+        justify-content: center;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: var(--home-glass-soft);
+        color: var(--home-text-sub);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+        cursor: pointer;
+        transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
     }
 
-    .stat-pills {
+    .cal-cell.is-pad {
+        background: transparent;
+        cursor: default;
+        pointer-events: none;
+    }
+
+    .cal-cell.is-future {
+        opacity: 0.34;
+        cursor: default;
+    }
+
+    .cal-cell.lvl-1 {
+        background: rgba(234, 91, 153, 0.14);
+        color: var(--home-text-hero);
+    }
+
+    .cal-cell.lvl-2 {
+        background: rgba(234, 91, 153, 0.30);
+        color: var(--home-text-hero);
+    }
+
+    .cal-cell.lvl-3 {
+        background: rgba(234, 91, 153, 0.54);
+        color: #fff;
+    }
+
+    .cal-cell.lvl-4 {
+        background: var(--deck-accent, var(--home-season-sakura));
+        color: #fff;
+    }
+
+    .cal-cell:not(.is-pad):not(.is-future):hover {
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        transform: scale(1.06);
+        z-index: 1;
+    }
+
+    .cal-cell.is-today {
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        font-weight: 800;
+    }
+
+    .cal-cell.is-selected {
+        border-color: var(--home-text-hero);
+        box-shadow: 0 0 0 1px var(--deck-accent, var(--index-accent-primary));
+    }
+
+    .cal-daily-dot {
+        position: absolute;
+        bottom: 1.5px;
+        right: 2px;
+        width: 3.5px;
+        height: 3.5px;
+        border-radius: 999px;
+        background: var(--deck-chip-text, var(--index-accent-primary));
+    }
+
+    .cal-cell.lvl-3 .cal-daily-dot,
+    .cal-cell.lvl-4 .cal-daily-dot {
+        background: rgba(255, 255, 255, 0.9);
+    }
+
+    .cal-right {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-left: 14px;
+        border-left: 1px solid var(--home-glass-divider);
+    }
+
+    .cal-wrap.is-narrow .cal-right {
+        padding-left: 0;
+        border-left: none;
+    }
+
+    .cal-day-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        height: 24px;
+    }
+
+    .cal-day-title-wrap {
         display: inline-flex;
         align-items: center;
         gap: 6px;
+        min-width: 0;
     }
 
-    .stat-pill {
-        font-size: 11px;
-        color: var(--home-text-sub);
-        padding: 2px 8px;
-        border-radius: 3px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-border);
-    }
-
-    .stat-pill strong {
-        color: var(--home-text-hero);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-
-    .stat-pill.streak {
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-badge-text);
-    }
-
-    .stat-pill.streak strong {
-        color: var(--index-accent-badge-text);
-    }
-
-    .range-switch {
-        display: inline-flex;
-        padding: 2px;
-        border-radius: 8px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-border);
-    }
-
-    .range-btn {
+    .cal-back-btn {
         height: 22px;
-        padding: 0 9px;
-        border: none;
-        border-radius: 6px;
-        background: transparent;
+        padding: 0 7px;
+        border: 1px solid var(--home-glass-border);
+        border-radius: 5px;
+        background: var(--home-glass-soft);
         color: var(--home-text-sub);
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
     }
 
-    .range-btn.active {
-        background: var(--home-glass-strong);
+    .cal-day-title {
+        font-size: 12px;
+        font-weight: 700;
         color: var(--home-text-hero);
-        box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
-    }
-
-    .heatmap-scroll {
-        overflow-x: auto;
-        padding-bottom: 2px;
-    }
-
-    .heatmap-canvas {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        min-width: 340px;
-    }
-
-    .month-row {
-        display: grid;
-        gap: 3px;
-        padding-left: 20px;
-        height: 13px;
-    }
-
-    .month-label {
-        font-size: 10px;
-        color: var(--home-text-sub);
         white-space: nowrap;
-        line-height: 13px;
     }
 
-    .matrix-wrap {
-        display: flex;
-        align-items: stretch;
-        gap: 6px;
+    .cal-day-count {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--deck-chip-bg, var(--home-chip-active-bg));
+        color: var(--deck-chip-text, var(--index-accent-badge-text));
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        font-weight: 700;
+        white-space: nowrap;
     }
 
-    .weekday-col {
-        width: 14px;
-        flex-shrink: 0;
-        display: grid;
-        grid-template-rows: repeat(7, 1fr);
-        gap: 2px;
-        font-size: 9.5px;
-        color: var(--home-text-sub);
-        opacity: 0.78;
-        align-items: center;
-    }
-
-    .weeks-grid {
-        flex: 1;
-        display: grid;
-        gap: 3px;
-    }
-
-    .week-col {
-        display: grid;
-        grid-template-rows: repeat(7, 1fr);
-        gap: 2px;
-    }
-
-    .heat-cell {
-        width: 100%;
-        aspect-ratio: 1;
-        min-width: 10px;
-        max-width: 12px;
-        border-radius: 3px;
-        border: 1px solid rgba(161, 196, 230, 0.22);
-        transition: transform 0.12s ease, border-color 0.12s ease;
-    }
-
-    .heat-cell:not(.is-future):hover {
-        transform: scale(1.22);
-        border-color: var(--index-accent-primary);
-        z-index: 2;
-    }
-
-    .heat-cell.is-future {
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    .heat-cell.lvl-0 {
-        background: var(--home-glass-soft);
-    }
-
-    .heat-cell.lvl-1 {
-        background: rgba(161, 196, 230, 0.42);
-    }
-
-    .heat-cell.lvl-2 {
-        background: rgba(96, 165, 250, 0.62);
-    }
-
-    .heat-cell.lvl-3 {
-        background: rgba(56, 130, 218, 0.82);
-    }
-
-    .heat-cell.lvl-4 {
-        background: var(--index-accent-primary);
-        box-shadow: 0 0 8px var(--index-accent-glow);
-    }
-
-    .legend-scale {
+    .cal-day-actions {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .cal-daily-btn {
+        height: 22px;
+        padding: 0 7px;
+        border: 1px solid var(--home-glass-border);
+        border-radius: 5px;
+        background: var(--home-glass-soft);
+        color: var(--deck-chip-text, var(--index-accent-primary));
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+
+    .cal-daily-btn:hover {
+        background: var(--home-glass-strong);
+        border-color: var(--deck-accent, var(--index-accent-primary));
+    }
+
+    .cal-pager {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        height: 22px;
+        padding: 0 2px;
+        border-radius: 6px;
+        background: var(--home-glass-soft);
+        border: 1px solid var(--home-glass-divider);
+    }
+
+    .cal-page-btn {
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--home-text-hero);
+        font-size: 12px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .cal-page-btn:disabled {
+        opacity: 0.32;
+        cursor: default;
+    }
+
+    .cal-page-num {
+        min-width: 22px;
+        text-align: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 10px;
+        font-weight: 600;
         color: var(--home-text-sub);
     }
 
-    .legend-scale .heat-cell {
-        width: 9px;
-        height: 9px;
-        min-width: 9px;
-        max-width: 9px;
-        border-radius: 2.5px;
-        pointer-events: none;
+    .cal-day-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .cal-day-empty {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        color: var(--home-text-sub);
+    }
+
+    .cal-doc-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+
+    .cal-doc-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-strong);
+        box-shadow: var(--home-glass-specular);
+        color: var(--home-text-hero);
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+    }
+
+    .cal-doc-item:hover {
+        background: var(--home-glass-hover);
+        border-color: var(--home-glass-border-hover);
+        transform: translateY(-1px);
+    }
+
+    .cal-doc-icon {
+        width: 18px;
+        height: 18px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        flex-shrink: 0;
+    }
+
+    .cal-doc-icon img {
+        width: 14px;
+        height: 14px;
+        object-fit: contain;
+    }
+
+    .cal-doc-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 12px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .cal-doc-meta {
+        font-size: 10.5px;
+        color: var(--home-text-sub);
+        max-width: 28%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .cal-doc-time {
+        font-size: 10px;
+        color: var(--home-text-sub);
+        opacity: 0.78;
+        white-space: nowrap;
+        flex-shrink: 0;
     }
 </style>
