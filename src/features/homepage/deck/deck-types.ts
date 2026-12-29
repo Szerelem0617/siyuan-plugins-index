@@ -37,6 +37,8 @@ export type DeckTabKind =
     | "onthisday"
     | "dormant";
 
+export type BuiltinDeckTabKind = Exclude<DeckTabKind, "bookmark" | "tag" | "supertag">;
+
 export interface DeckTabItem {
     id: string;
     kind: DeckTabKind;
@@ -57,6 +59,18 @@ export interface BuiltinTabMeta {
     devOnly?: boolean;
 }
 
+export const DEFAULT_HERO_WIDGET_CONTENT = JSON.stringify({
+    shortcuts: [
+        {
+            id: "sc-default-daily-note",
+            kind: "cmd",
+            label: "今日笔记",
+            target: "index.openDailyNote",
+            icon: "📅"
+        }
+    ]
+});
+
 export interface DeckDefinition {
     id: DeckId;
     name: string;
@@ -65,7 +79,7 @@ export interface DeckDefinition {
     descEn: string;
     defaultTabs: readonly DeckTabItem[];
     nativeKinds: ReadonlySet<DeckTabKind>;
-    builtinOptions: readonly DeckTabKind[];
+    builtinOptions: readonly BuiltinDeckTabKind[];
 }
 
 export interface ExternalProtyleDropTarget {
@@ -268,16 +282,16 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "knowledge-review",
         name: "知识回顾",
         nameEn: "Knowledge Review",
-        desc: "思源闪卡待复习、随机漫步、往年今日与沉睡笔记清理",
-        descEn: "Flashcards, random walk, On This Day & dormant notes",
-        defaultTabs: [BUILTIN_TABS.flashcards.tab],
+        desc: "随机漫步、思源闪卡待复习、往年今日与沉睡笔记清理",
+        descEn: "Random walk, flashcards, On This Day & dormant notes",
+        defaultTabs: [BUILTIN_TABS.random.tab],
         nativeKinds: new Set<DeckTabKind>([
             "flashcards",
             "random",
             "onthisday",
             "dormant"
         ]),
-        builtinOptions: ["flashcards", "random", "onthisday", "dormant"]
+        builtinOptions: ["random", "flashcards", "onthisday", "dormant"]
     }
 };
 
@@ -286,6 +300,14 @@ export const DECK_ORDER: readonly DeckId[] = [
     "today-focus",
     "visual-board",
     "knowledge-review"
+];
+
+/** 数学象限顺序（II 左上红 / I 右上黄 / III 左下蓝 / IV 右下粉） */
+export const QUADRANT_DECK_ORDER: readonly DeckId[] = [
+    "today-focus",
+    "quick-jump",
+    "knowledge-review",
+    "visual-board"
 ];
 
 const ACTIVE_TAB_STORAGE_KEY = "index-home-deck-tabs-v1";

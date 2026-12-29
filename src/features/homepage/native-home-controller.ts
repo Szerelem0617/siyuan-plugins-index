@@ -24,25 +24,35 @@ import { fetchOpenNotebooks } from "./home-queries";
 import { supportsInAppWebview } from "./web-tab";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 import HomePageSettingsModal from "./HomePageSettingsModal.svelte";
-import WidgetPickerModal, { type WidgetCatalogItem } from "./WidgetPickerModal.svelte";
+import WidgetPickerModal, { type BuiltinWidgetKind } from "./WidgetPickerModal.svelte";
 import { closeHomeGlance } from "./home-glance";
 import { HomeWaterSurface } from "./water-canvas";
 import { type WeatherMode, isWeatherMode } from "./water/weather-model";
 import {
+    BUILTIN_TABS,
+    DECK_DEFINITIONS,
+    DEFAULT_HERO_WIDGET_CONTENT,
+    removeRememberedActiveTab,
+    saveRememberedActiveTab,
+    type DeckId,
+    type DeckTabKind
+} from "./deck/deck-types";
+import {
     captureHomepageSnapshot,
     cleanupLegacyHomeCoverAsset,
-    detectExistingWidgetKeys,
     docExists,
     ensureHomeDocIconFile,
     getEmptyDocPlaceholderBlockId,
     HOME_DOC_ICON_FILE,
+    inspectHomepageWidgets,
     openBindHomepageDialog,
+    type HomepageDeckBlockInfo,
+    type HomepageWidgetInventory,
     type HomeSnapshot
 } from "./home-snapshot";
 import {
     cleanupProtyleDomDecorations,
     createReadonlyObserver,
-    createSlashHoistObserver,
     ensureCornerControls,
     getActiveDocInfo,
     HOME_ATTR,
@@ -89,7 +99,6 @@ export class NativeHomeController {
     private config: HomeConfig = { homeDocId: "" };
     private topBarEl: HTMLElement | null = null;
     private active = false;
-    private hintObservers = new Map<HTMLElement, MutationObserver>();
     private readonlyObservers = new Map<HTMLElement, MutationObserver>();
     private waterSurfaces = new Map<HTMLElement, HomeWaterSurface>();
     private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
@@ -419,9 +428,6 @@ export class NativeHomeController {
     }
 
     private pruneDisconnectedObservers(): void {
-        for (const [el, obs] of this.hintObservers) {
-            if (!el.isConnected) { obs.disconnect(); this.hintObservers.delete(el); }
-        }
         for (const [el, obs] of this.readonlyObservers) {
             if (!el.isConnected) { obs.disconnect(); this.readonlyObservers.delete(el); }
         }
@@ -454,8 +460,6 @@ export class NativeHomeController {
         cleanupProtyleDomDecorations(protyleEl);
         this.readonlyObservers.get(protyleEl)?.disconnect();
         this.readonlyObservers.delete(protyleEl);
-        this.hintObservers.get(protyleEl)?.disconnect();
-        this.hintObservers.delete(protyleEl);
         this.waterSurfaces.get(protyleEl)?.destroy();
         this.waterSurfaces.delete(protyleEl);
     }
@@ -479,10 +483,6 @@ export class NativeHomeController {
                 if (!this.readonlyObservers.has(protyleEl)) {
                     const obs = createReadonlyObserver(protyleEl);
                     if (obs) this.readonlyObservers.set(protyleEl, obs);
-                }
-                if (!this.hintObservers.has(protyleEl)) {
-                    const obs = createSlashHoistObserver(protyleEl);
-                    if (obs) this.hintObservers.set(protyleEl, obs);
                 }
                 this.ensureWaterSurface(protyleEl, themeStyle === "crystal");
             } else {
@@ -693,8 +693,6 @@ export class NativeHomeController {
         if (this.snapshotTimer) { clearTimeout(this.snapshotTimer); this.snapshotTimer = null; }
         if (this.startupTimer) { clearTimeout(this.startupTimer); this.startupTimer = null; }
         this.removeRegisteredCommands();
-        for (const obs of this.hintObservers.values()) obs.disconnect();
-        this.hintObservers.clear();
         for (const obs of this.readonlyObservers.values()) obs.disconnect();
         this.readonlyObservers.clear();
         for (const surface of this.waterSurfaces.values()) surface.destroy();
@@ -756,84 +754,201 @@ export class NativeHomeController {
         this.widgetPickerMount = null;
     }
 
-    public openWidgetPickerFromSlash(protyle: any): void {
-        const protyleEl: HTMLElement | null =
-            protyle?.element?.closest?.(".protyle") ||
-            document.querySelector<HTMLElement>(`.protyle[${HOME_ATTR}="true"]`);
-        if (!protyleEl) return;
-
-        let cursorBlockId = "";
-        let replaceEmptyBlock = false;
-        const sel = window.getSelection();
-        if (sel?.anchorNode) {
-            const node = sel.anchorNode.nodeType === Node.ELEMENT_NODE
-                ? (sel.anchorNode as HTMLElement)
-                : sel.anchorNode.parentElement;
-            const blockEl = node?.closest<HTMLElement>("[data-node-id]");
-            const id = blockEl?.getAttribute("data-node-id") || "";
-            if (id && id !== this.config.homeDocId) {
-                cursorBlockId = id;
-                replaceEmptyBlock =
-                    blockEl?.getAttribute("data-type") === "NodeParagraph" &&
-                    (blockEl.textContent?.trim() || "") === "";
-            }
-        }
-        void this.openWidgetPicker(protyleEl, cursorBlockId ? { cursorBlockId, replaceEmptyBlock } : undefined);
-    }
-
-    private async openWidgetPicker(
-        protyleEl: HTMLElement,
-        slashTarget?: { cursorBlockId: string; replaceEmptyBlock: boolean }
-    ): Promise<void> {
+    private async openWidgetPicker(protyleEl: HTMLElement): Promise<void> {
         if (this.widgetPickerMount) {
             this.closeWidgetPicker();
             return;
         }
         if (!this.config.homeDocId) return;
-        const existingKeys = await detectExistingWidgetKeys(this.config.homeDocId, this.plugin.name);
+        const inventory = await inspectHomepageWidgets(this.config.homeDocId, this.plugin.name);
         const host = document.createElement("div");
         document.body.appendChild(host);
         const instance = new WidgetPickerModal({
             target: host,
             props: {
-                existingKeys,
-                onInsert: async (item) => this.insertWidgetToHome(item, protyleEl, slashTarget)
+                inventory,
+                onCreateDefault: async (groupId) => this.createDefaultDeckCard(groupId, protyleEl),
+                onToggleWidget: async (groupId, kind) => this.toggleDeckWidget(groupId, kind, protyleEl),
+                onAddAllGroup: async (groupId) => this.addAllInDeckGroup(groupId, protyleEl),
+                onInsertHero: async () => this.insertHeroToHome()
             }
         });
         instance.$on("close", () => this.closeWidgetPicker());
         this.widgetPickerMount = { instance, host };
     }
 
-    private async insertWidgetToHome(
-        item: WidgetCatalogItem,
-        protyleEl: HTMLElement,
-        slashTarget?: { cursorBlockId: string; replaceEmptyBlock: boolean }
+    private async createDefaultDeckCard(
+        groupId: DeckId,
+        protyleEl: HTMLElement
+    ): Promise<HomepageWidgetInventory | null> {
+        const docId = this.config.homeDocId;
+        if (!docId) return null;
+        const md = `;;;${this.plugin.name}/${groupId}\n{}\n;;;`;
+        const ok = await this.insertNewBlockToHome(md, protyleEl);
+        if (!ok) return null;
+        this.scheduleSnapshotBackup();
+        return inspectHomepageWidgets(docId, this.plugin.name);
+    }
+
+    /** 存在多张同色专属卡时，优先并入页签最多的合集卡（平局取文档中最靠上的第一张），绝不硬塞入灰色混搭卡 */
+    private pickTargetDeckForGroup(
+        decks: readonly HomepageDeckBlockInfo[],
+        groupId: DeckId
+    ): HomepageDeckBlockInfo | null {
+        let best: HomepageDeckBlockInfo | null = null;
+        for (const deck of decks) {
+            if (deck.tone !== groupId) continue;
+            if (!best || deck.tabs.length > best.tabs.length) {
+                best = deck;
+            }
+        }
+        return best;
+    }
+
+    private buildDeckMarkdown(deckId: DeckId, tabs: HomepageDeckBlockInfo["tabs"], limit = 16): string {
+        return `;;;${this.plugin.name}/${deckId}\n${JSON.stringify({ tabs, limit })}\n;;;`;
+    }
+
+    private async insertNewBlockToHome(
+        md: string,
+        protyleEl: HTMLElement | null,
+        prepend = false
     ): Promise<boolean> {
         const docId = this.config.homeDocId;
         if (!docId) return false;
-        const md = `;;;${this.plugin.name}/${item.widgetId}\n${item.content}\n;;;`;
 
-        const res = slashTarget?.cursorBlockId
-            ? await fetchSyncPost("/api/block/insertBlock", { dataType: "markdown", data: md, previousID: slashTarget.cursorBlockId })
+        const res = prepend
+            ? await fetchSyncPost("/api/block/prependBlock", { dataType: "markdown", data: md, parentID: docId })
             : await fetchSyncPost("/api/block/appendBlock", { dataType: "markdown", data: md, parentID: docId });
         if (res?.code !== 0) {
             showMessage(`添加组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
             return false;
         }
-        if (slashTarget?.cursorBlockId && slashTarget.replaceEmptyBlock) {
-            await fetchSyncPost("/api/block/deleteBlock", { id: slashTarget.cursorBlockId });
-        }
-
-        this.scheduleSnapshotBackup();
-        showMessage(ht(`已添加「${item.name}」`, `Added "${item.name}"`), 2000);
-
-        if (!slashTarget?.cursorBlockId) {
+        if (!prepend && protyleEl) {
             const scrollEl = protyleEl.querySelector<HTMLElement>(":scope > .protyle-content");
             if (scrollEl) {
                 setTimeout(() => scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: "smooth" }), 140);
             }
         }
         return true;
+    }
+
+    private async removeTabKindsFromDecks(
+        decks: readonly HomepageDeckBlockInfo[],
+        kindSet: ReadonlySet<DeckTabKind>
+    ): Promise<boolean> {
+        for (const deck of decks) {
+            if (!deck.tabs.some(t => kindSet.has(t.kind))) continue;
+            const remaining = deck.tabs.filter(t => !kindSet.has(t.kind));
+            if (remaining.length === 0) {
+                removeRememberedActiveTab(deck.blockId);
+                const res = await fetchSyncPost("/api/block/deleteBlock", { id: deck.blockId });
+                if (res?.code !== 0) {
+                    showMessage(`移除组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
+                    return false;
+                }
+            } else {
+                const md = this.buildDeckMarkdown(deck.deckId, remaining, deck.limit);
+                const res = await fetchSyncPost("/api/block/updateBlock", {
+                    id: deck.blockId,
+                    dataType: "markdown",
+                    data: md
+                });
+                if (res?.code !== 0) {
+                    showMessage(`更新组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private async toggleDeckWidget(
+        groupId: DeckId,
+        kind: BuiltinWidgetKind,
+        protyleEl: HTMLElement
+    ): Promise<HomepageWidgetInventory | null> {
+        const docId = this.config.homeDocId;
+        if (!docId) return null;
+
+        const meta = BUILTIN_TABS[kind];
+        const inv = await inspectHomepageWidgets(docId, this.plugin.name);
+        if (inv.presentTabKinds.has(kind)) {
+            const ok = await this.removeTabKindsFromDecks(inv.decks, new Set<DeckTabKind>([kind]));
+            if (!ok) return null;
+        } else {
+            const target = this.pickTargetDeckForGroup(inv.decks, groupId);
+            if (target) {
+                const nextTabs = [...target.tabs, meta.tab];
+                saveRememberedActiveTab(target.blockId, meta.tab.id);
+                const md = this.buildDeckMarkdown(target.deckId, nextTabs, target.limit);
+                const res = await fetchSyncPost("/api/block/updateBlock", {
+                    id: target.blockId,
+                    dataType: "markdown",
+                    data: md
+                });
+                if (res?.code !== 0) {
+                    showMessage(`更新组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
+                    return null;
+                }
+            } else {
+                const md = this.buildDeckMarkdown(groupId, [meta.tab]);
+                const ok = await this.insertNewBlockToHome(md, protyleEl);
+                if (!ok) return null;
+            }
+        }
+
+        this.scheduleSnapshotBackup();
+        return inspectHomepageWidgets(docId, this.plugin.name);
+    }
+
+    private async addAllInDeckGroup(
+        groupId: DeckId,
+        protyleEl: HTMLElement
+    ): Promise<HomepageWidgetInventory | null> {
+        const docId = this.config.homeDocId;
+        if (!docId) return null;
+
+        const def = DECK_DEFINITIONS[groupId];
+        const groupKinds = def.builtinOptions as readonly BuiltinWidgetKind[];
+        const inv = await inspectHomepageWidgets(docId, this.plugin.name);
+        const missingTabs = groupKinds
+            .filter(k => !inv.presentTabKinds.has(k))
+            .map(k => BUILTIN_TABS[k].tab);
+        if (missingTabs.length === 0) return inv;
+
+        const target = this.pickTargetDeckForGroup(inv.decks, groupId);
+        if (target) {
+            const nextTabs = [...target.tabs, ...missingTabs];
+            const md = this.buildDeckMarkdown(target.deckId, nextTabs, target.limit);
+            const res = await fetchSyncPost("/api/block/updateBlock", {
+                id: target.blockId,
+                dataType: "markdown",
+                data: md
+            });
+            if (res?.code !== 0) {
+                showMessage(`更新组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
+                return null;
+            }
+        } else {
+            const md = this.buildDeckMarkdown(groupId, missingTabs);
+            const ok = await this.insertNewBlockToHome(md, protyleEl);
+            if (!ok) return null;
+        }
+
+        this.scheduleSnapshotBackup();
+        return inspectHomepageWidgets(docId, this.plugin.name);
+    }
+
+    private async insertHeroToHome(): Promise<HomepageWidgetInventory | null> {
+        const docId = this.config.homeDocId;
+        if (!docId) return null;
+        const md = `;;;${this.plugin.name}/${HOME_HERO_WIDGET_ID}\n${DEFAULT_HERO_WIDGET_CONTENT}\n;;;`;
+        const ok = await this.insertNewBlockToHome(md, null, true);
+        if (!ok) return null;
+        this.scheduleSnapshotBackup();
+        showMessage(ht("已添加「起始页头与搜索」", 'Added "Hero & OmniSearch"'), 1800);
+        return inspectHomepageWidgets(docId, this.plugin.name);
     }
 
     public toggleFloatingOmniSearch(): void {

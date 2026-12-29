@@ -7,6 +7,15 @@
 import { Dialog, fetchSyncPost } from "siyuan";
 import { confirmDialog, escapeHtml } from "../../shared/utils";
 import { ht } from "./home-ui";
+import {
+    DECK_DEFINITIONS,
+    parseDeckConfig,
+    resolveDeckTone,
+    type DeckId,
+    type DeckTabItem,
+    type DeckTabKind,
+    type DeckVisualTone
+} from "./deck/deck-types";
 
 export const HOME_DOC_ICON_FILE = "index-home.svg";
 const LEGACY_HOME_COVER_FILE = "index-home-cover.webp";
@@ -150,24 +159,85 @@ export async function captureHomepageSnapshot(
     }
 }
 
-export async function detectExistingWidgetKeys(
+export interface HomepageDeckBlockInfo {
+    blockId: string;
+    deckId: DeckId;
+    tone: DeckVisualTone;
+    tabs: DeckTabItem[];
+    limit: number;
+}
+
+export interface HomepageWidgetInventory {
+    hasHero: boolean;
+    decks: HomepageDeckBlockInfo[];
+    presentTabKinds: Set<DeckTabKind>;
+}
+
+const VALID_DECK_IDS = new Set<string>(Object.keys(DECK_DEFINITIONS));
+
+/** 解析主页文档 Kramdown，盘点当前已挂载的 Hero 与全部 Deck 卡片及其内部页签 */
+export async function inspectHomepageWidgets(
     docId: string,
     pluginName: string
-): Promise<Set<string>> {
-    const keys = new Set<string>();
-    if (!docId) return keys;
+): Promise<HomepageWidgetInventory> {
+    const decks: HomepageDeckBlockInfo[] = [];
+    const presentTabKinds = new Set<DeckTabKind>();
+    let hasHero = false;
+
+    if (!docId) return { hasHero, decks, presentTabKinds };
     const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: docId });
     const raw = String(kramRes?.data?.kramdown || "");
-    if (!raw) return keys;
+    if (!raw) return { hasHero, decks, presentTabKinds };
 
     const prefix = `;;;${pluginName}/`;
-    for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith(prefix)) {
-            keys.add(trimmed.slice(prefix.length).trim());
+    const lines = raw.split(/\r?\n/);
+
+    for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (!trimmed.startsWith(prefix)) continue;
+
+        const widgetId = trimmed.slice(prefix.length).trim();
+        const bodyLines: string[] = [];
+        let closeIdx = -1;
+        for (let j = i + 1; j < lines.length; j++) {
+            if (lines[j].trim() === ";;;") {
+                closeIdx = j;
+                break;
+            }
+            bodyLines.push(lines[j]);
+        }
+        if (closeIdx === -1) break;
+
+        let blockId = "";
+        const ialLine = (lines[closeIdx + 1] || "").trim();
+        if (ialLine.startsWith("{:") && ialLine.endsWith("}")) {
+            const m = /\bid="([^"]+)"/.exec(ialLine);
+            if (m) blockId = m[1];
+            i = closeIdx + 1;
+        } else {
+            i = closeIdx;
+        }
+
+        if (widgetId === "home-hero") {
+            hasHero = true;
+        } else if (VALID_DECK_IDS.has(widgetId) && blockId) {
+            const deckId = widgetId as DeckId;
+            const parsed = parseDeckConfig(deckId, bodyLines.join("\n"));
+            const tone = resolveDeckTone(deckId, parsed.tabs);
+            decks.push({
+                blockId,
+                deckId,
+                tone,
+                tabs: parsed.tabs,
+                limit: parsed.limit
+            });
+            for (const tab of parsed.tabs) {
+                presentTabKinds.add(tab.kind);
+            }
         }
     }
-    return keys;
+
+    return { hasHero, decks, presentTabKinds };
 }
 
 export function openBindHomepageDialog(

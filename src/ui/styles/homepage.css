@@ -424,6 +424,8 @@ html[data-theme-mode="dark"] [data-index-home-theme="calm-blue"],
     height: 15px;
 }
 
+.protyle[data-index-home="true"] .index-home-add-btn svg,
+.protyle[data-index-home="true"] .index-home-breadcrumb-add-btn svg,
 .protyle[data-index-home="true"] .index-home-theme-btn svg,
 .protyle[data-index-home="true"] .index-home-breadcrumb-theme-btn svg {
     fill: none !important;
@@ -446,50 +448,18 @@ html[data-theme-mode="dark"] [data-index-home-theme="calm-blue"],
     margin: 0 1px;
 }
 
-/* 解锁态：面包屑栏「+ 添加组件」按钮与风格切换图标 */
-.protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-add-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 24px;
-    margin-right: 6px;
-    padding: 0 9px;
-    border: 1px solid var(--home-glass-border-strong);
-    border-radius: 6px;
-    background: var(--home-glass-strong);
-    color: var(--home-text-hero);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-add-btn svg {
-    width: 13px;
-    height: 13px;
-    fill: none !important;
-    stroke: var(--index-accent-primary);
-    flex-shrink: 0;
-}
-
-.protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-add-btn:hover {
-    background: var(--home-glass-hover);
-    border-color: var(--index-accent-primary);
-    color: var(--index-accent-primary);
-    box-shadow: 0 2px 8px var(--index-accent-glow);
-}
-
+/* 解锁态：面包屑栏「+」与设置图标按钮（与思源原生锁按钮并列对齐） */
+.protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-add-btn,
 .protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-theme-btn {
     color: var(--home-text-sub);
 }
 
+.protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-add-btn:hover,
 .protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-theme-btn:hover {
     color: var(--index-accent-primary);
 }
 
+.protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-add-btn svg,
 .protyle[data-index-home="true"] > .protyle-breadcrumb .index-home-breadcrumb-theme-btn svg {
     width: 14px;
     height: 14px;
@@ -1018,6 +988,104 @@ html[data-theme-mode="dark"] .index-glass-panel::after,
     width: min(650px, 100%);
     max-height: min(84vh, 680px);
     gap: 14px;
+}
+
+/* 主页组件 4 象限面板专属 Index Blue 镜湖冰蓝玻璃底盘（不随 native 变平白，始终呈现品牌蓝质感） */
+.index-home-modal-card.ix-widget-hub-modal {
+    width: min(668px, 100%);
+    padding: 20px 22px 22px;
+    gap: 16px;
+    border-radius: 18px;
+    background:
+        radial-gradient(ellipse 85% 58% at 50% 0%, rgba(255, 255, 255, 0.78) 0%, transparent 66%),
+        radial-gradient(ellipse 75% 52% at 50% 106%, rgba(161, 196, 230, 0.34) 0%, transparent 70%),
+        linear-gradient(162deg, #EFF7FE 0%, #E1EFFB 52%, #D3E7F7 100%);
+    border: 1px solid rgba(161, 196, 230, 0.78);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.94),
+        inset 0 -1px 0 rgba(161, 196, 230, 0.35),
+        0 24px 58px -14px rgba(15, 36, 59, 0.26),
+        0 4px 16px -4px rgba(40, 81, 127, 0.14);
+    color: #0B2038;
+    animation: ixHubModalIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.index-home-modal-card.ix-widget-hub-modal .index-home-modal-title {
+    color: #0B2038;
+    font-size: 15.5px;
+    letter-spacing: -0.01em;
+}
+
+.index-home-modal-card.ix-widget-hub-modal .index-home-modal-sub {
+    color: #3A5A7B;
+}
+
+.index-home-modal-card.ix-widget-hub-modal .index-home-modal-close {
+    color: #3A5A7B;
+    background: rgba(255, 255, 255, 0.45);
+    border: 1px solid rgba(161, 196, 230, 0.42);
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.index-home-modal-card.ix-widget-hub-modal .index-home-modal-close:hover {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(40, 81, 127, 0.36);
+    color: #0B2038;
+}
+
+html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal,
+.theme-dark .index-home-modal-card.ix-widget-hub-modal {
+    background:
+        radial-gradient(ellipse 85% 58% at 50% 0%, rgba(56, 189, 248, 0.13) 0%, transparent 66%),
+        radial-gradient(ellipse 75% 52% at 50% 106%, rgba(37, 99, 235, 0.18) 0%, transparent 70%),
+        linear-gradient(162deg, #0C1628 0%, #101F38 54%, #152949 100%);
+    border-color: rgba(124, 196, 250, 0.30);
+    box-shadow:
+        inset 0 1px 0 rgba(224, 242, 254, 0.16),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.42),
+        0 26px 64px -12px rgba(0, 0, 0, 0.62);
+    color: #F2F8FF;
+}
+
+html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal .index-home-modal-title,
+.theme-dark .index-home-modal-card.ix-widget-hub-modal .index-home-modal-title {
+    color: #F2F8FF;
+}
+
+html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal .index-home-modal-sub,
+.theme-dark .index-home-modal-card.ix-widget-hub-modal .index-home-modal-sub {
+    color: #A6C8EA;
+}
+
+html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal .index-home-modal-close,
+.theme-dark .index-home-modal-card.ix-widget-hub-modal .index-home-modal-close {
+    color: #A6C8EA;
+    background: rgba(30, 48, 80, 0.48);
+    border-color: rgba(124, 196, 250, 0.24);
+}
+
+html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal .index-home-modal-close:hover,
+.theme-dark .index-home-modal-card.ix-widget-hub-modal .index-home-modal-close:hover {
+    background: rgba(44, 70, 112, 0.78);
+    border-color: rgba(56, 189, 248, 0.56);
+    color: #F2F8FF;
+}
+
+@keyframes ixHubModalIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.975);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .index-home-modal-card.ix-widget-hub-modal {
+        animation: none;
+    }
 }
 
 .index-home-modal-card.overflow-visible {

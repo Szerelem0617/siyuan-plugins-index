@@ -70,11 +70,27 @@ export function ensureCornerControls(
         onOpenWidgetPicker: (protyleEl: HTMLElement) => void;
     }
 ): void {
+    const addTip = ht("主页组件面板", "Homepage Widgets");
     const settingsTip = ht("主页设置（启动自动打开、风格、外链方式、默认日记本）", "Homepage Settings");
     let bar = protyleEl.querySelector<HTMLElement>(`:scope > .${CORNER_BAR_CLASS}`);
     if (!bar) {
         bar = document.createElement("div");
         bar.className = CORNER_BAR_CLASS;
+
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "index-home-corner-btn index-home-add-btn";
+        addBtn.innerHTML = ADD_WIDGET_SVG;
+        addBtn.title = addTip;
+        addBtn.setAttribute("aria-label", addTip);
+        addBtn.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            callbacks.onOpenWidgetPicker(protyleEl);
+        });
+
+        const sep1 = document.createElement("span");
+        sep1.className = "index-home-corner-sep";
 
         const settingsBtn = document.createElement("button");
         settingsBtn.type = "button";
@@ -88,8 +104,8 @@ export function ensureCornerControls(
             callbacks.onOpenSettings();
         });
 
-        const sep = document.createElement("span");
-        sep.className = "index-home-corner-sep";
+        const sep2 = document.createElement("span");
+        sep2.className = "index-home-corner-sep";
 
         const lockBtn = document.createElement("button");
         lockBtn.type = "button";
@@ -111,7 +127,7 @@ export function ensureCornerControls(
             }
         });
 
-        bar.append(settingsBtn, sep, lockBtn);
+        bar.append(addBtn, sep1, settingsBtn, sep2, lockBtn);
         protyleEl.appendChild(bar);
     }
 
@@ -139,9 +155,9 @@ export function ensureCornerControls(
     if (!bcAddBtn) {
         bcAddBtn = document.createElement("button");
         bcAddBtn.type = "button";
-        bcAddBtn.className = `index-home-edit-only ${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`;
-        bcAddBtn.innerHTML = `${ADD_WIDGET_SVG}<span>${ht("添加组件", "Add Widget")}</span>`;
-        bcAddBtn.title = ht("打开主页组件库，点击即可添加组件", "Open Homepage Widget Picker");
+        bcAddBtn.className = `block__icon fn__flex-center ariaLabel ${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`;
+        bcAddBtn.innerHTML = ADD_WIDGET_SVG;
+        bcAddBtn.setAttribute("aria-label", addTip);
         bcAddBtn.addEventListener("click", (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
@@ -169,60 +185,6 @@ export function createReadonlyObserver(protyleEl: HTMLElement): MutationObserver
         protyleEl.setAttribute(HOME_LOCKED_ATTR, isNativeProtyleLocked(protyleEl) ? "true" : "false");
     });
     observer.observe(wysiwyg, { attributes: true, attributeFilter: ["data-readonly"] });
-    return observer;
-}
-
-/**
- * 在主页专属 .protyle-hint 上监听渲染，按 data-id 将本插件主页组件项原地置顶到最上方。
- */
-export function createSlashHoistObserver(protyleEl: HTMLElement): MutationObserver | null {
-    const hintEl = protyleEl.querySelector<HTMLElement>(":scope > .protyle-hint");
-    if (!hintEl) return null;
-
-    let hoisting = false;
-    const observer = new MutationObserver(() => {
-        if (hoisting) return;
-        const listBox = hintEl.querySelector<HTMLElement>(":scope > div") ?? hintEl;
-        const rawButtons = Array.from(
-            listBox.querySelectorAll<HTMLButtonElement>(':scope > button[data-id^="index-home-widget-"]')
-        );
-        if (rawButtons.length === 0) return;
-
-        // 思源 v3.9 会在顶部的「常用」区块与底部插件区块各渲染一份相同 data-id 的按钮，去重只保留一份
-        const seen = new Set<string>();
-        const uniqueButtons: HTMLButtonElement[] = [];
-        const duplicateButtons: HTMLButtonElement[] = [];
-        for (const btn of rawButtons) {
-            const id = btn.getAttribute("data-id") || "";
-            if (seen.has(id)) {
-                duplicateButtons.push(btn);
-            } else {
-                seen.add(id);
-                uniqueButtons.push(btn);
-            }
-        }
-        if (duplicateButtons.length === 0 && listBox.firstElementChild === uniqueButtons[0]) return;
-
-        hoisting = true;
-        try {
-            for (const dup of duplicateButtons) dup.remove();
-            const frag = document.createDocumentFragment();
-            for (const btn of uniqueButtons) frag.appendChild(btn);
-            listBox.querySelector(".index-home-slash-sep")?.remove();
-            if (listBox.children.length > uniqueButtons.length) {
-                const sep = document.createElement("div");
-                sep.className = "b3-menu__separator index-home-slash-sep";
-                frag.appendChild(sep);
-            }
-            listBox.prepend(frag);
-            listBox.querySelector(".b3-list-item--focus")?.classList.remove("b3-list-item--focus");
-            uniqueButtons[0].classList.add("b3-list-item--focus");
-            listBox.scrollTop = 0;
-        } finally {
-            hoisting = false;
-        }
-    });
-    observer.observe(hintEl, { childList: true, subtree: true });
     return observer;
 }
 

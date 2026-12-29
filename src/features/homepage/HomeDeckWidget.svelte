@@ -846,8 +846,9 @@
             <button
                 type="button"
                 class="tab-add-btn index-home-edit-only"
+                class:is-featured={tabs.length === 1}
                 on:click={() => { addModalOpen = true; }}
-                title={deckTone === "mixed" ? ht("添加任意页签", "Add any tab") : ht("添加页签", "Add tab")}
+                title={deckTone === "mixed" ? ht("添加任意页签", "Add any tab") : ht("点击添加本卡其他页签", "Add more tabs to this card")}
                 aria-label={ht("添加页签", "Add tab")}
             >
                 +
@@ -1274,7 +1275,17 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    /* 单页签卡片高亮「+」按钮，温和提示可在此扩展本卡其余功能，扩到 2+ 页签后自动收敛为克制虚线态 */
+    .tab-add-btn.is-featured {
+        border-style: solid;
+        border-color: color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 78%, transparent);
+        background: color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 16%, var(--home-glass-strong));
+        color: var(--deck-chip-text, var(--deck-accent, var(--index-accent-primary)));
+        font-weight: 700;
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 16%, transparent);
     }
 
     .tab-add-btn:hover {

@@ -20,7 +20,6 @@ function getCurrentBlockId(): string | null {
 
 let dynamicSlashCommands: any[] = [];
 let entrySlashCommands: any[] = [];
-let homepageSlashCommands: any[] = [];
 
 export function updateDynamicSlashCommands(cmds: any[]) {
     dynamicSlashCommands = cmds;
@@ -33,19 +32,12 @@ export function updateEntrySlashCommands(cmds: any[]) {
     addSlash();
 }
 
-/** 仅在绑定主页文档激活时置顶展示的组件斜杠命令 */
-export function updateHomepageSlashCommands(cmds: any[]) {
-    homepageSlashCommands = cmds;
-    addSlash();
-}
-
 export function addSlash() {
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
     const shortcutIndex = isMobile ? "" : (isMac ? "⌥⌘I" : "Alt+Ctrl+I");
     const shortcutOutline = isMobile ? "" : (isMac ? "⌥⌘O" : "Alt+Ctrl+O");
 
     const protyleSlashContent: any[] = [
-        ...homepageSlashCommands,
         {
             filter: ["insert index", "插入文档目录", "crawml"],
         html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${i18n.insertIndex}</span><span class="b3-list-item__meta">${shortcutIndex}</span></div>`,

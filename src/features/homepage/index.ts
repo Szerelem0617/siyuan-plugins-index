@@ -22,8 +22,7 @@ import { timePlanStore } from "./home-timeplan";
 import { homeWidgetPrefsStore } from "./home-widget-prefs";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
 import HomeDeckWidget from "./HomeDeckWidget.svelte";
-import { DECK_DEFINITIONS, type DeckId } from "./deck/deck-types";
-import { DEFAULT_HERO_WIDGET_CONTENT } from "./WidgetPickerModal.svelte";
+import { DECK_DEFINITIONS, DEFAULT_HERO_WIDGET_CONTENT, type DeckId } from "./deck/deck-types";
 
 let activePlugin: Plugin | null = null;
 let widgetManager: HomepageWidgetManager | null = null;
@@ -54,7 +53,20 @@ async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string, resto
         ? restoreKramdown
         : [
             widgetManager.buildWidgetMarkdown(HOME_HERO_WIDGET_ID),
-            widgetManager.buildWidgetMarkdown(QUICK_JUMP_WIDGET_ID)
+            [
+                "{{{col",
+                widgetManager.buildWidgetMarkdown(TODAY_FOCUS_WIDGET_ID),
+                "",
+                widgetManager.buildWidgetMarkdown(QUICK_JUMP_WIDGET_ID),
+                "}}}"
+            ].join("\n"),
+            [
+                "{{{col",
+                widgetManager.buildWidgetMarkdown(KNOWLEDGE_REVIEW_WIDGET_ID),
+                "",
+                widgetManager.buildWidgetMarkdown(VISUAL_BOARD_WIDGET_ID),
+                "}}}"
+            ].join("\n")
         ].join("\n\n");
 
     const res = await fetchSyncPost("/api/block/prependBlock", {
@@ -81,9 +93,6 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     widgetManager = new HomepageWidgetManager(plugin, {
         onHomeContentPersisted: () => {
             homeController?.scheduleSnapshotBackup();
-        },
-        onOpenWidgetPicker: (protyle) => {
-            homeController?.openWidgetPickerFromSlash(protyle);
         }
     });
 
@@ -145,7 +154,6 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
     homeController = new NativeHomeController(plugin, {
         onSeedHome: seedDefaultHomeLayout,
         onHomeActiveChange: (isHomeActive) => {
-            widgetManager?.setHomeSlashActive(isHomeActive);
             if (isHomeActive && !wasHomeActive && dirtyWhileHidden) {
                 dirtyWhileHidden = false;
                 widgetManager?.scheduleRefreshAll();
