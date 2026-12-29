@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onDestroy, onMount } from "svelte";
     import type { App } from "siyuan";
     import { fetchActivityHeatmap, fetchTodayTodos, fetchPendingTodos } from "../home-queries";
     import { fetchFlashcardOverview, openNativeFlashcardReview } from "../home-flashcards";
-    import { ht, isZhLocale } from "../home-ui";
+    import { ht, isZhLocale, onHomeDataChanged } from "../home-ui";
 
     export let app: App;
 
@@ -96,8 +96,25 @@
         }
     }
 
+    let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
     onMount(() => {
         void refresh();
+        const unsub = onHomeDataChanged(() => {
+            if (syncTimer) clearTimeout(syncTimer);
+            syncTimer = setTimeout(() => {
+                syncTimer = null;
+                void refresh();
+            }, 260);
+        });
+        return () => {
+            unsub();
+            if (syncTimer) clearTimeout(syncTimer);
+        };
+    });
+
+    onDestroy(() => {
+        if (syncTimer) clearTimeout(syncTimer);
     });
 </script>
 
@@ -198,7 +215,7 @@
     }
 
     .ov-card--btn:hover:not(:disabled) {
-        border-color: var(--index-accent-primary);
+        border-color: var(--deck-accent, var(--index-accent-primary));
         background: var(--home-glass-hover);
         transform: translateY(-1px);
     }
@@ -217,7 +234,7 @@
     }
 
     .ov-num.accent {
-        color: var(--index-accent-primary);
+        color: var(--deck-chip-text, var(--index-accent-primary));
     }
 
     .ov-num.streak {
@@ -284,7 +301,7 @@
     }
 
     .ov-day.is-today .ov-day-lbl {
-        color: var(--index-accent-primary);
+        color: var(--deck-chip-text, var(--index-accent-primary));
         font-weight: 700;
     }
 
@@ -298,19 +315,19 @@
     }
 
     .ov-day.is-today .ov-day-bar {
-        border-color: var(--index-accent-primary);
+        border-color: var(--deck-accent, var(--index-accent-primary));
     }
 
     .ov-day-bar.lvl-1 {
-        background: rgba(161, 196, 230, 0.56);
+        background: color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 32%, transparent);
     }
 
     .ov-day-bar.lvl-2 {
-        background: rgba(96, 165, 250, 0.78);
+        background: color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 62%, transparent);
     }
 
     .ov-day-bar.lvl-3 {
-        background: var(--index-accent-primary);
-        box-shadow: 0 0 6px var(--index-accent-glow);
+        background: var(--deck-accent, var(--index-accent-primary));
+        box-shadow: 0 0 6px var(--deck-accent-glow, var(--index-accent-glow));
     }
 </style>

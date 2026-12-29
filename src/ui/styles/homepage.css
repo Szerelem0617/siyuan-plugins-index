@@ -146,13 +146,14 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     box-shadow: inset 0 0 0 1.4px rgba(232, 186, 93, 0.92), 0 0 10px rgba(124, 196, 250, 0.36);
 }
 
-/* ─── 2. 主页主题接管（天光云影 crystal vs 跟随思源主题 native） ─── */
+/* ─── 2. 主页主题接管（天光云影 crystal / 静谧浅蓝 calm-blue / 跟随思源主题 native） ─── */
 .protyle[data-index-home="true"] {
     position: relative;
     isolation: isolate;
 }
 
-.protyle[data-index-home="true"][data-index-home-theme="crystal"] {
+.protyle[data-index-home="true"][data-index-home-theme="crystal"],
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] {
     background: var(--home-canvas-bg) !important;
     color: var(--index-text-main) !important;
     overflow: hidden;
@@ -175,12 +176,18 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     border-bottom: 1px solid var(--home-glass-divider) !important;
 }
 
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] > .protyle-breadcrumb {
+    background: var(--home-breadcrumb-bg) !important;
+    border-bottom: 1px solid var(--home-glass-divider) !important;
+}
+
 .protyle[data-index-home="true"] > .protyle-content {
     scrollbar-width: none !important;
     -ms-overflow-style: none !important;
 }
 
-.protyle[data-index-home="true"][data-index-home-theme="crystal"] > .protyle-content {
+.protyle[data-index-home="true"][data-index-home-theme="crystal"] > .protyle-content,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] > .protyle-content {
     background: transparent !important;
     background-image: none !important;
 }
@@ -191,7 +198,60 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     height: 0 !important;
 }
 
-/* 跟随当前思源主题（native）：画布归还思源主题，所有组件/弹窗/悬浮搜索自动映射为思源原生变量 */
+/* 静谧浅蓝（calm-blue）：零 WebGL 动效与零毛玻璃负担的静态天光蓝底色，专注阅读与空间区分兼得 */
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"],
+[data-index-home-theme="calm-blue"] {
+    --home-canvas-bg: linear-gradient(180deg, #F4F9FE 0%, #EAF3FC 52%, #DFECF9 100%);
+    --home-breadcrumb-bg: rgba(244, 249, 254, 0.92);
+    --home-glass-bg: rgba(255, 255, 255, 0.88);
+    --home-glass-strong: #FFFFFF;
+    --home-glass-soft: #F3F8FD;
+    --home-glass-hover: #FFFFFF;
+    --home-glass-border: rgba(148, 184, 218, 0.42);
+    --home-glass-border-strong: rgba(118, 166, 212, 0.62);
+    --home-glass-border-hover: rgba(40, 81, 127, 0.40);
+    --home-glass-divider: rgba(148, 184, 218, 0.28);
+    --home-glass-specular: none;
+    --home-glass-shadow: 0 1px 2px rgba(15, 36, 59, 0.04), 0 6px 18px -6px rgba(24, 58, 98, 0.08);
+    --home-glass-shadow-hover: 0 4px 12px rgba(40, 81, 127, 0.10), 0 0 0 1px rgba(148, 184, 218, 0.34);
+    --home-droplet-bg: rgba(255, 255, 255, 0.88);
+    --home-droplet-hover: #FFFFFF;
+    --home-droplet-shadow: 0 2px 8px -2px rgba(24, 58, 98, 0.09), 0 0 0 1px rgba(148, 184, 218, 0.34);
+    --home-droplet-shadow-hover: 0 6px 16px -4px rgba(24, 58, 98, 0.14), 0 0 0 1px rgba(74, 144, 217, 0.44);
+    --home-search-bg: rgba(255, 255, 255, 0.90);
+    --home-search-focus-bg: #FFFFFF;
+    --home-dropdown-bg: #FAFDFF;
+    --home-brand-glow: none;
+    --home-sub-shadow: none;
+}
+
+html[data-theme-mode="dark"] .protyle[data-index-home="true"][data-index-home-theme="calm-blue"],
+.theme-dark .protyle[data-index-home="true"][data-index-home-theme="calm-blue"],
+html[data-theme-mode="dark"] [data-index-home-theme="calm-blue"],
+.theme-dark [data-index-home-theme="calm-blue"] {
+    --home-canvas-bg: linear-gradient(180deg, #0D1624 0%, #101C2E 54%, #132238 100%);
+    --home-breadcrumb-bg: rgba(13, 22, 36, 0.92);
+    --home-glass-bg: rgba(22, 35, 56, 0.88);
+    --home-glass-strong: #1B2C46;
+    --home-glass-soft: rgba(18, 30, 48, 0.78);
+    --home-glass-hover: rgba(30, 48, 76, 0.92);
+    --home-glass-border: rgba(130, 172, 214, 0.20);
+    --home-glass-border-strong: rgba(124, 196, 250, 0.34);
+    --home-glass-border-hover: rgba(56, 189, 248, 0.50);
+    --home-glass-divider: rgba(130, 172, 214, 0.14);
+    --home-glass-specular: none;
+    --home-glass-shadow: 0 2px 6px rgba(0, 0, 0, 0.24), 0 10px 24px -8px rgba(0, 0, 0, 0.36);
+    --home-glass-shadow-hover: 0 4px 14px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(124, 196, 250, 0.24);
+    --home-droplet-bg: rgba(24, 38, 60, 0.90);
+    --home-droplet-hover: rgba(32, 50, 80, 0.96);
+    --home-droplet-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(130, 172, 214, 0.22);
+    --home-droplet-shadow-hover: 0 6px 16px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(124, 196, 250, 0.36);
+    --home-search-bg: rgba(22, 35, 56, 0.90);
+    --home-search-focus-bg: #1B2C46;
+    --home-dropdown-bg: #142236;
+}
+
+/* 跟随当前思源主题（native）：画布完全归还思源主题，所有组件/弹窗/悬浮搜索自动映射为思源原生变量 */
 .protyle[data-index-home="true"][data-index-home-theme="native"],
 [data-index-home-theme="native"] {
     --home-breadcrumb-bg: var(--b3-theme-surface);
@@ -232,12 +292,29 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     --index-btn-primary-text: var(--b3-theme-on-primary, #FFFFFF);
 }
 
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .index-glass-panel,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .omni-pill,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .protyle-wysiwyg > .bq,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .protyle-wysiwyg > .callout,
 .protyle[data-index-home="true"][data-index-home-theme="native"] .index-glass-panel,
-.protyle[data-index-home="true"][data-index-home-theme="native"] .omni-pill {
+.protyle[data-index-home="true"][data-index-home-theme="native"] .omni-pill,
+.protyle[data-index-home="true"][data-index-home-theme="native"] .protyle-wysiwyg > .bq,
+.protyle[data-index-home="true"][data-index-home-theme="native"] .protyle-wysiwyg > .callout {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
 
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .ix-bento[data-deck-tone="visual-board"],
+.protyle[data-index-home="true"][data-index-home-theme="native"] .ix-bento[data-deck-tone="visual-board"] {
+    background: var(--home-glass-bg);
+}
+
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .index-glass-panel::before,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .index-glass-panel::after,
+[data-index-home-theme="calm-blue"] .index-glass-panel::before,
+[data-index-home-theme="calm-blue"] .index-glass-panel::after,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .omni-pill::before,
+[data-index-home-theme="calm-blue"] .omni-pill::before,
 .protyle[data-index-home="true"][data-index-home-theme="native"] .index-glass-panel::before,
 .protyle[data-index-home="true"][data-index-home-theme="native"] .index-glass-panel::after,
 [data-index-home-theme="native"] .index-glass-panel::before,
@@ -259,7 +336,8 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     border: none !important;
 }
 
-.protyle[data-index-home="true"][data-index-home-theme="crystal"] > .protyle-content > .protyle-wysiwyg {
+.protyle[data-index-home="true"][data-index-home-theme="crystal"] > .protyle-content > .protyle-wysiwyg,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] > .protyle-content > .protyle-wysiwyg {
     background: transparent !important;
 }
 
@@ -495,8 +573,9 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     pointer-events: none !important;
 }
 
-/* 思源原生 AV 数据库块在天光云影主题下作为一个整体实底圆角卡片，由思源完整自管内部表格/看板/画廊渲染，杜绝半透半白撕裂感 */
-.protyle[data-index-home="true"][data-index-home-theme="crystal"] .protyle-wysiwyg .av {
+/* 思源原生 AV 数据库块在天光云影 / 静谧浅蓝主题下作为一个整体实底圆角卡片，由思源完整自管内部表格/看板/画廊渲染，杜绝半透半白撕裂感 */
+.protyle[data-index-home="true"][data-index-home-theme="crystal"] .protyle-wysiwyg .av,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .protyle-wysiwyg .av {
     background: var(--b3-theme-background) !important;
     color: var(--b3-theme-on-background);
     border: 1px solid var(--home-glass-border) !important;
@@ -507,7 +586,8 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     overflow: hidden;
 }
 
-.protyle[data-index-home="true"][data-index-home-theme="crystal"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .av {
+.protyle[data-index-home="true"][data-index-home-theme="crystal"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .av,
+.protyle[data-index-home="true"][data-index-home-theme="calm-blue"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .av {
     margin: 0 !important;
 }
 

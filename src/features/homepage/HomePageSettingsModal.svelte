@@ -78,7 +78,7 @@
 
         <div class="index-home-field">
             <span class="index-home-label">{ht("主页视觉风格", "Homepage Theme Style")}</span>
-            <div class="index-seg-tabs">
+            <div class="index-seg-tabs tri">
                 <button
                     type="button"
                     class="index-seg-tab"
@@ -86,6 +86,14 @@
                     on:click={() => { draftThemeStyle = "crystal"; }}
                 >
                     💧 {ht("天光云影", "Sky & Cloud")}
+                </button>
+                <button
+                    type="button"
+                    class="index-seg-tab"
+                    class:active={draftThemeStyle === "calm-blue"}
+                    on:click={() => { draftThemeStyle = "calm-blue"; }}
+                >
+                    ☁️ {ht("静谧浅蓝", "Calm Blue")}
                 </button>
                 <button
                     type="button"

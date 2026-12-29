@@ -450,9 +450,10 @@ export default class IndexPlugin extends Plugin {
     }
 
     onunload() {
-        // 1. 彻底禁用与清理所有开发者模式功能、主页功能及托管库屏蔽器
+        // 1. 彻底禁用与清理所有开发者模式功能、主页功能、所有 PersistGate 刷盘及托管库屏蔽器
         this.disableDevFeatures();
         destroyHomepage();
+        void flushAllStores();
         destroyAvVaultTreeHider();
 
         // 2. 清理基础功能监听器

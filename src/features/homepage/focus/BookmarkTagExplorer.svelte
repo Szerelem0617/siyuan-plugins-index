@@ -183,6 +183,12 @@
         white-space: nowrap;
     }
 
+    @container (max-width: 480px) {
+        .tax-hint {
+            display: none;
+        }
+    }
+
     .overview-card.is-dragging {
         opacity: 0.45;
     }

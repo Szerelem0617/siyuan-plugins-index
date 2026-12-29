@@ -11,6 +11,7 @@ import { fetchSyncPost, getAllModels, Protyle, showMessage, type Plugin } from "
 import {
     ht,
     parseHeroSearchConfigFromKramdown,
+    parseHomeThemeStyle,
     parseUrlOpenMode,
     registerLeaveHomepageHandler,
     registerOpenHomepageHandler,
@@ -344,7 +345,7 @@ export class NativeHomeController {
     }
 
     private getThemeStyle(): HomeThemeStyle {
-        return this.config.themeStyle === "native" ? "native" : "crystal";
+        return parseHomeThemeStyle(this.config.themeStyle);
     }
 
     private syncLiveGlobalSettings(): void {
@@ -548,7 +549,7 @@ export class NativeHomeController {
         }
         this.config.openOnStartup = Boolean(saved?.openOnStartup);
         this.config.hideTabBarInHome = Boolean(saved?.hideTabBarInHome);
-        this.config.themeStyle = saved?.themeStyle === "native" ? "native" : "crystal";
+        this.config.themeStyle = parseHomeThemeStyle(saved?.themeStyle);
         this.config.urlOpenMode = parseUrlOpenMode(saved?.urlOpenMode);
         this.config.dailyNotebookId = typeof saved?.dailyNotebookId === "string" ? saved.dailyNotebookId : "";
         this.config.weather = isWeatherMode(saved?.weather) ? saved.weather : "auto";

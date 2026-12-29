@@ -4,7 +4,7 @@
     import { formatRelativeSiYuanTime, type BlockJumpItem, type TodayTodoItem } from "../home-queries";
     import { appendToTodayDailyNote, openJumpBlock, openRootDocument, toggleTodoBlock } from "../home-actions";
     import { glanceBlock, glanceDoc, handleGlanceClick } from "../home-glance";
-    import { getLiveHeroSearchConfig, ht } from "../home-ui";
+    import { getLiveHeroSearchConfig, ht, notifyHomeDataChanged } from "../home-ui";
     import JumpCollectionPane from "../deck/JumpCollectionPane.svelte";
 
     export let app: App;
@@ -112,6 +112,7 @@
                 if (ok) {
                     pendingTodos = pendingTodos.filter(t => t.id !== row.id);
                     dispatch("toggled", { id: row.id, checked: true });
+                    notifyHomeDataChanged("todo");
                 } else {
                     showMessage(ht("勾选待办失败，请点击跳转原文操作", "Failed to toggle todo"), 2500, "error");
                 }
@@ -140,6 +141,7 @@
                 showMessage(ht("更新任务状态失败，请点击跳转原文操作", "Failed to update task"), 2500, "error");
             } else {
                 dispatch("toggled", { id: row.id, checked: nextChecked });
+                notifyHomeDataChanged("todo");
             }
         } finally {
             const next = new Set(busyIds);
@@ -166,6 +168,7 @@
             showMessage(`已添加到今日日记（${res.notebookName}）`, 1800);
             await fetchSyncPost("/api/sqlite/flushTransaction", {});
             dispatch("added");
+            notifyHomeDataChanged("todo");
         } finally {
             addingTodayTodo = false;
         }

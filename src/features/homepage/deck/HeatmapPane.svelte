@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onDestroy, onMount } from "svelte";
     import type { App } from "siyuan";
     import {
         fetchDocsByDateKey,
@@ -10,7 +10,7 @@
     } from "../home-queries";
     import { openRootDocument } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
-    import { ht, isZhLocale } from "../home-ui";
+    import { ht, isZhLocale, onHomeDataChanged } from "../home-ui";
 
     export let app: App;
     export let excludeDocId = "";
@@ -174,9 +174,18 @@
     $: if (dayPage >= totalDayPages) dayPage = totalDayPages - 1;
     $: visibleDayDocs = dayDocs.slice(dayPage * DAY_PAGE_SIZE, (dayPage + 1) * DAY_PAGE_SIZE);
 
+    let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
     onMount(() => {
         void refresh();
-        if (!wrapEl) return;
+        const unsub = onHomeDataChanged(() => {
+            if (syncTimer) clearTimeout(syncTimer);
+            syncTimer = setTimeout(() => {
+                syncTimer = null;
+                void refresh();
+            }, 300);
+        });
+        if (!wrapEl) return () => unsub();
         const checkWidth = (w: number) => {
             isNarrow = w > 0 && w < 520;
             if (!isNarrow) narrowDrilled = false;
@@ -187,7 +196,14 @@
             if (typeof w === "number") checkWidth(w);
         });
         ro.observe(wrapEl);
-        return () => ro.disconnect();
+        return () => {
+            unsub();
+            ro.disconnect();
+        };
+    });
+
+    onDestroy(() => {
+        if (syncTimer) clearTimeout(syncTimer);
     });
 </script>
 
@@ -449,17 +465,17 @@
     }
 
     .cal-cell.lvl-1 {
-        background: rgba(234, 91, 153, 0.14);
+        background: color-mix(in srgb, var(--deck-accent, var(--home-season-sakura)) 16%, transparent);
         color: var(--home-text-hero);
     }
 
     .cal-cell.lvl-2 {
-        background: rgba(234, 91, 153, 0.30);
+        background: color-mix(in srgb, var(--deck-accent, var(--home-season-sakura)) 34%, transparent);
         color: var(--home-text-hero);
     }
 
     .cal-cell.lvl-3 {
-        background: rgba(234, 91, 153, 0.54);
+        background: color-mix(in srgb, var(--deck-accent, var(--home-season-sakura)) 58%, transparent);
         color: #fff;
     }
 

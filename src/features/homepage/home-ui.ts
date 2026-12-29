@@ -5,7 +5,7 @@
 
 import { openEmoji } from "siyuan";
 
-export type HomeThemeStyle = "crystal" | "native";
+export type HomeThemeStyle = "crystal" | "calm-blue" | "native";
 export type UrlOpenMode = "external" | "tab" | "split";
 export type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
 export type ShortcutKind = "doc" | "url" | "cmd";
@@ -49,7 +49,18 @@ let leaveHomepageHandler: (() => void) | null = null;
 let openHomepageHandler: (() => void) | null = null;
 let addHeroUrlShortcutHandler: ((url: string, label: string) => "added" | "exists") | null = null;
 
+export type HomeDataChangeScope = "todo" | "habit" | "pomodoro" | "flashcard" | "doc";
 const globalListeners = new Set<(settings: HomeGlobalSettings) => void>();
+const dataChangeListeners = new Set<(scope: HomeDataChangeScope) => void>();
+
+export function notifyHomeDataChanged(scope: HomeDataChangeScope): void {
+    for (const fn of dataChangeListeners) fn(scope);
+}
+
+export function onHomeDataChanged(fn: (scope: HomeDataChangeScope) => void): () => void {
+    dataChangeListeners.add(fn);
+    return () => dataChangeListeners.delete(fn);
+}
 
 export function registerLeaveHomepageHandler(fn: (() => void) | null): void {
     leaveHomepageHandler = fn;
@@ -102,6 +113,11 @@ export function getLiveHomeGlobalSettings(): HomeGlobalSettings {
 export function subscribeHomeGlobalSettings(fn: (settings: HomeGlobalSettings) => void): () => void {
     globalListeners.add(fn);
     return () => globalListeners.delete(fn);
+}
+
+export function parseHomeThemeStyle(raw: unknown): HomeThemeStyle {
+    if (raw === "calm-blue" || raw === "native") return raw;
+    return "crystal";
 }
 
 export function parseUrlOpenMode(raw: unknown): UrlOpenMode {

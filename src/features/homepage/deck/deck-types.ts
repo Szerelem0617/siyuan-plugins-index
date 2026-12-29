@@ -6,7 +6,6 @@
  * - 思源原生块拖拽横线：拖出卡片外时直接复用思源 Protyle 的 `.dragover__top` / `.dragover__bottom` 横线指示，松手精准插入到目标块上方或下方。
  */
 
-import type { HabitDefinition } from "../home-habits";
 import { parseSiYuanTimestamp } from "../home-queries";
 
 export type DeckId =
@@ -45,39 +44,9 @@ export interface DeckTabItem {
     value?: string;
 }
 
-export interface HabitsTabConfig {
-    habits?: HabitDefinition[];
-}
-
-export interface TimeMilestoneItem {
-    id: string;
-    title: string;
-    startDate: string;
-    targetDate: string;
-    icon?: string;
-}
-
-export interface TimeProgressTabConfig {
-    showDay?: boolean;
-    showWeek?: boolean;
-    showMonth?: boolean;
-    showYear?: boolean;
-    showLife?: boolean;
-    birthYear?: number;
-    lifeExpectancy?: number;
-    milestones?: TimeMilestoneItem[];
-}
-
-export interface DeckTabSettings {
-    habits?: HabitsTabConfig;
-    "time-progress"?: TimeProgressTabConfig;
-}
-
 export interface DeckPersistedConfig {
     tabs?: Array<DeckTabItem | string>;
-    activeTabId?: string;
     limit?: number;
-    tabSettings?: DeckTabSettings;
 }
 
 export interface BuiltinTabMeta {
@@ -110,7 +79,6 @@ export interface ActiveDeckTabDrag {
     sourceTabCount: number;
     sourceProtyleEl: HTMLElement | null;
     tab: DeckTabItem;
-    tabSetting?: unknown;
     spawnOnly?: boolean;
     droppedInTarget: boolean;
     externalDrop: ExternalProtyleDropTarget | null;
@@ -320,10 +288,58 @@ export const DECK_ORDER: readonly DeckId[] = [
     "knowledge-review"
 ];
 
-export const SETTING_TAB_KINDS = new Set<keyof DeckTabSettings>([
-    "habits",
-    "time-progress"
-]);
+const ACTIVE_TAB_STORAGE_KEY = "index-home-deck-tabs-v1";
+const ACTIVE_TAB_MAX_ENTRIES = 64;
+
+function readActiveTabMap(): Record<string, string> {
+    if (typeof localStorage === "undefined") return {};
+    try {
+        const raw = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed as Record<string, string> : {};
+    } catch {
+        return {};
+    }
+}
+
+function writeActiveTabMap(map: Record<string, string>): void {
+    if (typeof localStorage === "undefined") return;
+    try {
+        const keys = Object.keys(map);
+        if (keys.length > ACTIVE_TAB_MAX_ENTRIES) {
+            for (const oldKey of keys.slice(0, keys.length - ACTIVE_TAB_MAX_ENTRIES)) {
+                delete map[oldKey];
+            }
+        }
+        localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+        // ignore quota errors
+    }
+}
+
+export function loadRememberedActiveTab(blockId: string): string {
+    if (!blockId) return "";
+    const map = readActiveTabMap();
+    return typeof map[blockId] === "string" ? map[blockId] : "";
+}
+
+export function saveRememberedActiveTab(blockId: string, tabId: string): void {
+    if (!blockId || !tabId) return;
+    const map = readActiveTabMap();
+    if (map[blockId] === tabId) return;
+    delete map[blockId];
+    map[blockId] = tabId;
+    writeActiveTabMap(map);
+}
+
+export function removeRememberedActiveTab(blockId: string): void {
+    if (!blockId) return;
+    const map = readActiveTabMap();
+    if (!(blockId in map)) return;
+    delete map[blockId];
+    writeActiveTabMap(map);
+}
 
 /** 根据卡片当前包含的所有页签实时推导外观主题色：全属同组显对应色，跨组混搭显第 5 种云雾灰 (mixed) */
 export function resolveDeckTone(deckId: DeckId, tabs: readonly DeckTabItem[]): DeckVisualTone {
@@ -705,12 +721,10 @@ export function normalizeDeckTab(raw: DeckTabItem | string): DeckTabItem | null 
 export function parseDeckConfig(
     deckId: DeckId,
     raw: string
-): { tabs: DeckTabItem[]; activeTabId: string; limit: number; tabSettings: DeckTabSettings } {
+): { tabs: DeckTabItem[]; limit: number } {
     const def = DECK_DEFINITIONS[deckId];
     let tabs: DeckTabItem[] = def.defaultTabs.map(t => ({ ...t }));
-    let activeTabId = tabs[0].id;
     let limit = 16;
-    let tabSettings: DeckTabSettings = {};
 
     try {
         const parsed = JSON.parse(raw || "{}") as DeckPersistedConfig;
@@ -727,23 +741,15 @@ export function parseDeckConfig(
                 }
                 if (cleaned.length > 0) tabs = cleaned;
             }
-            if (parsed.activeTabId && tabs.some(t => t.id === parsed.activeTabId)) {
-                activeTabId = parsed.activeTabId;
-            } else {
-                activeTabId = tabs[0].id;
-            }
             if (typeof parsed.limit === "number" && parsed.limit >= 4 && parsed.limit <= 30) {
                 limit = parsed.limit;
-            }
-            if (parsed.tabSettings && typeof parsed.tabSettings === "object") {
-                tabSettings = { ...parsed.tabSettings };
             }
         }
     } catch {
         // malformed JSON keeps deck defaults
     }
 
-    return { tabs, activeTabId, limit, tabSettings };
+    return { tabs, limit };
 }
 
 export function getTabIcon(tab: DeckTabItem): string {

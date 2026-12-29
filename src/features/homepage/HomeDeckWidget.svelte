@@ -32,19 +32,20 @@
     import { ht } from "./home-ui";
     import {
         BUILTIN_TABS,
-        SETTING_TAB_KINDS,
         clearExternalProtyleDropIndicator,
         getActiveDeckTabDrag,
         getNativeDeckForTab,
         getTabIcon,
         isFreshlyEdited,
+        loadRememberedActiveTab,
         makeSpecificTab,
         parseDeckConfig,
+        removeRememberedActiveTab,
         resolveDeckTone,
+        saveRememberedActiveTab,
         setActiveDeckTabDrag,
         type DeckId,
-        type DeckTabItem,
-        type DeckTabSettings
+        type DeckTabItem
     } from "./deck/deck-types";
     import AddDeckTabModal from "./deck/AddDeckTabModal.svelte";
     import HeatmapPane from "./deck/HeatmapPane.svelte";
@@ -72,9 +73,11 @@
 
     const initial = parseDeckConfig(deckId, content);
     let tabs: DeckTabItem[] = initial.tabs;
-    let activeTabId = initial.activeTabId;
+    const rememberedTabId = loadRememberedActiveTab(blockId);
+    let activeTabId = rememberedTabId && tabs.some(t => t.id === rememberedTabId)
+        ? rememberedTabId
+        : tabs[0].id;
     let limit = initial.limit;
-    let tabSettings: DeckTabSettings = initial.tabSettings;
 
     // ─── 数据态 ───
     let recentItems: WorkspaceDocSummary[] = [];
@@ -145,23 +148,7 @@
     let addModalOpen = false;
 
     function persistConfig(): void {
-        const hasSettings = Object.keys(tabSettings).length > 0;
-        setContent?.(JSON.stringify({
-            tabs,
-            activeTabId,
-            limit,
-            ...(hasSettings ? { tabSettings } : {})
-        }));
-    }
-
-    function updateTabSetting<K extends keyof DeckTabSettings>(key: K, val: DeckTabSettings[K]): void {
-        tabSettings = { ...tabSettings, [key]: val };
-        persistConfig();
-    }
-
-    function extractTabSetting(kind: DeckTabItem["kind"]): unknown {
-        if (!SETTING_TAB_KINDS.has(kind as keyof DeckTabSettings)) return undefined;
-        return tabSettings[kind as keyof DeckTabSettings];
+        setContent?.(JSON.stringify({ tabs, limit }));
     }
 
     $: deckTone = resolveDeckTone(deckId, tabs);
@@ -294,7 +281,7 @@
     function switchTab(id: string): void {
         if (activeTabId === id) return;
         activeTabId = id;
-        persistConfig();
+        saveRememberedActiveTab(blockId, id);
         scrollActiveTabIntoView();
         const target = tabs.find(t => t.id === id);
         if (!target) return;
@@ -320,6 +307,7 @@
             tabs = [...tabs, item];
         }
         activeTabId = item.id;
+        saveRememberedActiveTab(blockId, activeTabId);
         persistConfig();
         addModalOpen = false;
         scrollActiveTabIntoView();
@@ -329,6 +317,7 @@
     async function removeTabOrDeleteBlock(tabId: string): Promise<void> {
         const remaining = tabs.filter(t => t.id !== tabId);
         if (remaining.length === 0) {
+            removeRememberedActiveTab(blockId);
             if (blockId) {
                 await fetchSyncPost("/api/block/deleteBlock", { id: blockId });
             }
@@ -337,6 +326,7 @@
         tabs = remaining;
         if (activeTabId === tabId) {
             activeTabId = remaining[0].id;
+            saveRememberedActiveTab(blockId, activeTabId);
         }
         persistConfig();
     }
@@ -409,6 +399,7 @@
         if (!tabs.some(t => t.id === spawned.id)) {
             tabs = insertTabAtIndex(tabs, spawned, index);
             activeTabId = spawned.id;
+            saveRememberedActiveTab(blockId, activeTabId);
             persistConfig();
             if (drillBlocks[spawned.id]) {
                 blockItemsByTabId = { ...blockItemsByTabId, [spawned.id]: drillBlocks[spawned.id] };
@@ -451,7 +442,6 @@
             sourceTabCount: tabs.length,
             sourceProtyleEl: panelEl?.closest<HTMLElement>(".protyle") || null,
             tab,
-            tabSetting: extractTabSetting(tab.kind),
             droppedInTarget: false,
             externalDrop: null,
             removeTabFromSource: () => removeTabOrDeleteBlock(tab.id)
@@ -618,11 +608,9 @@
         clearLocalDragHover();
         clearExternalProtyleDropIndicator();
         drag.droppedInTarget = true;
-        if (drag.tabSetting !== undefined && SETTING_TAB_KINDS.has(drag.tab.kind as keyof DeckTabSettings)) {
-            tabSettings = { ...tabSettings, [drag.tab.kind]: drag.tabSetting };
-        }
         tabs = insertTabAtIndex(tabs, drag.tab, insertIdx);
         activeTabId = drag.tab.id;
+        saveRememberedActiveTab(blockId, activeTabId);
         persistConfig();
         await drag.removeTabFromSource();
         void loadTabData(drag.tab);
@@ -670,7 +658,6 @@
         tab: DeckTabItem,
         ev: DragEvent,
         removeFromSelf: boolean,
-        carriedSetting?: unknown,
         externalDrop?: { targetBlockId: string; position: "before" | "after" } | null
     ): Promise<void> {
         if (!blockId || !panelEl) return;
@@ -693,10 +680,7 @@
         }
 
         const targetDeckId = getNativeDeckForTab(tab.kind, deckId);
-        const carriedObj = carriedSetting !== undefined && SETTING_TAB_KINDS.has(tab.kind as keyof DeckTabSettings)
-            ? { tabSettings: { [tab.kind]: carriedSetting } }
-            : {};
-        const payload = JSON.stringify({ tabs: [tab], activeTabId: tab.id, limit, ...carriedObj });
+        const payload = JSON.stringify({ tabs: [tab], limit });
         const md = `;;;${pluginName}/${targetDeckId}\n${payload}\n;;;`;
         await fetchSyncPost("/api/block/insertBlock", {
             dataType: "markdown",
@@ -718,7 +702,7 @@
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
         // 单页签卡片仅在拖到「其他块」的落位线处时执行整体搬迁；多页签卡片可在卡片外任意拆分
         if (tabs.length <= 1 && (!extDrop || extDrop.targetBlockId === blockId)) return;
-        await tearOffTabOutside(drag.tab, ev, true, drag.tabSetting, extDrop);
+        await tearOffTabOutside(drag.tab, ev, true, extDrop);
     }
 
     function handleOverviewDragStart(kind: "bookmark" | "tag" | "supertag", name: string, ev: DragEvent): void {
@@ -749,7 +733,7 @@
         clearLocalDragHover();
 
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
-        await tearOffTabOutside(drag.tab, ev, false, undefined, extDrop);
+        await tearOffTabOutside(drag.tab, ev, false, extDrop);
     }
 
     onMount(() => {
@@ -1045,9 +1029,7 @@
                 {:else if activeTabObj?.kind === "habits"}
                     <HabitPane
                         bind:this={habitPaneRef}
-                        config={tabSettings.habits || {}}
                         bind:badgeText={habitBadgeText}
-                        on:change={(ev) => updateTabSetting("habits", ev.detail)}
                     />
                 {:else if activeTabObj?.kind === "today-overview"}
                     <TodayOverviewPane
@@ -1059,8 +1041,6 @@
                 {:else if activeTabObj?.kind === "time-progress"}
                     <TimeProgressPane
                         bind:this={timeProgressPaneRef}
-                        config={tabSettings["time-progress"] || {}}
-                        on:change={(ev) => updateTabSetting("time-progress", ev.detail)}
                     />
                 {:else if activeTabObj?.kind === "knowledge-hub"}
                     <KnowledgeHubPane
@@ -1084,6 +1064,7 @@
                         {dormantDocs}
                         on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
                         on:docDeleted={(ev) => { dormantDocs = dormantDocs.filter(d => d.id !== ev.detail); }}
+                        on:openTab={(ev) => addTabAndActivate(BUILTIN_TABS[ev.detail].tab)}
                     />
                 {/if}
             </div>

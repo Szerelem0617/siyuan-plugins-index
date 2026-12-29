@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { createEventDispatcher, onDestroy, onMount } from "svelte";
+    import { onDestroy, onMount } from "svelte";
     import HomeModalShell from "../HomeModalShell.svelte";
     import { ht, openNativeEmojiPicker } from "../home-ui";
     import { decodeDocIcon } from "../home-queries";
-    import type { TimeMilestoneItem, TimeProgressTabConfig } from "./deck-types";
+    import { homeWidgetPrefsStore, type TimeMilestoneItem, type TimeProgressPrefs } from "../home-widget-prefs";
 
     type FilterMode = "all" | "cycle" | "milestone";
 
@@ -18,22 +18,28 @@
         milestone?: TimeMilestoneItem;
     }
 
-    export let config: TimeProgressTabConfig = {};
-
-    const dispatch = createEventDispatcher<{ change: TimeProgressTabConfig }>();
-
     const PAGE_SIZE = 4;
 
-    let showDay = typeof config.showDay === "boolean" ? config.showDay : true;
-    let showWeek = typeof config.showWeek === "boolean" ? config.showWeek : true;
-    let showMonth = typeof config.showMonth === "boolean" ? config.showMonth : true;
-    let showYear = typeof config.showYear === "boolean" ? config.showYear : true;
-    let showLife = typeof config.showLife === "boolean" ? config.showLife : false;
-    let birthYear = typeof config.birthYear === "number" && config.birthYear > 1900 && config.birthYear < 2100 ? config.birthYear : 1998;
-    let lifeExpectancy = typeof config.lifeExpectancy === "number" && config.lifeExpectancy > 20 && config.lifeExpectancy <= 130 ? config.lifeExpectancy : 85;
-    let milestones: TimeMilestoneItem[] = Array.isArray(config.milestones)
-        ? config.milestones.filter(m => m && m.id && m.title && m.targetDate)
-        : [];
+    const initialPrefs = homeWidgetPrefsStore.getTimeProgress();
+    let showDay = initialPrefs.showDay;
+    let showWeek = initialPrefs.showWeek;
+    let showMonth = initialPrefs.showMonth;
+    let showYear = initialPrefs.showYear;
+    let showLife = initialPrefs.showLife;
+    let birthYear = initialPrefs.birthYear;
+    let lifeExpectancy = initialPrefs.lifeExpectancy;
+    let milestones: TimeMilestoneItem[] = initialPrefs.milestones;
+
+    function applyPrefs(prefs: TimeProgressPrefs): void {
+        showDay = prefs.showDay;
+        showWeek = prefs.showWeek;
+        showMonth = prefs.showMonth;
+        showYear = prefs.showYear;
+        showLife = prefs.showLife;
+        birthYear = prefs.birthYear;
+        lifeExpectancy = prefs.lifeExpectancy;
+        milestones = prefs.milestones;
+    }
 
     let filter: FilterMode = "all";
     let page = 0;
@@ -74,7 +80,7 @@
     }
 
     function emitChange(): void {
-        dispatch("change", {
+        homeWidgetPrefsStore.setTimeProgress({
             showDay,
             showWeek,
             showMonth,
@@ -291,9 +297,16 @@
     }
 
     onMount(() => {
+        const unsub = homeWidgetPrefsStore.subscribe(() => {
+            applyPrefs(homeWidgetPrefsStore.getTimeProgress());
+        });
+        void homeWidgetPrefsStore.init().then(() => {
+            applyPrefs(homeWidgetPrefsStore.getTimeProgress());
+        });
         timer = setInterval(() => {
             now = new Date();
         }, 60_000);
+        return unsub;
     });
 
     onDestroy(() => {
@@ -722,7 +735,11 @@
     .tp-fill {
         height: 100%;
         border-radius: 999px;
-        background: linear-gradient(90deg, rgba(234, 91, 153, 0.45) 0%, var(--deck-accent, var(--index-accent-primary)) 100%);
+        background: linear-gradient(
+            90deg,
+            color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 45%, transparent) 0%,
+            var(--deck-accent, var(--index-accent-primary)) 100%
+        );
         transition: width 0.35s ease;
     }
 

@@ -9,7 +9,7 @@
     } from "../home-queries";
     import { openRootDocument } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
-    import { ht } from "../home-ui";
+    import { ht, notifyHomeDataChanged } from "../home-ui";
     import {
         openNativeFlashcardReview,
         quickAddDocToFlashcard,
@@ -28,6 +28,7 @@
     const dispatch = createEventDispatcher<{
         cardAdded: void;
         docDeleted: string;
+        openTab: "random";
     }>();
 
     let cardingDocIds = new Set<string>();
@@ -63,6 +64,7 @@
             confirmingDeleteId = null;
             dormantDocs = dormantDocs.filter(d => d.id !== doc.id);
             dispatch("docDeleted", doc.id);
+            notifyHomeDataChanged("doc");
             showMessage(ht(`已删除「${doc.title}」`, `Deleted "${doc.title}"`), 2000);
         } finally {
             const next = new Set(deletingDocIds);
@@ -77,7 +79,10 @@
         cardingDocIds = new Set(cardingDocIds).add(docId);
         try {
             const ok = await quickAddDocToFlashcard(docId, docTitle);
-            if (ok) dispatch("cardAdded");
+            if (ok) {
+                dispatch("cardAdded");
+                notifyHomeDataChanged("flashcard");
+            }
         } finally {
             const next = new Set(cardingDocIds);
             next.delete(docId);
@@ -119,6 +124,25 @@
                 {/if}
             {:else}
                 <span class="kp-hint">{ht("思源原生闪卡复习进度", "SiYuan Flashcard progress")}</span>
+            {/if}
+        </div>
+
+        <div slot="empty" class="kp-action-empty">
+            {#if !flashcardOverview || flashcardOverview.totalCards === 0}
+                <span>{ht("暂无闪卡，可以从旧笔记中随手挑一篇一键制卡", "No flashcards yet — pick an old note to make one")}</span>
+                <button type="button" class="kp-empty-cta" on:click={() => dispatch("openTab", "random")}>
+                    🎲 {ht("去随机漫步挑一篇", "Explore Random Notes")}
+                </button>
+            {:else if flashcardOverview.totalDue > 0}
+                <span>{ht(`有 ${flashcardOverview.totalDue} 张待复习闪卡位于默认复习流`, `${flashcardOverview.totalDue} due cards in default deck`)}</span>
+                <button type="button" class="kp-empty-cta" on:click={() => openNativeFlashcardReview(app)}>
+                    ▶ {ht("进入复习流", "Start Review")}
+                </button>
+            {:else}
+                <span>{ht("今日待复习已全部清零 ✓", "All due flashcards cleared ✓")}</span>
+                <button type="button" class="kp-empty-cta" on:click={() => dispatch("openTab", "random")}>
+                    🎲 {ht("去随机漫步逛逛", "Browse Random Notes")}
+                </button>
             {/if}
         </div>
 
@@ -199,6 +223,13 @@
                 ? ht(`往年的今天共创建 ${total} 篇 · 悬停可制卡`, `${total} notes on this day · hover to make card`)
                 : ht("回顾往年今日写下的笔记", "Notes created on this date in past years")}
         </span>
+
+        <div slot="empty" class="kp-action-empty">
+            <span>{ht("往年的今天暂未创建过文档", "No notes created on this date in previous years")}</span>
+            <button type="button" class="kp-empty-cta" on:click={() => dispatch("openTab", "random")}>
+                🎲 {ht("随机漫步重温旧笔记", "Try Random Walk")}
+            </button>
+        </div>
 
         <div slot="item" let:item class="ix-bento-item sr-doc-row">
             <button
@@ -310,6 +341,31 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    .kp-action-empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .kp-empty-cta {
+        height: 26px;
+        padding: 0 11px;
+        border-radius: 999px;
+        border: 1px solid var(--deck-border-tint, var(--home-glass-border-strong));
+        background: var(--deck-chip-bg, var(--home-glass-soft));
+        color: var(--deck-chip-text, var(--home-text-hero));
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    }
+
+    .kp-empty-cta:hover {
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        transform: translateY(-1px);
     }
 
     .fc-summary {

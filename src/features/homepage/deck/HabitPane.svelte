@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { createEventDispatcher, onMount } from "svelte";
+    import { onMount } from "svelte";
     import { showMessage } from "siyuan";
     import HomeModalShell from "../HomeModalShell.svelte";
-    import { ht, openNativeEmojiPicker } from "../home-ui";
+    import { ht, notifyHomeDataChanged, openNativeEmojiPicker } from "../home-ui";
     import { decodeDocIcon } from "../home-queries";
     import {
         computeHabitStreak,
@@ -13,34 +13,11 @@
         type DailyHabitRecord,
         type HabitDefinition
     } from "../home-habits";
-    import type { HabitsTabConfig } from "./deck-types";
+    import { homeWidgetPrefsStore } from "../home-widget-prefs";
 
-    export let config: HabitsTabConfig = {};
     export let badgeText = "";
 
-    const dispatch = createEventDispatcher<{ change: HabitsTabConfig }>();
-
-    const DEFAULT_HABITS: HabitDefinition[] = [
-        { id: "hb-water", label: "喝水", icon: "💧", target: 8 },
-        { id: "hb-read", label: "阅读", icon: "📖", target: 1 },
-        { id: "hb-move", label: "运动", icon: "🏃", target: 1 }
-    ];
-
-    function normalizeHabits(raw?: HabitDefinition[]): HabitDefinition[] {
-        if (Array.isArray(raw)) {
-            return raw
-                .filter(h => h && h.id && h.label)
-                .map(h => ({
-                    id: String(h.id),
-                    label: String(h.label),
-                    icon: String(h.icon || "💧"),
-                    target: Math.max(1, Math.min(99, Number(h.target) || 1))
-                }));
-        }
-        return DEFAULT_HABITS.map(h => ({ ...h }));
-    }
-
-    let habits: HabitDefinition[] = normalizeHabits(config.habits);
+    let habits: HabitDefinition[] = homeWidgetPrefsStore.getHabits();
     let history = new Map<string, DailyHabitRecord>();
     let savingIds = new Set<string>();
 
@@ -52,7 +29,7 @@
     let formError = "";
 
     function emitChange(): void {
-        dispatch("change", { habits });
+        homeWidgetPrefsStore.setHabits(habits);
     }
 
     async function loadHistory(): Promise<void> {
@@ -98,6 +75,8 @@
             if (!ok) {
                 showMessage("写入今日日记习惯属性失败", 2600, "error");
                 await loadHistory();
+            } else {
+                notifyHomeDataChanged("habit");
             }
         } finally {
             const nextSaving = new Set(savingIds);
@@ -115,6 +94,7 @@
         return { item: h, count, done, pct, streak };
     });
     $: doneTotal = habitViews.filter(v => v.done).length;
+    $: allDoneToday = habitViews.length > 0 && doneTotal === habitViews.length;
     $: badgeText = habits.length > 0 ? `${doneTotal}/${habits.length}` : "";
 
     export function openAddModal(): void {
@@ -182,7 +162,14 @@
     }
 
     onMount(() => {
+        const unsub = homeWidgetPrefsStore.subscribe(() => {
+            habits = homeWidgetPrefsStore.getHabits();
+        });
+        void homeWidgetPrefsStore.init().then(() => {
+            habits = homeWidgetPrefsStore.getHabits();
+        });
         void loadHistory();
+        return unsub;
     });
 </script>
 
@@ -230,6 +217,11 @@
                 </button>
             </div>
         {/each}
+        {#if allDoneToday}
+            <span class="hb-all-done" title={ht("今日全部习惯已完成", "All habits completed today")}>
+                ✦ {ht("今日全满", "All Done")}
+            </span>
+        {/if}
     </div>
 {/if}
 
@@ -326,9 +318,26 @@
     .hb-progress-fill {
         position: absolute;
         inset: 0 auto 0 0;
-        background: linear-gradient(90deg, rgba(161, 196, 230, 0.28) 0%, rgba(56, 189, 248, 0.22) 100%);
+        background: linear-gradient(
+            90deg,
+            color-mix(in srgb, var(--deck-accent, var(--home-season-maple)) 18%, transparent) 0%,
+            color-mix(in srgb, var(--deck-accent, var(--home-season-maple)) 30%, transparent) 100%
+        );
         pointer-events: none;
         transition: width 0.25s ease;
+    }
+
+    .hb-all-done {
+        display: inline-flex;
+        align-items: center;
+        height: 34px;
+        padding: 0 11px;
+        border-radius: 9px;
+        border: 1px solid rgba(5, 150, 105, 0.34);
+        background: rgba(5, 150, 105, 0.10);
+        color: var(--index-status-success);
+        font-size: 11.5px;
+        font-weight: 700;
     }
 
     .hb-card.done .hb-progress-fill {

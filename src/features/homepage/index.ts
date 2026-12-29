@@ -18,6 +18,8 @@ import {
 } from "./native-home-controller";
 import { ht } from "./home-ui";
 import { registerHomepageWebTab, unregisterHomepageWebTab } from "./web-tab";
+import { timePlanStore } from "./home-timeplan";
+import { homeWidgetPrefsStore } from "./home-widget-prefs";
 import HomeHeroWidget from "./HomeHeroWidget.svelte";
 import HomeDeckWidget from "./HomeDeckWidget.svelte";
 import { DECK_DEFINITIONS, type DeckId } from "./deck/deck-types";
@@ -220,6 +222,9 @@ export function destroyHomepage(): void {
     wsHandler = null;
     protyleThemeHandler = null;
     protyleDynamicHandler = null;
+
+    timePlanStore.flush();
+    homeWidgetPrefsStore.flush();
 
     homeController?.destroy();
     homeController = null;
