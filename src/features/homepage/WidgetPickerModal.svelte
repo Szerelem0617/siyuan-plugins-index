@@ -138,6 +138,7 @@
                 <button
                     type="button"
                     class="widget-card"
+                    data-tone={item.key}
                     class:is-selected={idx === selectedIndex}
                     disabled={busy}
                     on:mouseenter={() => { selectedIndex = idx; }}
@@ -239,9 +240,15 @@
         transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease, box-shadow 0.16s ease;
     }
 
+    .widget-card[data-tone="quick-jump"] { --card-accent: #3B82C4; }
+    .widget-card[data-tone="today-focus"] { --card-accent: #1E9678; }
+    .widget-card[data-tone="visual-board"] { --card-accent: #6461DC; }
+    .widget-card[data-tone="knowledge-review"] { --card-accent: #C28123; }
+    .widget-card[data-tone="home-hero"] { --card-accent: var(--index-accent-primary); }
+
     .widget-card:hover:not(:disabled),
     .widget-card.is-selected:not(:disabled) {
-        border-color: var(--index-accent-primary);
+        border-color: var(--card-accent, var(--index-accent-primary));
         background: var(--home-glass-hover);
         box-shadow: var(--home-glass-specular), 0 0 0 2px var(--index-accent-glow), var(--home-glass-shadow-hover);
         transform: translateY(-1.5px);
@@ -259,6 +266,7 @@
         box-sizing: border-box;
         border-radius: 8px;
         border: 1px solid var(--home-glass-divider);
+        box-shadow: inset 0 2.5px 0 var(--card-accent, transparent);
         background: var(--home-glass-soft);
         display: flex;
         align-items: center;
@@ -333,8 +341,8 @@
     }
 
     .mini-tab.active {
-        background: var(--index-accent-primary);
-        opacity: 0.72;
+        background: var(--card-accent, var(--index-accent-primary));
+        opacity: 0.78;
     }
 
     .mini-cards-2x2 {
@@ -364,10 +372,10 @@
         background: var(--home-glass-divider);
     }
 
-    .mini-cell.l1 { background: rgba(74, 144, 217, 0.25); }
-    .mini-cell.l2 { background: rgba(74, 144, 217, 0.48); }
-    .mini-cell.l3 { background: rgba(74, 144, 217, 0.72); }
-    .mini-cell.l4 { background: var(--index-accent-primary); }
+    .mini-cell.l1 { background: color-mix(in srgb, var(--card-accent, #6461DC) 26%, transparent); }
+    .mini-cell.l2 { background: color-mix(in srgb, var(--card-accent, #6461DC) 48%, transparent); }
+    .mini-cell.l3 { background: color-mix(in srgb, var(--card-accent, #6461DC) 72%, transparent); }
+    .mini-cell.l4 { background: var(--card-accent, #6461DC); }
 
     .mini-habits {
         width: 100%;
@@ -390,8 +398,8 @@
     }
 
     .mini-dot.done {
-        background: var(--index-accent-primary);
-        border-color: var(--index-accent-primary);
+        background: var(--card-accent, var(--index-accent-primary));
+        border-color: var(--card-accent, var(--index-accent-primary));
     }
 
     .mini-tm {
@@ -420,7 +428,7 @@
         display: block;
         height: 100%;
         border-radius: 999px;
-        background: var(--index-accent-primary);
+        background: var(--card-accent, var(--index-accent-primary));
         opacity: 0.78;
     }
 

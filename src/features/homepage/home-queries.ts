@@ -1,13 +1,12 @@
 /**
  * home-queries.ts
- * 主页只读数据查询层：#root 核心空间、文档搜索、最近编辑、书签/标签/未完成待办、热力图与知识偶遇。
+ * 主页只读数据查询层：文档搜索、最近编辑、书签/标签/Supertag/未完成待办、热力图与知识偶遇。
  */
 
 import { fetchSyncPost } from "siyuan";
 import { parseSupertags } from "../unified-attributes/core/supertag-diff";
 import { ht } from "./home-ui";
 
-export const ROOT_SUPERTAG_NAME = "root";
 const UNFINISHED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[ \]/;
 const CHECKED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]/;
 
@@ -20,17 +19,6 @@ export interface WorkspaceDocSummary {
     iconText: string;
     iconIsImage: boolean;
     updated: string;
-}
-
-export interface RootDocItem extends WorkspaceDocSummary {
-    path: string;
-    rootTags: string[];
-    primaryTag: string;
-    subtag: string;
-    status: string;
-    domain: string;
-    desc: string;
-    created: string;
 }
 
 export interface WorkspaceNamedCount {
@@ -78,20 +66,6 @@ export interface ActivityHeatmapData {
 export interface OnThisDayNote extends WorkspaceDocSummary {
     createdYear: number;
     yearsAgo: number;
-}
-
-function isRootFamilyTag(tag: string): boolean {
-    const lower = tag.toLowerCase();
-    return (
-        lower === ROOT_SUPERTAG_NAME ||
-        lower.startsWith(`${ROOT_SUPERTAG_NAME}.`) ||
-        lower.startsWith(`${ROOT_SUPERTAG_NAME}/`)
-    );
-}
-
-function extractSubtagSuffix(tag: string): string {
-    if (tag.toLowerCase() === ROOT_SUPERTAG_NAME) return "";
-    return tag.split(/[\.\/]/).slice(1).join(".");
 }
 
 function extractAttrFromIAL(ial: string, key: string): string {
@@ -220,42 +194,6 @@ export async function fetchOpenNotebooks(): Promise<WorkspaceNotebook[]> {
     return notebooks
         .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("Index_AV_Vault"))
         .map(nb => ({ id: String(nb.id), name: String(nb.name || nb.id), closed: Boolean(nb.closed) }));
-}
-
-export async function fetchRootDocuments(): Promise<RootDocItem[]> {
-    const [sqlRes, notebookMap] = await Promise.all([
-        fetchSyncPost("/api/query/sql", {
-            stmt: `SELECT b.id, b.box, b.path, b.hpath, b.content, b.updated, b.created, b.ial, a.value AS supertags_raw
-                   FROM attributes a
-                   JOIN blocks b ON a.block_id = b.id
-                   WHERE a.name = 'custom-supertags' AND b.type = 'd'
-                   ORDER BY b.updated DESC
-                   LIMIT 500`
-        }),
-        fetchNotebookNameMap()
-    ]);
-
-    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
-    const items: RootDocItem[] = [];
-    for (const row of rows) {
-        const rootTags = parseSupertags(row.supertags_raw).filter(isRootFamilyTag);
-        if (rootTags.length === 0) continue;
-        const base = mapDocSummaryRow(row, notebookMap);
-        const ial = String(row.ial || "");
-        const primaryTag = rootTags.find(t => t.toLowerCase() !== ROOT_SUPERTAG_NAME) || rootTags[0];
-        items.push({
-            ...base,
-            path: String(row.path || ""),
-            rootTags,
-            primaryTag,
-            subtag: extractSubtagSuffix(primaryTag),
-            status: extractAttrFromIAL(ial, "custom-tag--root--status"),
-            domain: extractAttrFromIAL(ial, "custom-tag--root--domain"),
-            desc: extractAttrFromIAL(ial, "custom-tag--root--desc"),
-            created: String(row.created || "")
-        });
-    }
-    return items;
 }
 
 function escapeSqlLike(raw: string): string {
@@ -425,6 +363,44 @@ export async function fetchSupertagBlocks(tagName: string, limit = 24): Promise<
         if (out.length >= safeLimit) break;
     }
     return out;
+}
+
+/** 查询所有已启用 Supertag 及其关联块数量（与 fetchBlocksBySupertag 统一使用 attributes.custom-supertags 口径） */
+export async function fetchWorkspaceSupertags(
+    supertags: Array<{ name: string; desc?: string }>
+): Promise<WorkspaceNamedCount[]> {
+    if (!supertags.length) return [];
+    const [sqlRes, notebookMap] = await Promise.all([
+        fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT b.box, a.value AS supertags_raw
+                   FROM attributes a
+                   JOIN blocks b ON a.block_id = b.id
+                   WHERE a.name = 'custom-supertags'
+                   LIMIT 800`
+        }),
+        fetchNotebookNameMap()
+    ]);
+
+    const normalizedNames = supertags.map(s => s.name.replace(/^#+/, "").trim().toLowerCase());
+    const counts = new Map<string, number>();
+    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
+    for (const r of rows) {
+        if (!r?.supertags_raw || isVaultNotebook(notebookMap, r.box)) continue;
+        const blockTags = parseSupertags(r.supertags_raw).map(t => t.toLowerCase());
+        if (blockTags.length === 0) continue;
+        for (const clean of normalizedNames) {
+            if (blockTags.some(l => l === clean || l.startsWith(`${clean}.`) || l.startsWith(`${clean}/`))) {
+                counts.set(clean, (counts.get(clean) || 0) + 1);
+            }
+        }
+    }
+
+    return supertags
+        .map((s, idx) => ({
+            name: s.name,
+            count: counts.get(normalizedNames[idx]) || 0
+        }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 export async function fetchPendingTodos(limit = 24): Promise<BlockJumpItem[]> {

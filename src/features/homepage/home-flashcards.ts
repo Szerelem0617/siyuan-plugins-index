@@ -46,7 +46,7 @@ export async function fetchFlashcardOverview(): Promise<FlashcardOverview> {
         fetchSyncPost("/api/flashcard/queryCards", {
             query: {
                 version: 1,
-                root: { operator: "predicate", field: "due", comparator: "lte", value: now }
+                root: { operator: "predicate", field: "due", comparator: "lessOrEqual", value: now }
             },
             options: { now, limit: 1 }
         })

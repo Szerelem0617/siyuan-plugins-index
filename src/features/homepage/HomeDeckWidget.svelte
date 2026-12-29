@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { fetchSyncPost, showMessage, type App } from "siyuan";
+    import { isDevInitSysEnabled } from "../command/registration";
+    import { supertagStore } from "../unified-attributes/store/supertag-store";
     import {
         fetchBlocksByBookmark,
         fetchBlocksBySiYuanTag,
@@ -8,15 +10,14 @@
         fetchPendingTodos,
         fetchRandomDocuments,
         fetchRecentDocuments,
-        fetchRootDocuments,
         fetchSupertagBlocks,
         fetchTodayTodos,
         fetchWorkspaceBookmarks,
         fetchWorkspaceSiYuanTags,
+        fetchWorkspaceSupertags,
         formatRelativeSiYuanTime,
         type BlockJumpItem,
         type OnThisDayNote,
-        type RootDocItem,
         type TodayTodoItem,
         type WorkspaceDocSummary,
         type WorkspaceNamedCount
@@ -28,14 +29,15 @@
     import {
         BUILTIN_TABS,
         SETTING_TAB_KINDS,
-        canDeckAcceptTab,
+        clearExternalProtyleDropIndicator,
         getActiveDeckTabDrag,
+        getNativeDeckForTab,
         getTabIcon,
         isFreshlyEdited,
         makeSpecificTab,
         parseDeckConfig,
+        resolveDeckTone,
         setActiveDeckTabDrag,
-        statusTone,
         type DeckId,
         type DeckTabItem,
         type DeckTabSettings
@@ -73,14 +75,14 @@
     let todoItems: BlockJumpItem[] = [];
     let allBookmarks: WorkspaceNamedCount[] = [];
     let allTags: WorkspaceNamedCount[] = [];
+    let allSupertags: WorkspaceNamedCount[] = [];
     let drillBookmark: string | null = null;
     let drillTag: string | null = null;
+    let drillSupertag: string | null = null;
     let drillBlocks: Record<string, BlockJumpItem[]> = {};
     let drillLoading = false;
-    let rootItems: RootDocItem[] = [];
     let completingTodoIds = new Set<string>();
     let blockItemsByTabId: Record<string, BlockJumpItem[]> = {};
-    let selectedRootTag = "__all__";
     let flashcardOverview: FlashcardOverview | null = null;
     let randomDocs: WorkspaceDocSummary[] = [];
     let onThisDayDocs: OnThisDayNote[] = [];
@@ -100,8 +102,10 @@
     let draggingTabId: string | null = null;
     let draggingOverviewKey: string | null = null;
     let dragOverTabId: string | null = null;
+    let dragOverSide: "before" | "after" = "after";
     let tabBarDropHover = false;
     let mergeHover = false;
+    let mergeWillMix = false;
     let addModalOpen = false;
 
     function persistConfig(): void {
@@ -124,47 +128,21 @@
         return tabSettings[kind as keyof DeckTabSettings];
     }
 
+    $: deckTone = resolveDeckTone(deckId, tabs);
     $: activeTabObj = tabs.find(t => t.id === activeTabId) || tabs[0];
     $: existingTabIds = new Set(tabs.map(t => t.id));
     $: todayPendingCount =
         todayDailyTasks.filter(t => !t.checked).length +
         todayCreatedTasks.filter(t => !t.checked).length;
 
-    $: rootTagOptions = (() => {
-        const countMap = new Map<string, number>();
-        for (const item of rootItems) {
-            const key = item.primaryTag.toLowerCase();
-            countMap.set(key, (countMap.get(key) || 0) + 1);
-        }
-        return Array.from(countMap.entries())
-            .sort((a, b) => (a[0] === "root" ? -1 : b[0] === "root" ? 1 : b[1] - a[1] || a[0].localeCompare(b[0])))
-            .map(([tag, count]) => ({ tag, count }));
-    })();
-
-    $: if (selectedRootTag !== "__all__" && !rootTagOptions.some(t => t.tag === selectedRootTag)) {
-        selectedRootTag = "__all__";
-    }
-
-    function statusSortRank(status: string): number {
-        const tone = statusTone(status);
-        if (tone === "active") return 0;
-        if (tone === "plan") return 1;
-        if (tone === "archived") return 3;
-        return 2;
-    }
-
-    $: filteredRootItems = (selectedRootTag === "__all__"
-        ? rootItems
-        : rootItems.filter(item => item.primaryTag.toLowerCase() === selectedRootTag))
-        .slice()
-        .sort((a, b) => statusSortRank(a.status) - statusSortRank(b.status) || b.updated.localeCompare(a.updated));
-
     $: activeBlockItems = activeTabObj ? (blockItemsByTabId[activeTabObj.id] || []) : [];
     $: activeDrillKey = activeTabObj?.kind === "bookmarks" && drillBookmark
         ? `bookmark:${drillBookmark}`
         : activeTabObj?.kind === "tags" && drillTag
             ? `tag:${drillTag}`
-            : "";
+            : activeTabObj?.kind === "supertags" && drillSupertag
+                ? `supertag:${drillSupertag}`
+                : "";
     $: activeDrillItems = activeDrillKey ? (drillBlocks[activeDrillKey] || []) : [];
 
     async function loadTabData(tab: DeckTabItem, force = false): Promise<void> {
@@ -194,8 +172,24 @@
                 const list = await fetchBlocksBySiYuanTag(drillTag, 24);
                 drillBlocks = { ...drillBlocks, [`tag:${drillTag}`]: list };
             }
-        } else if (tab.kind === "spaces") {
-            rootItems = await fetchRootDocuments();
+        } else if (tab.kind === "supertags") {
+            if (!isDevInitSysEnabled()) {
+                allSupertags = [];
+                drillSupertag = null;
+                return;
+            }
+            await supertagStore.init();
+            const enabled = supertagStore
+                .getAll()
+                .filter(s => s.enabled)
+                .map(s => ({ name: s.name, desc: s.description || "" }));
+            allSupertags = await fetchWorkspaceSupertags(enabled);
+            if (drillSupertag && !allSupertags.some(s => s.name === drillSupertag)) {
+                drillSupertag = null;
+            } else if (drillSupertag) {
+                const list = await fetchSupertagBlocks(drillSupertag, 24);
+                drillBlocks = { ...drillBlocks, [`supertag:${drillSupertag}`]: list };
+            }
         } else if (tab.kind === "bookmark" && tab.value) {
             const list = await fetchBlocksByBookmark(tab.value, 24);
             blockItemsByTabId = { ...blockItemsByTabId, [tab.id]: list };
@@ -257,6 +251,8 @@
             void loadTabData(target);
         } else if (target.kind === "tags" && allTags.length === 0) {
             void loadTabData(target);
+        } else if (target.kind === "supertags" && allSupertags.length === 0) {
+            void loadTabData(target);
         } else if (target.kind === "flashcards" && !flashcardOverview) {
             void loadTabData(target);
         } else if (target.kind === "random" && randomDocs.length === 0) {
@@ -267,7 +263,6 @@
     }
 
     function addTabAndActivate(item: DeckTabItem): void {
-        if (!canDeckAcceptTab(deckId, item.kind)) return;
         if (!tabs.some(t => t.id === item.id)) {
             tabs = [...tabs, item];
         }
@@ -292,25 +287,29 @@
         persistConfig();
     }
 
-    async function openOverviewDrill(kind: "bookmark" | "tag", name: string): Promise<void> {
+    async function openOverviewDrill(kind: "bookmark" | "tag" | "supertag", name: string): Promise<void> {
         if (kind === "bookmark") {
             drillBookmark = name;
-        } else {
+        } else if (kind === "tag") {
             drillTag = name;
+        } else {
+            drillSupertag = name;
         }
         const key = `${kind}:${name}`;
         drillLoading = !drillBlocks[key];
         try {
             const list = kind === "bookmark"
                 ? await fetchBlocksByBookmark(name, 24)
-                : await fetchBlocksBySiYuanTag(name, 24);
+                : kind === "supertag"
+                    ? await fetchSupertagBlocks(name, 24)
+                    : await fetchBlocksBySiYuanTag(name, 24);
             drillBlocks = { ...drillBlocks, [key]: list };
         } finally {
             drillLoading = false;
         }
     }
 
-    function pinSpecificOverviewTab(kind: "bookmark" | "tag", name: string): void {
+    function pinSpecificOverviewTab(kind: "bookmark" | "tag" | "supertag", name: string): void {
         const item = makeSpecificTab(kind, name);
         if (drillBlocks[item.id]) {
             blockItemsByTabId = { ...blockItemsByTabId, [item.id]: drillBlocks[item.id] };
@@ -356,15 +355,33 @@
         }
     }
 
-    // ─── 页签拖拽（同卡排序 / 拖出拆分为独立同身份 Deck / 跨兼容 Deck 合并并自动搬运私有配置） ───
+    // ─── 页签拖拽（精准左右插入线 / 任意跨卡自由混搭变灰 / 拖出卡片外复用思源原生块横线精准落位） ───
 
-    function spawnTabInSelf(spawned: DeckTabItem, insertAfterTabId?: string): void {
-        if (!canDeckAcceptTab(deckId, spawned.kind)) return;
+    function computeDropSide(ev: DragEvent): "before" | "after" {
+        const el = ev.currentTarget as HTMLElement | null;
+        if (!el) return "after";
+        const rect = el.getBoundingClientRect();
+        return ev.clientX < rect.left + rect.width * 0.5 ? "before" : "after";
+    }
+
+    function insertTabAt(list: DeckTabItem[], item: DeckTabItem, targetTabId?: string, side: "before" | "after" = "after"): DeckTabItem[] {
+        const next = [...list];
+        if (!targetTabId) {
+            next.push(item);
+            return next;
+        }
+        const idx = next.findIndex(t => t.id === targetTabId);
+        if (idx === -1) {
+            next.push(item);
+            return next;
+        }
+        next.splice(side === "before" ? idx : idx + 1, 0, item);
+        return next;
+    }
+
+    function spawnTabInSelf(spawned: DeckTabItem, targetTabId?: string, side: "before" | "after" = "after"): void {
         if (!tabs.some(t => t.id === spawned.id)) {
-            const next = [...tabs];
-            const toIdx = insertAfterTabId ? next.findIndex(t => t.id === insertAfterTabId) : -1;
-            next.splice(toIdx === -1 ? next.length : toIdx + 1, 0, spawned);
-            tabs = next;
+            tabs = insertTabAt(tabs, spawned, targetTabId, side);
             activeTabId = spawned.id;
             persistConfig();
             if (drillBlocks[spawned.id]) {
@@ -372,6 +389,11 @@
             }
             void loadTabData(spawned);
         }
+    }
+
+    function canAcceptExternalTab(): boolean {
+        const drag = getActiveDeckTabDrag();
+        return Boolean(drag && drag.sourceBlockId !== blockId && !tabs.some(t => t.id === drag.tab.id));
     }
 
     function handleTabDragStart(tab: DeckTabItem, ev: DragEvent): void {
@@ -382,6 +404,7 @@
             tab,
             tabSetting: extractTabSetting(tab.kind),
             droppedInTarget: false,
+            externalDrop: null,
             removeTabFromSource: () => removeTabOrDeleteBlock(tab.id)
         });
         if (ev.dataTransfer) {
@@ -392,63 +415,98 @@
 
     function handleTabDragOver(targetTabId: string, ev: DragEvent): void {
         const drag = getActiveDeckTabDrag();
-        if (!drag || drag.sourceBlockId !== blockId) return;
-        if (drag.spawnOnly) {
-            if (!tabs.some(t => t.id === drag.tab.id)) {
+        if (!drag) return;
+        const side = computeDropSide(ev);
+
+        // 支持：1) 本卡书签/标签/Supertag 芯片固定；2) 本卡页签排序；3) 任意外部 Deck 页签精确插入到左右侧
+        if (drag.sourceBlockId === blockId) {
+            if (drag.spawnOnly) {
+                if (!tabs.some(t => t.id === drag.tab.id)) {
+                    ev.preventDefault();
+                    drag.handledEvent = ev;
+                    clearExternalProtyleDropIndicator();
+                    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+                    dragOverTabId = targetTabId;
+                    dragOverSide = side;
+                    tabBarDropHover = true;
+                }
+                return;
+            }
+            if (drag.tab.id !== targetTabId) {
                 ev.preventDefault();
-                if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+                drag.handledEvent = ev;
+                clearExternalProtyleDropIndicator();
+                if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
                 dragOverTabId = targetTabId;
-                tabBarDropHover = true;
+                dragOverSide = side;
             }
             return;
         }
-        if (drag.tab.id !== targetTabId) {
+
+        if (canAcceptExternalTab()) {
             ev.preventDefault();
+            drag.handledEvent = ev;
+            clearExternalProtyleDropIndicator();
             if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
             dragOverTabId = targetTabId;
+            dragOverSide = side;
+            mergeHover = true;
+            mergeWillMix = resolveDeckTone(deckId, [...tabs, drag.tab]) === "mixed";
         }
     }
 
-    function handleTabDrop(targetTabId: string, ev: DragEvent): void {
+    async function handleTabDrop(targetTabId: string, ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
-        if (!drag || drag.sourceBlockId !== blockId) return;
-        ev.preventDefault();
-        ev.stopPropagation();
+        if (!drag) return;
+        const side = computeDropSide(ev);
 
-        if (drag.spawnOnly) {
-            spawnTabInSelf(drag.tab, targetTabId);
+        if (drag.sourceBlockId === blockId) {
+            ev.preventDefault();
+            ev.stopPropagation();
+
+            if (drag.spawnOnly) {
+                spawnTabInSelf(drag.tab, targetTabId, side);
+                drag.droppedInTarget = true;
+                dragOverTabId = null;
+                tabBarDropHover = false;
+                return;
+            }
+
+            const fromIdx = tabs.findIndex(t => t.id === drag.tab.id);
+            const toIdx = tabs.findIndex(t => t.id === targetTabId);
+            if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+                const next = [...tabs];
+                const [moved] = next.splice(fromIdx, 1);
+                const adjustedTargetIdx = next.findIndex(t => t.id === targetTabId);
+                if (adjustedTargetIdx !== -1) {
+                    next.splice(side === "before" ? adjustedTargetIdx : adjustedTargetIdx + 1, 0, moved);
+                    tabs = next;
+                    persistConfig();
+                }
+            }
             drag.droppedInTarget = true;
             dragOverTabId = null;
-            tabBarDropHover = false;
             return;
         }
 
-        const fromIdx = tabs.findIndex(t => t.id === drag.tab.id);
-        const toIdx = tabs.findIndex(t => t.id === targetTabId);
-        if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
-            const next = [...tabs];
-            const [moved] = next.splice(fromIdx, 1);
-            next.splice(toIdx, 0, moved);
-            tabs = next;
-            persistConfig();
+        if (canAcceptExternalTab()) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            await acceptExternalDrag(drag, targetTabId, side);
         }
-        drag.droppedInTarget = true;
-        dragOverTabId = null;
     }
 
     function canAcceptTabBarSpawn(): boolean {
         const drag = getActiveDeckTabDrag();
-        return Boolean(
-            drag?.spawnOnly &&
-            drag.sourceBlockId === blockId &&
-            canDeckAcceptTab(deckId, drag.tab.kind) &&
-            !tabs.some(t => t.id === drag.tab.id)
-        );
+        return Boolean(drag?.spawnOnly && drag.sourceBlockId === blockId && !tabs.some(t => t.id === drag.tab.id));
     }
 
     function handleTabBarDragOver(ev: DragEvent): void {
-        if (!canAcceptTabBarSpawn()) return;
+        const drag = getActiveDeckTabDrag();
+        if (!drag || !canAcceptTabBarSpawn()) return;
         ev.preventDefault();
+        drag.handledEvent = ev;
+        clearExternalProtyleDropIndicator();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
         tabBarDropHover = true;
     }
@@ -473,21 +531,38 @@
         spawnTabInSelf(drag.tab);
     }
 
-    function canAcceptExternalTab(): boolean {
-        const drag = getActiveDeckTabDrag();
-        return Boolean(
-            drag &&
-            drag.sourceBlockId !== blockId &&
-            canDeckAcceptTab(deckId, drag.tab.kind) &&
-            !tabs.some(t => t.id === drag.tab.id)
-        );
+    async function acceptExternalDrag(drag: NonNullable<ReturnType<typeof getActiveDeckTabDrag>>, targetTabId?: string, side: "before" | "after" = "after"): Promise<void> {
+        mergeHover = false;
+        mergeWillMix = false;
+        dragOverTabId = null;
+        clearExternalProtyleDropIndicator();
+        drag.droppedInTarget = true;
+        if (drag.tabSetting !== undefined && SETTING_TAB_KINDS.has(drag.tab.kind as keyof DeckTabSettings)) {
+            tabSettings = { ...tabSettings, [drag.tab.kind]: drag.tabSetting };
+        }
+        tabs = insertTabAt(tabs, drag.tab, targetTabId, side);
+        activeTabId = drag.tab.id;
+        persistConfig();
+        await drag.removeTabFromSource();
+        void loadTabData(drag.tab);
     }
 
     function handlePanelDragOver(ev: DragEvent): void {
-        if (!canAcceptExternalTab()) return;
+        const drag = getActiveDeckTabDrag();
+        if (!drag || !canAcceptExternalTab() || !panelEl) return;
+        // 卡片上下 12px 边缘留给思源原生块横线落位，卡片主体内则进入合并态
+        const rect = panelEl.getBoundingClientRect();
+        if (ev.clientY < rect.top + 12 || ev.clientY > rect.bottom - 12) {
+            mergeHover = false;
+            mergeWillMix = false;
+            return;
+        }
         ev.preventDefault();
+        drag.handledEvent = ev;
+        clearExternalProtyleDropIndicator();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
         mergeHover = true;
+        mergeWillMix = resolveDeckTone(deckId, [...tabs, drag.tab]) === "mixed";
     }
 
     function handlePanelDragLeave(ev: DragEvent): void {
@@ -495,66 +570,77 @@
         const related = ev.relatedTarget as Node | null;
         if (!related || !panelEl.contains(related)) {
             mergeHover = false;
+            mergeWillMix = false;
+            dragOverTabId = null;
         }
     }
 
     async function handlePanelDrop(ev: DragEvent): Promise<void> {
-        mergeHover = false;
         const drag = getActiveDeckTabDrag();
-        if (!drag || !canAcceptExternalTab()) return;
+        if (!drag || !canAcceptExternalTab() || !mergeHover) return;
         ev.preventDefault();
         ev.stopPropagation();
-
-        drag.droppedInTarget = true;
-        if (drag.tabSetting !== undefined && SETTING_TAB_KINDS.has(drag.tab.kind as keyof DeckTabSettings)) {
-            tabSettings = { ...tabSettings, [drag.tab.kind]: drag.tabSetting };
-        }
-        tabs = [...tabs, drag.tab];
-        activeTabId = drag.tab.id;
-        persistConfig();
-        await drag.removeTabFromSource();
-        void loadTabData(drag.tab);
+        await acceptExternalDrag(drag);
     }
 
-    async function tearOffTabOutside(tab: DeckTabItem, ev: DragEvent, removeFromSelf: boolean, carriedSetting?: unknown): Promise<void> {
+    async function tearOffTabOutside(
+        tab: DeckTabItem,
+        ev: DragEvent,
+        removeFromSelf: boolean,
+        carriedSetting?: unknown,
+        externalDrop?: { targetBlockId: string; position: "before" | "after" } | null
+    ): Promise<void> {
         if (!blockId || !panelEl) return;
-        if (ev.clientX === 0 && ev.clientY === 0) return;
-        const rect = panelEl.getBoundingClientRect();
-        const margin = 16;
-        const outside =
-            ev.clientX < rect.left - margin ||
-            ev.clientX > rect.right + margin ||
-            ev.clientY < rect.top - margin ||
-            ev.clientY > rect.bottom + margin;
-        if (!outside) return;
+        if (!externalDrop && ev.clientX === 0 && ev.clientY === 0) return;
 
-        if (removeFromSelf) {
-            await removeTabOrDeleteBlock(tab.id);
+        let targetId = externalDrop?.targetBlockId || "";
+        let position: "before" | "after" = externalDrop?.position || "after";
+
+        if (!targetId) {
+            const rect = panelEl.getBoundingClientRect();
+            const margin = 16;
+            const outside =
+                ev.clientX < rect.left - margin ||
+                ev.clientX > rect.right + margin ||
+                ev.clientY < rect.top - margin ||
+                ev.clientY > rect.bottom + margin;
+            if (!outside) return;
+            targetId = blockId;
+            position = ev.clientY < rect.top ? "before" : "after";
         }
+
+        const targetDeckId = getNativeDeckForTab(tab.kind, deckId);
         const carriedObj = carriedSetting !== undefined && SETTING_TAB_KINDS.has(tab.kind as keyof DeckTabSettings)
             ? { tabSettings: { [tab.kind]: carriedSetting } }
             : {};
         const payload = JSON.stringify({ tabs: [tab], activeTabId: tab.id, limit, ...carriedObj });
-        const md = `;;;${pluginName}/${deckId}\n${payload}\n;;;`;
+        const md = `;;;${pluginName}/${targetDeckId}\n${payload}\n;;;`;
         await fetchSyncPost("/api/block/insertBlock", {
             dataType: "markdown",
             data: md,
-            ...(ev.clientY < rect.top ? { nextID: blockId } : { previousID: blockId })
+            ...(position === "before" ? { nextID: targetId } : { previousID: targetId })
         });
+        if (removeFromSelf) {
+            await removeTabOrDeleteBlock(tab.id);
+        }
     }
 
     async function handleTabDragEnd(ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
+        const extDrop = drag?.externalDrop || null;
         setActiveDeckTabDrag(null);
         draggingTabId = null;
         dragOverTabId = null;
         mergeHover = false;
+        mergeWillMix = false;
 
-        if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId || tabs.length <= 1) return;
-        await tearOffTabOutside(drag.tab, ev, true, drag.tabSetting);
+        if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
+        // 单页签卡片仅在拖到「其他块」的原生横线处时执行整体搬迁；多页签卡片可在卡片外任意拆分
+        if (tabs.length <= 1 && (!extDrop || extDrop.targetBlockId === blockId)) return;
+        await tearOffTabOutside(drag.tab, ev, true, drag.tabSetting, extDrop);
     }
 
-    function handleOverviewDragStart(kind: "bookmark" | "tag", name: string, ev: DragEvent): void {
+    function handleOverviewDragStart(kind: "bookmark" | "tag" | "supertag", name: string, ev: DragEvent): void {
         const tab = makeSpecificTab(kind, name);
         draggingOverviewKey = tab.id;
         setActiveDeckTabDrag({
@@ -563,6 +649,7 @@
             tab,
             spawnOnly: true,
             droppedInTarget: false,
+            externalDrop: null,
             removeTabFromSource: async () => {}
         });
         if (ev.dataTransfer) {
@@ -573,14 +660,16 @@
 
     async function handleOverviewDragEnd(ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
+        const extDrop = drag?.externalDrop || null;
         setActiveDeckTabDrag(null);
         draggingOverviewKey = null;
         dragOverTabId = null;
         tabBarDropHover = false;
         mergeHover = false;
+        mergeWillMix = false;
 
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
-        await tearOffTabOutside(drag.tab, ev, false);
+        await tearOffTabOutside(drag.tab, ev, false, undefined, extDrop);
     }
 
     onMount(() => {
@@ -591,6 +680,7 @@
 <div
     bind:this={panelEl}
     class="ix-bento focus-panel index-glass-panel"
+    data-deck-tone={deckTone}
     class:merge-hover={mergeHover}
     on:dragover={handlePanelDragOver}
     on:dragleave={handlePanelDragLeave}
@@ -612,23 +702,22 @@
                         class="focus-tab"
                         class:active={activeTabId === tab.id}
                         class:is-dragging={draggingTabId === tab.id}
-                        class:is-drag-over={dragOverTabId === tab.id}
+                        class:is-drop-before={dragOverTabId === tab.id && dragOverSide === "before"}
+                        class:is-drop-after={dragOverTabId === tab.id && dragOverSide === "after"}
                         aria-selected={activeTabId === tab.id}
                         title={tabs.length > 1
-                            ? ht("拖动可调整顺序，拖出卡片外可拆分为独立块", "Drag to reorder, or drag outside to split")
-                            : ht("拖入兼容卡片可合并为页签", "Drag onto a compatible deck to merge")}
+                            ? ht("拖动可排序，拖到卡片外横线处可拆分，拖入其他卡片可合并", "Drag to reorder, drop on line to split, or drop onto any card to merge")
+                            : ht("拖入任意卡片可合并为页签", "Drag onto any deck to merge")}
                         on:click={() => switchTab(tab.id)}
                         on:dragstart={(ev) => handleTabDragStart(tab, ev)}
                         on:dragover={(ev) => handleTabDragOver(tab.id, ev)}
                         on:dragleave={() => { if (dragOverTabId === tab.id) dragOverTabId = null; }}
-                        on:drop={(ev) => handleTabDrop(tab.id, ev)}
+                        on:drop={(ev) => void handleTabDrop(tab.id, ev)}
                         on:dragend={(ev) => void handleTabDragEnd(ev)}
                     >
                         <span class="drag-grip" aria-hidden="true">⋮⋮</span>
                         <span>{getTabIcon(tab)} {tab.label}</span>
-                        {#if tab.kind === "spaces" && rootItems.length > 0}
-                            <span class="ix-bento-badge">{rootItems.length}</span>
-                        {:else if tab.kind === "today-todos" && todayPendingCount > 0}
+                        {#if tab.kind === "today-todos" && todayPendingCount > 0}
                             <span class="ix-bento-badge">{todayPendingCount}</span>
                         {:else if tab.kind === "todos" && todoItems.length > 0}
                             <span class="ix-bento-badge">{todoItems.length}</span>
@@ -636,6 +725,8 @@
                             <span class="ix-bento-badge">{allBookmarks.length}</span>
                         {:else if tab.kind === "tags" && allTags.length > 0}
                             <span class="ix-bento-badge">{allTags.length}</span>
+                        {:else if tab.kind === "supertags" && allSupertags.length > 0}
+                            <span class="ix-bento-badge">{allSupertags.length}</span>
                         {:else if (tab.kind === "bookmark" || tab.kind === "tag" || tab.kind === "supertag") && (blockItemsByTabId[tab.id]?.length || 0) > 0}
                             <span class="ix-bento-badge">{blockItemsByTabId[tab.id].length}</span>
                         {:else if tab.kind === "habits" && habitBadgeText}
@@ -666,7 +757,7 @@
                 type="button"
                 class="tab-add-btn index-home-edit-only"
                 on:click={() => { addModalOpen = true; }}
-                title={ht("添加兼容页签", "Add tab")}
+                title={deckTone === "mixed" ? ht("添加任意页签", "Add any tab") : ht("添加页签", "Add tab")}
                 aria-label={ht("添加页签", "Add tab")}
             >
                 +
@@ -677,7 +768,11 @@
             {#if tabBarDropHover}
                 <span class="merge-hint">{ht("+ 松开固定为页签", "+ Drop to pin tab")}</span>
             {:else if mergeHover}
-                <span class="merge-hint">{ht("+ 松开合并为页签", "+ Drop to merge")}</span>
+                <span class="merge-hint">
+                    {mergeWillMix
+                        ? ht("+ 松开合并为自由组合卡", "+ Drop to create mixed deck")
+                        : ht("+ 松开合并为页签", "+ Drop to merge")}
+                </span>
             {/if}
 
             {#if activeTabObj?.kind === "habits"}
@@ -741,29 +836,6 @@
             {/if}
         </div>
     </header>
-
-    {#if activeTabObj?.kind === "spaces" && rootTagOptions.length > 1}
-        <div class="subtag-bar">
-            <button
-                type="button"
-                class="subtag-chip"
-                class:active={selectedRootTag === "__all__"}
-                on:click={() => { selectedRootTag = "__all__"; }}
-            >
-                {ht("全部", "All")} <span class="chip-num">{rootItems.length}</span>
-            </button>
-            {#each rootTagOptions as opt (opt.tag)}
-                <button
-                    type="button"
-                    class="subtag-chip"
-                    class:active={selectedRootTag === opt.tag}
-                    on:click={() => { selectedRootTag = opt.tag; }}
-                >
-                    #{opt.tag} <span class="chip-num">{opt.count}</span>
-                </button>
-            {/each}
-        </div>
-    {/if}
 
     <div class="ix-bento-body">
         {#key activeTabId}
@@ -852,68 +924,24 @@
                             {/each}
                         </div>
                     {/if}
-                {:else if activeTabObj?.kind === "spaces"}
-                    {#if loading && rootItems.length === 0}
-                        <div class="ix-bento-empty">{ht("正在扫描核心空间…", "Scanning spaces…")}</div>
-                    {:else if filteredRootItems.length === 0}
-                        <div class="ix-bento-empty">{ht("暂无带有", "No documents tagged")} <code>#root</code></div>
-                    {:else}
-                        <div class="ix-bento-grid">
-                            {#each filteredRootItems as item (item.id)}
-                                <button
-                                    type="button"
-                                    class="ix-bento-item"
-                                    class:is-archived={statusTone(item.status) === "archived"}
-                                    on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id), "root-space")}
-                                    title={item.desc ? `${item.desc} (${item.notebookName}${item.hpath})` : `${item.notebookName}${item.hpath}`}
-                                >
-                                    <span class="ix-bento-glyph">
-                                        {#if item.iconIsImage}
-                                            <img src={`/emojis/${item.iconText}`} alt="" />
-                                        {:else}
-                                            {item.iconText || "◈"}
-                                        {/if}
-                                    </span>
-                                    <span class="ix-bento-main">
-                                        <span class="focus-title-row">
-                                            <span class="ix-bento-item-title">{item.title}</span>
-                                            {#if item.status}
-                                                <span class={`status-dot tone-${statusTone(item.status)}`} title={item.status}></span>
-                                            {/if}
-                                        </span>
-                                        <span class="focus-meta-row">
-                                            {#if item.subtag}
-                                                <span class="space-tag">#{item.primaryTag}</span>
-                                            {/if}
-                                            {#if item.domain}
-                                                <span class="space-domain">{item.domain}</span>
-                                            {:else}
-                                                <span class="space-nb">{item.notebookName}</span>
-                                            {/if}
-                                        </span>
-                                    </span>
-                                    {#if item.updated}
-                                        <span class="ix-bento-item-time">{formatRelativeSiYuanTime(item.updated)}</span>
-                                    {/if}
-                                </button>
-                            {/each}
-                        </div>
-                    {/if}
-                {:else if activeTabObj && (activeTabObj.kind === "bookmarks" || activeTabObj.kind === "tags")}
-                    {@const isTagsOverview = activeTabObj.kind === "tags"}
-                    {@const itemKind = isTagsOverview ? "tag" : "bookmark"}
+                {:else if activeTabObj && (activeTabObj.kind === "bookmarks" || activeTabObj.kind === "tags" || activeTabObj.kind === "supertags")}
+                    {@const itemKind = activeTabObj.kind === "tags" ? "tag" : activeTabObj.kind === "supertags" ? "supertag" : "bookmark"}
                     <BookmarkTagExplorer
                         {app}
                         kind={itemKind}
-                        entries={isTagsOverview ? allTags : allBookmarks}
-                        selectedName={isTagsOverview ? drillTag : drillBookmark}
+                        entries={itemKind === "tag" ? allTags : itemKind === "supertag" ? allSupertags : allBookmarks}
+                        selectedName={itemKind === "tag" ? drillTag : itemKind === "supertag" ? drillSupertag : drillBookmark}
                         drillItems={activeDrillItems}
                         {loading}
                         {drillLoading}
                         draggingKey={draggingOverviewKey}
                         pinnedTabIds={existingTabIds}
                         onSelect={(name) => void openOverviewDrill(itemKind, name)}
-                        onBack={() => { if (isTagsOverview) drillTag = null; else drillBookmark = null; }}
+                        onBack={() => {
+                            if (itemKind === "tag") drillTag = null;
+                            else if (itemKind === "supertag") drillSupertag = null;
+                            else drillBookmark = null;
+                        }}
                         onPin={(name) => pinSpecificOverviewTab(itemKind, name)}
                         onDragStart={(name, ev) => handleOverviewDragStart(itemKind, name, ev)}
                         onDragEnd={(ev) => void handleOverviewDragEnd(ev)}
@@ -978,7 +1006,7 @@
 
 {#if addModalOpen}
     <AddDeckTabModal
-        {deckId}
+        tone={deckTone}
         {existingTabIds}
         on:close={() => { addModalOpen = false; }}
         on:add={(ev) => addTabAndActivate(ev.detail)}
@@ -987,8 +1015,8 @@
 
 <style>
     .focus-panel.merge-hover {
-        border-color: var(--index-accent-primary);
-        box-shadow: var(--home-glass-specular), 0 0 0 2px var(--index-accent-glow), var(--home-glass-shadow-hover);
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        box-shadow: var(--home-glass-specular), 0 0 0 2px var(--deck-accent-glow, var(--index-accent-glow)), var(--home-glass-shadow-hover);
     }
 
     .tabs-bar-wrap {
@@ -1002,7 +1030,7 @@
     .focus-tabs {
         display: inline-flex;
         flex-wrap: wrap;
-        gap: 3px;
+        gap: 4px;
         padding: 2px;
         border-radius: 8px;
         background: var(--home-glass-soft);
@@ -1011,11 +1039,12 @@
     }
 
     .focus-tabs.is-spawn-target {
-        border-color: var(--index-accent-primary);
-        box-shadow: 0 0 0 2px var(--index-accent-glow);
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        box-shadow: 0 0 0 2px var(--deck-accent-glow, var(--index-accent-glow));
     }
 
     .focus-tab {
+        position: relative;
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -1037,18 +1066,36 @@
 
     .focus-tab.active {
         background: var(--home-glass-strong);
-        border-color: var(--home-glass-border);
+        border-color: var(--deck-border-tint, var(--home-glass-border));
         color: var(--home-text-hero);
         box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
     }
 
     .focus-tab.is-dragging {
-        opacity: 0.45;
+        opacity: 0.42;
     }
 
-    .focus-tab.is-drag-over {
-        border-color: var(--index-accent-primary);
-        background: var(--home-chip-active-bg);
+    /* 卡片内 Tab 精确左右插入竖线（同思源原生蓝色高亮） */
+    .focus-tab.is-drop-before::before,
+    .focus-tab.is-drop-after::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        width: 3px;
+        border-radius: 999px;
+        background: var(--deck-accent, var(--index-accent-primary));
+        box-shadow: 0 0 6px var(--deck-accent-glow, var(--index-accent-glow));
+        pointer-events: none;
+        z-index: 3;
+    }
+
+    .focus-tab.is-drop-before::before {
+        left: -4px;
+    }
+
+    .focus-tab.is-drop-after::after {
+        right: -4px;
     }
 
     .drag-grip {
@@ -1063,8 +1110,8 @@
     }
 
     .ix-bento-badge.due {
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-badge-text);
+        background: var(--deck-chip-bg, var(--home-chip-active-bg));
+        color: var(--deck-chip-text, var(--index-accent-badge-text));
     }
 
     .tab-close-btn {
@@ -1093,7 +1140,7 @@
         width: 26px;
         height: 26px;
         border-radius: var(--home-bento-radius-control);
-        border: 1px dashed var(--home-glass-border-strong);
+        border: 1px dashed var(--deck-border-tint, var(--home-glass-border-strong));
         background: var(--home-glass-soft);
         color: var(--home-text-sub);
         font-size: 15px;
@@ -1108,9 +1155,9 @@
 
     .tab-add-btn:hover {
         border-style: solid;
-        border-color: var(--index-accent-primary);
+        border-color: var(--deck-accent, var(--index-accent-primary));
         background: var(--home-glass-strong);
-        color: var(--index-accent-primary);
+        color: var(--deck-accent, var(--index-accent-primary));
     }
 
     .header-right {
@@ -1133,25 +1180,25 @@
     }
 
     .deck-action-btn {
-        border: 1px dashed var(--home-glass-border-strong);
+        border: 1px dashed var(--deck-border-tint, var(--home-glass-border-strong));
         background: var(--home-glass-soft);
-        color: var(--index-accent-primary);
+        color: var(--deck-accent, var(--index-accent-primary));
     }
 
     .deck-action-btn:hover {
         border-style: solid;
-        border-color: var(--index-accent-primary);
+        border-color: var(--deck-accent, var(--index-accent-primary));
         background: var(--home-glass-strong);
     }
 
     .deck-cta-btn {
-        border: 1px solid var(--index-accent-primary);
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-badge-text);
+        border: 1px solid var(--deck-accent, var(--index-accent-primary));
+        background: var(--deck-chip-bg, var(--home-chip-active-bg));
+        color: var(--deck-chip-text, var(--index-accent-badge-text));
     }
 
     .deck-cta-btn:hover {
-        background: var(--index-accent-primary);
+        background: var(--deck-accent, var(--index-accent-primary));
         color: #fff;
     }
 
@@ -1162,8 +1209,8 @@
     }
 
     .deck-subtle-btn:hover:not(:disabled) {
-        border-color: var(--index-accent-primary);
-        color: var(--index-accent-primary);
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        color: var(--deck-accent, var(--index-accent-primary));
     }
 
     .merge-hint {
@@ -1171,51 +1218,8 @@
         font-weight: 600;
         padding: 2px 8px;
         border-radius: 3px;
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-badge-text);
-    }
-
-    .subtag-bar {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 6px;
-        padding: 8px 16px;
-        border-bottom: 1px solid var(--home-glass-divider);
-    }
-
-    .subtag-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        height: 23px;
-        padding: 0 8px;
-        border-radius: 3px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
-        font-size: 11px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.15s ease;
-    }
-
-    .subtag-chip:hover {
-        color: var(--index-text-main);
-        background: var(--home-glass-strong);
-    }
-
-    .subtag-chip.active {
-        background: var(--home-chip-active-bg);
-        border-color: var(--index-accent-primary);
-        color: var(--index-accent-badge-text);
-        font-weight: 600;
-    }
-
-    .chip-num {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10px;
-        opacity: 0.78;
+        background: var(--deck-chip-bg, var(--home-chip-active-bg));
+        color: var(--deck-chip-text, var(--index-accent-badge-text));
     }
 
     .ix-bento-item.is-fresh {
@@ -1223,62 +1227,8 @@
         box-shadow: var(--home-glass-specular), 0 2px 10px -2px rgba(74, 144, 217, 0.14);
     }
 
-    .focus-title-row {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-    }
-
-    .status-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        flex-shrink: 0;
-        background: var(--home-text-sub);
-    }
-
-    .status-dot.tone-active {
-        background: var(--index-status-success);
-    }
-
-    .status-dot.tone-plan {
-        background: var(--index-accent-primary);
-    }
-
-    .focus-meta-row {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        min-width: 0;
-        font-size: 10.5px;
-        color: var(--home-text-sub);
-    }
-
-    .space-tag {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 0 5px;
-        border-radius: 999px;
-        background: var(--home-chip-active-bg);
-        color: var(--index-accent-badge-text);
-        flex-shrink: 0;
-    }
-
-    .space-domain,
-    .space-nb {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .ix-bento-item.is-archived {
-        opacity: 0.56;
-    }
-
     .ix-bento-item-time.is-fresh {
-        color: var(--index-accent-primary);
+        color: var(--deck-accent, var(--index-accent-primary));
         font-weight: 600;
         opacity: 1;
     }
@@ -1287,7 +1237,7 @@
         width: 6px;
         height: 6px;
         border-radius: 999px;
-        background: #4A90D9;
+        background: var(--deck-accent, #4A90D9);
         box-shadow: 0 0 0 2px rgba(74, 144, 217, 0.22);
         animation: freshPulse 2.6s ease-in-out infinite;
     }
@@ -1307,13 +1257,5 @@
         .fresh-dot {
             animation: none;
         }
-    }
-
-    .ix-bento-empty code {
-        padding: 1px 5px;
-        border-radius: 4px;
-        background: var(--home-glass-soft);
-        color: var(--index-text-main);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 </style>

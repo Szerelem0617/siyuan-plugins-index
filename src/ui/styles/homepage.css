@@ -1325,6 +1325,160 @@ html[data-theme-mode="dark"] .index-glass-panel::after,
     font-size: 12.5px;
 }
 
+/* ─── 四大 Deck 专属主题色 + 第 5 种跨组混搭云雾灰（浅/深双主题自适应） ─── */
+.ix-bento[data-deck-tone] {
+    border-color: var(--deck-border-tint, var(--home-glass-border));
+    box-shadow: inset 0 2.5px 0 var(--deck-top-bar, transparent), var(--home-glass-specular), var(--home-glass-shadow);
+    transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.ix-bento[data-deck-tone] > .ix-bento-head {
+    background: linear-gradient(180deg, var(--deck-head-tint, transparent) 0%, transparent 100%);
+    transition: background 0.22s ease;
+}
+
+.ix-bento[data-deck-tone] .ix-bento-badge {
+    background: var(--deck-chip-bg, var(--home-chip-active-bg));
+    color: var(--deck-chip-text, var(--index-accent-badge-text));
+}
+
+/* 浅色模式 5 组色阶 */
+.ix-bento[data-deck-tone="quick-jump"] {
+    --deck-accent: #3B82C4;
+    --deck-accent-glow: rgba(59, 130, 196, 0.28);
+    --deck-top-bar: rgba(59, 130, 196, 0.72);
+    --deck-head-tint: rgba(59, 130, 196, 0.085);
+    --deck-border-tint: rgba(59, 130, 196, 0.36);
+    --deck-chip-bg: rgba(59, 130, 196, 0.14);
+    --deck-chip-text: #1F5B94;
+}
+
+.ix-bento[data-deck-tone="today-focus"] {
+    --deck-accent: #1E9678;
+    --deck-accent-glow: rgba(30, 150, 120, 0.28);
+    --deck-top-bar: rgba(30, 150, 120, 0.74);
+    --deck-head-tint: rgba(30, 150, 120, 0.09);
+    --deck-border-tint: rgba(30, 150, 120, 0.36);
+    --deck-chip-bg: rgba(30, 150, 120, 0.14);
+    --deck-chip-text: #126B55;
+}
+
+.ix-bento[data-deck-tone="visual-board"] {
+    --deck-accent: #6461DC;
+    --deck-accent-glow: rgba(100, 97, 220, 0.28);
+    --deck-top-bar: rgba(100, 97, 220, 0.72);
+    --deck-head-tint: rgba(100, 97, 220, 0.085);
+    --deck-border-tint: rgba(100, 97, 220, 0.34);
+    --deck-chip-bg: rgba(100, 97, 220, 0.14);
+    --deck-chip-text: #4440B0;
+}
+
+.ix-bento[data-deck-tone="knowledge-review"] {
+    --deck-accent: #C28123;
+    --deck-accent-glow: rgba(194, 129, 35, 0.28);
+    --deck-top-bar: rgba(194, 129, 35, 0.74);
+    --deck-head-tint: rgba(194, 129, 35, 0.09);
+    --deck-border-tint: rgba(194, 129, 35, 0.36);
+    --deck-chip-bg: rgba(194, 129, 35, 0.15);
+    --deck-chip-text: #8C580E;
+}
+
+.ix-bento[data-deck-tone="mixed"] {
+    --deck-accent: #64748B;
+    --deck-accent-glow: rgba(100, 116, 139, 0.26);
+    --deck-top-bar: rgba(100, 116, 139, 0.62);
+    --deck-head-tint: rgba(100, 116, 139, 0.09);
+    --deck-border-tint: rgba(100, 116, 139, 0.36);
+    --deck-chip-bg: rgba(100, 116, 139, 0.15);
+    --deck-chip-text: #475569;
+}
+
+/* 深色模式 5 组色阶 */
+html[data-theme-mode="dark"] .ix-bento[data-deck-tone="quick-jump"],
+.theme-dark .ix-bento[data-deck-tone="quick-jump"] {
+    --deck-accent: #60A5FA;
+    --deck-accent-glow: rgba(96, 165, 250, 0.32);
+    --deck-top-bar: rgba(96, 165, 250, 0.72);
+    --deck-head-tint: rgba(96, 165, 250, 0.11);
+    --deck-border-tint: rgba(96, 165, 250, 0.34);
+    --deck-chip-bg: rgba(96, 165, 250, 0.20);
+    --deck-chip-text: #BFDBFE;
+}
+
+html[data-theme-mode="dark"] .ix-bento[data-deck-tone="today-focus"],
+.theme-dark .ix-bento[data-deck-tone="today-focus"] {
+    --deck-accent: #34D399;
+    --deck-accent-glow: rgba(52, 211, 153, 0.30);
+    --deck-top-bar: rgba(52, 211, 153, 0.72);
+    --deck-head-tint: rgba(52, 211, 153, 0.10);
+    --deck-border-tint: rgba(52, 211, 153, 0.32);
+    --deck-chip-bg: rgba(52, 211, 153, 0.18);
+    --deck-chip-text: #A7F3D0;
+}
+
+html[data-theme-mode="dark"] .ix-bento[data-deck-tone="visual-board"],
+.theme-dark .ix-bento[data-deck-tone="visual-board"] {
+    --deck-accent: #818CF8;
+    --deck-accent-glow: rgba(129, 140, 248, 0.32);
+    --deck-top-bar: rgba(129, 140, 248, 0.74);
+    --deck-head-tint: rgba(129, 140, 248, 0.11);
+    --deck-border-tint: rgba(129, 140, 248, 0.34);
+    --deck-chip-bg: rgba(129, 140, 248, 0.20);
+    --deck-chip-text: #C7D2FE;
+}
+
+html[data-theme-mode="dark"] .ix-bento[data-deck-tone="knowledge-review"],
+.theme-dark .ix-bento[data-deck-tone="knowledge-review"] {
+    --deck-accent: #FBBF24;
+    --deck-accent-glow: rgba(251, 191, 36, 0.30);
+    --deck-top-bar: rgba(251, 191, 36, 0.72);
+    --deck-head-tint: rgba(251, 191, 36, 0.10);
+    --deck-border-tint: rgba(251, 191, 36, 0.32);
+    --deck-chip-bg: rgba(251, 191, 36, 0.18);
+    --deck-chip-text: #FDE68A;
+}
+
+html[data-theme-mode="dark"] .ix-bento[data-deck-tone="mixed"],
+.theme-dark .ix-bento[data-deck-tone="mixed"] {
+    --deck-accent: #94A3B8;
+    --deck-accent-glow: rgba(148, 163, 184, 0.28);
+    --deck-top-bar: rgba(148, 163, 184, 0.62);
+    --deck-head-tint: rgba(148, 163, 184, 0.11);
+    --deck-border-tint: rgba(148, 163, 184, 0.34);
+    --deck-chip-bg: rgba(148, 163, 184, 0.20);
+    --deck-chip-text: #E2E8F0;
+}
+
+/* 复用思源原生块拖拽横线（.dragover__top / .dragover__bottom），抬高层级确保穿透毛玻璃清晰可见 */
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__top,
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__bottom {
+    position: relative;
+    overflow: visible !important;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__top::after,
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__bottom::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--index-accent-primary, var(--b3-theme-primary));
+    box-shadow: 0 0 10px var(--index-accent-glow, rgba(74, 144, 217, 0.55));
+    z-index: 30;
+    pointer-events: none;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__top::after {
+    top: -6px;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__bottom::after {
+    bottom: -6px;
+    top: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .protyle[data-index-home="true"] *,
     .index-glass-panel,

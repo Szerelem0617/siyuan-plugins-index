@@ -134,7 +134,7 @@ export class HomepageWidgetManager {
                 filter: [
                     "widget", "home", "bento", "card", "component",
                     "组件", "添加组件", "主页组件", "卡片",
-                    "今日任务", "待办", "最近编辑", "书签", "标签", "热力图", "倒计时", "习惯", "时光", "偶遇", "核心空间"
+                    "今日任务", "待办", "最近编辑", "书签", "标签", "Supertag", "热力图", "倒计时", "习惯", "时光", "偶遇", "快速跳转", "今日焦点", "可视看板", "知识回顾"
                 ],
                 html: `<div class="b3-list-item__first"><span class="b3-list-item__text">◈ ${ht("添加主页组件", "Add Homepage Widget")}</span><span class="b3-list-item__meta">${ht("组件库", "Widgets")}</span></div>`,
                 id: "index-home-widget-picker",

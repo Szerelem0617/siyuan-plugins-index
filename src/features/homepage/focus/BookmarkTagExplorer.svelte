@@ -4,7 +4,7 @@
     import FocusBlockGrid from "./FocusBlockGrid.svelte";
 
     export let app: App;
-    export let kind: "bookmark" | "tag";
+    export let kind: "bookmark" | "tag" | "supertag";
     export let entries: WorkspaceNamedCount[] = [];
     export let selectedName: string | null = null;
     export let drillItems: BlockJumpItem[] = [];
@@ -20,6 +20,10 @@
     export let onDragEnd: (ev: DragEvent) => void;
 
     $: isTag = kind === "tag";
+    $: isSupertag = kind === "supertag";
+    $: groupLabel = isSupertag ? "全部 Supertag" : isTag ? "全部标签" : "全部书签";
+    $: emptyGroupLabel = isSupertag ? "可用 Supertag" : isTag ? "工作区标签" : "工作区书签";
+    $: chipPrefix = isSupertag ? "✦" : isTag ? "#" : "🔖";
 </script>
 
 {#if selectedName}
@@ -27,7 +31,7 @@
         <div class="drill-bar">
             <div class="drill-crumb">
                 <button type="button" class="drill-back-btn" on:click={onBack}>
-                    ← {isTag ? "全部标签" : "全部书签"}
+                    ← {groupLabel}
                 </button>
                 <span class="drill-sep">/</span>
                 <span
@@ -37,7 +41,7 @@
                     on:dragstart={(ev) => onDragStart(selectedName, ev)}
                     on:dragend={onDragEnd}
                 >
-                    {isTag ? `#${selectedName}` : `🔖 ${selectedName}`}
+                    {isSupertag ? `✦ #${selectedName}` : isTag ? `#${selectedName}` : `🔖 ${selectedName}`}
                 </span>
             </div>
             {#if !pinnedTabIds.has(`${kind}:${selectedName}`)}
@@ -56,13 +60,15 @@
             {app}
             items={drillItems}
             loading={drillLoading}
-            emptyText={`暂无属于 ${isTag ? `标签 #${selectedName}#` : `书签「${selectedName}」`} 的块`}
+            emptyText={isSupertag
+                ? `暂无带有 #${selectedName} 超级标签的内容`
+                : `暂无属于 ${isTag ? `标签 #${selectedName}#` : `书签「${selectedName}」`} 的块`}
         />
     </div>
 {:else if loading && entries.length === 0}
-    <div class="ix-bento-empty">正在读取{isTag ? "工作区标签" : "工作区书签"}…</div>
+    <div class="ix-bento-empty">正在读取{emptyGroupLabel}…</div>
 {:else if entries.length === 0}
-    <div class="ix-bento-empty">暂无{isTag ? "工作区标签" : "工作区书签"}</div>
+    <div class="ix-bento-empty">暂无{emptyGroupLabel}</div>
 {:else}
     <div class="overview-chip-grid">
         {#each entries as entry (entry.name)}
@@ -78,7 +84,7 @@
                 on:dragend={onDragEnd}
             >
                 <span class="overview-chip-grip" aria-hidden="true">⋮⋮</span>
-                <span class="overview-chip-prefix">{isTag ? "#" : "🔖"}</span>
+                <span class="overview-chip-prefix">{chipPrefix}</span>
                 <span class="overview-chip-name">{entry.name}</span>
                 <span class="overview-chip-count">{entry.count}</span>
             </button>

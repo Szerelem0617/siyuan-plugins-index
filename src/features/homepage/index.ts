@@ -1,10 +1,9 @@
 /**
  * homepage/index.ts
  *
- * Index 原生主页与嵌入式组件模块入口（严格随 devMode 启停，仅面向思源 v3.9+ NodeCustomBlock）：
- * 1. 幂等确保 #root 超级标签存在（绝不覆盖用户已有规则与配置）；
- * 2. 注册主页清透组件：home-hero（起始页头/搜索/Agent 联动/快捷方式）、recent-focus（可拖拽拆分合并的最近编辑与核心空间）、activity-heatmap（创作热力图）；
- * 3. 仅在主页激活时将可选组件置顶注册到 `/` 斜杠菜单；管理空白文档绑定、默认锁定沉浸态与右上角解锁按钮。
+ * Index 原生主页与嵌入式组件模块入口（面向思源 v3.9+ NodeCustomBlock）：
+ * 1. 注册主页清透组件：home-hero（起始页头/搜索/Agent 联动/快捷方式）与四大可分可合 Bento Deck（快速跳转 / 今日焦点 / 可视看板 / 知识回顾）；
+ * 2. 仅在主页激活时将可选组件置顶注册到 `/` 斜杠菜单；管理空白文档绑定、默认锁定沉浸态与右上角解锁按钮。
  */
 
 import { fetchSyncPost, showMessage, type Plugin } from "siyuan";
