@@ -68,16 +68,9 @@ export interface TimeProgressTabConfig {
     milestones?: TimeMilestoneItem[];
 }
 
-export interface TimeblockTabConfig {
-    view?: "day" | "week";
-    /** 按日期 YYYY-MM-DD 存储 36 位半小时编码串（06:00–24:00） */
-    days?: Record<string, string>;
-}
-
 export interface DeckTabSettings {
     habits?: HabitsTabConfig;
     "time-progress"?: TimeProgressTabConfig;
-    timeblock?: TimeblockTabConfig;
 }
 
 export interface DeckPersistedConfig {
@@ -185,10 +178,10 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         descEn: "Daily note, today tasks & all open todos in one place"
     },
     timeblock: {
-        tab: { id: "timeblock", kind: "timeblock", label: "时间块" },
-        nameEn: "Timeblock",
-        desc: "单日半小时涂格 + 本周七天全景排期，直观规划与复盘时间",
-        descEn: "Day half-hour strip & full week timeblock grid"
+        tab: { id: "timeblock", kind: "timeblock", label: "时间规划" },
+        nameEn: "Time Planner",
+        desc: "按小时涂格规划单日与本周排期，可自定义分类并绑定思源页面",
+        descEn: "Hourly day & week time planner with linked SiYuan docs"
     },
     pomodoro: {
         tab: { id: "pomodoro", kind: "pomodoro", label: "番茄专注" },
@@ -272,8 +265,8 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "today-focus",
         name: "今日焦点",
         nameEn: "Today Focus",
-        desc: "习惯养成、今日任务、时间块与番茄专注，聚焦当下行动",
-        descEn: "Habits, today tasks, timeblocks & Pomodoro focus",
+        desc: "习惯养成、今日任务、时间规划与番茄专注，聚焦当下行动",
+        descEn: "Habits, today tasks, time planner & Pomodoro focus",
         defaultTabs: [BUILTIN_TABS.habits.tab],
         // `+` 弹窗严格只推本组 4 项；同时兼容待复习与今日速览拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
@@ -329,8 +322,7 @@ export const DECK_ORDER: readonly DeckId[] = [
 
 export const SETTING_TAB_KINDS = new Set<keyof DeckTabSettings>([
     "habits",
-    "time-progress",
-    "timeblock"
+    "time-progress"
 ]);
 
 /** 根据卡片当前包含的所有页签实时推导外观主题色：全属同组显对应色，跨组混搭显第 5 种云雾灰 (mixed) */

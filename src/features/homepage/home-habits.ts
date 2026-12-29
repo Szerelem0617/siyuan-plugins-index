@@ -12,6 +12,13 @@ import { fetchOpenNotebooks } from "./home-queries";
 import { getLiveHomeGlobalSettings } from "./home-ui";
 
 export const HABIT_ATTR_NAME = "custom-ix-habits";
+export const POMODORO_ATTR_NAME = "custom-ix-pomodoro";
+
+export interface DailyPomodoroRecord {
+    docId: string;
+    count: number;
+    minutes: number;
+}
 
 export interface HabitDefinition {
     id: string;
@@ -164,4 +171,61 @@ export function computeHabitStreak(
         }
     }
     return streak;
+}
+
+/** 读取当日 Daily Note 上的 `custom-ix-pomodoro` 原生属性 */
+export async function fetchTodayPomodoroRecord(): Promise<DailyPomodoroRecord> {
+    const todayStamp = formatDayStamp(new Date());
+    const stmt = `
+        SELECT d.block_id AS doc_id,
+               COALESCE(p.value, '') AS pomo_json
+        FROM attributes d
+        LEFT JOIN attributes p
+          ON p.block_id = d.block_id AND p.name = '${POMODORO_ATTR_NAME}'
+        WHERE d.name = 'custom-dailynote-${todayStamp}'
+        LIMIT 4
+    `;
+    const res = await fetchSyncPost("/api/query/sql", { stmt });
+    const rows: Array<{ doc_id?: string; pomo_json?: string }> =
+        res?.code === 0 && Array.isArray(res?.data) ? res.data : [];
+
+    let docId = "";
+    let count = 0;
+    let minutes = 0;
+    for (const row of rows) {
+        const id = String(row.doc_id || "");
+        if (!id) continue;
+        if (!docId) docId = id;
+        const raw = String(row.pomo_json || "").trim();
+        if (!raw) continue;
+        try {
+            const parsed = JSON.parse(raw) as { count?: unknown; minutes?: unknown };
+            const c = Number(parsed?.count);
+            const m = Number(parsed?.minutes);
+            if (Number.isFinite(c) && c > count) {
+                count = Math.floor(c);
+                minutes = Number.isFinite(m) && m > 0 ? Math.floor(m) : 0;
+                docId = id;
+            }
+        } catch {
+            // ignore malformed JSON
+        }
+    }
+    return { docId, count, minutes };
+}
+
+/** 将当日番茄专注累计写回目标 Daily Note 的 `custom-ix-pomodoro` 属性 */
+export async function saveDailyPomodoroRecord(
+    docId: string,
+    count: number,
+    minutes: number
+): Promise<boolean> {
+    const cleanCount = Math.max(0, Math.floor(count));
+    const cleanMinutes = Math.max(0, Math.floor(minutes));
+    const serialized = cleanCount > 0 ? JSON.stringify({ count: cleanCount, minutes: cleanMinutes }) : "";
+    const res = await fetchSyncPost("/api/attr/setBlockAttrs", {
+        id: docId,
+        attrs: { [POMODORO_ATTR_NAME]: serialized }
+    });
+    return res?.code === 0;
 }

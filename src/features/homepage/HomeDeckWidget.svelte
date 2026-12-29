@@ -1018,10 +1018,7 @@
                         onDragEnd={(ev) => void handleOverviewDragEnd(ev)}
                     />
                 {:else if activeTabObj?.kind === "timeblock"}
-                    <TimeblockPane
-                        config={tabSettings.timeblock || {}}
-                        on:change={(ev) => updateTabSetting("timeblock", ev.detail)}
-                    />
+                    <TimeblockPane {app} />
                 {:else if activeTabObj && (activeTabObj.kind === "bookmark" || activeTabObj.kind === "tag" || activeTabObj.kind === "supertag")}
                     <FocusBlockGrid
                         {app}
