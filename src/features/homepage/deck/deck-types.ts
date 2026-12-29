@@ -114,12 +114,13 @@ export interface ExternalProtyleDropTarget {
 export interface ActiveDeckTabDrag {
     sourceBlockId: string;
     sourceDeckId: DeckId;
+    sourceTabCount: number;
     tab: DeckTabItem;
     tabSetting?: unknown;
     spawnOnly?: boolean;
     droppedInTarget: boolean;
-    handledEvent?: DragEvent | null;
     externalDrop: ExternalProtyleDropTarget | null;
+    clearCardHover?: () => void;
     removeTabFromSource: () => Promise<void>;
 }
 
@@ -373,52 +374,80 @@ let currentTabDrag: ActiveDeckTabDrag | null = null;
 let highlightedBlockEl: HTMLElement | null = null;
 let externalDragListenersBound = false;
 
+type ExternalDropSide = "before" | "after" | "left" | "right";
+
+const ALL_DRAGOVER_CLASSES = ["dragover__top", "dragover__bottom", "dragover__left", "dragover__right"] as const;
+const OUTER_DROP_EDGE_PX = 14;
+
+let dragTipEl: HTMLDivElement | null = null;
+
+function hideExternalDragTip(): void {
+    if (dragTipEl) {
+        dragTipEl.remove();
+        dragTipEl = null;
+    }
+}
+
+function showExternalDragTip(clientX: number, clientY: number, drag: ActiveDeckTabDrag, side: ExternalDropSide): void {
+    if (typeof document === "undefined" || !document.body) return;
+    if (!dragTipEl) {
+        const el = document.createElement("div");
+        el.className = "index-home-drag-tip";
+        document.body.appendChild(el);
+        dragTipEl = el;
+    }
+    const actionLabel = drag.spawnOnly
+        ? "生成卡片"
+        : drag.sourceTabCount > 1
+            ? "拆分卡片"
+            : "移动卡片";
+    const sideLabel =
+        side === "before" ? "插入上方"
+            : side === "after" ? "插入下方"
+                : side === "left" ? "插入左侧栏"
+                    : "插入右侧栏";
+    dragTipEl.textContent = `${getTabIcon(drag.tab)} ${drag.tab.label} · ${actionLabel} · ${sideLabel}`;
+    const tipX = Math.min(window.innerWidth - 220, Math.max(12, clientX + 16));
+    const tipY = Math.min(window.innerHeight - 40, Math.max(12, clientY + 18));
+    dragTipEl.style.transform = `translate3d(${tipX}px, ${tipY}px, 0)`;
+}
+
 export function getActiveDeckTabDrag(): ActiveDeckTabDrag | null {
     return currentTabDrag;
 }
 
 export function clearExternalProtyleDropIndicator(): void {
     if (highlightedBlockEl) {
-        highlightedBlockEl.classList.remove("dragover__top", "dragover__bottom");
+        highlightedBlockEl.classList.remove(...ALL_DRAGOVER_CLASSES);
         highlightedBlockEl = null;
     }
+    hideExternalDragTip();
     if (currentTabDrag) {
         currentTabDrag.externalDrop = null;
     }
 }
 
-function resolveProtyleBlockAtPoint(clientX: number, clientY: number): { el: HTMLElement; blockId: string; position: "before" | "after" } | null {
-    const homeWysiwyg = document.querySelector<HTMLElement>('.protyle[data-index-home="true"]:not(.fn__none) .protyle-wysiwyg');
-    if (!homeWysiwyg) return null;
-
-    // 若光标正落在某个 Deck 卡片内部（且不在其上下 12px 外边缘），交由卡片本身接管合并/排序，不画外部横线
-    const hitEl = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+function isInCardInternalZone(hitEl: HTMLElement | null, clientX: number, clientY: number): boolean {
     const hitPanel = hitEl?.closest<HTMLElement>(".focus-panel");
-    if (hitPanel) {
-        const pr = hitPanel.getBoundingClientRect();
-        if (clientY >= pr.top + 12 && clientY <= pr.bottom - 12) {
-            return null;
-        }
-    }
+    if (!hitPanel) return false;
+    // 光标落在页签栏内时始终交由卡片内部处理（排序 / 精准左右插入 / 芯片固定）
+    if (hitEl?.closest(".tabs-bar-wrap")) return true;
+    const pr = hitPanel.getBoundingClientRect();
+    return (
+        clientY >= pr.top + OUTER_DROP_EDGE_PX &&
+        clientY <= pr.bottom - OUTER_DROP_EDGE_PX &&
+        clientX >= pr.left + OUTER_DROP_EDGE_PX &&
+        clientX <= pr.right - OUTER_DROP_EDGE_PX
+    );
+}
 
-    // 优先命中光标所在块（含超级块分栏中的子块）
-    const directBlock = hitEl?.closest<HTMLElement>('[data-node-id]:not(.protyle-wysiwyg)');
-    if (directBlock && homeWysiwyg.contains(directBlock) && directBlock.getAttribute("data-type") !== "NodeSuperBlock") {
-        const id = directBlock.getAttribute("data-node-id") || "";
-        if (id) {
-            const rect = directBlock.getBoundingClientRect();
-            return {
-                el: directBlock,
-                blockId: id,
-                position: clientY < rect.top + rect.height * 0.5 ? "before" : "after"
-            };
-        }
-    }
-
-    // 光标落在卡片间隙或空白湖面区域：吸附最近的主页块并高亮上/下原生横线
-    const topBlocks = Array.from(homeWysiwyg.querySelectorAll<HTMLElement>(":scope > [data-node-id]"));
-    let best: { el: HTMLElement; blockId: string; position: "before" | "after"; dist: number } | null = null;
-    for (const blk of topBlocks) {
+function resolveClosestChildInVerticalContainer(
+    container: HTMLElement,
+    clientY: number
+): { el: HTMLElement; blockId: string; side: "before" | "after" } | null {
+    const children = Array.from(container.querySelectorAll<HTMLElement>(":scope > [data-node-id]"));
+    let best: { el: HTMLElement; blockId: string; side: "before" | "after"; dist: number } | null = null;
+    for (const blk of children) {
         const id = blk.getAttribute("data-node-id") || "";
         if (!id) continue;
         const rect = blk.getBoundingClientRect();
@@ -426,75 +455,190 @@ function resolveProtyleBlockAtPoint(clientX: number, clientY: number): { el: HTM
         const mid = rect.top + rect.height * 0.5;
         const dist = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : Math.abs(clientY - mid);
         if (!best || dist < best.dist) {
-            best = {
-                el: blk,
-                blockId: id,
-                position: clientY < mid ? "before" : "after",
-                dist
-            };
+            best = { el: blk, blockId: id, side: clientY < mid ? "before" : "after", dist };
         }
     }
-    return best ? { el: best.el, blockId: best.blockId, position: best.position } : null;
+    return best ? { el: best.el, blockId: best.blockId, side: best.side } : null;
 }
 
-function handleDocumentDragOver(ev: DragEvent): void {
+function resolveProtyleDropTarget(
+    homeWysiwyg: HTMLElement,
+    clientX: number,
+    clientY: number,
+    hitEl: HTMLElement | null
+): { el: HTMLElement; blockId: string; side: ExternalDropSide } | null {
+    // 1. 直接命中某个非超级块内容块（含多栏超级块内的单列卡片或纵排子卡）
+    const directBlock = hitEl?.closest<HTMLElement>('[data-node-id]:not(.protyle-wysiwyg)');
+    if (directBlock && homeWysiwyg.contains(directBlock)) {
+        const blockType = directBlock.getAttribute("data-type");
+        const blockId = directBlock.getAttribute("data-node-id") || "";
+
+        if (blockType !== "NodeSuperBlock" && blockId) {
+            const parentSb = directBlock.parentElement?.classList.contains("sb") ? directBlock.parentElement : null;
+            const isDirectColChild = parentSb?.getAttribute("data-sb-layout") === "col";
+            const rect = directBlock.getBoundingClientRect();
+
+            if (isDirectColChild && parentSb) {
+                const colEdge = Math.min(48, rect.width * 0.25);
+                if (clientX < rect.left + colEdge) {
+                    return { el: directBlock, blockId, side: "left" };
+                }
+                if (clientX > rect.right - colEdge) {
+                    return { el: directBlock, blockId, side: "right" };
+                }
+                // 横排超级块直接子块的上下边缘：整行横线落在外层横排超级块上方/下方，与真实插入位置 1:1 对应
+                const parentId = parentSb.getAttribute("data-node-id") || "";
+                if (parentId) {
+                    return {
+                        el: parentSb,
+                        blockId: parentId,
+                        side: clientY < rect.top + rect.height * 0.5 ? "before" : "after"
+                    };
+                }
+            }
+
+            return {
+                el: directBlock,
+                blockId,
+                side: clientY < rect.top + rect.height * 0.5 ? "before" : "after"
+            };
+        }
+
+        // 2. 光标落在超级块间隙（例如 .sb__resize 分栏缝隙或纵排卡片缝隙）
+        if (blockType === "NodeSuperBlock" && blockId) {
+            const layout = directBlock.getAttribute("data-sb-layout");
+            const sbRect = directBlock.getBoundingClientRect();
+            if (layout === "row") {
+                return resolveClosestChildInVerticalContainer(directBlock, clientY);
+            }
+            if (layout === "col") {
+                if (clientY < sbRect.top + OUTER_DROP_EDGE_PX) {
+                    return { el: directBlock, blockId, side: "before" };
+                }
+                if (clientY > sbRect.bottom - OUTER_DROP_EDGE_PX) {
+                    return { el: directBlock, blockId, side: "after" };
+                }
+                const cols = Array.from(directBlock.querySelectorAll<HTMLElement>(":scope > [data-node-id]"));
+                let bestCol: { el: HTMLElement; id: string; side: "left" | "right"; dist: number } | null = null;
+                for (const col of cols) {
+                    const cid = col.getAttribute("data-node-id") || "";
+                    if (!cid) continue;
+                    const cr = col.getBoundingClientRect();
+                    if (cr.width <= 0) continue;
+                    const midX = cr.left + cr.width * 0.5;
+                    const dist = clientX < cr.left ? cr.left - clientX : clientX > cr.right ? clientX - cr.right : Math.abs(clientX - midX);
+                    if (!bestCol || dist < bestCol.dist) {
+                        bestCol = { el: col, id: cid, side: clientX < midX ? "left" : "right", dist };
+                    }
+                }
+                if (bestCol) {
+                    return { el: bestCol.el, blockId: bestCol.id, side: bestCol.side };
+                }
+            }
+        }
+    }
+
+    // 3. 光标落在卡片外空白湖面或两侧留白：吸附最近的顶层块（若位于横排超级块左右外侧则吸附为新增左右栏）
+    const topHit = resolveClosestChildInVerticalContainer(homeWysiwyg, clientY);
+    if (topHit && topHit.el.getAttribute("data-type") === "NodeSuperBlock" && topHit.el.getAttribute("data-sb-layout") === "col") {
+        const sbRect = topHit.el.getBoundingClientRect();
+        if (clientY >= sbRect.top + OUTER_DROP_EDGE_PX && clientY <= sbRect.bottom - OUTER_DROP_EDGE_PX) {
+            const cols = Array.from(topHit.el.querySelectorAll<HTMLElement>(":scope > [data-node-id]"));
+            if (cols.length > 0 && clientX < sbRect.left) {
+                const firstId = cols[0].getAttribute("data-node-id") || "";
+                if (firstId) return { el: cols[0], blockId: firstId, side: "left" };
+            }
+            if (cols.length > 0 && clientX > sbRect.right) {
+                const last = cols[cols.length - 1];
+                const lastId = last.getAttribute("data-node-id") || "";
+                if (lastId) return { el: last, blockId: lastId, side: "right" };
+            }
+        }
+    }
+    return topHit;
+}
+
+function handleDocumentDragOverCapture(ev: DragEvent): void {
     const drag = currentTabDrag;
     if (!drag) return;
-    // 若本次事件已被某个 Deck 卡片内部接管（合并/排序），则不画外部块横线
-    // 注意：不能用 ev.defaultPrevented 判断，因为思源 Protyle 的 editorElement 也会对未知 dragover 调 preventDefault()
-    if (drag.handledEvent === ev) {
+
+    const homeProtyle = document.querySelector<HTMLElement>('.protyle[data-index-home="true"]:not(.fn__none)');
+    const homeWysiwyg = homeProtyle?.querySelector<HTMLElement>(".protyle-wysiwyg");
+    if (!homeProtyle || !homeWysiwyg) {
         clearExternalProtyleDropIndicator();
         return;
     }
 
-    const hit = resolveProtyleBlockAtPoint(ev.clientX, ev.clientY);
+    // 使用 capture 阶段先于思源 customBlockRender 的 stopPropagation 捕获拖拽位置
+    const hitEl = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null) || (ev.target as HTMLElement | null);
+
+    // 卡片内部区域（合并/排序/页签栏）：放行给卡片自身的 Svelte 事件处理器
+    if (isInCardInternalZone(hitEl, ev.clientX, ev.clientY)) {
+        clearExternalProtyleDropIndicator();
+        return;
+    }
+
+    // 主页锁定态不允许向文档拆分/搬迁块
+    if (homeProtyle.getAttribute("data-index-home-locked") === "true") {
+        clearExternalProtyleDropIndicator();
+        return;
+    }
+
+    const hit = resolveProtyleDropTarget(homeWysiwyg, ev.clientX, ev.clientY, hitEl);
     if (!hit) {
         clearExternalProtyleDropIndicator();
         return;
     }
 
-    // 单页签卡片拖动到自己上下边缘不产生无意义的原地拆分
-    if (!drag.spawnOnly && hit.blockId === drag.sourceBlockId) {
-        // 仅允许在多页签卡片上拆到自己上下方
-        const srcEl = hit.el.querySelector(".focus-tab");
-        if (srcEl && hit.el.querySelectorAll(".focus-tab").length <= 1) {
-            clearExternalProtyleDropIndicator();
-            return;
-        }
+    // 单页签卡片拖动到自身边缘无意义，直接忽略
+    if (!drag.spawnOnly && drag.sourceTabCount <= 1 && hit.blockId === drag.sourceBlockId) {
+        clearExternalProtyleDropIndicator();
+        return;
     }
 
+    drag.clearCardHover?.();
     ev.preventDefault();
+    ev.stopPropagation();
     if (ev.dataTransfer) {
         ev.dataTransfer.dropEffect = drag.spawnOnly ? "copy" : "move";
     }
 
     if (highlightedBlockEl && highlightedBlockEl !== hit.el) {
-        highlightedBlockEl.classList.remove("dragover__top", "dragover__bottom");
+        highlightedBlockEl.classList.remove(...ALL_DRAGOVER_CLASSES);
     }
     highlightedBlockEl = hit.el;
-    hit.el.classList.toggle("dragover__top", hit.position === "before");
-    hit.el.classList.toggle("dragover__bottom", hit.position === "after");
-    drag.externalDrop = { targetBlockId: hit.blockId, position: hit.position };
+    hit.el.classList.toggle("dragover__top", hit.side === "before");
+    hit.el.classList.toggle("dragover__bottom", hit.side === "after");
+    hit.el.classList.toggle("dragover__left", hit.side === "left");
+    hit.el.classList.toggle("dragover__right", hit.side === "right");
+    showExternalDragTip(ev.clientX, ev.clientY, drag, hit.side);
+
+    drag.externalDrop = {
+        targetBlockId: hit.blockId,
+        position: hit.side === "before" || hit.side === "left" ? "before" : "after"
+    };
 }
 
-function handleDocumentDrop(ev: DragEvent): void {
+function handleDocumentDropCapture(ev: DragEvent): void {
     const drag = currentTabDrag;
-    if (!drag || ev.defaultPrevented || !drag.externalDrop) return;
+    if (!drag || !drag.externalDrop) return;
     ev.preventDefault();
+    ev.stopPropagation();
 }
 
 function bindExternalDragListeners(): void {
     if (externalDragListenersBound || typeof document === "undefined") return;
     externalDragListenersBound = true;
-    document.addEventListener("dragover", handleDocumentDragOver, false);
-    document.addEventListener("drop", handleDocumentDrop, false);
+    // 必须使用 capture=true：思源 customBlockRender.ts 在 .custom-block__content 上对 dragover/drop 调用了 stopPropagation()
+    document.addEventListener("dragover", handleDocumentDragOverCapture, true);
+    document.addEventListener("drop", handleDocumentDropCapture, true);
 }
 
 function unbindExternalDragListeners(): void {
     if (!externalDragListenersBound || typeof document === "undefined") return;
     externalDragListenersBound = false;
-    document.removeEventListener("dragover", handleDocumentDragOver, false);
-    document.removeEventListener("drop", handleDocumentDrop, false);
+    document.removeEventListener("dragover", handleDocumentDragOverCapture, true);
+    document.removeEventListener("drop", handleDocumentDropCapture, true);
 }
 
 export function setActiveDeckTabDrag(next: ActiveDeckTabDrag | null): void {

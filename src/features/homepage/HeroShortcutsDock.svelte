@@ -2,6 +2,7 @@
     import { createEventDispatcher } from "svelte";
     import { extractDisplayHost } from "./home-actions";
     import { ht, type HomeShortcut } from "./home-ui";
+    import { cancelHoverPreconnect, scheduleHoverPreconnect } from "./web-session";
 
     export let shortcuts: HomeShortcut[] = [];
     export let collapsed = false;
@@ -47,6 +48,12 @@
                 <button
                     type="button"
                     class="shortcut-btn"
+                    on:mouseenter={() => {
+                        if (item.kind === "url") scheduleHoverPreconnect(item.target);
+                    }}
+                    on:mouseleave={() => {
+                        if (item.kind === "url") cancelHoverPreconnect();
+                    }}
                     on:click={(ev) => {
                         if (ev.altKey) {
                             ev.preventDefault();

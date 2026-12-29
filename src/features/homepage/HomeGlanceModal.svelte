@@ -3,6 +3,7 @@
     import { Protyle, fetchSyncPost, openTab, type App } from "siyuan";
     import { extractDisplayHost, normalizeExternalUrl } from "./home-actions";
     import { getLiveHomeThemeStyle, ht, notifyLeaveHomepage } from "./home-ui";
+    import { mountAcceleratedWebview } from "./web-session";
     import { openInSiYuanWebTab } from "./web-tab";
 
     export type GlanceTarget =
@@ -38,13 +39,6 @@
     const themeStyle = getLiveHomeThemeStyle();
     const isDocTarget = target.kind === "doc";
     const isRootDoc = target.kind === "doc" && target.isDoc !== false;
-
-    function buildCleanChromeUserAgent(): string {
-        return (navigator.userAgent || "")
-            .replace(/\s*Electron\/[^\s]+/gi, "")
-            .replace(/\s*SiYuan\/[^\s]+/gi, "")
-            .trim();
-    }
 
     function close(): void {
         dispatch("close");
@@ -130,13 +124,7 @@
 
     function mountUrlWebview(): void {
         if (target.kind !== "url" || !hostEl || !currentUrl) return;
-        const wv = document.createElement("webview") as any;
-        wv.className = "glance-webview";
-        wv.setAttribute("partition", "persist:index-web");
-        wv.setAttribute("allowpopups", "true");
-        const cleanUa = buildCleanChromeUserAgent();
-        if (cleanUa) wv.setAttribute("useragent", cleanUa);
-        wv.setAttribute("src", currentUrl);
+        const { webview: wv, startNavigation } = mountAcceleratedWebview(hostEl, currentUrl, "glance-webview");
 
         wv.addEventListener("did-start-loading", () => {
             loading = true;
@@ -155,11 +143,13 @@
             if (nextTitle) displayTitle = nextTitle;
         });
         wv.addEventListener("did-navigate", (ev: any) => {
-            if (typeof ev?.url === "string" && ev.url) currentUrl = ev.url;
+            if (typeof ev?.url === "string" && ev.url && ev.url !== "about:blank") {
+                currentUrl = ev.url;
+            }
             syncWebNavState();
         });
         wv.addEventListener("did-navigate-in-page", (ev: any) => {
-            if (typeof ev?.url === "string" && ev.url) currentUrl = ev.url;
+            if (typeof ev?.url === "string" && ev.url && ev.url !== "about:blank") currentUrl = ev.url;
             syncWebNavState();
         });
         wv.addEventListener("new-window", (ev: any) => {
@@ -171,6 +161,8 @@
             }
         });
         wv.addEventListener("dom-ready", () => {
+            loading = false;
+            syncWebNavState();
             try {
                 wv.executeJavaScript(`(() => {
                     if (window.__indexGlanceBlankHooked) return;
@@ -188,8 +180,8 @@
             }
         });
 
-        hostEl.appendChild(wv);
         webviewEl = wv;
+        startNavigation();
     }
 
     onMount(() => {

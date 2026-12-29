@@ -427,23 +427,53 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     padding-top: 24px !important;
 }
 
-/* 多栏超级块保留思源原生 .sb__resize 间距计算，同时让并排自定义块等高对齐 */
+/* 多栏超级块与嵌套纵排超级块：清零子块外边距、改用统一 gap，确保左右两栏顶部与底部基线像素级对齐 */
 .protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] {
     align-items: stretch;
-    margin: 10px 0 !important;
+    margin: 12px 0 !important;
+    padding: 0 !important;
 }
 
-.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] {
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="row"] {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 !important;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .sb,
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="row"] > .sb {
+    margin: 0 !important;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"],
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="row"] > [data-type="NodeCustomBlock"] {
     margin: 0 !important;
     display: flex;
     flex-direction: column;
 }
 
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .sb[data-sb-layout="row"] > [data-type="NodeCustomBlock"] {
+    flex: 1 0 auto;
+}
+
 .protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] > .custom-block__content,
-.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] > .custom-block__content > .index-glass-panel {
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .sb[data-sb-layout="row"] > [data-type="NodeCustomBlock"] > .custom-block__content {
+    display: flex;
+    flex-direction: column;
     flex: 1;
-    height: 100%;
+    min-height: 0;
     box-sizing: border-box;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > [data-type="NodeCustomBlock"] > .custom-block__content > .index-glass-panel,
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="col"] > .sb[data-sb-layout="row"] > [data-type="NodeCustomBlock"] > .custom-block__content > .index-glass-panel {
+    flex: 1;
+    box-sizing: border-box;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg .sb[data-sb-layout="row"] > .av {
+    margin: 0 !important;
 }
 
 /* 思源原生 customBlockRender 在 .custom-block__content 上对 dragover/drop 调用了 stopPropagation，导致无法直接拖到自定义块左右边缘分栏；
@@ -487,7 +517,7 @@ html[data-theme-mode="dark"] #toolbar .index-home-topbar-btn[data-index-home-act
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
-    margin: 10px 0 !important;
+    margin: 12px 0 !important;
 }
 
 .protyle[data-index-home="true"] .protyle-wysiwyg [data-type="NodeCustomBlock"] > .custom-block__content {
@@ -711,7 +741,14 @@ html[data-theme-mode="dark"] .index-glass-panel::after,
 
 .index-web-tab__progress.is-loading {
     opacity: 1;
-    animation: index-web-loading 1.1s ease-in-out infinite;
+    animation: index-web-loading 1.05s ease-in-out infinite;
+}
+
+.index-web-tab__progress.is-finishing {
+    opacity: 0;
+    background: var(--b3-theme-primary);
+    background-size: 100% 100%;
+    transition: opacity 0.24s ease;
 }
 
 @keyframes index-web-loading {
@@ -724,6 +761,40 @@ html[data-theme-mode="dark"] .index-glass-panel::after,
     flex: 1;
     min-height: 0;
     display: flex;
+    background: var(--b3-theme-background);
+}
+
+.index-web-tab__boot {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--b3-theme-background);
+    color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+    font-size: 12.5px;
+    pointer-events: none;
+    transition: opacity 0.16s ease, visibility 0.16s ease;
+}
+
+.index-web-tab__boot.is-hidden {
+    opacity: 0;
+    visibility: hidden;
+}
+
+.index-web-tab__boot-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--b3-theme-primary);
+    animation: index-web-boot-pulse 1s ease-in-out infinite;
+}
+
+@keyframes index-web-boot-pulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.1); }
 }
 
 .index-web-tab__find {
@@ -1449,9 +1520,11 @@ html[data-theme-mode="dark"] .ix-bento[data-deck-tone="mixed"],
     --deck-chip-text: #E2E8F0;
 }
 
-/* 复用思源原生块拖拽横线（.dragover__top / .dragover__bottom），抬高层级确保穿透毛玻璃清晰可见 */
+/* 复用思源原生块拖拽横/竖线（.dragover__top / __bottom / __left / __right），抬高层级确保穿透毛玻璃清晰可见 */
 .protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__top,
-.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__bottom {
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__bottom,
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__left,
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__right {
     position: relative;
     overflow: visible !important;
 }
@@ -1471,12 +1544,56 @@ html[data-theme-mode="dark"] .ix-bento[data-deck-tone="mixed"],
 }
 
 .protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__top::after {
-    top: -6px;
+    top: -7px;
 }
 
 .protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__bottom::after {
-    bottom: -6px;
+    bottom: -7px;
     top: auto;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__left::after,
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__right::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 4px;
+    border-radius: 999px;
+    background: var(--index-accent-primary, var(--b3-theme-primary));
+    box-shadow: 0 0 10px var(--index-accent-glow, rgba(74, 144, 217, 0.55));
+    z-index: 30;
+    pointer-events: none;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__left::after {
+    left: -9px;
+}
+
+.protyle[data-index-home="true"] .protyle-wysiwyg [data-node-id].dragover__right::after {
+    right: -9px;
+    left: auto;
+}
+
+/* 跟随鼠标的思源风格拖拽落位提示胶囊 */
+.index-home-drag-tip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9999;
+    pointer-events: none;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--home-glass-border-strong);
+    background: var(--home-dropdown-bg);
+    color: var(--home-text-hero);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 8px 24px rgba(15, 36, 59, 0.22);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
 }
 
 @media (prefers-reduced-motion: reduce) {

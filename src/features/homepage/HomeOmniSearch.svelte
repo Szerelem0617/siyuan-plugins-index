@@ -20,6 +20,7 @@
         type UrlOpenMode
     } from "./home-ui";
     import { evaluateQuickMath } from "./omni-calc";
+    import { cancelHoverPreconnect, scheduleHoverPreconnect } from "./web-session";
     import { openInSiYuanWebTab, supportsInAppWebview } from "./web-tab";
     import { OmniDictationController } from "./omni-dictation";
     import {
@@ -220,6 +221,9 @@
     $: showDropdown = (searchFocused || floating) && (Boolean(searchQuery.trim()) || isZeroQueryMode);
     $: activeOption = activeResultIndex >= 0 ? searchOptions[activeResultIndex] : undefined;
     $: primaryEnterLabel = resolvePrimaryEnterLabel(activeOption, searchEngine);
+    $: if (showDropdown && activeOption?.preconnectUrl) {
+        scheduleHoverPreconnect(activeOption.preconnectUrl);
+    }
 
     function scrollActiveOptionIntoView(): void {
         if (!omniListEl || activeResultIndex < 0) return;
@@ -469,6 +473,10 @@
                             class="omni-item"
                             class:active={idx === activeResultIndex}
                             class:calc={opt.kind === "calc"}
+                            on:mouseenter={() => {
+                                if (opt.preconnectUrl) scheduleHoverPreconnect(opt.preconnectUrl);
+                            }}
+                            on:mouseleave={cancelHoverPreconnect}
                             on:mousedown|preventDefault={(ev) => {
                                 if (ev.altKey && opt.glance) {
                                     opt.glance();

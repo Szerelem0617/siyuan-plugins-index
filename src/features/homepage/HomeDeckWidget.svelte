@@ -396,11 +396,19 @@
         return Boolean(drag && drag.sourceBlockId !== blockId && !tabs.some(t => t.id === drag.tab.id));
     }
 
+    function clearLocalDragHover(): void {
+        mergeHover = false;
+        mergeWillMix = false;
+        dragOverTabId = null;
+        tabBarDropHover = false;
+    }
+
     function handleTabDragStart(tab: DeckTabItem, ev: DragEvent): void {
         draggingTabId = tab.id;
         setActiveDeckTabDrag({
             sourceBlockId: blockId,
             sourceDeckId: deckId,
+            sourceTabCount: tabs.length,
             tab,
             tabSetting: extractTabSetting(tab.kind),
             droppedInTarget: false,
@@ -423,7 +431,7 @@
             if (drag.spawnOnly) {
                 if (!tabs.some(t => t.id === drag.tab.id)) {
                     ev.preventDefault();
-                    drag.handledEvent = ev;
+                    drag.clearCardHover = clearLocalDragHover;
                     clearExternalProtyleDropIndicator();
                     if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
                     dragOverTabId = targetTabId;
@@ -434,7 +442,7 @@
             }
             if (drag.tab.id !== targetTabId) {
                 ev.preventDefault();
-                drag.handledEvent = ev;
+                drag.clearCardHover = clearLocalDragHover;
                 clearExternalProtyleDropIndicator();
                 if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
                 dragOverTabId = targetTabId;
@@ -445,7 +453,7 @@
 
         if (canAcceptExternalTab()) {
             ev.preventDefault();
-            drag.handledEvent = ev;
+            drag.clearCardHover = clearLocalDragHover;
             clearExternalProtyleDropIndicator();
             if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
             dragOverTabId = targetTabId;
@@ -505,7 +513,7 @@
         const drag = getActiveDeckTabDrag();
         if (!drag || !canAcceptTabBarSpawn()) return;
         ev.preventDefault();
-        drag.handledEvent = ev;
+        drag.clearCardHover = clearLocalDragHover;
         clearExternalProtyleDropIndicator();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
         tabBarDropHover = true;
@@ -550,15 +558,20 @@
     function handlePanelDragOver(ev: DragEvent): void {
         const drag = getActiveDeckTabDrag();
         if (!drag || !canAcceptExternalTab() || !panelEl) return;
-        // 卡片上下 12px 边缘留给思源原生块横线落位，卡片主体内则进入合并态
+        // 卡片四周 14px 外边缘留给思源原生块横/竖线落位，卡片主体内则进入合并态
         const rect = panelEl.getBoundingClientRect();
-        if (ev.clientY < rect.top + 12 || ev.clientY > rect.bottom - 12) {
+        if (
+            ev.clientY < rect.top + 14 ||
+            ev.clientY > rect.bottom - 14 ||
+            ev.clientX < rect.left + 14 ||
+            ev.clientX > rect.right - 14
+        ) {
             mergeHover = false;
             mergeWillMix = false;
             return;
         }
         ev.preventDefault();
-        drag.handledEvent = ev;
+        drag.clearCardHover = clearLocalDragHover;
         clearExternalProtyleDropIndicator();
         if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
         mergeHover = true;
@@ -646,6 +659,7 @@
         setActiveDeckTabDrag({
             sourceBlockId: blockId,
             sourceDeckId: deckId,
+            sourceTabCount: tabs.length,
             tab,
             spawnOnly: true,
             droppedInTarget: false,

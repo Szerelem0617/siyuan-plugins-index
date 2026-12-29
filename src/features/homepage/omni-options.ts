@@ -37,6 +37,7 @@ export interface SearchOption {
     subtitle: string;
     icon: string;
     iconIsImage: boolean;
+    preconnectUrl?: string;
     action: () => void;
     glance?: () => void;
 }
@@ -243,6 +244,7 @@ function toShortcutOption(sc: HomeShortcut, ctx: OmniOptionContext): SearchOptio
         subtitle: sc.kind === "cmd" ? sc.target : sc.kind === "url" ? extractDisplayHost(sc.target) : ht("思源文档", "Document"),
         icon: sc.icon || (sc.kind === "cmd" ? "⚡" : sc.kind === "url" ? "🌐" : "📄"),
         iconIsImage: Boolean(sc.iconIsImage),
+        ...(sc.kind === "url" ? { preconnectUrl: normalizeExternalUrl(sc.target) } : {}),
         action: () => {
             ctx.finishAndClose();
             void ctx.runShortcut(sc);
@@ -292,6 +294,7 @@ function toWebHistoryOption(entry: WebHistoryEntry, keyPrefix: string, ctx: Omni
         subtitle: entry.host,
         icon: "🕘",
         iconIsImage: false,
+        preconnectUrl: entry.url,
         action: () => openExternalUrlWithMode(entry.url, entry.title, ctx, true),
         glance: () => {
             recordWebVisit(entry.url, entry.title);
@@ -372,6 +375,7 @@ export function buildSearchOptions(
             subtitle: url,
             icon: "🌐",
             iconIsImage: false,
+            preconnectUrl: url,
             action: () => openExternalUrlWithMode(url, host, ctx),
             glance: () => {
                 recordWebVisit(url, host);
@@ -465,6 +469,7 @@ export function buildSearchOptions(
                 subtitle: "baidu.com",
                 icon: "⌕",
                 iconIsImage: false,
+                preconnectUrl: "https://www.baidu.com",
                 action: () => openExternalUrlWithMode(`https://www.baidu.com/s?wd=${encodeURIComponent(q)}`, `${ht("百度", "Baidu")} · ${q}`, ctx, false)
             }
             : ctx.searchEngine === "google"
@@ -476,6 +481,7 @@ export function buildSearchOptions(
                     subtitle: "google.com",
                     icon: "⌕",
                     iconIsImage: false,
+                    preconnectUrl: "https://www.google.com",
                     action: () => openExternalUrlWithMode(`https://www.google.com/search?q=${encodeURIComponent(q)}`, `Google · ${q}`, ctx, false)
                 }
                 : {

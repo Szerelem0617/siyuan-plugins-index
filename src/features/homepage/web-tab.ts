@@ -10,22 +10,24 @@
  * - 非桌面本地端自动回退外部浏览器，不做 <iframe> 兜底。
  */
 
-import { fetchSyncPost, getFrontend, openTab, showMessage, type App, type Plugin } from "siyuan";
+import { fetchSyncPost, openTab, showMessage, type App, type Plugin } from "siyuan";
 import { extractDisplayHost, normalizeExternalUrl, openSiYuanAgentWithPrompt } from "./home-actions";
 import { ensureTodayDailyNoteId } from "./home-habits";
 import { addUrlShortcutToHomepage, getLiveHeroSearchConfig, ht, notifyLeaveHomepage } from "./home-ui";
 import { looksLikeExternalUrl } from "./omni-options";
 import { recordWebVisit } from "./web-history";
+import {
+    destroyWebSessionAcceleration,
+    initWebSessionAcceleration,
+    mountAcceleratedWebview,
+    preconnectWebUrl,
+    supportsInAppWebview
+} from "./web-session";
 
+export { supportsInAppWebview };
 export const INDEX_WEB_TAB_TYPE = "_index_web_tab";
 
 let registeredPluginName = "";
-
-export function supportsInAppWebview(): boolean {
-    const fe = getFrontend();
-    if (fe !== "desktop" && fe !== "desktop-window") return false;
-    return typeof (window as any).require === "function";
-}
 
 export function openInSiYuanWebTab(
     app: App,
@@ -36,6 +38,7 @@ export function openInSiYuanWebTab(
     const url = normalizeExternalUrl(rawUrl);
     if (!url || !registeredPluginName || !supportsInAppWebview()) return false;
 
+    preconnectWebUrl(url);
     const displayTitle = (title || "").trim() || extractDisplayHost(url) || "网页";
     notifyLeaveHomepage();
     void openTab({
@@ -56,14 +59,6 @@ function generateInstanceToken(): string {
         return crypto.randomUUID();
     }
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-/** 移除 Electron/SiYuan 特征标识，降低部分站点对内置浏览器登录态的风控拦截 */
-function buildCleanChromeUserAgent(): string {
-    return (navigator.userAgent || "")
-        .replace(/\s*Electron\/[^\s]+/gi, "")
-        .replace(/\s*SiYuan\/[^\s]+/gi, "")
-        .trim();
 }
 
 function resolveAddressInput(raw: string): string {
@@ -192,7 +187,7 @@ export function registerHomepageWebTab(plugin: Plugin): void {
     registeredPluginName = plugin.name;
     if (!supportsInAppWebview()) return;
 
-    const cleanUA = buildCleanChromeUserAgent();
+    initWebSessionAcceleration();
 
     plugin.addTab({
         type: INDEX_WEB_TAB_TYPE,
@@ -249,15 +244,18 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                         <button type="button" class="index-web-tab__clip-open" data-act="clip-open">${ht("打开文档", "Open")}</button>
                         <button type="button" class="index-web-tab__btn" data-act="clip-dismiss" title="${ht("关闭", "Close")}">×</button>
                     </div>
-                    <webview
-                        class="index-web-tab__view"
-                        partition="persist:index-web"
-                        allowpopups
-                    ></webview>
+                    <div class="index-web-tab__boot">
+                        <span class="index-web-tab__boot-dot" aria-hidden="true"></span>
+                        <span class="index-web-tab__boot-text">${ht("正在连接", "Connecting")} ${extractDisplayHost(currentUrl) || currentUrl}…</span>
+                    </div>
                 </div>
             `;
 
-            const webview = this.element.querySelector("webview") as any;
+            const stageEl = this.element.querySelector<HTMLElement>(".index-web-tab__stage");
+            const bootEl = this.element.querySelector<HTMLElement>(".index-web-tab__boot");
+            const mounted = stageEl ? mountAcceleratedWebview(stageEl, currentUrl, "index-web-tab__view") : null;
+            const webview = mounted?.webview ?? null;
+            let finishProgressTimer: ReturnType<typeof setTimeout> | null = null;
             const bar = this.element.querySelector<HTMLElement>(".index-web-tab__bar");
             const urlInput = this.element.querySelector<HTMLInputElement>(".index-web-tab__url-input");
             const backBtn = this.element.querySelector<HTMLButtonElement>('button[data-act="back"]');
@@ -292,9 +290,30 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 syncNavButtons();
             };
 
-            const setLoading = (next: boolean) => {
+            const dismissBootOverlay = () => {
+                if (!bootEl || bootEl.classList.contains("is-hidden")) return;
+                bootEl.classList.add("is-hidden");
+            };
+
+            const setLoading = (next: boolean, softFinish = false) => {
+                if (finishProgressTimer) {
+                    clearTimeout(finishProgressTimer);
+                    finishProgressTimer = null;
+                }
                 isLoading = next;
-                progressEl?.classList.toggle("is-loading", next);
+                if (next) {
+                    progressEl?.classList.remove("is-finishing");
+                    progressEl?.classList.add("is-loading");
+                } else if (softFinish && progressEl?.classList.contains("is-loading")) {
+                    progressEl.classList.remove("is-loading");
+                    progressEl.classList.add("is-finishing");
+                    finishProgressTimer = setTimeout(() => {
+                        finishProgressTimer = null;
+                        progressEl?.classList.remove("is-finishing");
+                    }, 240);
+                } else {
+                    progressEl?.classList.remove("is-loading", "is-finishing");
+                }
                 if (reloadBtn) {
                     reloadBtn.textContent = next ? "✕" : "↻";
                     reloadBtn.title = next ? "停止加载" : "刷新";
@@ -434,9 +453,8 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                 void openTab({ app: plugin.app, doc: { id: dailyDocId }, position: "right" });
             };
 
-            if (cleanUA) webview?.setAttribute("useragent", cleanUA);
             syncUrl(currentUrl);
-            webview?.setAttribute("src", currentUrl);
+            setLoading(true);
 
             urlInput?.addEventListener("focus", () => urlInput.select());
             urlInput?.addEventListener("keydown", (ev) => {
@@ -537,24 +555,27 @@ export function registerHomepageWebTab(plugin: Plugin): void {
 
             webview.addEventListener("did-start-loading", () => setLoading(true));
             webview.addEventListener("did-stop-loading", () => {
-                setLoading(false);
+                dismissBootOverlay();
+                setLoading(false, true);
                 syncNavButtons();
             });
             webview.addEventListener("did-fail-load", (ev: any) => {
+                dismissBootOverlay();
                 setLoading(false);
                 // errorCode -3 为用户主动取消或重定向中断，忽略
                 if (ev?.errorCode && ev.errorCode !== -3 && ev?.isMainFrame !== false) {
+                    console.warn("[Index:WebTab] did-fail-load", ev?.errorCode, ev?.errorDescription, ev?.validatedURL);
                     showMessage(`页面加载失败 (${ev.errorDescription || ev.errorCode})`, 2600, "error");
                 }
             });
             webview.addEventListener("did-navigate", (ev: any) => {
-                if (ev?.url) {
+                if (ev?.url && ev.url !== "about:blank") {
                     syncUrl(ev.url);
                     recordWebVisit(ev.url, currentTitle, true);
                 }
             });
             webview.addEventListener("did-navigate-in-page", (ev: any) => {
-                if (ev?.url) {
+                if (ev?.url && ev.url !== "about:blank") {
                     syncUrl(ev.url);
                     recordWebVisit(ev.url, currentTitle, false);
                 }
@@ -584,6 +605,14 @@ export function registerHomepageWebTab(plugin: Plugin): void {
             });
 
             webview.addEventListener("dom-ready", () => {
+                // 正文 DOM 已就绪即收尾加载条并撤掉首帧遮罩，不再被角落第三方慢资源绑架体感
+                const activeUrl = (() => {
+                    try { return String(webview.getURL?.() || ""); } catch { return ""; }
+                })();
+                if (activeUrl && activeUrl !== "about:blank") {
+                    dismissBootOverlay();
+                    setLoading(false, true);
+                }
                 syncNavButtons();
                 const hookScript = `(() => {
                     if (window.__indexWebHooked) return;
@@ -771,10 +800,13 @@ export function registerHomepageWebTab(plugin: Plugin): void {
                     }
                 }
             });
+
+            mounted?.startNavigation();
         }
     });
 }
 
 export function unregisterHomepageWebTab(): void {
     registeredPluginName = "";
+    destroyWebSessionAcceleration();
 }

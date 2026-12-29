@@ -19,6 +19,7 @@
         type SubtitleMode,
         type UrlOpenMode
     } from "./home-ui";
+    import { preconnectWebUrls } from "./web-session";
     import { openInSiYuanWebTab } from "./web-tab";
     import HeroSkyControls from "./HeroSkyControls.svelte";
     import HomeOmniSearch from "./HomeOmniSearch.svelte";
@@ -88,6 +89,13 @@
 
     function syncLiveSearchConfig(): void {
         setLiveHeroSearchConfig({ shortcuts, searchEngine });
+        const warmUrls: string[] = [];
+        for (const sc of shortcuts) {
+            if (sc.kind === "url") warmUrls.push(sc.target);
+        }
+        if (searchEngine === "baidu") warmUrls.push("https://www.baidu.com");
+        else if (searchEngine === "google") warmUrls.push("https://www.google.com");
+        preconnectWebUrls(warmUrls, 5);
     }
 
     function parseConfig(raw: string): void {
