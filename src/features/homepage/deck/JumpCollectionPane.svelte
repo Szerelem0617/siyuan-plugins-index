@@ -68,10 +68,10 @@
         <div class="jcp-toolbar-right">
             <slot name="toolbar-right" />
             {#if totalPages > 1}
-                <div class="jcp-pager" aria-label={ht("分页切换", "Pagination")}>
+                <div class="ix-pager" aria-label={ht("分页切换", "Pagination")}>
                     <button
                         type="button"
-                        class="jcp-page-btn"
+                        class="ix-page-btn"
                         disabled={page === 0}
                         on:click={prevPage}
                         title={ht("上一页", "Previous page")}
@@ -79,10 +79,10 @@
                     >
                         ‹
                     </button>
-                    <span class="jcp-page-num">{page + 1}/{totalPages}</span>
+                    <span class="ix-page-ind">{page + 1}/{totalPages}</span>
                     <button
                         type="button"
-                        class="jcp-page-btn"
+                        class="ix-page-btn"
                         disabled={page >= totalPages - 1}
                         on:click={nextPage}
                         title={ht("下一页", "Next page")}
@@ -156,54 +156,6 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-    }
-
-    .jcp-pager {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        height: 24px;
-        padding: 0 3px;
-        border-radius: 7px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-divider);
-    }
-
-    .jcp-page-btn {
-        width: 20px;
-        height: 18px;
-        padding: 0;
-        border: none;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--home-text-hero);
-        font-size: 13px;
-        line-height: 1;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
-    }
-
-    .jcp-page-btn:hover:not(:disabled) {
-        background: var(--home-glass-strong);
-        color: var(--deck-chip-text, var(--index-accent-primary));
-    }
-
-    .jcp-page-btn:disabled {
-        opacity: 0.32;
-        cursor: default;
-    }
-
-    .jcp-page-num {
-        min-width: 26px;
-        text-align: center;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10.5px;
-        font-weight: 600;
-        color: var(--home-text-sub);
-        font-variant-numeric: tabular-nums;
     }
 
     .jcp-stage {

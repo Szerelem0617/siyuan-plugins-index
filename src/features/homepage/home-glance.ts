@@ -8,7 +8,8 @@
 import type { App } from "siyuan";
 import HomeGlanceModal, { type GlanceTarget } from "./HomeGlanceModal.svelte";
 import { normalizeExternalUrl } from "./home-actions";
-import { getLiveHomeGlobalSettings, isGlanceDefaultForZone, type HomeClickZone } from "./home-ui";
+import { getLiveHomeGlobalSettings, isGlanceDefaultForZone, notifyHomeDataChanged, type HomeClickZone } from "./home-ui";
+import { fetchDocModStamp } from "./home-utils";
 import { supportsInAppWebview } from "./web-tab";
 
 let activeMount: { instance: HomeGlanceModal; host: HTMLElement; onClose?: () => void } | null = null;
@@ -104,6 +105,32 @@ export function handleGlanceClick(
 export function glanceDoc(app: App, blockId: string, title?: string, isDoc = true, onClose?: () => void): void {
     if (!blockId) return;
     openHomeGlance({ kind: "doc", app, blockId, title, isDoc }, onClose);
+}
+
+/** 打开文档/块悬浮预览，并在关闭后检测文档是否发生改动（改动则自动广播 `doc` 刷新事件） */
+export function glanceDocTrackEdit(
+    app: App,
+    blockId: string,
+    rootId: string,
+    title?: string,
+    onModified?: () => void
+): void {
+    if (!blockId || !rootId) return;
+    const beforePromise = fetchDocModStamp(rootId);
+    openHomeGlance(
+        { kind: "doc", app, blockId, title, isDoc: blockId === rootId },
+        () => {
+            void (async () => {
+                const before = await beforePromise;
+                await new Promise(resolve => setTimeout(resolve, 160));
+                const after = await fetchDocModStamp(rootId);
+                if (before && after && after !== before) {
+                    notifyHomeDataChanged("doc");
+                    onModified?.();
+                }
+            })();
+        }
+    );
 }
 
 export function glanceBlock(app: App, item: { id: string; rootId?: string; type?: string; title?: string }): void {

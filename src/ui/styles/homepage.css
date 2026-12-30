@@ -1465,6 +1465,124 @@ html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal .index-h
     color: var(--home-text-sub);
 }
 
+/* 共享 Bento 微控件原语：分段切换 / 工具小按钮 / 翻页器 / 等宽数字 */
+.ix-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.ix-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    border: 1px solid var(--home-glass-border);
+    background: var(--home-glass-soft);
+    flex-shrink: 0;
+}
+
+.ix-seg-btn {
+    height: 21px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--home-text-sub);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ix-seg-btn:hover:not(.active) {
+    color: var(--home-text-hero);
+}
+
+.ix-seg-btn.active {
+    background: var(--home-glass-strong);
+    color: var(--deck-chip-text, var(--home-text-hero));
+    box-shadow: 0 1px 3px rgba(15, 36, 59, 0.08);
+}
+
+.ix-chip-btn {
+    height: 23px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--home-glass-border);
+    background: var(--home-glass-soft);
+    color: var(--home-text-sub);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.ix-chip-btn:hover:not(:disabled) {
+    border-color: var(--deck-accent, var(--home-season-lake));
+    background: var(--home-glass-strong);
+    color: var(--home-text-hero);
+}
+
+.ix-chip-btn.active {
+    border-color: var(--deck-accent, var(--home-season-lake));
+    background: var(--deck-chip-bg, var(--home-chip-active-bg));
+    color: var(--deck-chip-text, var(--home-text-hero));
+}
+
+.ix-chip-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.ix-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+}
+
+.ix-page-btn {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--home-glass-border);
+    background: var(--home-glass-soft);
+    color: var(--home-text-hero);
+    font-size: 13px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.ix-page-btn:hover:not(:disabled) {
+    border-color: var(--deck-accent, var(--home-season-lake));
+    background: var(--home-glass-strong);
+}
+
+.ix-page-btn:disabled {
+    opacity: 0.36;
+    cursor: default;
+}
+
+.ix-page-ind {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--home-text-sub);
+    min-width: 26px;
+    text-align: center;
+    white-space: nowrap;
+}
+
 .ix-todo-item {
     padding: 8px 11px;
     cursor: default;

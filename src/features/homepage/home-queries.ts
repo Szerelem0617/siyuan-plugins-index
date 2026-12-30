@@ -6,6 +6,7 @@
 import { fetchSyncPost } from "siyuan";
 import { parseSupertags } from "../unified-attributes/core/supertag-diff";
 import { ht } from "./home-ui";
+import { escapeSqlLike, extractAttrFromIAL, formatDateKey, isVaultNotebook } from "./home-utils";
 
 const UNFINISHED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[ \]/;
 const CHECKED_TASK_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]/;
@@ -110,13 +111,6 @@ export interface DayDocsResult {
     docs: WorkspaceDocSummary[];
 }
 
-function extractAttrFromIAL(ial: string, key: string): string {
-    if (!ial) return "";
-    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = ial.match(new RegExp(`(?:\\s|^|\\{:)\\s*${escapedKey}="([^"]*)"`));
-    return match ? match[1] : "";
-}
-
 export function decodeDocIcon(rawIcon: string): { text: string; isImage: boolean } {
     const trimmed = String(rawIcon || "").trim();
     if (!trimmed) return { text: "", isImage: false };
@@ -160,10 +154,6 @@ export async function fetchNotebookNameMap(): Promise<Map<string, string>> {
         if (nb?.id) map.set(String(nb.id), String(nb.name || nb.id));
     }
     return map;
-}
-
-function isVaultNotebook(notebookMap: Map<string, string>, box: unknown): boolean {
-    return String(notebookMap.get(String(box || "")) || "").startsWith("Index_AV_Vault");
 }
 
 function mapDocSummaryRow(row: any, notebookMap: Map<string, string>): WorkspaceDocSummary {
@@ -236,14 +226,6 @@ export async function fetchOpenNotebooks(): Promise<WorkspaceNotebook[]> {
     return notebooks
         .filter(nb => nb?.id && !nb.closed && !String(nb.name || "").startsWith("Index_AV_Vault"))
         .map(nb => ({ id: String(nb.id), name: String(nb.name || nb.id), closed: Boolean(nb.closed) }));
-}
-
-function escapeSqlLike(raw: string): string {
-    return raw
-        .replace(/\\/g, "\\\\")
-        .replace(/'/g, "''")
-        .replace(/%/g, "\\%")
-        .replace(/_/g, "\\_");
 }
 
 export async function searchWorkspaceDocuments(query: string, limit = 10): Promise<WorkspaceDocSummary[]> {
@@ -581,10 +563,6 @@ export async function fetchTodayTodos(limit = 40): Promise<TodayTodosData> {
     const createdTodayTasks = parseTodayTaskRows(createdRows, notebookMap, safeLimit, dailyNoteIdSet);
 
     return { dailyNoteIds, dailyNoteTasks, createdTodayTasks };
-}
-
-function formatDateKey(d: Date): string {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export async function fetchActivityHeatmap(days = 365): Promise<ActivityHeatmapData> {

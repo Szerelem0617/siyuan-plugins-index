@@ -26,12 +26,17 @@
     import { glanceDoc, handleGlanceClick } from "./home-glance";
     import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, registerFocusHomepageTabHandler, requestFocusHomepageTab, type HomeDataChangeScope } from "./home-ui";
     import {
-        BUILTIN_TABS,
         clearExternalProtyleDropIndicator,
+        computeDropSide,
+        getActiveDeckTabDrag,
+        insertTabAtIndex,
+        setActiveDeckTabDrag,
+        tearOffTabOutside
+    } from "./deck/deck-drag";
+    import {
+        BUILTIN_TABS,
         collectOtherDecksTabStatus,
         findOtherMountedDecksWithTab,
-        getActiveDeckTabDrag,
-        getNativeDeckForTab,
         getTabIcon,
         isFreshlyEdited,
         loadRememberedActiveTab,
@@ -41,7 +46,6 @@
         removeRememberedActiveTab,
         resolveDeckTone,
         saveRememberedActiveTab,
-        setActiveDeckTabDrag,
         type DeckId,
         type DeckTabItem,
         type OtherCardTabStatus
@@ -56,7 +60,8 @@
     import KnowledgeHubPane from "./deck/KnowledgeHubPane.svelte";
     import DatabasesPane from "./deck/DatabasesPane.svelte";
     import JumpCollectionPane from "./deck/JumpCollectionPane.svelte";
-    import KnowledgePane from "./deck/KnowledgePane.svelte";
+    import FlashcardsPane from "./deck/FlashcardsPane.svelte";
+    import RevisitPane from "./deck/RevisitPane.svelte";
     import ExcerptsPane from "./deck/ExcerptsPane.svelte";
     import DailyQuestionPane from "./deck/DailyQuestionPane.svelte";
     import FocusBlockGrid from "./focus/FocusBlockGrid.svelte";
@@ -106,7 +111,7 @@
     let timeProgressPaneRef: TimeProgressPane | null = null;
     let knowledgeHubPaneRef: KnowledgeHubPane | null = null;
     let databasesPaneRef: DatabasesPane | null = null;
-    let knowledgePaneRef: KnowledgePane | null = null;
+    let revisitPaneRef: RevisitPane | null = null;
     let excerptsPaneRef: ExcerptsPane | null = null;
     let dailyQuestionPaneRef: DailyQuestionPane | null = null;
     let habitBadgeText = "";
@@ -243,7 +248,7 @@
         } else if (tab.kind === "flashcards") {
             flashcardOverview = await fetchFlashcardOverview();
         } else if (tab.kind === "random") {
-            if (force) await knowledgePaneRef?.refreshBatch();
+            if (force) await revisitPaneRef?.refreshBatch();
         } else if (tab.kind === "excerpts") {
             if (force) await excerptsPaneRef?.refresh();
         } else if (tab.kind === "daily-question") {
@@ -396,21 +401,7 @@
         await loadTabData(BUILTIN_TABS["today-todos"].tab);
     }
 
-    // ─── 页签拖拽（精准左右插入线 / 任意跨卡自由混搭变灰 / 拖出卡片外复用思源原生块横线精准落位） ───
-
-    function computeDropSide(ev: DragEvent): "before" | "after" {
-        const el = ev.currentTarget as HTMLElement | null;
-        if (!el) return "after";
-        const rect = el.getBoundingClientRect();
-        return ev.clientX < rect.left + rect.width * 0.5 ? "before" : "after";
-    }
-
-    function insertTabAtIndex(list: DeckTabItem[], item: DeckTabItem, index?: number | null): DeckTabItem[] {
-        const next = [...list];
-        const safeIdx = typeof index === "number" && index >= 0 && index <= next.length ? index : next.length;
-        next.splice(safeIdx, 0, item);
-        return next;
-    }
+    // ─── 页签拖拽（精准左右插入线 / 任意跨卡自由混搭变灰 / 拖出卡片外复用晶金落位线精准落位） ───
 
     function spawnTabInSelf(spawned: DeckTabItem, index?: number | null): void {
         if (!tabs.some(t => t.id === spawned.id)) {
@@ -705,46 +696,6 @@
         await acceptExternalDrag(drag, previewInsertIndex);
     }
 
-    async function tearOffTabOutside(
-        tab: DeckTabItem,
-        ev: DragEvent,
-        removeFromSelf: boolean,
-        externalDrop?: { targetBlockId: string; position: "before" | "after" } | null
-    ): Promise<void> {
-        // 锁定态严禁拖出卡片到思源文档中创建独立块，确保标准四格布局始终完整
-        if (isHomeLocked()) return;
-        if (!blockId || !panelEl) return;
-        if (!externalDrop && ev.clientX === 0 && ev.clientY === 0) return;
-
-        let targetId = externalDrop?.targetBlockId || "";
-        let position: "before" | "after" = externalDrop?.position || "after";
-
-        if (!targetId) {
-            const rect = panelEl.getBoundingClientRect();
-            const margin = 16;
-            const outside =
-                ev.clientX < rect.left - margin ||
-                ev.clientX > rect.right + margin ||
-                ev.clientY < rect.top - margin ||
-                ev.clientY > rect.bottom + margin;
-            if (!outside) return;
-            targetId = blockId;
-            position = ev.clientY < rect.top ? "before" : "after";
-        }
-
-        const targetDeckId = getNativeDeckForTab(tab.kind, deckId);
-        const payload = JSON.stringify({ tabs: [tab], limit });
-        const md = `;;;${pluginName}/${targetDeckId}\n${payload}\n;;;`;
-        await fetchSyncPost("/api/block/insertBlock", {
-            dataType: "markdown",
-            data: md,
-            ...(position === "before" ? { nextID: targetId } : { previousID: targetId })
-        });
-        if (removeFromSelf) {
-            await removeTabOrDeleteBlock(tab.id);
-        }
-    }
-
     async function handleTabDragEnd(ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
         const extDrop = drag?.externalDrop || null;
@@ -755,7 +706,18 @@
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
         // 单页签卡片仅在拖到「其他块」的落位线处时执行整体搬迁；多页签卡片可在卡片外任意拆分
         if (tabs.length <= 1 && (!extDrop || extDrop.targetBlockId === blockId)) return;
-        await tearOffTabOutside(drag.tab, ev, true, extDrop);
+        await tearOffTabOutside({
+            tab: drag.tab,
+            ev,
+            isLocked: isHomeLocked(),
+            sourceBlockId: blockId,
+            sourceDeckId: deckId,
+            pluginName,
+            limit,
+            panelEl,
+            externalDrop: extDrop,
+            removeTab: () => removeTabOrDeleteBlock(drag.tab.id)
+        });
     }
 
     function handleOverviewDragStart(kind: "bookmark" | "tag" | "supertag", name: string, ev: DragEvent): void {
@@ -786,7 +748,17 @@
         clearLocalDragHover();
 
         if (!drag || drag.droppedInTarget || drag.sourceBlockId !== blockId) return;
-        await tearOffTabOutside(drag.tab, ev, false, extDrop);
+        await tearOffTabOutside({
+            tab: drag.tab,
+            ev,
+            isLocked: isHomeLocked(),
+            sourceBlockId: blockId,
+            sourceDeckId: deckId,
+            pluginName,
+            limit,
+            panelEl,
+            externalDrop: extDrop
+        });
     }
 
     const DOC_SYNC_KINDS = new Set<DeckTabItem["kind"]>([
@@ -1182,16 +1154,19 @@
                         bind:this={databasesPaneRef}
                         {app}
                     />
-                {:else if activeTabObj && (activeTabObj.kind === "flashcards" || activeTabObj.kind === "random")}
-                    <KnowledgePane
-                        bind:this={knowledgePaneRef}
+                {:else if activeTabObj?.kind === "flashcards"}
+                    <FlashcardsPane
                         {app}
-                        mode={activeTabObj.kind}
                         {loading}
-                        excludeDocId={getHomeDocId?.() || ""}
                         {flashcardOverview}
-                        on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
                         on:openTab={(ev) => openOrAddBuiltinTab(ev.detail)}
+                    />
+                {:else if activeTabObj?.kind === "random"}
+                    <RevisitPane
+                        bind:this={revisitPaneRef}
+                        {app}
+                        excludeDocId={getHomeDocId?.() || ""}
+                        on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
                     />
                 {:else if activeTabObj?.kind === "excerpts"}
                     <ExcerptsPane

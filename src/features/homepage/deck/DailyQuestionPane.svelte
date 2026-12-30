@@ -95,7 +95,7 @@
             {#if showAnsweredView}
                 <button
                     type="button"
-                    class="dq-btn"
+                    class="ix-chip-btn"
                     on:click={() => { offset += 1; writingAnother = true; }}
                 >
                     + {ht("再答一题", "Answer another")}
@@ -104,7 +104,7 @@
                 {#if todayRecord}
                     <button
                         type="button"
-                        class="dq-btn"
+                        class="ix-chip-btn"
                         on:click={() => { writingAnother = false; }}
                     >
                         {ht("查看已记", "View saved")}
@@ -112,7 +112,7 @@
                 {/if}
                 <button
                     type="button"
-                    class="dq-btn"
+                    class="ix-chip-btn"
                     on:click={nextQuestion}
                     title={ht("换一道启发问题", "Shuffle question")}
                 >
@@ -215,26 +215,6 @@
         align-items: center;
         gap: 5px;
         flex-shrink: 0;
-    }
-
-    .dq-btn {
-        height: 23px;
-        padding: 0 8px;
-        border-radius: 6px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
-        color: var(--home-text-sub);
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
-    }
-
-    .dq-btn:hover {
-        border-color: var(--deck-accent, var(--home-season-lake));
-        color: var(--home-text-hero);
-        background: var(--home-glass-strong);
     }
 
     .dq-stage {

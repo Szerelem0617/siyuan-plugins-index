@@ -2,6 +2,7 @@
     import { onDestroy, onMount } from "svelte";
     import HomeModalShell from "../HomeModalShell.svelte";
     import { ht, openNativeEmojiPicker } from "../home-ui";
+    import { formatDateKey as formatYMD } from "../home-utils";
     import { decodeDocIcon } from "../home-queries";
     import { homeWidgetPrefsStore, type TimeMilestoneItem, type TimeProgressPrefs } from "../home-widget-prefs";
 
@@ -64,10 +65,6 @@
     let formStartDate = "";
     let formTargetDate = "";
     let formError = "";
-
-    function formatYMD(d: Date): string {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    }
 
     function parseYMD(str: string): number {
         const parts = str.split("-").map(Number);

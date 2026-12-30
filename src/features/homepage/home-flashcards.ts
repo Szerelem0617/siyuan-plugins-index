@@ -7,6 +7,7 @@
  */
 
 import { fetchSyncPost, openTab, showMessage, type App } from "siyuan";
+import { escapeSql } from "./home-utils";
 import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
 import { notifyHomeDataChanged, notifyLeaveHomepage } from "./home-ui";
 import HomeFlashcardModal from "./HomeFlashcardModal.svelte";
@@ -123,10 +124,6 @@ function parseMaybeJson<T>(raw: unknown): T | undefined {
     }
     if (typeof raw === "object") return raw as T;
     return undefined;
-}
-
-function escapeSql(value: string): string {
-    return value.replace(/'/g, "''");
 }
 
 function getSiYuanFlashcardConfig(): {

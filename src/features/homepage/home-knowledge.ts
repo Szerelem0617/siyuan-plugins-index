@@ -32,6 +32,13 @@ import {
     type ExcerptStyleKind
 } from "./home-widget-prefs";
 import { ht, notifyHomeDataChanged } from "./home-ui";
+import {
+    escapeSql,
+    extractAttrFromIAL,
+    formatDateKey,
+    isVaultNotebook,
+    parseIalTags
+} from "./home-utils";
 
 export { EXCERPT_STYLE_ORDER, type ExcerptStyleKind };
 
@@ -156,27 +163,6 @@ const DAILY_QUESTIONS: readonly DailyQuestionItem[] = [
     { zh: "如果把今天的自己当成要细心照顾的好朋友，你现在会建议他做什么？", en: "If you treated yourself today like a close friend you care for, what would you suggest right now?" }
 ];
 
-function escapeSql(value: string): string {
-    return value.replace(/'/g, "''");
-}
-
-function isVaultNotebook(notebookMap: Map<string, string>, boxId: string): boolean {
-    return (notebookMap.get(boxId) || "") === "Index_AV_Vault";
-}
-
-function extractIalAttr(ial: string, attrName: string): string {
-    if (!ial) return "";
-    const re = new RegExp(`(?:^|[\\s{])${attrName}="([^"]*)"`);
-    const m = re.exec(ial);
-    return m ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim() : "";
-}
-
-function parseIalTags(ial: string): string[] {
-    const raw = extractIalAttr(ial, "tags");
-    if (!raw) return [];
-    return raw.split(",").map(t => t.trim()).filter(Boolean);
-}
-
 function formatDormantAge(days: number): string {
     if (days >= 365) {
         const years = (days / 365).toFixed(1).replace(/\.0$/, "");
@@ -184,10 +170,6 @@ function formatDormantAge(days: number): string {
     }
     const months = Math.max(3, Math.round(days / 30));
     return ht(`${months} 月未改`, `${months}mo idle`);
-}
-
-function formatDateStamp(d: Date): string {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** 抽取一批（严格最多 8 篇）用于「旧记重温（Label or Discard）」的旧文档 */
@@ -267,7 +249,7 @@ export async function fetchRevisitBatch(
                 iconText: decoded.text,
                 iconIsImage: decoded.isImage,
                 updated,
-                bookmark: extractIalAttr(ial, "bookmark"),
+                bookmark: extractAttrFromIAL(ial, "bookmark"),
                 tags: parseIalTags(ial),
                 badgeText
             };
@@ -300,21 +282,6 @@ export async function saveDocNativeMeta(
     if (res?.code !== 0) return false;
     notifyHomeDataChanged("doc");
     return true;
-}
-
-/** 采集整篇文档（含其内部任意子块）的最新修改签名，用于判定悬浮精读关闭后是否进行了渐进式标注 */
-export async function fetchDocModStamp(docId: string): Promise<string> {
-    if (!docId) return "";
-    const safeId = escapeSql(docId);
-    const res = await fetchSyncPost("/api/query/sql", {
-        stmt: `SELECT MAX(updated) AS max_u, COUNT(*) AS cnt,
-                      (SELECT ial FROM blocks WHERE id = '${safeId}' LIMIT 1) AS doc_ial
-               FROM blocks
-               WHERE root_id = '${safeId}'`
-    });
-    const row = Array.isArray(res?.data) ? res.data[0] : null;
-    if (!row) return "";
-    return `${row.max_u || ""}|${row.cnt || 0}|${row.doc_ial || ""}`;
 }
 
 /** 将某篇旧笔记以思源原生块引用追加到今日日记，方便顺手建立连接 */
@@ -753,7 +720,7 @@ export function getDailyQuestionForDate(dateKey: string, offset = 0): DailyQuest
 }
 
 export function getTodayDateStamp(): string {
-    return formatDateStamp(new Date());
+    return formatDateKey(new Date());
 }
 
 /** 读取今日日记上已记录的「启发一问」原生属性（若今日尚未建日记或未作答则返回 null） */
@@ -942,7 +909,7 @@ export async function fetchDayRetroSummary(
             const actual = normalizeSlots(parsed?.actual);
             const labels: Record<string, string> = parsed?.labels && typeof parsed.labels === "object" ? parsed.labels : {};
             const now = new Date();
-            const todayKey = formatDateStamp(now);
+            const todayKey = formatDateKey(now);
             const nowMinutes = now.getHours() * 60 + now.getMinutes();
             const stats = computeDayAdherence({ plan, actual }, dateKey, todayKey, nowMinutes);
             if (stats.actualHours > 0 || stats.totalPlannedHours > 0) {

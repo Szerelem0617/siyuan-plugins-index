@@ -76,11 +76,11 @@
     emptyText={ht("工作区暂无思源属性视图（数据库）", "No Attribute View databases found")}
 >
     <div slot="toolbar" class="dbp-toolbar">
-        <div class="dbp-switch" role="tablist">
+        <div class="ix-seg" role="tablist">
             <button
                 type="button"
                 role="tab"
-                class="dbp-tab"
+                class="ix-seg-btn"
                 class:active={sortMode === "rows"}
                 aria-selected={sortMode === "rows"}
                 on:click={() => { sortMode = "rows"; }}
@@ -90,7 +90,7 @@
             <button
                 type="button"
                 role="tab"
-                class="dbp-tab"
+                class="ix-seg-btn"
                 class:active={sortMode === "updated"}
                 aria-selected={sortMode === "updated"}
                 on:click={() => { sortMode = "updated"; }}
@@ -147,34 +147,6 @@
         align-items: center;
         gap: 8px;
         min-width: 0;
-    }
-
-    .dbp-switch {
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 7px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-divider);
-        flex-shrink: 0;
-    }
-
-    .dbp-tab {
-        height: 22px;
-        padding: 0 8px;
-        border: none;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background 0.14s ease, color 0.14s ease;
-    }
-
-    .dbp-tab.active {
-        background: var(--home-glass-strong);
-        color: var(--deck-chip-text, var(--home-text-hero));
     }
 
     .dbp-summary {

@@ -43,11 +43,11 @@
         : ht("知识库暂无双向链接引用记录", "No backlinks found in workspace")}
 >
     <div slot="toolbar" class="khub-toolbar">
-        <div class="khub-switch" role="tablist">
+        <div class="ix-seg" role="tablist">
             <button
                 type="button"
                 role="tab"
-                class="khub-tab"
+                class="ix-seg-btn"
                 class:active={mode === "hot"}
                 aria-selected={mode === "hot"}
                 on:click={() => { mode = "hot"; }}
@@ -57,7 +57,7 @@
             <button
                 type="button"
                 role="tab"
-                class="khub-tab"
+                class="ix-seg-btn"
                 class:active={mode === "backlinks"}
                 aria-selected={mode === "backlinks"}
                 on:click={() => { mode = "backlinks"; }}
@@ -127,34 +127,6 @@
         .khub-desc {
             display: none;
         }
-    }
-
-    .khub-switch {
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 7px;
-        background: var(--home-glass-soft);
-        border: 1px solid var(--home-glass-divider);
-        flex-shrink: 0;
-    }
-
-    .khub-tab {
-        height: 22px;
-        padding: 0 8px;
-        border: none;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--home-text-sub);
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background 0.14s ease, color 0.14s ease;
-    }
-
-    .khub-tab.active {
-        background: var(--home-glass-strong);
-        color: var(--deck-chip-text, var(--home-text-hero));
     }
 
     .khub-item {

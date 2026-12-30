@@ -153,6 +153,20 @@ export function isGlanceDefaultForZone(
     return zone !== "jump";
 }
 
+/** 统一生成符合当前 `clickOpenMode` 与栏位的点击提示文案 */
+export function clickOpenHint(
+    mode: HomeClickOpenMode,
+    zone: HomeClickZone = "other",
+    glanceLabelZh = "点击悬浮预览",
+    tabLabelZh = "点击开页签",
+    glanceLabelEn = "Click to Glance",
+    tabLabelEn = "Click to open tab"
+): string {
+    return isGlanceDefaultForZone(mode, zone)
+        ? ht(`${glanceLabelZh} · ⌥+${tabLabelZh}`, `${glanceLabelEn} · Alt+${tabLabelEn}`)
+        : ht(`${tabLabelZh} · ⌥+${glanceLabelZh}`, `${tabLabelEn} · Alt+${glanceLabelEn}`);
+}
+
 export function parseUrlOpenMode(raw: unknown): UrlOpenMode {
     if (raw === "tab" || raw === "split") return raw;
     return "external";

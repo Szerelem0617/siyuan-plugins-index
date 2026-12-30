@@ -71,9 +71,9 @@ export function getDefaultCategories(): TimePlanCategory[] {
     ];
 }
 
-export function formatDateKey(d: Date): string {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+import { formatDateKey } from "./home-utils";
+
+export { formatDateKey };
 
 export function parseDateKey(key: string): Date {
     const [y, m, d] = key.split("-").map(Number);

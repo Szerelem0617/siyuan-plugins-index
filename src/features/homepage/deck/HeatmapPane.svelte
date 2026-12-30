@@ -12,6 +12,7 @@
     import { glanceDoc, handleGlanceClick } from "../home-glance";
     import { fetchDayRetroSummary, type DayRetroSummary } from "../home-knowledge";
     import { formatDurationHours } from "../home-timeplan";
+    import { formatDateKey } from "../home-utils";
     import { ht, isZhLocale, onHomeDataChanged } from "../home-ui";
 
     export let app: App;
@@ -60,7 +61,7 @@
         : ["M", "T", "W", "T", "F", "S", "S"];
 
     function formatKey(y: number, m: number, d: number): string {
-        return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        return formatDateKey(new Date(y, m - 1, d));
     }
 
     function calcLevel(count: number, maxDaily: number): 0 | 1 | 2 | 3 | 4 {

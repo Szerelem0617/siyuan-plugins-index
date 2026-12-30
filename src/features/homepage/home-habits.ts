@@ -10,6 +10,9 @@
 import { fetchSyncPost } from "siyuan";
 import { fetchOpenNotebooks } from "./home-queries";
 import { getLiveHomeGlobalSettings } from "./home-ui";
+import { formatDayStamp } from "./home-utils";
+
+export { formatDayStamp };
 
 export const HABIT_ATTR_NAME = "custom-ix-habits";
 export const POMODORO_ATTR_NAME = "custom-ix-pomodoro";
@@ -31,10 +34,6 @@ export interface DailyHabitRecord {
     dayKey: string; // YYYYMMDD
     docId: string;
     counts: Record<string, number>;
-}
-
-export function formatDayStamp(d: Date): string {
-    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export function getOffsetDayStamp(offsetDays: number, base = new Date()): string {
