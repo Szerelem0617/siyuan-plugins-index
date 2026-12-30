@@ -34,8 +34,8 @@ export type DeckTabKind =
     | "knowledge-hub"
     | "flashcards"
     | "random"
-    | "onthisday"
-    | "dormant";
+    | "excerpts"
+    | "daily-question";
 
 export type BuiltinDeckTabKind = Exclude<DeckTabKind, "bookmark" | "tag" | "supertag">;
 
@@ -118,8 +118,8 @@ const ALL_VALID_KINDS = new Set<DeckTabKind>([
     "knowledge-hub",
     "flashcards",
     "random",
-    "onthisday",
-    "dormant"
+    "excerpts",
+    "daily-question"
 ]);
 
 export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "supertag">, BuiltinTabMeta> = {
@@ -202,22 +202,22 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         descEn: "SiYuan native flashcard due summary"
     },
     random: {
-        tab: { id: "random", kind: "random", label: "随机漫步" },
-        nameEn: "Random Walk",
-        desc: "随机偶遇旧笔记，支持悬停一键制卡",
-        descEn: "Rediscover old notes & quick-card"
+        tab: { id: "random", kind: "random", label: "旧记重温" },
+        nameEn: "Revisit",
+        desc: "每批 8 篇（随机 / 往年 / 沉睡），打标沉淀或顺手丢弃清理",
+        descEn: "Batch of 8 (Random / On This Day / Dormant) — label or discard"
     },
-    onthisday: {
-        tab: { id: "onthisday", kind: "onthisday", label: "往年今日" },
-        nameEn: "On This Day",
-        desc: "回看往年同一天写下的笔记",
-        descEn: "Notes created on this date in past years"
+    excerpts: {
+        tab: { id: "excerpts", kind: "excerpts", label: "摘录回味" },
+        nameEn: "Excerpts",
+        desc: "结合你的 Label 标记与全库高亮/引述原文片段，扫一眼就能复习",
+        descEn: "Review your labeled takeaways, ==highlights== & blockquotes"
     },
-    dormant: {
-        tab: { id: "dormant", kind: "dormant", label: "沉睡笔记" },
-        nameEn: "Dormant Notes",
-        desc: "捞出 90 天以上未更新的旧文档，支持复习或顺手清理",
-        descEn: "Surface notes untouched for 90+ days to revisit or delete"
+    "daily-question": {
+        tab: { id: "daily-question", kind: "daily-question", label: "每日一问" },
+        nameEn: "Daily Question",
+        desc: "每日一道启发式深度问题，回车直接写入今日日记",
+        descEn: "One thought-provoking prompt a day, saved straight to daily note"
     }
 };
 
@@ -229,7 +229,7 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         desc: "最近编辑、标签书签、超级标签与数据库直达",
         descEn: "Recent docs, tags & bookmarks, supertags & AV databases",
         defaultTabs: [BUILTIN_TABS.recent.tab],
-        // `+` 弹窗严格只推本组 4 项；同时兼容热点枢纽与沉睡笔记拖入不变灰
+        // `+` 弹窗严格只推本组 4 项；同时兼容热点枢纽与旧记重温拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "recent",
             "bookmarks-tags",
@@ -239,7 +239,7 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
             "tag",
             "supertag",
             "knowledge-hub",
-            "dormant"
+            "random"
         ]),
         builtinOptions: ["recent", "bookmarks-tags", "supertags", "databases"]
     },
@@ -282,16 +282,16 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "knowledge-review",
         name: "知识回顾",
         nameEn: "Knowledge Review",
-        desc: "随机漫步、思源闪卡待复习、往年今日与沉睡笔记清理",
-        descEn: "Random walk, flashcards, On This Day & dormant notes",
+        desc: "旧记重温整理、摘录回味、每日一问与闪卡待复习",
+        descEn: "Revisit curation, excerpts review, daily prompt & flashcards",
         defaultTabs: [BUILTIN_TABS.random.tab],
         nativeKinds: new Set<DeckTabKind>([
-            "flashcards",
             "random",
-            "onthisday",
-            "dormant"
+            "excerpts",
+            "daily-question",
+            "flashcards"
         ]),
-        builtinOptions: ["random", "flashcards", "onthisday", "dormant"]
+        builtinOptions: ["random", "excerpts", "daily-question", "flashcards"]
     }
 };
 
@@ -340,10 +340,32 @@ function writeActiveTabMap(map: Record<string, string>): void {
     }
 }
 
-export function loadRememberedActiveTab(blockId: string): string {
-    if (!blockId) return "";
-    const map = readActiveTabMap();
-    return typeof map[blockId] === "string" ? map[blockId] : "";
+const pendingRebuiltActiveTabs = new Map<DeckId, string>();
+
+/** 标准排版重建块前暂存各 Deck 当前激活页签，新块挂载瞬间消费一次并绑定到新 blockId */
+export function stageRebuiltDeckActiveTabs(map: ReadonlyMap<DeckId, string>): void {
+    pendingRebuiltActiveTabs.clear();
+    for (const [deckId, tabId] of map) {
+        if (tabId) pendingRebuiltActiveTabs.set(deckId, tabId);
+    }
+}
+
+export function clearRebuiltDeckActiveTabs(): void {
+    pendingRebuiltActiveTabs.clear();
+}
+
+export function loadRememberedActiveTab(blockId: string, deckId?: DeckId): string {
+    if (blockId) {
+        const map = readActiveTabMap();
+        if (typeof map[blockId] === "string" && map[blockId]) return map[blockId];
+    }
+    if (deckId && pendingRebuiltActiveTabs.has(deckId)) {
+        const staged = pendingRebuiltActiveTabs.get(deckId)!;
+        pendingRebuiltActiveTabs.delete(deckId);
+        if (blockId) saveRememberedActiveTab(blockId, staged);
+        return staged;
+    }
+    return "";
 }
 
 export function saveRememberedActiveTab(blockId: string, tabId: string): void {
@@ -793,8 +815,8 @@ export function getTabIcon(tab: DeckTabItem): string {
         case "knowledge-hub": return "🔥";
         case "flashcards": return "🃏";
         case "random": return "🎲";
-        case "onthisday": return "🕰";
-        case "dormant": return "🍂";
+        case "excerpts": return "💬";
+        case "daily-question": return "🪞";
     }
 }
 

@@ -7,7 +7,7 @@
  * - 水面 Canvas 实例、组件库弹窗与悬浮搜索的挂载管理。
  */
 
-import { fetchSyncPost, getAllModels, Protyle, showMessage, type Plugin } from "siyuan";
+import { fetchSyncPost, getAllModels, openTab, Protyle, showMessage, type Plugin } from "siyuan";
 import {
     ht,
     parseHeroSearchConfigFromKramdown,
@@ -32,8 +32,12 @@ import {
     BUILTIN_TABS,
     DECK_DEFINITIONS,
     DEFAULT_HERO_WIDGET_CONTENT,
+    QUADRANT_DECK_ORDER,
+    clearRebuiltDeckActiveTabs,
+    loadRememberedActiveTab,
     removeRememberedActiveTab,
     saveRememberedActiveTab,
+    stageRebuiltDeckActiveTabs,
     type DeckId,
     type DeckTabKind
 } from "./deck/deck-types";
@@ -777,13 +781,125 @@ export class NativeHomeController {
         this.widgetPickerMount = { instance, host };
     }
 
+    /**
+     * 按标准四象限规则生成 Deck 区域 Markdown（不论用户按什么顺序创建，最终都收敛到同一优雅排版）：
+     * - 1 张：单行全宽
+     * - 2 张：两行全宽横排
+     * - 3 张：第一行 2 列并排 + 第二行 1 张全宽
+     * - 4 张：2×2 四象限（上排 红·今日焦点 | 黄·快速跳转，下排 蓝·知识回顾 | 粉·可视看板）
+     */
+    private buildCanonicalDecksMarkdown(
+        decks: ReadonlyArray<Pick<HomepageDeckBlockInfo, "deckId" | "tabs" | "limit">>
+    ): string {
+        const orderIndex = (id: DeckId) => QUADRANT_DECK_ORDER.indexOf(id);
+        const sorted = [...decks].sort((a, b) => orderIndex(a.deckId) - orderIndex(b.deckId));
+        const render = (d: Pick<HomepageDeckBlockInfo, "deckId" | "tabs" | "limit">) =>
+            this.buildDeckMarkdown(d.deckId, d.tabs, d.limit);
+
+        if (sorted.length === 0) return "";
+        if (sorted.length <= 2) {
+            return sorted.map(render).join("\n\n");
+        }
+        if (sorted.length === 3) {
+            return [
+                ["{{{col", render(sorted[0]), "", render(sorted[1]), "}}}"].join("\n"),
+                render(sorted[2])
+            ].join("\n\n");
+        }
+        return [
+            ["{{{col", render(sorted[0]), "", render(sorted[1]), "}}}"].join("\n"),
+            ["{{{col", render(sorted[2]), "", render(sorted[3]), "}}}"].join("\n")
+        ].join("\n\n");
+    }
+
+    /**
+     * 仅在主页仍处于标准排版（isCanonical === true）时整体替换为新标准排版；
+     * 若用户已拖拽换位、调整列宽、拆分混搭卡或插入过其他块，绝不破坏原布局。
+     */
+    private async applyCanonicalDeckLayout(
+        prevInv: HomepageWidgetInventory,
+        nextDecks: ReadonlyArray<Pick<HomepageDeckBlockInfo, "deckId" | "tabs" | "limit">>,
+        activeTabOverrides?: Map<DeckId, string>
+    ): Promise<HomepageWidgetInventory | null> {
+        const docId = this.config.homeDocId;
+        if (!docId) return null;
+
+        // 保留每张既有卡片的当前激活页签记忆，避免重建超级块后跳回默认页签
+        const savedTabsByDeckId = new Map<DeckId, string>();
+        for (const d of prevInv.decks) {
+            const remembered = loadRememberedActiveTab(d.blockId);
+            if (remembered) savedTabsByDeckId.set(d.deckId, remembered);
+            removeRememberedActiveTab(d.blockId);
+        }
+        if (activeTabOverrides) {
+            for (const [did, tid] of activeTabOverrides) {
+                savedTabsByDeckId.set(did, tid);
+            }
+        }
+
+        const md = this.buildCanonicalDecksMarkdown(nextDecks);
+        stageRebuiltDeckActiveTabs(savedTabsByDeckId);
+        try {
+            if (md) {
+                const insertRes = prevInv.heroBlockId
+                    ? await fetchSyncPost("/api/block/insertBlock", {
+                        dataType: "markdown",
+                        data: md,
+                        previousID: prevInv.heroBlockId
+                    })
+                    : await fetchSyncPost("/api/block/appendBlock", {
+                        dataType: "markdown",
+                        data: md,
+                        parentID: docId
+                    });
+                if (insertRes?.code !== 0) {
+                    showMessage(`更新主页排版失败：${insertRes?.msg || "当前文档可能不可编辑"}`, 3000, "error");
+                    return null;
+                }
+            }
+
+            // 先插后删，避免文档瞬间变空导致思源额外生成空白占位段
+            const idsToDelete = [
+                ...prevInv.deckTopLevelBlockIds,
+                ...(md ? prevInv.emptyPlaceholderIds : [])
+            ];
+            for (const oldId of idsToDelete) {
+                await fetchSyncPost("/api/block/deleteBlock", { id: oldId });
+            }
+
+            this.scheduleSnapshotBackup();
+            const nextInv = await inspectHomepageWidgets(docId, this.plugin.name);
+            for (const d of nextInv.decks) {
+                const tid = savedTabsByDeckId.get(d.deckId);
+                if (tid && d.tabs.some(t => t.id === tid)) {
+                    saveRememberedActiveTab(d.blockId, tid);
+                }
+            }
+            return nextInv;
+        } finally {
+            clearRebuiltDeckActiveTabs();
+        }
+    }
+
     private async createDefaultDeckCard(
         groupId: DeckId,
         protyleEl: HTMLElement
     ): Promise<HomepageWidgetInventory | null> {
         const docId = this.config.homeDocId;
         if (!docId) return null;
-        const md = `;;;${this.plugin.name}/${groupId}\n{}\n;;;`;
+
+        const inv = await inspectHomepageWidgets(docId, this.plugin.name);
+        const defaultTabs = DECK_DEFINITIONS[groupId].defaultTabs.map(t => ({ ...t }));
+
+        if (inv.isCanonical && !inv.decks.some(d => d.deckId === groupId)) {
+            return this.applyCanonicalDeckLayout(inv, [
+                ...inv.decks,
+                { deckId: groupId, tabs: defaultTabs, limit: 16 }
+            ]);
+        }
+
+        // 用户已手动自定义过排版：绝不重排现有卡片，仅在文末追加新卡
+        const md = this.buildDeckMarkdown(groupId, defaultTabs, 16);
         const ok = await this.insertNewBlockToHome(md, protyleEl);
         if (!ok) return null;
         this.scheduleSnapshotBackup();
@@ -874,6 +990,19 @@ export class NativeHomeController {
         const meta = BUILTIN_TABS[kind];
         const inv = await inspectHomepageWidgets(docId, this.plugin.name);
         if (inv.presentTabKinds.has(kind)) {
+            // 若在标准排版下移除该页签会删空整张卡，同步按剩余张数收口到标准排版（4→2+1 / 3→两行横 / 2→单行）
+            if (inv.isCanonical) {
+                const updatedDecks = inv.decks
+                    .map(d => ({
+                        deckId: d.deckId,
+                        tabs: d.tabs.filter(t => t.kind !== kind),
+                        limit: d.limit
+                    }))
+                    .filter(d => d.tabs.length > 0);
+                if (updatedDecks.length < inv.decks.length) {
+                    return this.applyCanonicalDeckLayout(inv, updatedDecks);
+                }
+            }
             const ok = await this.removeTabKindsFromDecks(inv.decks, new Set<DeckTabKind>([kind]));
             if (!ok) return null;
         } else {
@@ -891,6 +1020,11 @@ export class NativeHomeController {
                     showMessage(`更新组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
                     return null;
                 }
+            } else if (inv.isCanonical && !inv.decks.some(d => d.deckId === groupId)) {
+                return this.applyCanonicalDeckLayout(inv, [
+                    ...inv.decks,
+                    { deckId: groupId, tabs: [meta.tab], limit: 16 }
+                ]);
             } else {
                 const md = this.buildDeckMarkdown(groupId, [meta.tab]);
                 const ok = await this.insertNewBlockToHome(md, protyleEl);
@@ -930,6 +1064,11 @@ export class NativeHomeController {
                 showMessage(`更新组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
                 return null;
             }
+        } else if (inv.isCanonical && !inv.decks.some(d => d.deckId === groupId)) {
+            return this.applyCanonicalDeckLayout(inv, [
+                ...inv.decks,
+                { deckId: groupId, tabs: missingTabs, limit: 16 }
+            ]);
         } else {
             const md = this.buildDeckMarkdown(groupId, missingTabs);
             const ok = await this.insertNewBlockToHome(md, protyleEl);
@@ -1034,7 +1173,8 @@ export class NativeHomeController {
     }
 
     public async unbindHome(): Promise<void> {
-        if (!this.config.homeDocId) {
+        const docId = this.config.homeDocId;
+        if (!docId) {
             showMessage("当前尚未绑定主页", 2000, "info");
             return;
         }
@@ -1043,6 +1183,17 @@ export class NativeHomeController {
         this.config.homeDocId = "";
         await this.saveConfig();
         this.syncHomeThemeMark();
+
+        if (await docExists(docId)) {
+            await fetchSyncPost("/api/attr/setBlockAttrs", {
+                id: docId,
+                attrs: { "custom-sy-readonly": "false" }
+            });
+            openTab({
+                app: this.plugin.app,
+                doc: { id: docId }
+            });
+        }
         showMessage("已解除主页绑定并保存配置快照", 2500);
     }
 

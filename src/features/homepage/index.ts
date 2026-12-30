@@ -53,20 +53,7 @@ async function seedDefaultHomeLayout(docId: string, emptyBlockId?: string, resto
         ? restoreKramdown
         : [
             widgetManager.buildWidgetMarkdown(HOME_HERO_WIDGET_ID),
-            [
-                "{{{col",
-                widgetManager.buildWidgetMarkdown(TODAY_FOCUS_WIDGET_ID),
-                "",
-                widgetManager.buildWidgetMarkdown(QUICK_JUMP_WIDGET_ID),
-                "}}}"
-            ].join("\n"),
-            [
-                "{{{col",
-                widgetManager.buildWidgetMarkdown(KNOWLEDGE_REVIEW_WIDGET_ID),
-                "",
-                widgetManager.buildWidgetMarkdown(VISUAL_BOARD_WIDGET_ID),
-                "}}}"
-            ].join("\n")
+            widgetManager.buildWidgetMarkdown(QUICK_JUMP_WIDGET_ID)
         ].join("\n\n");
 
     const res = await fetchSyncPost("/api/block/prependBlock", {

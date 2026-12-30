@@ -9,6 +9,7 @@ import { confirmDialog, escapeHtml } from "../../shared/utils";
 import { ht } from "./home-ui";
 import {
     DECK_DEFINITIONS,
+    QUADRANT_DECK_ORDER,
     parseDeckConfig,
     resolveDeckTone,
     type DeckId,
@@ -169,75 +170,276 @@ export interface HomepageDeckBlockInfo {
 
 export interface HomepageWidgetInventory {
     hasHero: boolean;
+    heroBlockId: string;
     decks: HomepageDeckBlockInfo[];
     presentTabKinds: Set<DeckTabKind>;
+    /** 当前主页 Deck 区域是否严格符合插件默认自动排版结构（未经过用户拖拽改位 / 拆卡 / 加栏 / 插入其他块） */
+    isCanonical: boolean;
+    /** 仅当 isCanonical 为 true 时有意义：Deck 区域在文档顶层的块 ID 列表（供整体替换为新标准排版） */
+    deckTopLevelBlockIds: string[];
+    /** 文档中存在的空白占位段落 ID（首次空白建卡后顺手清理） */
+    emptyPlaceholderIds: string[];
 }
 
 const VALID_DECK_IDS = new Set<string>(Object.keys(DECK_DEFINITIONS));
 
-/** 解析主页文档 Kramdown，盘点当前已挂载的 Hero 与全部 Deck 卡片及其内部页签 */
+type TopLevelNode =
+    | { kind: "hero"; blockId: string }
+    | { kind: "deck"; blockId: string; deck: HomepageDeckBlockInfo; hasCustomFlex: boolean }
+    | { kind: "col"; blockId: string; decks: HomepageDeckBlockInfo[]; hasCustomFlex: boolean };
+
+function matchesCanonicalShape(nodes: readonly TopLevelNode[], allDecks: readonly HomepageDeckBlockInfo[]): boolean {
+    // 若包含混搭灰卡、重复同色卡、或用户自定义列宽 flex，视为用户自定义排版
+    const seenDeckIds = new Set<DeckId>();
+    for (const d of allDecks) {
+        if (d.tone !== d.deckId) return false;
+        if (seenDeckIds.has(d.deckId)) return false;
+        seenDeckIds.add(d.deckId);
+    }
+
+    // 校验 Hero 只允许出现在首位（或不存在）
+    let deckStartIdx = 0;
+    for (let i = 0; i < nodes.length; i++) {
+        if (nodes[i].kind === "hero") {
+            if (i !== 0) return false;
+            deckStartIdx = 1;
+        }
+    }
+
+    const deckNodes = nodes.slice(deckStartIdx);
+    for (const n of deckNodes) {
+        if (n.kind === "hero") return false;
+        if (n.hasCustomFlex) return false;
+    }
+
+    const sortedIds = QUADRANT_DECK_ORDER.filter(id => seenDeckIds.has(id));
+    const k = sortedIds.length;
+    if (k === 0) return deckNodes.length === 0;
+    if (k === 1) {
+        return deckNodes.length === 1 &&
+            deckNodes[0].kind === "deck" &&
+            deckNodes[0].deck.deckId === sortedIds[0];
+    }
+    if (k === 2) {
+        // 2 张卡的标准形态：两行全宽横排
+        return deckNodes.length === 2 &&
+            deckNodes[0].kind === "deck" && deckNodes[0].deck.deckId === sortedIds[0] &&
+            deckNodes[1].kind === "deck" && deckNodes[1].deck.deckId === sortedIds[1];
+    }
+    if (k === 3) {
+        // 3 张卡的标准形态：一行 2 列 + 一行 1 全宽
+        return deckNodes.length === 2 &&
+            deckNodes[0].kind === "col" &&
+            deckNodes[0].decks.length === 2 &&
+            deckNodes[0].decks[0].deckId === sortedIds[0] &&
+            deckNodes[0].decks[1].deckId === sortedIds[1] &&
+            deckNodes[1].kind === "deck" &&
+            deckNodes[1].deck.deckId === sortedIds[2];
+    }
+    // 4 张卡的标准形态：2×2 四象限（上排 红|黄，下排 蓝|粉）
+    return deckNodes.length === 2 &&
+        deckNodes[0].kind === "col" &&
+        deckNodes[0].decks.length === 2 &&
+        deckNodes[0].decks[0].deckId === sortedIds[0] &&
+        deckNodes[0].decks[1].deckId === sortedIds[1] &&
+        deckNodes[1].kind === "col" &&
+        deckNodes[1].decks.length === 2 &&
+        deckNodes[1].decks[0].deckId === sortedIds[2] &&
+        deckNodes[1].decks[1].deckId === sortedIds[3];
+}
+
+/**
+ * 解析主页文档 Kramdown，盘点当前已挂载的 Hero、全部 Deck 卡片及其内部页签，
+ * 并通过精确顶层结构校验判断用户是否手动拖拽自定义过排版。
+ */
 export async function inspectHomepageWidgets(
     docId: string,
     pluginName: string
 ): Promise<HomepageWidgetInventory> {
     const decks: HomepageDeckBlockInfo[] = [];
     const presentTabKinds = new Set<DeckTabKind>();
+    const topLevelNodes: TopLevelNode[] = [];
+    const emptyPlaceholderIds: string[] = [];
     let hasHero = false;
+    let heroBlockId = "";
+    let hasNonPluginContent = false;
 
-    if (!docId) return { hasHero, decks, presentTabKinds };
+    if (!docId) {
+        return {
+            hasHero,
+            heroBlockId,
+            decks,
+            presentTabKinds,
+            isCanonical: false,
+            deckTopLevelBlockIds: [],
+            emptyPlaceholderIds
+        };
+    }
+
     const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: docId });
     const raw = String(kramRes?.data?.kramdown || "");
-    if (!raw) return { hasHero, decks, presentTabKinds };
+    if (!raw) {
+        return {
+            hasHero,
+            heroBlockId,
+            decks,
+            presentTabKinds,
+            isCanonical: true,
+            deckTopLevelBlockIds: [],
+            emptyPlaceholderIds
+        };
+    }
 
     const prefix = `;;;${pluginName}/`;
     const lines = raw.split(/\r?\n/);
 
+    let inColSb = false;
+    let sbDepth = 0;
+    let currentColDecks: HomepageDeckBlockInfo[] = [];
+    let currentColHasFlex = false;
+    let currentColInvalid = false;
+
     for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
-        if (!trimmed.startsWith(prefix)) continue;
+        if (!trimmed) continue;
 
-        const widgetId = trimmed.slice(prefix.length).trim();
-        const bodyLines: string[] = [];
-        let closeIdx = -1;
-        for (let j = i + 1; j < lines.length; j++) {
-            if (lines[j].trim() === ";;;") {
-                closeIdx = j;
-                break;
+        // 顶层或嵌套超级块开闭检测
+        if (trimmed.startsWith("{{{")) {
+            sbDepth += 1;
+            if (sbDepth === 1 && trimmed === "{{{col") {
+                inColSb = true;
+                currentColDecks = [];
+                currentColHasFlex = false;
+                currentColInvalid = false;
+            } else {
+                hasNonPluginContent = true;
+                if (inColSb) currentColInvalid = true;
             }
-            bodyLines.push(lines[j]);
-        }
-        if (closeIdx === -1) break;
-
-        let blockId = "";
-        const ialLine = (lines[closeIdx + 1] || "").trim();
-        if (ialLine.startsWith("{:") && ialLine.endsWith("}")) {
-            const m = /\bid="([^"]+)"/.exec(ialLine);
-            if (m) blockId = m[1];
-            i = closeIdx + 1;
-        } else {
-            i = closeIdx;
+            continue;
         }
 
-        if (widgetId === "home-hero") {
-            hasHero = true;
-        } else if (VALID_DECK_IDS.has(widgetId) && blockId) {
-            const deckId = widgetId as DeckId;
-            const parsed = parseDeckConfig(deckId, bodyLines.join("\n"));
-            const tone = resolveDeckTone(deckId, parsed.tabs);
-            decks.push({
-                blockId,
-                deckId,
-                tone,
-                tabs: parsed.tabs,
-                limit: parsed.limit
-            });
-            for (const tab of parsed.tabs) {
-                presentTabKinds.add(tab.kind);
+        if (trimmed === "}}}") {
+            if (sbDepth === 1 && inColSb) {
+                let sbId = "";
+                const ialLine = (lines[i + 1] || "").trim();
+                if (ialLine.startsWith("{:") && ialLine.endsWith("}")) {
+                    const m = /\bid="([^"]+)"/.exec(ialLine);
+                    if (m) sbId = m[1];
+                    i += 1;
+                }
+                if (!currentColInvalid && sbId && currentColDecks.length > 0) {
+                    topLevelNodes.push({
+                        kind: "col",
+                        blockId: sbId,
+                        decks: currentColDecks,
+                        hasCustomFlex: currentColHasFlex
+                    });
+                } else {
+                    hasNonPluginContent = true;
+                }
+                inColSb = false;
             }
+            sbDepth = Math.max(0, sbDepth - 1);
+            continue;
+        }
+
+        // 自定义块解析
+        if (trimmed.startsWith(";;;")) {
+            const isOurs = trimmed.startsWith(prefix);
+            const widgetId = isOurs ? trimmed.slice(prefix.length).trim() : "";
+            const bodyLines: string[] = [];
+            let closeIdx = -1;
+            for (let j = i + 1; j < lines.length; j++) {
+                if (lines[j].trim() === ";;;") {
+                    closeIdx = j;
+                    break;
+                }
+                bodyLines.push(lines[j]);
+            }
+            if (closeIdx === -1) break;
+
+            let blockId = "";
+            let hasCustomFlex = false;
+            const ialLine = (lines[closeIdx + 1] || "").trim();
+            if (ialLine.startsWith("{:") && ialLine.endsWith("}")) {
+                const m = /\bid="([^"]+)"/.exec(ialLine);
+                if (m) blockId = m[1];
+                if (/\bstyle="[^"]*flex\b/i.test(ialLine)) hasCustomFlex = true;
+                i = closeIdx + 1;
+            } else {
+                i = closeIdx;
+            }
+
+            if (isOurs && widgetId === "home-hero") {
+                hasHero = true;
+                if (!heroBlockId && blockId) heroBlockId = blockId;
+                if (sbDepth === 0 && blockId) {
+                    topLevelNodes.push({ kind: "hero", blockId });
+                } else {
+                    hasNonPluginContent = true;
+                }
+            } else if (isOurs && VALID_DECK_IDS.has(widgetId) && blockId) {
+                const deckId = widgetId as DeckId;
+                const parsed = parseDeckConfig(deckId, bodyLines.join("\n"));
+                const tone = resolveDeckTone(deckId, parsed.tabs);
+                const info: HomepageDeckBlockInfo = {
+                    blockId,
+                    deckId,
+                    tone,
+                    tabs: parsed.tabs,
+                    limit: parsed.limit
+                };
+                decks.push(info);
+                for (const tab of parsed.tabs) {
+                    presentTabKinds.add(tab.kind);
+                }
+                if (sbDepth === 0) {
+                    topLevelNodes.push({ kind: "deck", blockId, deck: info, hasCustomFlex });
+                } else if (sbDepth === 1 && inColSb) {
+                    currentColDecks.push(info);
+                    if (hasCustomFlex) currentColHasFlex = true;
+                } else {
+                    hasNonPluginContent = true;
+                }
+            } else {
+                hasNonPluginContent = true;
+                if (inColSb) currentColInvalid = true;
+            }
+            continue;
+        }
+
+        // 裸 IAL 行（空白占位段落 `{: id="..."}` 或文档属性行）
+        if (trimmed.startsWith("{:") && trimmed.endsWith("}")) {
+            if (sbDepth === 0) {
+                const m = /\bid="([^"]+)"/.exec(trimmed);
+                if (m && m[1] !== docId && !/\btype="doc"/.test(trimmed)) {
+                    emptyPlaceholderIds.push(m[1]);
+                }
+            }
+            continue;
+        }
+
+        // 忽略纯零宽空白字符的空段；其余任意用户文本/标题/数据库/引述等均标记为自定义内容
+        if (trimmed.replace(/\u200B/g, "") !== "") {
+            hasNonPluginContent = true;
+            if (inColSb) currentColInvalid = true;
         }
     }
 
-    return { hasHero, decks, presentTabKinds };
+    const isCanonical = !hasNonPluginContent && matchesCanonicalShape(topLevelNodes, decks);
+    const deckTopLevelBlockIds = isCanonical
+        ? topLevelNodes.filter(n => n.kind !== "hero").map(n => n.blockId)
+        : [];
+
+    return {
+        hasHero,
+        heroBlockId,
+        decks,
+        presentTabKinds,
+        isCanonical,
+        deckTopLevelBlockIds,
+        emptyPlaceholderIds
+    };
 }
 
 export function openBindHomepageDialog(

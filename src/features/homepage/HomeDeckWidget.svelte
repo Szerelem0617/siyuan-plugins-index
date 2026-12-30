@@ -6,10 +6,7 @@
     import {
         fetchBlocksByBookmark,
         fetchBlocksBySiYuanTag,
-        fetchDormantDocuments,
-        fetchOnThisDayDocuments,
         fetchPendingTodos,
-        fetchRandomDocuments,
         fetchRecentDocuments,
         fetchSupertagBlocks,
         fetchTodayTodos,
@@ -18,8 +15,6 @@
         fetchWorkspaceSupertags,
         formatRelativeSiYuanTime,
         type BlockJumpItem,
-        type DormantNote,
-        type OnThisDayNote,
         type SupertagEntityBlockItem,
         type TodayTodoItem,
         type WorkspaceDocSummary,
@@ -58,6 +53,8 @@
     import DatabasesPane from "./deck/DatabasesPane.svelte";
     import JumpCollectionPane from "./deck/JumpCollectionPane.svelte";
     import KnowledgePane from "./deck/KnowledgePane.svelte";
+    import ExcerptsPane from "./deck/ExcerptsPane.svelte";
+    import DailyQuestionPane from "./deck/DailyQuestionPane.svelte";
     import FocusBlockGrid from "./focus/FocusBlockGrid.svelte";
     import TodayTodosView from "./focus/TodayTodosView.svelte";
     import BookmarkTagExplorer from "./focus/BookmarkTagExplorer.svelte";
@@ -73,7 +70,7 @@
 
     const initial = parseDeckConfig(deckId, content);
     let tabs: DeckTabItem[] = initial.tabs;
-    const rememberedTabId = loadRememberedActiveTab(blockId);
+    const rememberedTabId = loadRememberedActiveTab(blockId, deckId);
     let activeTabId = rememberedTabId && tabs.some(t => t.id === rememberedTabId)
         ? rememberedTabId
         : tabs[0].id;
@@ -96,9 +93,6 @@
     let drillLoading = false;
     let blockItemsByTabId: Record<string, BlockJumpItem[]> = {};
     let flashcardOverview: FlashcardOverview | null = null;
-    let randomDocs: WorkspaceDocSummary[] = [];
-    let onThisDayDocs: OnThisDayNote[] = [];
-    let dormantDocs: DormantNote[] = [];
     let loading = true;
 
     // 子 Pane 实例引用与徽标回传
@@ -108,6 +102,9 @@
     let timeProgressPaneRef: TimeProgressPane | null = null;
     let knowledgeHubPaneRef: KnowledgeHubPane | null = null;
     let databasesPaneRef: DatabasesPane | null = null;
+    let knowledgePaneRef: KnowledgePane | null = null;
+    let excerptsPaneRef: ExcerptsPane | null = null;
+    let dailyQuestionPaneRef: DailyQuestionPane | null = null;
     let habitBadgeText = "";
 
     // ─── 拖拽与弹窗态 ───
@@ -235,15 +232,11 @@
         } else if (tab.kind === "flashcards") {
             flashcardOverview = await fetchFlashcardOverview();
         } else if (tab.kind === "random") {
-            if (force || randomDocs.length === 0) {
-                randomDocs = await fetchRandomDocuments(8, excludeId);
-            }
-        } else if (tab.kind === "onthisday") {
-            onThisDayDocs = await fetchOnThisDayDocuments(excludeId);
-        } else if (tab.kind === "dormant") {
-            if (force || dormantDocs.length === 0) {
-                dormantDocs = await fetchDormantDocuments(90, 16, excludeId);
-            }
+            if (force) await knowledgePaneRef?.refreshBatch();
+        } else if (tab.kind === "excerpts") {
+            if (force) await excerptsPaneRef?.refresh();
+        } else if (tab.kind === "daily-question") {
+            await dailyQuestionPaneRef?.refresh();
         } else if (tab.kind === "heatmap") {
             await heatmapPaneRef?.refresh();
         } else if (tab.kind === "habits") {
@@ -293,12 +286,6 @@
             void loadTabData(target);
         } else if (target.kind === "flashcards" && !flashcardOverview) {
             void loadTabData(target);
-        } else if (target.kind === "random" && randomDocs.length === 0) {
-            void loadTabData(target);
-        } else if (target.kind === "onthisday" && onThisDayDocs.length === 0) {
-            void loadTabData(target);
-        } else if (target.kind === "dormant" && dormantDocs.length === 0) {
-            void loadTabData(target);
         }
     }
 
@@ -317,6 +304,8 @@
     async function removeTabOrDeleteBlock(tabId: string): Promise<void> {
         const remaining = tabs.filter(t => t.id !== tabId);
         if (remaining.length === 0) {
+            // 锁定态禁止直接删除卡片块（避免破坏 2 列超级块结构）；移除整卡统一走右上角「+」面板自动重排
+            if (isHomeLocked()) return;
             removeRememberedActiveTab(blockId);
             if (blockId) {
                 await fetchSyncPost("/api/block/deleteBlock", { id: blockId });
@@ -408,9 +397,21 @@
         }
     }
 
+    function isHomeLocked(): boolean {
+        return Boolean(panelEl?.closest('.protyle[data-index-home="true"][data-index-home-locked="true"]'));
+    }
+
     function canAcceptExternalTab(): boolean {
         const drag = getActiveDeckTabDrag();
-        return Boolean(drag && drag.sourceBlockId !== blockId && !tabs.some(t => t.id === drag.tab.id));
+        if (!drag || drag.sourceBlockId === blockId || tabs.some(t => t.id === drag.tab.id)) {
+            return false;
+        }
+        // 主页锁定态：严禁产生跨组混搭灰卡，且严禁把源卡片最后 1 个页签抽空（保证标准四格排版永不失效）
+        if (isHomeLocked()) {
+            if (!drag.spawnOnly && drag.sourceTabCount <= 1) return false;
+            if (resolveDeckTone(deckId, [...tabs, drag.tab]) !== deckId) return false;
+        }
+        return true;
     }
 
     function clearLocalDragHover(): void {
@@ -463,7 +464,7 @@
         // 支持：1) 本卡书签/标签/Supertag 芯片固定；2) 本卡页签排序；3) 任意外部 Deck 页签精确插入并金色预览占位
         if (drag.sourceBlockId === blockId) {
             if (drag.spawnOnly) {
-                if (!tabs.some(t => t.id === drag.tab.id)) {
+                if (canAcceptTabBarSpawn()) {
                     ev.preventDefault();
                     drag.clearCardHover = clearLocalDragHover;
                     clearExternalProtyleDropIndicator();
@@ -512,6 +513,7 @@
                 const adjustedIdx = fromIdx < insertIdx ? insertIdx - 1 : insertIdx;
                 next.splice(Math.max(0, Math.min(next.length, adjustedIdx)), 0, moved);
                 tabs = next;
+                saveRememberedActiveTab(blockId, activeTabId);
                 persistConfig();
             }
             drag.droppedInTarget = true;
@@ -558,7 +560,18 @@
 
     function canAcceptTabBarSpawn(): boolean {
         const drag = getActiveDeckTabDrag();
-        return Boolean(drag?.spawnOnly && drag.sourceBlockId === blockId && !tabs.some(t => t.id === drag.tab.id));
+        if (!drag?.spawnOnly || drag.sourceBlockId !== blockId || tabs.some(t => t.id === drag.tab.id)) {
+            return false;
+        }
+        if (isHomeLocked() && resolveDeckTone(deckId, [...tabs, drag.tab]) !== deckId) {
+            return false;
+        }
+        return true;
+    }
+
+    function canAcceptSelfReorder(): boolean {
+        const drag = getActiveDeckTabDrag();
+        return Boolean(drag && !drag.spawnOnly && drag.sourceBlockId === blockId && tabs.length > 1);
     }
 
     function handleTabBarDragOver(ev: DragEvent): void {
@@ -571,6 +584,14 @@
             if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
             if (previewInsertIndex === null) setTabInsertPreview(drag, tabs.length);
             tabBarDropHover = true;
+            return;
+        }
+        if (canAcceptSelfReorder()) {
+            ev.preventDefault();
+            drag.clearCardHover = clearLocalDragHover;
+            clearExternalProtyleDropIndicator();
+            if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+            if (previewInsertIndex === null) setTabInsertPreview(drag, tabs.length);
             return;
         }
         if (canAcceptExternalTab()) {
@@ -595,7 +616,7 @@
     async function handleTabBarDrop(ev: DragEvent): Promise<void> {
         const drag = getActiveDeckTabDrag();
         const dropIdx = previewInsertIndex ?? tabs.length;
-        if (!drag || (!canAcceptTabBarSpawn() && !canAcceptExternalTab())) {
+        if (!drag || (!canAcceptTabBarSpawn() && !canAcceptSelfReorder() && !canAcceptExternalTab())) {
             tabBarDropHover = false;
             return;
         }
@@ -619,16 +640,18 @@
     function handlePanelDragOver(ev: DragEvent): void {
         const drag = getActiveDeckTabDrag();
         if (!drag || !canAcceptExternalTab() || !panelEl) return;
-        // 卡片四周 14px 外边缘留给思源原生块横/竖线落位，卡片主体内则进入合并态并在顶栏末尾显示金色预览页签
-        const rect = panelEl.getBoundingClientRect();
-        if (
-            ev.clientY < rect.top + 14 ||
-            ev.clientY > rect.bottom - 14 ||
-            ev.clientX < rect.left + 14 ||
-            ev.clientX > rect.right - 14
-        ) {
-            clearLocalDragHover();
-            return;
+        // 解锁态将卡片四周 14px 外边缘留给思源原生块横/竖线落位；锁定态无外部落位线，整卡均可接收同色兼容页签
+        if (!isHomeLocked()) {
+            const rect = panelEl.getBoundingClientRect();
+            if (
+                ev.clientY < rect.top + 14 ||
+                ev.clientY > rect.bottom - 14 ||
+                ev.clientX < rect.left + 14 ||
+                ev.clientX > rect.right - 14
+            ) {
+                clearLocalDragHover();
+                return;
+            }
         }
         ev.preventDefault();
         drag.clearCardHover = clearLocalDragHover;
@@ -660,6 +683,8 @@
         removeFromSelf: boolean,
         externalDrop?: { targetBlockId: string; position: "before" | "after" } | null
     ): Promise<void> {
+        // 锁定态严禁拖出卡片到思源文档中创建独立块，确保标准四格布局始终完整
+        if (isHomeLocked()) return;
         if (!blockId || !panelEl) return;
         if (!externalDrop && ev.clientX === 0 && ev.clientY === 0) return;
 
@@ -813,13 +838,10 @@
                             <span class="ix-bento-badge">{habitBadgeText}</span>
                         {:else if tab.kind === "flashcards" && flashcardOverview && flashcardOverview.totalDue > 0}
                             <span class="ix-bento-badge due">{flashcardOverview.totalDue}</span>
-                        {:else if tab.kind === "onthisday" && onThisDayDocs.length > 0}
-                            <span class="ix-bento-badge">{onThisDayDocs.length}</span>
-                        {:else if tab.kind === "dormant" && dormantDocs.length > 0}
-                            <span class="ix-bento-badge">{dormantDocs.length}</span>
                         {/if}
                         <span
-                            class="tab-close-btn index-home-edit-only"
+                            class="tab-close-btn"
+                            class:index-home-edit-only={tabs.length <= 1}
                             role="button"
                             tabindex="0"
                             title={ht("移除此页签", "Remove tab")}
@@ -845,7 +867,7 @@
 
             <button
                 type="button"
-                class="tab-add-btn index-home-edit-only"
+                class="tab-add-btn"
                 class:is-featured={tabs.length === 1}
                 on:click={() => { addModalOpen = true; }}
                 title={deckTone === "mixed" ? ht("添加任意页签", "Add any tab") : ht("点击添加本卡其他页签", "Add more tabs to this card")}
@@ -884,17 +906,17 @@
                 >
                     ▶ {ht("开始复习", "Study")}
                 </button>
-            {:else if activeTabObj?.kind === "random" || activeTabObj?.kind === "dormant"}
+            {:else if activeTabObj?.kind === "random" || activeTabObj?.kind === "excerpts"}
                 <button
                     type="button"
                     class="deck-subtle-btn"
                     disabled={loading}
                     on:click={() => void refreshActive()}
-                    title={activeTabObj.kind === "dormant" ? ht("换一批沉睡笔记", "Shuffle dormant notes") : ht("换一批随机笔记", "Shuffle notes")}
+                    title={activeTabObj.kind === "excerpts" ? ht("换一批摘录片段", "Shuffle excerpts") : ht("重新抽取 8 篇旧记", "Draw 8 new notes")}
                 >
                     {ht("↻ 换一批", "↻ Shuffle")}
                 </button>
-            {:else if activeTabObj?.kind !== "pomodoro" && activeTabObj?.kind !== "timeblock"}
+            {:else if activeTabObj?.kind !== "pomodoro" && activeTabObj?.kind !== "timeblock" && activeTabObj?.kind !== "daily-question"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
@@ -1054,18 +1076,29 @@
                         bind:this={databasesPaneRef}
                         {app}
                     />
-                {:else if activeTabObj && (activeTabObj.kind === "flashcards" || activeTabObj.kind === "random" || activeTabObj.kind === "onthisday" || activeTabObj.kind === "dormant")}
+                {:else if activeTabObj && (activeTabObj.kind === "flashcards" || activeTabObj.kind === "random")}
                     <KnowledgePane
+                        bind:this={knowledgePaneRef}
                         {app}
                         mode={activeTabObj.kind}
                         {loading}
+                        excludeDocId={getHomeDocId?.() || ""}
                         {flashcardOverview}
-                        {randomDocs}
-                        {onThisDayDocs}
-                        {dormantDocs}
                         on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
-                        on:docDeleted={(ev) => { dormantDocs = dormantDocs.filter(d => d.id !== ev.detail); }}
                         on:openTab={(ev) => addTabAndActivate(BUILTIN_TABS[ev.detail].tab)}
+                    />
+                {:else if activeTabObj?.kind === "excerpts"}
+                    <ExcerptsPane
+                        bind:this={excerptsPaneRef}
+                        {app}
+                        excludeDocId={getHomeDocId?.() || ""}
+                        on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
+                        on:openTab={(ev) => addTabAndActivate(BUILTIN_TABS[ev.detail].tab)}
+                    />
+                {:else if activeTabObj?.kind === "daily-question"}
+                    <DailyQuestionPane
+                        bind:this={dailyQuestionPaneRef}
+                        {app}
                     />
                 {/if}
             </div>
@@ -1258,6 +1291,18 @@
         opacity: 1;
         background: rgba(220, 38, 38, 0.14);
         color: var(--index-status-error);
+    }
+
+    :global(.protyle[data-index-home="true"][data-index-home-locked="true"]) .tab-close-btn {
+        opacity: 0.38;
+    }
+
+    :global(.protyle[data-index-home="true"][data-index-home-locked="true"]) .focus-tab:hover .tab-close-btn {
+        opacity: 0.78;
+    }
+
+    :global(.protyle[data-index-home="true"][data-index-home-locked="true"]) .tab-close-btn:hover {
+        opacity: 1;
     }
 
     .tab-add-btn {

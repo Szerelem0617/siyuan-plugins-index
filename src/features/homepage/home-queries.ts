@@ -74,16 +74,6 @@ export interface ActivityHeatmapData {
     maxDaily: number;
 }
 
-export interface OnThisDayNote extends WorkspaceDocSummary {
-    createdYear: number;
-    yearsAgo: number;
-}
-
-export interface DormantNote extends WorkspaceDocSummary {
-    path: string;
-    dormantDays: number;
-}
-
 export interface KnowledgeHubItem extends WorkspaceDocSummary {
     score: number;
 }
@@ -163,7 +153,7 @@ async function fetchRawNotebooks(): Promise<any[]> {
     return list;
 }
 
-async function fetchNotebookNameMap(): Promise<Map<string, string>> {
+export async function fetchNotebookNameMap(): Promise<Map<string, string>> {
     const map = new Map<string, string>();
     const notebooks = await fetchRawNotebooks();
     for (const nb of notebooks) {
@@ -646,98 +636,7 @@ export async function fetchActivityHeatmap(days = 365): Promise<ActivityHeatmapD
     };
 }
 
-export async function fetchRandomDocuments(limit = 6, excludeDocId = ""): Promise<WorkspaceDocSummary[]> {
-    const safeLimit = Math.max(1, Math.min(limit, 16));
-    const [sqlRes, notebookMap] = await Promise.all([
-        fetchSyncPost("/api/query/sql", {
-            stmt: `SELECT id, box, hpath, content, updated, ial
-                   FROM blocks
-                   WHERE type = 'd'
-                   ORDER BY RANDOM()
-                   LIMIT ${safeLimit * 2 + 4}`
-        }),
-        fetchNotebookNameMap()
-    ]);
-
-    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
-    return rows
-        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
-        .slice(0, safeLimit)
-        .map(r => mapDocSummaryRow(r, notebookMap));
-}
-
-export async function fetchOnThisDayDocuments(excludeDocId = ""): Promise<OnThisDayNote[]> {
-    const now = new Date();
-    const curYear = now.getFullYear();
-    const mmdd = `${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
-    const [sqlRes, notebookMap] = await Promise.all([
-        fetchSyncPost("/api/query/sql", {
-            stmt: `SELECT id, box, hpath, content, created, updated, ial
-                   FROM blocks
-                   WHERE type = 'd'
-                     AND substr(created, 5, 4) = '${mmdd}'
-                     AND substr(created, 1, 4) < '${curYear}'
-                   ORDER BY created DESC
-                   LIMIT 20`
-        }),
-        fetchNotebookNameMap()
-    ]);
-
-    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
-    return rows
-        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
-        .map(r => {
-            const base = mapDocSummaryRow(r, notebookMap);
-            const createdYear = Number(String(r.created || "").slice(0, 4)) || curYear - 1;
-            return {
-                ...base,
-                createdYear,
-                yearsAgo: Math.max(1, curYear - createdYear)
-            };
-        });
-}
-
-/** 捞出超过指定天数未更新的沉睡文档（供知识回顾复习或顺手清理） */
-export async function fetchDormantDocuments(days = 90, limit = 6, excludeDocId = ""): Promise<DormantNote[]> {
-    const safeDays = Math.max(30, days);
-    const safeLimit = Math.max(1, Math.min(limit, 16));
-    const cutoff = new Date();
-    cutoff.setHours(0, 0, 0, 0);
-    cutoff.setDate(cutoff.getDate() - safeDays);
-    const cutoffPrefix = `${cutoff.getFullYear()}${String(cutoff.getMonth() + 1).padStart(2, "0")}${String(cutoff.getDate()).padStart(2, "0")}000000`;
-
-    const [sqlRes, notebookMap] = await Promise.all([
-        fetchSyncPost("/api/query/sql", {
-            stmt: `SELECT id, box, path, hpath, content, updated, ial
-                   FROM blocks
-                   WHERE type = 'd'
-                     AND updated < '${cutoffPrefix}'
-                   ORDER BY RANDOM()
-                   LIMIT ${safeLimit * 2 + 6}`
-        }),
-        fetchNotebookNameMap()
-    ]);
-
-    const nowMs = Date.now();
-    const rows: any[] = Array.isArray(sqlRes?.data) ? sqlRes.data : [];
-    return rows
-        .filter(r => r?.id && r.id !== excludeDocId && !isVaultNotebook(notebookMap, r.box))
-        .slice(0, safeLimit)
-        .map(r => {
-            const base = mapDocSummaryRow(r, notebookMap);
-            const updatedMs = parseSiYuanTimestamp(base.updated);
-            const dormantDays = Number.isFinite(updatedMs)
-                ? Math.max(safeDays, Math.floor((nowMs - updatedMs) / 86_400_000))
-                : safeDays;
-            return {
-                ...base,
-                path: String(r.path || ""),
-                dormantDays
-            };
-        });
-}
-
-/** 查询近期高频活跃文档（沉睡笔记的反面）与全库反链核心枢纽文档（用于可视看板「热点枢纽」） */
+/** 查询近期高频活跃文档与全库反链核心枢纽文档（用于可视看板「热点枢纽」） */
 export async function fetchKnowledgeHub(limit = 8, excludeDocId = ""): Promise<KnowledgeHubData> {
     const safeLimit = Math.max(4, Math.min(limit, 16));
     const start = new Date();
