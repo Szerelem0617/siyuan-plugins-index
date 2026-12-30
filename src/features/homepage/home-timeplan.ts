@@ -54,6 +54,8 @@ export interface AdherenceStats {
     totalPlannedHours: number;
     elapsedPlannedHours: number;
     actualHours: number;
+    completedHours: number;
+    completionPct: number;
     matchedHours: number;
     changedHours: number;
     droppedHours: number;
@@ -165,6 +167,8 @@ export function computeDayAdherence(
     let droppedSlots = 0;
     let addedSlots = 0;
     let changedSlots = 0;
+    const plannedByCat: Record<string, number> = {};
+    const actualByCat: Record<string, number> = {};
 
     const isFutureDay = dateKey > todayKey;
     const isPastDay = dateKey < todayKey;
@@ -173,8 +177,14 @@ export function computeDayAdherence(
     for (let i = 0; i < TIMEPLAN_SLOTS_COUNT; i++) {
         const pc = p[i];
         const ac = a[i];
-        if (pc !== ".") totalPlannedSlots += 1;
-        if (ac !== ".") actualSlots += 1;
+        if (pc !== ".") {
+            totalPlannedSlots += 1;
+            plannedByCat[pc] = (plannedByCat[pc] || 0) + 1;
+        }
+        if (ac !== ".") {
+            actualSlots += 1;
+            actualByCat[ac] = (actualByCat[ac] || 0) + 1;
+        }
 
         if (isFutureDay) continue;
         const slotEndMin = startMin + (i + 1) * 30;
@@ -193,6 +203,14 @@ export function computeDayAdherence(
         }
     }
 
+    let completedSlots = 0;
+    for (const [code, plannedCnt] of Object.entries(plannedByCat)) {
+        completedSlots += Math.min(actualByCat[code] || 0, plannedCnt);
+    }
+
+    const completionPct = totalPlannedSlots > 0
+        ? Math.round((completedSlots / totalPlannedSlots) * 100)
+        : 0;
     const adherencePct = elapsedPlannedSlots > 0
         ? Math.round((matchedSlots / elapsedPlannedSlots) * 100)
         : 0;
@@ -201,6 +219,8 @@ export function computeDayAdherence(
         totalPlannedHours: totalPlannedSlots * 0.5,
         elapsedPlannedHours: elapsedPlannedSlots * 0.5,
         actualHours: actualSlots * 0.5,
+        completedHours: completedSlots * 0.5,
+        completionPct,
         matchedHours: matchedSlots * 0.5,
         changedHours: changedSlots * 0.5,
         droppedHours: droppedSlots * 0.5,

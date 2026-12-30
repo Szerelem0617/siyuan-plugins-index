@@ -345,11 +345,9 @@
                             on:click={openSelectedDaily}
                             title={dayRetro.timeplan.detail}
                         >
-                            🧱 {dayRetro.timeplan.elapsedPlannedHours > 0
-                                ? ht(`履约 ${dayRetro.timeplan.adherencePct}%`, `${dayRetro.timeplan.adherencePct}%`)
-                                : dayRetro.timeplan.actualHours > 0
-                                    ? formatDurationHours(dayRetro.timeplan.actualHours)
-                                    : ht(`规划 ${formatDurationHours(dayRetro.timeplan.totalPlannedHours)}`, `Plan ${formatDurationHours(dayRetro.timeplan.totalPlannedHours)}`)}
+                            🧱 {dayRetro.timeplan.totalPlannedHours > 0
+                                ? ht(`完成 ${dayRetro.timeplan.completionPct}%`, `Done ${dayRetro.timeplan.completionPct}%`)
+                                : formatDurationHours(dayRetro.timeplan.actualHours)}
                         </button>
                     {/if}
                     {#if dayRetro.dailyQuestion}

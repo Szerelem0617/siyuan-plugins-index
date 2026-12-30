@@ -1,9 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { showMessage, type App } from "siyuan";
-    import { openJumpBlock } from "../home-actions";
-    import { glanceDoc, handleGlanceClick } from "../home-glance";
-    import { homeClickOpenMode, ht, isGlanceDefaultForZone, isZhLocale } from "../home-ui";
+    import { ht, isZhLocale } from "../home-ui";
     import {
         fetchTodayDailyQuestionRecord,
         getDailyQuestionForDate,
@@ -26,7 +24,7 @@
     $: questionText = isZhLocale() ? currentQuestion.zh : currentQuestion.en;
     $: showAnsweredView = Boolean(todayRecord && !writingAnother);
 
-    function nextQuestion(): void {
+    export function nextQuestion(): void {
         offset += 1;
         if (todayRecord) writingAnother = true;
     }
@@ -57,16 +55,6 @@
         }
     }
 
-    function openSavedBlock(ev: MouseEvent): void {
-        if (!todayRecord) return;
-        const targetId = todayRecord.blockId || todayRecord.docId;
-        handleGlanceClick(
-            ev,
-            () => glanceDoc(app, targetId, ht("今日日记", "Daily Note")),
-            () => openJumpBlock(app, { id: targetId })
-        );
-    }
-
     export async function refresh(): Promise<void> {
         loading = true;
         try {
@@ -81,144 +69,63 @@
     });
 </script>
 
-<div class="dq-wrap">
-    <div class="dq-toolbar">
-        <div class="dq-meta">
-            {#if todayRecord}
-                <span class="dq-done-badge">✓ {ht("已记入今日日记", "Saved to note")}</span>
-            {:else}
-                <span class="dq-sub">{ht("随时换题 · 回车存入今日日记", "Shuffle anytime · Enter saves to daily note")}</span>
-            {/if}
+<div class="dq-stage">
+    {#if loading}
+        <div class="dq-loading">{ht("正在准备问题…", "Loading prompt…")}</div>
+    {:else if showAnsweredView && todayRecord}
+        <div class="dq-answered-body">
+            <div class="dq-prompt is-compact">{todayRecord.question}</div>
+            <p class="dq-answer-text">{todayRecord.answer}</p>
+            <div class="dq-answered-foot">
+                <span class="dq-done-badge">✓ {ht("已记入今日日记", "Saved")}</span>
+                <div class="dq-actions">
+                    <button type="button" class="ix-chip-btn" on:click={() => { offset += 1; writingAnother = true; }}>
+                        + {ht("再答一题", "Another")}
+                    </button>
+                </div>
+            </div>
         </div>
-
-        <div class="dq-actions">
-            {#if showAnsweredView}
-                <button
-                    type="button"
-                    class="ix-chip-btn"
-                    on:click={() => { offset += 1; writingAnother = true; }}
-                >
-                    + {ht("再答一题", "Answer another")}
-                </button>
-            {:else}
+    {:else}
+        <div class="dq-compose">
+            <div class="dq-prompt">{questionText}</div>
+            <div class="dq-input-row">
+                <input
+                    type="text"
+                    class="dq-input"
+                    bind:value={draft}
+                    disabled={saving}
+                    placeholder={ht("写下一句话，回车存入今日日记…", "Write a thought, Enter saves to daily note…")}
+                    on:keydown={handleKeyDown}
+                />
                 {#if todayRecord}
                     <button
                         type="button"
                         class="ix-chip-btn"
                         on:click={() => { writingAnother = false; }}
+                        title={ht("查看今日已记", "View saved")}
                     >
-                        {ht("查看已记", "View saved")}
+                        {ht("已记", "Saved")}
                     </button>
                 {/if}
                 <button
                     type="button"
-                    class="ix-chip-btn"
-                    on:click={nextQuestion}
-                    title={ht("换一道启发问题", "Shuffle question")}
+                    class="dq-submit-btn"
+                    class:is-ready={Boolean(draft.trim())}
+                    disabled={saving || !draft.trim()}
+                    on:click={() => void submit()}
+                    title={ht("回车写入今日日记", "Save to daily note (Enter)")}
+                    aria-label={ht("写入今日日记", "Save to daily note")}
                 >
-                    ↻ {ht("换一题", "Next")}
+                    {saving ? "…" : "↵"}
                 </button>
-            {/if}
+            </div>
         </div>
-    </div>
-
-    <div class="dq-stage">
-        {#if loading}
-            <div class="dq-loading">{ht("正在准备问题…", "Loading prompt…")}</div>
-        {:else if showAnsweredView && todayRecord}
-            <div class="dq-answered-card">
-                <div class="dq-prompt is-compact">{todayRecord.question}</div>
-                <div class="dq-answer-row">
-                    <p class="dq-answer-text">{todayRecord.answer}</p>
-                    <button
-                        type="button"
-                        class="dq-jump-btn"
-                        on:click={openSavedBlock}
-                        title={isGlanceDefaultForZone($homeClickOpenMode)
-                            ? ht("点击悬浮预览今日日记 · ⌥+点击打开页签", "Click to Glance daily note · Alt+Click to open tab")
-                            : ht("打开今日日记定位原块（⌥+点击悬浮预览）", "Open in today's daily note (Alt+Click to Glance)")}
-                    >
-                        {ht("日记 ↗", "Note ↗")}
-                    </button>
-                </div>
-            </div>
-        {:else}
-            <div class="dq-compose">
-                <div class="dq-prompt">{questionText}</div>
-                <div class="dq-input-row">
-                    <input
-                        type="text"
-                        class="dq-input"
-                        bind:value={draft}
-                        disabled={saving}
-                        placeholder={ht("写下此刻真实的一句话，回车写入今日日记…", "Write an honest thought, press Enter to save…")}
-                        on:keydown={handleKeyDown}
-                    />
-                    <button
-                        type="button"
-                        class="dq-submit-btn"
-                        disabled={saving || !draft.trim()}
-                        on:click={() => void submit()}
-                    >
-                        {saving ? "…" : ht("写入日记", "Save")}
-                    </button>
-                </div>
-            </div>
-        {/if}
-    </div>
+    {/if}
 </div>
 
 <style>
-    .dq-wrap {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        min-width: 0;
-    }
-
-    .dq-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        height: 28px;
-        min-width: 0;
-    }
-
-    .dq-meta {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        min-width: 0;
-    }
-
-    .dq-sub {
-        font-size: 11px;
-        color: var(--home-text-sub);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .dq-done-badge {
-        padding: 1px 7px;
-        border-radius: 999px;
-        font-size: 10.5px;
-        font-weight: 700;
-        background: rgba(5, 150, 105, 0.14);
-        color: var(--index-status-success);
-        white-space: nowrap;
-    }
-
-    .dq-actions {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        flex-shrink: 0;
-    }
-
     .dq-stage {
-        height: 113px;
+        height: 151px;
         display: flex;
         flex-direction: column;
         min-width: 0;
@@ -234,30 +141,26 @@
     }
 
     .dq-compose,
-    .dq-answered-card {
+    .dq-answered-body {
         flex: 1;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        gap: 10px;
-        padding: 11px 13px;
-        border-radius: 9px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        box-shadow: var(--home-glass-specular);
+        gap: 12px;
+        padding: 10px 2px 2px;
         box-sizing: border-box;
         min-height: 0;
     }
 
     .dq-prompt {
-        padding-left: 10px;
+        padding-left: 11px;
         border-left: 3px solid var(--deck-accent, var(--home-season-lake));
-        font-size: 13.5px;
+        font-size: 14.5px;
         font-weight: 700;
-        line-height: 1.45;
+        line-height: 1.5;
         color: var(--home-text-hero);
         display: -webkit-box;
-        -webkit-line-clamp: 2;
+        -webkit-line-clamp: 3;
         -webkit-box-orient: vertical;
         overflow: hidden;
     }
@@ -272,88 +175,89 @@
     .dq-input-row {
         display: flex;
         align-items: center;
-        gap: 7px;
+        gap: 6px;
     }
 
     .dq-input {
         flex: 1;
         min-width: 0;
-        height: 32px;
-        padding: 0 11px;
-        border-radius: 8px;
+        height: 34px;
+        padding: 0 12px;
+        border-radius: 9px;
         border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-soft);
+        background: var(--home-glass-strong);
         color: var(--home-text-hero);
-        font-size: 12px;
+        font-size: 12.5px;
         outline: none;
         box-sizing: border-box;
-        transition: border-color 0.14s ease, background 0.14s ease;
+        transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
 
     .dq-input:focus {
         border-color: var(--deck-accent, var(--home-season-lake));
-        background: var(--home-search-focus-bg, var(--home-glass-strong));
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--deck-accent, var(--home-season-lake)) 18%, transparent);
     }
 
     .dq-submit-btn {
-        height: 32px;
-        padding: 0 12px;
-        border-radius: 8px;
-        border: 1px solid var(--deck-accent, var(--home-season-lake));
-        background: var(--deck-accent, var(--home-season-lake));
-        color: #fff;
-        font-size: 11.5px;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border-radius: 9px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--home-text-sub);
+        font-size: 14px;
         font-weight: 700;
         cursor: pointer;
         flex-shrink: 0;
-        transition: filter 0.14s ease, opacity 0.14s ease;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     }
 
-    .dq-submit-btn:hover:not(:disabled) {
-        filter: brightness(1.07);
+    .dq-submit-btn.is-ready {
+        border-color: var(--deck-accent, var(--home-season-lake));
+        background: var(--deck-accent, var(--home-season-lake));
+        color: #fff;
     }
 
     .dq-submit-btn:disabled {
-        opacity: 0.42;
+        opacity: 0.45;
         cursor: default;
-    }
-
-    .dq-answer-row {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 10px;
-        min-height: 0;
-        flex: 1;
     }
 
     .dq-answer-text {
         flex: 1;
         margin: 0;
-        font-size: 12.5px;
-        line-height: 1.5;
+        font-size: 13.5px;
+        line-height: 1.55;
         color: var(--home-text-hero);
         display: -webkit-box;
-        -webkit-line-clamp: 2;
+        -webkit-line-clamp: 3;
         -webkit-box-orient: vertical;
         overflow: hidden;
         word-break: break-word;
     }
 
-    .dq-jump-btn {
-        height: 24px;
-        padding: 0 9px;
-        border-radius: 6px;
-        border: 1px solid var(--deck-border-tint, var(--home-glass-border-strong));
-        background: var(--deck-chip-bg, var(--home-chip-active-bg));
-        color: var(--deck-chip-text, var(--home-text-hero));
-        font-size: 11px;
-        font-weight: 700;
-        cursor: pointer;
-        flex-shrink: 0;
+    .dq-answered-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
     }
 
-    .dq-jump-btn:hover {
-        border-color: var(--deck-accent, var(--home-season-lake));
+    .dq-done-badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 700;
+        background: rgba(5, 150, 105, 0.12);
+        color: var(--index-status-success);
+        white-space: nowrap;
+    }
+
+    .dq-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
     }
 </style>

@@ -40,7 +40,7 @@ export function openInSiYuanWebTab(
 
     preconnectWebUrl(url);
     const displayTitle = (title || "").trim() || extractDisplayHost(url) || "网页";
-    notifyLeaveHomepage();
+    notifyLeaveHomepage({ splitRight: options?.splitRight });
     void openTab({
         app,
         custom: {

@@ -49,7 +49,7 @@ let liveGlobalSettings: HomeGlobalSettings = {
 
 let liveHeroShortcuts: HomeShortcut[] = [];
 let liveHeroSearchEngine: OmniSearchEngine = "siyuan";
-let leaveHomepageHandler: (() => void) | null = null;
+let leaveHomepageHandler: ((options?: { splitRight?: boolean }) => void) | null = null;
 let addHeroUrlShortcutHandler: ((url: string, label: string) => "added" | "exists") | null = null;
 
 export type HomeDataChangeScope = "todo" | "habit" | "pomodoro" | "flashcard" | "doc" | "timeplan";
@@ -79,12 +79,12 @@ export function requestFocusHomepageTab(kind: string): boolean {
     return false;
 }
 
-export function registerLeaveHomepageHandler(fn: (() => void) | null): void {
+export function registerLeaveHomepageHandler(fn: ((options?: { splitRight?: boolean }) => void) | null): void {
     leaveHomepageHandler = fn;
 }
 
-export function notifyLeaveHomepage(): void {
-    leaveHomepageHandler?.();
+export function notifyLeaveHomepage(options?: { splitRight?: boolean }): void {
+    leaveHomepageHandler?.(options);
 }
 
 export function registerAddHeroUrlShortcutHandler(

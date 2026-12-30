@@ -25,6 +25,7 @@ import { fetchOpenNotebooks } from "./home-queries";
 import { supportsInAppWebview } from "./web-tab";
 import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 import HomePageSettingsModal from "./HomePageSettingsModal.svelte";
+import HomePomodoroIsland from "./HomePomodoroIsland.svelte";
 import WidgetPickerModal, { type BuiltinWidgetKind } from "./WidgetPickerModal.svelte";
 import { closeHomeGlance } from "./home-glance";
 import { closeFloatingFlashcardReview } from "./home-flashcards";
@@ -115,6 +116,7 @@ export class NativeHomeController {
     private floatingSearchMount: { instance: FloatingOmniSearch; host: HTMLElement } | null = null;
     private widgetPickerMount: { instance: WidgetPickerModal; host: HTMLElement } | null = null;
     private pageSettingsMount: { instance: HomePageSettingsModal; host: HTMLElement } | null = null;
+    private pomodoroIslandMount: { instance: HomePomodoroIsland; host: HTMLElement } | null = null;
     private homeOverlayEl: HTMLElement | null = null;
     private homeProtyleHostEl: HTMLElement | null = null;
     private homeProtyle: Protyle | null = null;
@@ -171,16 +173,46 @@ export class NativeHomeController {
         this.underlyingRootId = this.getUnderlyingCenterDocId();
     }
 
+    private resolveHomeStageHost(): HTMLElement | null {
+        const centerEl = document.querySelector<HTMLElement>(".layout__center");
+        if (!centerEl) return null;
+        // 锚定到单个 [data-type="wnd"] 窗格，确保右侧分屏打开网页/文档时主页完整保留在左侧窗格；仅无页签空态才挂 .layout__center
+        const activeWnd = centerEl.querySelector<HTMLElement>('[data-type="wnd"].layout__wnd--active');
+        if (activeWnd) return activeWnd;
+        const firstWnd = centerEl.querySelector<HTMLElement>('[data-type="wnd"]');
+        return firstWnd || centerEl;
+    }
+
     /**
      * 收起左/右/底侧边栏时，思源 Dock.toggleModel 会自动调用 switchTab 重新聚焦主区底层原有页签并触发 switch-protyle；
-     * 若命中底层原本已打开的同一页签/文档，则忽略该次自动隐藏，避免主页被意外收起。
+     * 另外在分屏态下，右侧分屏窗格切换文档也绝不应误关左侧的主页。
      */
-    public shouldIgnoreProtyleAutoHide(switchedRootId: string): boolean {
+    public shouldIgnoreProtyleAutoHide(switchedRootId: string, switchedProtyleEl?: HTMLElement): boolean {
         if (this.isAutoHideSuppressed()) return true;
-        if (!this.homeOverlayVisible || !this.underlyingRootId) return false;
+        if (!this.homeOverlayVisible) return false;
+        const overlayHost = this.homeOverlayEl?.parentElement;
+        if (overlayHost?.getAttribute("data-type") === "wnd" && switchedProtyleEl) {
+            const switchedWnd = switchedProtyleEl.closest<HTMLElement>('[data-type="wnd"]');
+            if (switchedWnd && switchedWnd !== overlayHost) return true;
+        }
+        if (!this.underlyingRootId) return false;
         if (switchedRootId !== this.underlyingRootId) return false;
         const currentTabId = this.getFocusedCenterTabId();
         return !this.underlyingTabId || !currentTabId || currentTabId === this.underlyingTabId;
+    }
+
+    /** 导航离开主页：若请求右侧分屏且当前主页宿主窗格具备真实页签可分屏，则保留左侧主页并让新页签在右侧打开 */
+    public leaveForNavigation(options?: { splitRight?: boolean }): void {
+        if (!this.homeOverlayVisible) return;
+        const host = this.homeOverlayEl?.parentElement;
+        if (
+            options?.splitRight &&
+            host?.getAttribute("data-type") === "wnd" &&
+            host.querySelector('.layout-tab-bar li[data-type="tab-header"]')
+        ) {
+            return;
+        }
+        this.hideHomeOverlay();
     }
 
     public closeHomeTabs(showAfter = false): void {
@@ -218,21 +250,21 @@ export class NativeHomeController {
 
     public showHomeOverlay(docId = this.config.homeDocId): void {
         if (!this.active || !docId || typeof document === "undefined") return;
-        const centerEl = document.querySelector<HTMLElement>(".layout__center");
-        if (!centerEl) return;
+        const stageHost = this.resolveHomeStageHost();
+        if (!stageHost) return;
 
         if (this.homeProtyle && (this.homeOverlayDocId !== docId || !this.homeOverlayEl?.isConnected)) {
             this.destroyHomeOverlay();
         }
 
         if (!this.homeOverlayEl) {
-            centerEl.classList.add("index-home-stage-host");
+            stageHost.classList.add("index-home-stage-host");
             const overlay = document.createElement("div");
             overlay.className = "index-home-overlay";
             const protyleHost = document.createElement("div");
             protyleHost.className = "fn__flex-1";
             overlay.appendChild(protyleHost);
-            centerEl.appendChild(overlay);
+            stageHost.appendChild(overlay);
 
             this.homeOverlayEl = overlay;
             this.homeProtyleHostEl = protyleHost;
@@ -256,6 +288,11 @@ export class NativeHomeController {
                 }
             });
         } else {
+            if (this.homeOverlayEl.parentElement !== stageHost) {
+                this.homeOverlayEl.parentElement?.classList.remove("index-home-stage-active", "index-home-stage-host");
+                stageHost.classList.add("index-home-stage-host");
+                stageHost.appendChild(this.homeOverlayEl);
+            }
             this.homeOverlayEl.classList.remove("fn__none");
             this.homeProtyleHostEl?.classList.remove("fn__none");
         }
@@ -264,7 +301,9 @@ export class NativeHomeController {
             this.tabBarClickHandler = (ev: MouseEvent) => {
                 if (!this.homeOverlayVisible) return;
                 const target = ev.target as HTMLElement | null;
-                if (target?.closest('.layout-tab-bar li[data-type="tab-header"]')) {
+                const tabHeader = target?.closest<HTMLElement>('.layout-tab-bar li[data-type="tab-header"]');
+                const host = this.homeOverlayEl?.parentElement;
+                if (tabHeader && (!host || host.contains(tabHeader))) {
                     this.hideHomeOverlay();
                 }
             };
@@ -277,8 +316,13 @@ export class NativeHomeController {
                 if (this.pageSettingsMount || this.widgetPickerMount || this.floatingSearchMount) return;
                 if (document.querySelector(".index-home-modal-backdrop, .glance-backdrop, .hero-sky-popover, .b3-dialog--open, .b3-menu:not(.fn__none)")) return;
                 const active = document.activeElement as HTMLElement | null;
-                if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable)) {
+                if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.tagName === "WEBVIEW" || active.isContentEditable)) {
                     return;
+                }
+                const overlayHost = this.homeOverlayEl?.parentElement;
+                if (overlayHost?.getAttribute("data-type") === "wnd" && active) {
+                    const activeWnd = active.closest<HTMLElement>('[data-type="wnd"]');
+                    if (activeWnd && activeWnd !== overlayHost) return;
                 }
                 if (ev.key === "Escape") {
                     if (ev.isComposing) return;
@@ -302,7 +346,7 @@ export class NativeHomeController {
             this.captureUnderlyingCenterTab();
         }
         this.homeOverlayVisible = true;
-        centerEl.classList.add("index-home-stage-active");
+        stageHost.classList.add("index-home-stage-active");
         this.dismissUnpinnedBlockPanels();
         this.syncHomeOverlayOffset();
         this.syncHomeThemeMark();
@@ -492,7 +536,7 @@ export class NativeHomeController {
                     onOpenWidgetPicker: (el) => void this.openWidgetPicker(el)
                 });
                 if (!this.readonlyObservers.has(protyleEl)) {
-                    const obs = createReadonlyObserver(protyleEl);
+                    const obs = createReadonlyObserver(protyleEl, () => this.pomodoroIslandMount?.instance.resyncDock());
                     if (obs) this.readonlyObservers.set(protyleEl, obs);
                 }
                 this.ensureWaterSurface(protyleEl, themeStyle === "crystal");
@@ -503,6 +547,7 @@ export class NativeHomeController {
 
         syncFileTreeHighlight(homeId);
         pinTopBarLeftmost(this.topBarEl);
+        this.pomodoroIslandMount?.instance.resyncDock();
 
         const isHomeActive = Boolean(homeId && (this.homeOverlayVisible || getActiveDocInfo()?.id === homeId));
         if (this.topBarEl) {
@@ -617,7 +662,7 @@ export class NativeHomeController {
             void this.ensureBoundHomeIcon(this.config.homeDocId);
             this.closeHomeTabs(false);
         }
-        registerLeaveHomepageHandler(() => this.hideHomeOverlay());
+        registerLeaveHomepageHandler((opts) => this.leaveForNavigation(opts));
 
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
@@ -631,6 +676,14 @@ export class NativeHomeController {
         }
         this.attachTopBarObserver();
         this.attachEmptyCenterObserver();
+        if (!this.pomodoroIslandMount && typeof document !== "undefined") {
+            const host = document.createElement("div");
+            document.body.appendChild(host);
+            this.pomodoroIslandMount = {
+                instance: new HomePomodoroIsland({ target: host }),
+                host
+            };
+        }
         if (!this.topBarSyncHandler && typeof window !== "undefined") {
             this.topBarSyncHandler = () => queueMicrotask(() => pinTopBarLeftmost(this.topBarEl));
             window.addEventListener("siyuan-entry-visibility", this.topBarSyncHandler);
@@ -696,6 +749,11 @@ export class NativeHomeController {
         this.closeFloatingOmniSearch();
         this.closeWidgetPicker();
         this.closePageSettings();
+        if (this.pomodoroIslandMount) {
+            this.pomodoroIslandMount.instance.$destroy();
+            this.pomodoroIslandMount.host.remove();
+            this.pomodoroIslandMount = null;
+        }
         this.onHomeActiveChange?.(false);
         if (this.snapshotTimer) { clearTimeout(this.snapshotTimer); this.snapshotTimer = null; }
         if (this.startupTimer) { clearTimeout(this.startupTimer); this.startupTimer = null; }
@@ -803,6 +861,12 @@ export class NativeHomeController {
             return sorted.map(render).join("\n\n");
         }
         if (sorted.length === 3) {
+            if (sorted[0].deckId === "today-focus") {
+                return [
+                    render(sorted[0]),
+                    ["{{{col", render(sorted[1]), "", render(sorted[2]), "}}}"].join("\n")
+                ].join("\n\n");
+            }
             return [
                 ["{{{col", render(sorted[0]), "", render(sorted[1]), "}}}"].join("\n"),
                 render(sorted[2])

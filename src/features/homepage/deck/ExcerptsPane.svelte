@@ -232,7 +232,7 @@
             {#each enabledStyles as st (st)}
                 {@const meta = STYLE_META[st]}
                 {@const isActive = singleSourceMode || filter === st}
-                <div class="ex-pill-group" class:active={isActive}>
+                <div class="ex-pill-group" class:active={isActive} class:is-single={singleSourceMode}>
                     <button type="button" role="tab" class="ex-pill-main" aria-selected={isActive} on:click={() => { if (!singleSourceMode) selectFilter(st); }}>
                         <span class:is-u={st === "u"} class:is-code={st === "code"}>{meta.icon}</span>
                         <span>{ht(meta.zh, meta.en)}</span>
@@ -361,6 +361,8 @@
     }
     .ex-pill-group:hover { border-color: var(--deck-border-tint, var(--home-glass-border-strong)); color: var(--home-text-hero); }
     .ex-pill-group.active { border-color: var(--deck-accent, var(--home-season-lake)); background: var(--deck-chip-bg, var(--home-chip-active-bg)); color: var(--deck-chip-text, var(--home-text-hero)); }
+    .ex-pill-group.is-single { border-color: transparent; background: transparent; color: var(--home-text-sub); }
+    .ex-pill-group.is-single .ex-pill-main { padding-left: 2px; cursor: default; }
     .ex-pill-main { display: inline-flex; align-items: center; gap: 4px; height: 100%; padding: 0 8px; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
     .ex-pill-del { width: 16px; height: 16px; margin: 0 3px 0 -3px; padding: 0; border: none; border-radius: 4px; background: transparent; color: inherit; font-size: 12px; line-height: 1; opacity: 0.45; cursor: pointer; }
     .ex-pill-group:hover .ex-pill-del { opacity: 0.85; }
@@ -372,16 +374,17 @@
         border: 1px dashed var(--home-glass-border-strong); background: transparent;
         color: var(--home-text-sub); font-size: 13px; font-weight: 600; line-height: 1;
         display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+        opacity: 0; pointer-events: none; transition: opacity 0.16s ease, border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
     }
+    .ex-wrap:hover .ex-add-btn,
+    .ex-wrap:focus-within .ex-add-btn { opacity: 1; pointer-events: auto; }
     .ex-add-btn:hover { border-color: var(--deck-accent, var(--home-season-lake)); color: var(--deck-chip-text, var(--home-text-hero)); background: var(--deck-chip-bg, var(--home-glass-soft)); }
 
     .ex-stage { height: 113px; display: flex; flex-direction: column; min-width: 0; }
     .ex-reader-card {
         flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
-        padding: 9px 12px 8px; border-radius: 9px; border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong); box-shadow: var(--home-glass-specular);
+        padding: 4px 2px 0;
     }
-    .ex-reader-card:hover { border-color: var(--deck-border-tint, var(--home-glass-border-strong)); box-shadow: var(--home-glass-specular), var(--home-glass-shadow-hover); }
     .ex-reader-body {
         flex: 1; min-height: 0; width: 100%; padding: 0 0 0 10px; border: none;
         border-left: 2.5px solid var(--deck-accent, var(--home-season-lake));
@@ -399,7 +402,9 @@
     .ex-kind-tag { flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 700; background: var(--deck-chip-bg, var(--home-glass-soft)); color: var(--deck-chip-text, var(--home-text-sub)); }
     .ex-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
     .ex-nb { flex-shrink: 0; font-size: 10.5px; opacity: 0.72; white-space: nowrap; }
-    .ex-micro-actions { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; }
+    .ex-micro-actions { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; opacity: 0.48; transition: opacity 0.16s ease; }
+    .ex-reader-card:hover .ex-micro-actions,
+    .ex-micro-actions:focus-within { opacity: 1; }
     .ex-act-btn {
         height: 21px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--home-glass-border);
         background: var(--home-glass-soft); color: var(--home-text-sub); font-size: 10.5px; font-weight: 600; white-space: nowrap; cursor: pointer;
@@ -432,5 +437,6 @@
     .ex-sk { height: 12px; border-radius: 4px; background: var(--home-glass-divider); }
     .ex-sk.w1 { width: 92%; } .ex-sk.w2 { width: 78%; } .ex-sk.w3 { width: 46%; }
 
+    @media (hover: none) { .ex-add-btn, .ex-micro-actions { opacity: 1; pointer-events: auto; } }
     @container (max-width: 480px) { .ex-nb { display: none; } }
 </style>

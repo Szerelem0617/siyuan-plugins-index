@@ -227,7 +227,16 @@ function matchesCanonicalShape(nodes: readonly TopLevelNode[], allDecks: readonl
             deckNodes[1].kind === "deck" && deckNodes[1].deck.deckId === sortedIds[1];
     }
     if (k === 3) {
-        // 3 张卡的标准形态：一行 2 列 + 一行 1 全宽
+        // 3 张卡的标准形态：含「今日焦点」时让今日焦点独占首行全宽 + 次行 2 列；否则首行 2 列 + 次行 1 全宽
+        if (sortedIds[0] === "today-focus") {
+            return deckNodes.length === 2 &&
+                deckNodes[0].kind === "deck" &&
+                deckNodes[0].deck.deckId === sortedIds[0] &&
+                deckNodes[1].kind === "col" &&
+                deckNodes[1].decks.length === 2 &&
+                deckNodes[1].decks[0].deckId === sortedIds[1] &&
+                deckNodes[1].decks[1].deckId === sortedIds[2];
+        }
         return deckNodes.length === 2 &&
             deckNodes[0].kind === "col" &&
             deckNodes[0].decks.length === 2 &&

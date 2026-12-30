@@ -108,6 +108,7 @@
     let heatmapPaneRef: HeatmapPane | null = null;
     let habitPaneRef: HabitPane | null = null;
     let todayOverviewPaneRef: TodayOverviewPane | null = null;
+    let timeblockPaneRef: TimeblockPane | null = null;
     let timeProgressPaneRef: TimeProgressPane | null = null;
     let knowledgeHubPaneRef: KnowledgeHubPane | null = null;
     let databasesPaneRef: DatabasesPane | null = null;
@@ -866,6 +867,7 @@
             <div
                 bind:this={tabsStripEl}
                 class="focus-tabs"
+                class:is-single={tabs.length <= 1}
                 class:is-spawn-target={tabBarDropHover || previewInsertIndex !== null}
                 class:mask-left={canScrollTabsLeft && !canScrollTabsRight}
                 class:mask-right={!canScrollTabsLeft && canScrollTabsRight}
@@ -960,6 +962,16 @@
                 >
                     {ht("+ 添加习惯", "+ Habit")}
                 </button>
+            {:else if activeTabObj?.kind === "timeblock"}
+                <button
+                    type="button"
+                    class="ix-bento-icon-btn"
+                    on:click={() => timeblockPaneRef?.openConfigModal()}
+                    title={ht("配置本周分类名称、颜色与绑定的思源文档", "Configure weekly categories & links")}
+                    aria-label={ht("配置本周分类", "Configure weekly categories")}
+                >
+                    ✎
+                </button>
             {:else if activeTabObj?.kind === "time-progress"}
                 <button
                     type="button"
@@ -991,7 +1003,16 @@
                 >
                     {ht("↻ 换一批", "↻ Shuffle")}
                 </button>
-            {:else if activeTabObj?.kind !== "pomodoro" && activeTabObj?.kind !== "timeblock" && activeTabObj?.kind !== "daily-question"}
+            {:else if activeTabObj?.kind === "daily-question"}
+                <button
+                    type="button"
+                    class="deck-subtle-btn"
+                    on:click={() => dailyQuestionPaneRef?.nextQuestion()}
+                    title={ht("换一道启发问题", "Next prompt")}
+                >
+                    {ht("↻ 换一题", "↻ Next")}
+                </button>
+            {:else if activeTabObj?.kind !== "pomodoro" && activeTabObj?.kind !== "timeblock"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
@@ -1018,9 +1039,7 @@
                         emptyText={ht("暂无最近编辑文档", "No recent documents")}
                     >
                         <span slot="toolbar" let:total class="recent-toolbar-hint">
-                            {isGlanceDefaultForZone($homeClickOpenMode, "jump")
-                                ? ht(`最近更新 ${total} 篇 · 点击悬浮预览 · ⌥+点击开页签`, `${total} recently edited · Click Glance · Alt+Click Tab`)
-                                : ht(`最近更新 ${total} 篇 · ⌥+点击悬浮预览`, `${total} recently edited · Alt+Click to Glance`)}
+                            {ht(`${total} 篇`, `${total} docs`)}
                         </span>
 
                         <button
@@ -1042,7 +1061,6 @@
                             </span>
                             <span class="ix-bento-main">
                                 <span class="ix-bento-item-title">{item.title}</span>
-                                <span class="ix-bento-item-meta">{item.notebookName}</span>
                             </span>
                             {#if item.updated}
                                 <span class="ix-bento-item-time" class:is-fresh={index === 0 && isFreshlyEdited(item.updated)}>
@@ -1102,7 +1120,7 @@
                         onDragEnd={(ev) => void handleOverviewDragEnd(ev)}
                     />
                 {:else if activeTabObj?.kind === "timeblock"}
-                    <TimeblockPane {app} />
+                    <TimeblockPane bind:this={timeblockPaneRef} {app} />
                 {:else if activeTabObj && (activeTabObj.kind === "bookmark" || activeTabObj.kind === "tag" || activeTabObj.kind === "supertag")}
                     <FocusBlockGrid
                         {app}
@@ -1249,6 +1267,21 @@
         transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
 
+    .focus-tabs.is-single {
+        background: transparent;
+        border-color: transparent;
+        padding: 0;
+    }
+
+    .focus-tabs.is-single .focus-tab.active {
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+        padding-left: 2px;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
     .focus-tabs::-webkit-scrollbar {
         display: none;
     }
@@ -1338,6 +1371,20 @@
         box-shadow: 0 1px 4px rgba(15, 36, 59, 0.07);
     }
 
+    .focus-tab:not(.active) {
+        opacity: 0.54;
+    }
+
+    .focus-panel:hover .focus-tab:not(.active),
+    .focus-panel:focus-within .focus-tab:not(.active) {
+        opacity: 0.9;
+    }
+
+    .focus-tab:not(.active):hover {
+        opacity: 1;
+        color: var(--home-text-hero);
+    }
+
     .focus-tab.is-dragging {
         opacity: 0.36;
     }
@@ -1345,12 +1392,15 @@
     .drag-grip {
         font-size: 9px;
         letter-spacing: -1px;
-        opacity: 0.36;
-        transition: opacity 0.15s ease;
+        opacity: 0;
+        width: 0;
+        overflow: hidden;
+        transition: opacity 0.14s ease, width 0.14s ease;
     }
 
     .focus-tab:hover .drag-grip {
-        opacity: 0.85;
+        width: 10px;
+        opacity: 0.72;
     }
 
     .ix-bento-badge.due {
@@ -1370,8 +1420,13 @@
         line-height: 1;
         color: var(--home-text-sub);
         cursor: pointer;
-        opacity: 0.65;
+        opacity: 0;
         transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+    }
+
+    .focus-tab:hover .tab-close-btn,
+    .focus-tab.active .tab-close-btn:focus-visible {
+        opacity: 0.65;
     }
 
     .tab-close-btn:hover {
@@ -1381,15 +1436,37 @@
     }
 
     :global(.protyle[data-index-home="true"][data-index-home-locked="true"]) .tab-close-btn {
-        opacity: 0.38;
+        opacity: 0;
     }
 
     :global(.protyle[data-index-home="true"][data-index-home-locked="true"]) .focus-tab:hover .tab-close-btn {
-        opacity: 0.78;
+        opacity: 0.72;
     }
 
     :global(.protyle[data-index-home="true"][data-index-home-locked="true"]) .tab-close-btn:hover {
         opacity: 1;
+    }
+
+    /* L2 卡片级次要控件：静置隐藏、进卡片淡入（仅用 opacity 零布局抖动；主 CTA .deck-cta-btn 常驻） */
+    .tab-add-btn,
+    .deck-action-btn,
+    .deck-subtle-btn,
+    .header-right > .ix-bento-icon-btn {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .focus-panel:hover .tab-add-btn,
+    .focus-panel:focus-within .tab-add-btn,
+    .focus-panel.merge-hover .tab-add-btn,
+    .focus-panel:hover .deck-action-btn,
+    .focus-panel:focus-within .deck-action-btn,
+    .focus-panel:hover .deck-subtle-btn,
+    .focus-panel:focus-within .deck-subtle-btn,
+    .focus-panel:hover .header-right > .ix-bento-icon-btn,
+    .focus-panel:focus-within .header-right > .ix-bento-icon-btn {
+        opacity: 1;
+        pointer-events: auto;
     }
 
     .tab-add-btn {
@@ -1407,7 +1484,7 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+        transition: opacity 0.16s ease, border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
 
     .tab-add-btn:hover {
@@ -1433,7 +1510,7 @@
         font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        transition: opacity 0.16s ease, border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
     }
 
     .deck-action-btn {
@@ -1498,6 +1575,17 @@
         50% {
             opacity: 0.52;
             box-shadow: 0 0 0 4px rgba(74, 144, 217, 0.08);
+        }
+    }
+
+    @media (hover: none) {
+        .focus-tab:not(.active),
+        .tab-add-btn,
+        .deck-action-btn,
+        .deck-subtle-btn,
+        .header-right > .ix-bento-icon-btn {
+            opacity: 1;
+            pointer-events: auto;
         }
     }
 

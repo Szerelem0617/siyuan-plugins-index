@@ -202,7 +202,7 @@
                             {view.done ? "✓" : "○"}
                         {/if}
                     </span>
-                    {#if view.streak >= 1}
+                    {#if view.streak >= 2}
                         <span class="hb-streak" title={ht(`连续打卡 ${view.streak} 天`, `${view.streak}-day streak`)}>🔥{view.streak}</span>
                     {/if}
                 </button>
@@ -217,11 +217,6 @@
                 </button>
             </div>
         {/each}
-        {#if allDoneToday}
-            <span class="hb-all-done" title={ht("今日全部习惯已完成", "All habits completed today")}>
-                ✦ {ht("今日全满", "All Done")}
-            </span>
-        {/if}
     </div>
 {/if}
 
@@ -325,19 +320,6 @@
         );
         pointer-events: none;
         transition: width 0.25s ease;
-    }
-
-    .hb-all-done {
-        display: inline-flex;
-        align-items: center;
-        height: 34px;
-        padding: 0 11px;
-        border-radius: 9px;
-        border: 1px solid rgba(5, 150, 105, 0.34);
-        background: rgba(5, 150, 105, 0.10);
-        color: var(--index-status-success);
-        font-size: 11.5px;
-        font-weight: 700;
     }
 
     .hb-card.done .hb-progress-fill {

@@ -1,12 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
     import { showMessage, type App } from "siyuan";
-    import {
-        fetchDocsByDateKey,
-        fetchPendingTodos,
-        fetchTodayTodos,
-        type WorkspaceDocSummary
-    } from "../home-queries";
+    import { fetchPendingTodos, fetchTodayTodos } from "../home-queries";
     import {
         fetchHabitHistory,
         fetchTodayPomodoroRecord,
@@ -52,7 +47,7 @@
     let loading = true;
     let loadedOnce = false;
 
-    // 1. 此刻聚焦条（联动时间规划 + 番茄 + 每日一问）
+    // 1. 此刻聚焦条（联动时间规划 + 番茄 + 启发一问）
     let activeSpan: ActiveTimeSpan | null = null;
     let dailyNoteId = "";
     let dqAnswered = false;
@@ -67,6 +62,8 @@
     let todayTodosTotal = 0;
     let pendingTodos = 0;
 
+    let completionPct = 0;
+    let completedHours = 0;
     let adherencePct = 0;
     let elapsedPlannedHours = 0;
     let actualHours = 0;
@@ -76,9 +73,6 @@
 
     let dueCards = 0;
     let totalCards = 0;
-
-    // 3. 今日焦点文档（今日改动最频繁的前 3 篇）
-    let focusDocs: WorkspaceDocSummary[] = [];
 
     function fmtClock(totalMin: number): string {
         const h = Math.floor(totalMin / 60);
@@ -144,6 +138,8 @@
         const stats = computeDayAdherence(rec, todayKey, todayKey, nowMinutes);
 
         activeSpan = resolveCurrentTimeSpan(rec.plan, categories, nowMinutes);
+        completionPct = stats.completionPct;
+        completedHours = stats.completedHours;
         adherencePct = stats.adherencePct;
         elapsedPlannedHours = stats.elapsedPlannedHours;
         actualHours = stats.actualHours;
@@ -157,10 +153,9 @@
             const todayKey = formatDateKey(now);
             const todayStamp = formatDayStamp(now);
 
-            const [, , dayDocsRes, todayTaskData, allPending, habitHist, pomoRec, flashcards, dqRec] = await Promise.all([
+            const [, , todayTaskData, allPending, habitHist, pomoRec, flashcards, dqRec] = await Promise.all([
                 timePlanStore.init(),
                 homeWidgetPrefsStore.init(),
-                fetchDocsByDateKey(todayKey, 6, excludeDocId),
                 fetchTodayTodos(40),
                 fetchPendingTodos(40),
                 fetchHabitHistory(1),
@@ -171,8 +166,7 @@
 
             computeTimePlanSnapshot();
 
-            dailyNoteId = dayDocsRes.dailyNoteId || todayTaskData.dailyNoteIds[0] || "";
-            focusDocs = dayDocsRes.docs.slice(0, 3);
+            dailyNoteId = todayTaskData.dailyNoteIds[0] || "";
 
             // 习惯打卡收口
             const habitDefs = homeWidgetPrefsStore.getHabits();
@@ -231,8 +225,8 @@
     $: habitsClear = habitsTotal > 0 && habitsDone >= habitsTotal;
     $: todosPct = todayTodosTotal > 0 ? Math.min(100, Math.round((todayTodosDone / todayTodosTotal) * 100)) : (pendingTodos === 0 ? 100 : 0);
     $: todosClear = todayTodosTotal > 0 ? todayTodosDone >= todayTodosTotal : pendingTodos === 0;
-    $: timePct = elapsedPlannedHours > 0 ? Math.min(100, adherencePct) : (actualHours > 0 || pomoCount > 0 ? 100 : 0);
-    $: timeGood = elapsedPlannedHours > 0 ? adherencePct >= 80 : false;
+    $: timePct = totalPlannedHours > 0 ? Math.min(100, completionPct) : (actualHours > 0 || pomoCount > 0 ? 100 : 0);
+    $: timeGood = totalPlannedHours > 0 ? completionPct >= 80 : false;
     $: cardsClear = totalCards > 0 && dueCards === 0;
 
     let syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -312,23 +306,9 @@
                     {#if pomoCount > 0}
                         {ht(`今日已专注 ${pomoCount} 个番茄（${pomoMinutes}m）`, `${pomoCount} Pomodoros today (${pomoMinutes}m)`)}
                     {:else}
-                        {ht("今日暂无时段排期 · 可在「时间规划」安排重点时段", "No time blocks planned today")}
+                        {ht("今日暂无排期", "No blocks planned today")}
                     {/if}
                 </span>
-            </div>
-
-            <div class="ov-now-right">
-                {#if dailyNoteId}
-                    <button
-                        type="button"
-                        class="ov-now-link"
-                        class:is-answered={dqAnswered}
-                        on:click={(ev) => openTarget(dailyNoteId, ht("今日日记", "Daily Note"), ev, true)}
-                        title={`${dqSummaryTip}\n${isGlanceDefaultForZone($homeClickOpenMode) ? ht("点击悬浮预览今日日记 · ⌥+点击开页签", "Click Glance daily note · Alt+Click Tab") : ht("点击打开今日日记（⌥+点击悬浮预览）", "Click to open today's daily note (Alt+Click to Glance)")}`}
-                    >
-                        {dqAnswered ? ht("🪞 已答 · 日记 ↗", "🪞 Done · Daily ↗") : ht("今日日记 ↗", "Daily ↗")}
-                    </button>
-                {/if}
             </div>
         {/if}
     </div>
@@ -349,7 +329,7 @@
                     {loading && !loadedOnce ? "…" : (habitsTotal > 0 ? `${habitsDone}/${habitsTotal}` : "—")}
                 </span>
             </div>
-            <span class="ov-label">{habitsClear ? ht("💧 习惯已满 ✓", "💧 Habits ✓") : ht("💧 习惯打卡", "💧 Habits")}</span>
+            <span class="ov-label">{habitsClear ? ht("习惯 ✓", "Habits ✓") : ht("习惯", "Habits")}</span>
             <span class="ov-bar-track" aria-hidden="true">
                 <span class="ov-bar-fill" class:is-green={habitsClear} style={`width:${habitsPct}%;`}></span>
             </span>
@@ -377,9 +357,9 @@
             </div>
             <span class="ov-label">
                 {#if todayTodosTotal > 0}
-                    {todosClear ? ht("📅 今日已清 ✓", "📅 Today ✓") : ht("📅 今日待办", "📅 Today")}
+                    {todosClear ? ht("待办 ✓", "Tasks ✓") : ht("待办", "Tasks")}
                 {:else}
-                    {pendingTodos === 0 && loadedOnce ? ht("📅 待办清零 ✓", "📅 Clear ✓") : ht("📅 未完待办", "📅 Open")}
+                    {pendingTodos === 0 && loadedOnce ? ht("待办 ✓", "Clear ✓") : ht("待办", "Open")}
                 {/if}
             </span>
             <span class="ov-bar-track" aria-hidden="true">
@@ -395,8 +375,15 @@
                 const usePomo = elapsedPlannedHours === 0 && actualHours === 0 && totalPlannedHours === 0 && pomoCount > 0;
                 jumpToWidgetTab(usePomo ? "pomodoro" : "timeblock", usePomo ? ht("番茄专注", "Pomodoro") : ht("时间规划", "Time Planner"), ev);
             }}
-            title={elapsedPlannedHours > 0
-                ? ht(`截至此刻履约 ${adherencePct}%（执行 ${formatDurationHours(actualHours)} / 规划 ${formatDurationHours(totalPlannedHours)}）${pomoCount > 0 ? ` · 🍅 ${pomoCount}个(${pomoMinutes}m)` : ""} · 点击跳转时间规划`, `Adherence ${adherencePct}% (${formatDurationHours(actualHours)}/${formatDurationHours(totalPlannedHours)})`)
+            title={totalPlannedHours > 0
+                ? ht(
+                    `总量完成 ${completionPct}%（按类封顶 ${formatDurationHours(completedHours)} / 规划 ${formatDurationHours(totalPlannedHours)}）` +
+                    (elapsedPlannedHours > 0 ? ` · 按点履约 ${adherencePct}%` : "") +
+                    (pomoCount > 0 ? ` · 🍅 ${pomoCount}个(${pomoMinutes}m)` : "") +
+                    ` · 点击跳转时间规划`,
+                    `Quota done ${completionPct}% (${formatDurationHours(completedHours)}/${formatDurationHours(totalPlannedHours)})` +
+                    (elapsedPlannedHours > 0 ? ` · On-time ${adherencePct}%` : "")
+                )
                 : actualHours > 0
                     ? ht(`今日执行 ${formatDurationHours(actualHours)}${pomoCount > 0 ? ` · 🍅 ${pomoCount}个(${pomoMinutes}m)` : ""} · 点击跳转时间规划`, `Executed ${formatDurationHours(actualHours)}`)
                     : pomoCount > 0
@@ -404,11 +391,11 @@
                         : ht("点击跳转到「时间规划」记录今日投入", "Click to jump to Time Planner")}
         >
             <div class="ov-card-val">
-                <span class="ov-num" class:is-green={timeGood} class:accent={elapsedPlannedHours > 0 && !timeGood}>
+                <span class="ov-num" class:is-green={timeGood} class:accent={totalPlannedHours > 0 && !timeGood}>
                     {#if loading && !loadedOnce}
                         …
-                    {:else if elapsedPlannedHours > 0}
-                        {adherencePct}%
+                    {:else if totalPlannedHours > 0}
+                        {completionPct}%
                     {:else if actualHours > 0}
                         {formatDurationHours(actualHours)}
                     {:else if pomoCount > 0}
@@ -419,14 +406,14 @@
                 </span>
             </div>
             <span class="ov-label">
-                {#if elapsedPlannedHours > 0}
-                    {ht("🧱 时间履约", "🧱 Adherence")}
+                {#if totalPlannedHours > 0}
+                    {ht("完成", "Done")}
                 {:else if actualHours > 0}
-                    {ht("🧱 今日执行", "🧱 Executed")}
+                    {ht("执行", "Done")}
                 {:else if pomoCount > 0}
-                    {ht(`🍅 专注 ${pomoMinutes}m`, `🍅 ${pomoMinutes}m`)}
+                    {ht(`专注 ${pomoMinutes}m`, `${pomoMinutes}m`)}
                 {:else}
-                    {ht("🧱 时间专注", "🧱 Focus")}
+                    {ht("专注", "Focus")}
                 {/if}
             </span>
             <span class="ov-bar-track" aria-hidden="true">
@@ -455,7 +442,7 @@
                 </span>
             </div>
             <span class="ov-label">
-                {dueCards > 0 ? ht("🃏 待复习 ▸", "🃏 Due ▸") : ht("🃏 已清零 ✓", "🃏 Clear ✓")}
+                {dueCards > 0 ? ht("闪卡 ▸", "Cards ▸") : ht("闪卡 ✓", "Cards ✓")}
             </span>
             <span class="ov-bar-track" aria-hidden="true">
                 <span
@@ -465,38 +452,6 @@
                 ></span>
             </span>
         </button>
-    </div>
-
-    <!-- 3. 今日焦点文档（今天改动最密集的前 3 篇，替代无意义的「更新块数」） -->
-    <div class="ov-focus-row">
-        <span class="ov-focus-lbl">{ht("今日焦点", "Today")}</span>
-        {#if focusDocs.length > 0}
-            <div class="ov-focus-chips">
-                {#each focusDocs as doc (doc.id)}
-                    <button
-                        type="button"
-                        class="ov-doc-chip"
-                        on:click={(ev) => openTarget(doc.id, doc.title, ev, true)}
-                        title={`${doc.notebookName}${doc.hpath} · ${isGlanceDefaultForZone($homeClickOpenMode) ? ht("点击悬浮预览 · ⌥+点击开页签", "Click Glance · Alt+Click Tab") : ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`}
-                    >
-                        <span class="ov-doc-ico">
-                            {#if doc.iconIsImage}
-                                <img src={`/emojis/${doc.iconText}`} alt="" />
-                            {:else}
-                                {doc.iconText || "📄"}
-                            {/if}
-                        </span>
-                        <span class="ov-doc-name">{doc.title}</span>
-                    </button>
-                {/each}
-            </div>
-        {:else}
-            <span class="ov-focus-empty">
-                {loading && !loadedOnce
-                    ? ht("正在汇总今日动态…", "Loading today's activity…")
-                    : ht("今日尚未编辑文档 · 直接打字即可搜索或速记", "No edited docs yet today")}
-            </span>
-        {/if}
     </div>
 </div>
 
@@ -735,88 +690,5 @@
 
     .ov-bar-fill.is-green {
         background: #10B981;
-    }
-
-    /* ─── 3. 今日焦点文档条 ─── */
-    .ov-focus-row {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        height: 30px;
-        min-width: 0;
-        flex-shrink: 0;
-    }
-
-    .ov-focus-lbl {
-        font-size: 10.5px;
-        font-weight: 700;
-        color: var(--home-text-sub);
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-
-    .ov-focus-chips {
-        flex: 1;
-        min-width: 0;
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-        gap: 6px;
-    }
-
-    .ov-doc-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        height: 28px;
-        padding: 0 8px;
-        border-radius: 7px;
-        border: 1px solid var(--home-glass-border);
-        background: var(--home-glass-strong);
-        box-shadow: var(--home-glass-specular);
-        color: var(--home-text-hero);
-        font-size: 11.5px;
-        font-weight: 600;
-        min-width: 0;
-        text-align: left;
-        cursor: pointer;
-        transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
-    }
-
-    .ov-doc-chip:hover {
-        border-color: var(--deck-accent, var(--index-accent-primary));
-        background: var(--home-glass-hover);
-        transform: translateY(-1px);
-    }
-
-    .ov-doc-ico {
-        width: 14px;
-        height: 14px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 11.5px;
-        flex-shrink: 0;
-    }
-
-    .ov-doc-ico img {
-        width: 13px;
-        height: 13px;
-        object-fit: contain;
-    }
-
-    .ov-doc-name {
-        flex: 1;
-        min-width: 0;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .ov-focus-empty {
-        font-size: 11px;
-        color: var(--home-text-sub);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 </style>

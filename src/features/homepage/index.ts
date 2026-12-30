@@ -183,7 +183,7 @@ export async function initHomepage(plugin: Plugin): Promise<void> {
             homeController?.closeHomeTabs(true);
             return;
         }
-        if (switchedRootId && homeId && switchedRootId !== homeId && !homeController?.shouldIgnoreProtyleAutoHide(switchedRootId)) {
+        if (switchedRootId && homeId && switchedRootId !== homeId && !homeController?.shouldIgnoreProtyleAutoHide(switchedRootId, protyleEl)) {
             homeController?.hideHomeOverlay();
         }
         homeController?.syncHomeThemeMark();

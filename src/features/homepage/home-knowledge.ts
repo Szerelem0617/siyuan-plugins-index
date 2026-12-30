@@ -810,6 +810,8 @@ export interface DayRetroSummary {
         minutes: number;
     };
     timeplan?: {
+        completionPct: number;
+        completedHours: number;
         adherencePct: number;
         elapsedPlannedHours: number;
         actualHours: number;
@@ -921,12 +923,17 @@ export async function fetchDayRetroSummary(
                 }
                 const parts = Object.entries(counts)
                     .map(([code, slots]) => `${labels[code] || code} ${formatDurationHours(slots * 0.5)}`);
-                const head = stats.elapsedPlannedHours > 0
-                    ? ht(`履约 ${stats.adherencePct}%（执行 ${formatDurationHours(stats.actualHours)} / 规划 ${formatDurationHours(stats.totalPlannedHours)}）`, `Adherence ${stats.adherencePct}% (${formatDurationHours(stats.actualHours)}/${formatDurationHours(stats.totalPlannedHours)})`)
-                    : stats.actualHours > 0
-                        ? ht(`执行 ${formatDurationHours(stats.actualHours)}`, `Done ${formatDurationHours(stats.actualHours)}`)
-                        : ht(`规划 ${formatDurationHours(stats.totalPlannedHours)}`, `Plan ${formatDurationHours(stats.totalPlannedHours)}`);
+                const head = stats.totalPlannedHours > 0
+                    ? ht(
+                        `总量完成 ${stats.completionPct}%（${formatDurationHours(stats.completedHours)} / 规划 ${formatDurationHours(stats.totalPlannedHours)}）` +
+                        (stats.elapsedPlannedHours > 0 ? ` · 按点履约 ${stats.adherencePct}%` : ""),
+                        `Quota ${stats.completionPct}% (${formatDurationHours(stats.completedHours)}/${formatDurationHours(stats.totalPlannedHours)})` +
+                        (stats.elapsedPlannedHours > 0 ? ` · On-time ${stats.adherencePct}%` : "")
+                    )
+                    : ht(`执行 ${formatDurationHours(stats.actualHours)}`, `Done ${formatDurationHours(stats.actualHours)}`);
                 summary.timeplan = {
+                    completionPct: stats.completionPct,
+                    completedHours: stats.completedHours,
                     adherencePct: stats.adherencePct,
                     elapsedPlannedHours: stats.elapsedPlannedHours,
                     actualHours: stats.actualHours,

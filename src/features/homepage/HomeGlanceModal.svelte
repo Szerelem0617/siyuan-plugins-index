@@ -57,7 +57,7 @@
             const { app, blockId } = target;
             const docOpts = isRootDoc ? { id: blockId } : { id: blockId, zoomIn: false };
             close();
-            notifyLeaveHomepage();
+            notifyLeaveHomepage({ splitRight });
             openTab({
                 app,
                 doc: docOpts,

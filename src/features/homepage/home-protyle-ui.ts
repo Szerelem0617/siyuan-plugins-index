@@ -178,11 +178,12 @@ export function cleanupProtyleDomDecorations(protyleEl: HTMLElement): void {
     protyleEl.querySelector(`:scope > .protyle-breadcrumb .${BREADCRUMB_ADD_WIDGET_BTN_CLASS}`)?.remove();
 }
 
-export function createReadonlyObserver(protyleEl: HTMLElement): MutationObserver | null {
+export function createReadonlyObserver(protyleEl: HTMLElement, onChange?: () => void): MutationObserver | null {
     const wysiwyg = protyleEl.querySelector<HTMLElement>(":scope > .protyle-content > .protyle-wysiwyg");
     if (!wysiwyg) return null;
     const observer = new MutationObserver(() => {
         protyleEl.setAttribute(HOME_LOCKED_ATTR, isNativeProtyleLocked(protyleEl) ? "true" : "false");
+        onChange?.();
     });
     observer.observe(wysiwyg, { attributes: true, attributeFilter: ["data-readonly"] });
     return observer;

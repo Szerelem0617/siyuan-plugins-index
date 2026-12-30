@@ -1,164 +1,22 @@
-<script context="module" lang="ts">
-    import { showMessage } from "siyuan";
-    import { ht, notifyHomeDataChanged } from "../home-ui";
-    import {
-        ensureTodayDailyNoteId,
-        fetchTodayPomodoroRecord,
-        saveDailyPomodoroRecord
-    } from "../home-habits";
-
-    type PomoMode = "focus" | "break";
-
-    interface PomoSnapshot {
-        mode: PomoMode;
-        totalSeconds: number;
-        remainingSeconds: number;
-        running: boolean;
-        completedToday: number;
-        minutesToday: number;
-    }
-
-    const FOCUS_MINUTES = 25;
-    const BREAK_MINUTES = 5;
-
-    // 模块级单例计时器：切换页签或离开主页去写笔记时，正在进行的番茄专注绝不断线
-    let gMode: PomoMode = "focus";
-    let gTotalSeconds = FOCUS_MINUTES * 60;
-    let gRemainingSeconds = gTotalSeconds;
-    let gRunning = false;
-    let gEndAtMs = 0;
-    let gTimer: ReturnType<typeof setInterval> | null = null;
-    let gTodayDocId = "";
-    let gCompletedToday = 0;
-    let gMinutesToday = 0;
-    let gLoadedDateKey = "";
-
-    const listeners = new Set<(snap: PomoSnapshot) => void>();
-
-    function currentDayKey(): string {
-        const d = new Date();
-        return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-    }
-
-    function getSnapshot(): PomoSnapshot {
-        return {
-            mode: gMode,
-            totalSeconds: gTotalSeconds,
-            remainingSeconds: gRemainingSeconds,
-            running: gRunning,
-            completedToday: gCompletedToday,
-            minutesToday: gMinutesToday
-        };
-    }
-
-    function broadcast(): void {
-        const snap = getSnapshot();
-        for (const fn of listeners) fn(snap);
-    }
-
-    function clearGlobalTimer(): void {
-        if (gTimer) {
-            clearInterval(gTimer);
-            gTimer = null;
-        }
-    }
-
-    async function loadDailyRecordIfNeeded(): Promise<void> {
-        const key = currentDayKey();
-        if (gLoadedDateKey === key) return;
-        const rec = await fetchTodayPomodoroRecord();
-        gTodayDocId = rec.docId;
-        gCompletedToday = rec.count;
-        gMinutesToday = rec.minutes;
-        gLoadedDateKey = key;
-        broadcast();
-    }
-
-    async function persistDailyRecord(nextCount: number, nextMinutes: number): Promise<void> {
-        const docId = await ensureTodayDailyNoteId(gTodayDocId || undefined);
-        if (!docId) {
-            showMessage(ht("无法定位或创建今日日记，本次番茄记录未保存", "Failed to locate today's daily note"), 3000, "error");
-            return;
-        }
-        gTodayDocId = docId;
-        const ok = await saveDailyPomodoroRecord(docId, nextCount, nextMinutes);
-        if (!ok) {
-            showMessage(ht("写入今日日记番茄属性失败", "Failed to save Pomodoro record to daily note"), 2800, "error");
-        } else {
-            notifyHomeDataChanged("pomodoro");
-        }
-    }
-
-    function switchGlobalMode(next: PomoMode): void {
-        clearGlobalTimer();
-        gRunning = false;
-        gMode = next;
-        gTotalSeconds = (gMode === "focus" ? FOCUS_MINUTES : BREAK_MINUTES) * 60;
-        gRemainingSeconds = gTotalSeconds;
-        broadcast();
-    }
-
-    function finishGlobalSession(): void {
-        clearGlobalTimer();
-        gRunning = false;
-        gRemainingSeconds = 0;
-        if (gMode === "focus") {
-            gCompletedToday += 1;
-            gMinutesToday += FOCUS_MINUTES;
-            gLoadedDateKey = currentDayKey();
-            void persistDailyRecord(gCompletedToday, gMinutesToday);
-            showMessage(
-                ht(`🍅 专注完成！今日已完成 ${gCompletedToday} 个番茄（${gMinutesToday} 分钟），休息 5 分钟吧`, `🍅 Focus complete! ${gCompletedToday} done today (${gMinutesToday}m) — take a 5m break`),
-                4200
-            );
-            switchGlobalMode("break");
-        } else {
-            showMessage(ht("休息结束，准备开始下一轮专注", "Break over — ready for next focus session"), 3200);
-            switchGlobalMode("focus");
-        }
-    }
-
-    function toggleGlobalRun(): void {
-        if (gRunning) {
-            clearGlobalTimer();
-            gRunning = false;
-            broadcast();
-            return;
-        }
-        if (gRemainingSeconds <= 0) {
-            gRemainingSeconds = gTotalSeconds;
-        }
-        gEndAtMs = Date.now() + gRemainingSeconds * 1000;
-        gRunning = true;
-        broadcast();
-        gTimer = setInterval(() => {
-            const left = Math.max(0, Math.ceil((gEndAtMs - Date.now()) / 1000));
-            if (left !== gRemainingSeconds) {
-                gRemainingSeconds = left;
-                broadcast();
-            }
-            if (left <= 0) {
-                finishGlobalSession();
-            }
-        }, 250);
-    }
-
-    function resetGlobalTimer(): void {
-        clearGlobalTimer();
-        gRunning = false;
-        gTotalSeconds = (gMode === "focus" ? FOCUS_MINUTES : BREAK_MINUTES) * 60;
-        gRemainingSeconds = gTotalSeconds;
-        broadcast();
-    }
-</script>
-
 <script lang="ts">
     import { onMount } from "svelte";
+    import { ht } from "../home-ui";
+    import {
+        formatPomodoroClock,
+        getPomodoroSnapshot,
+        loadPomodoroDailyIfNeeded,
+        resetPomodoroTimer,
+        subscribePomodoro,
+        switchPomodoroMode,
+        togglePomodoroRun,
+        type PomoMode,
+        type PomoSnapshot
+    } from "../home-pomodoro";
 
     const RING_R = 46;
     const RING_C = 2 * Math.PI * RING_R;
 
-    let snap: PomoSnapshot = getSnapshot();
+    let snap: PomoSnapshot = getPomodoroSnapshot();
 
     $: mode = snap.mode;
     $: totalSeconds = snap.totalSeconds;
@@ -168,20 +26,16 @@
     $: minutesToday = snap.minutesToday;
     $: progress = totalSeconds > 0 ? Math.max(0, Math.min(1, 1 - remainingSeconds / totalSeconds)) : 0;
     $: dashOffset = RING_C * (1 - progress);
-    $: timeText = `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`;
+    $: timeText = formatPomodoroClock(remainingSeconds);
 
-    function toggleRun(): void { toggleGlobalRun(); }
-    function resetTimer(): void { resetGlobalTimer(); }
-    function switchMode(next: PomoMode): void { switchGlobalMode(next); }
+    function toggleRun(): void { togglePomodoroRun(); }
+    function resetTimer(): void { resetPomodoroTimer(); }
+    function switchMode(next: PomoMode): void { switchPomodoroMode(next); }
 
     onMount(() => {
-        const handler = (next: PomoSnapshot) => { snap = next; };
-        listeners.add(handler);
-        snap = getSnapshot();
-        void loadDailyRecordIfNeeded();
-        return () => {
-            listeners.delete(handler);
-        };
+        const unsub = subscribePomodoro((next) => { snap = next; });
+        void loadPomodoroDailyIfNeeded();
+        return unsub;
     });
 </script>
 

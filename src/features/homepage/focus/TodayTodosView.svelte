@@ -2,9 +2,9 @@
     import { createEventDispatcher } from "svelte";
     import { fetchSyncPost, showMessage, type App } from "siyuan";
     import { formatRelativeSiYuanTime, type BlockJumpItem, type TodayTodoItem } from "../home-queries";
-    import { appendToTodayDailyNote, openJumpBlock, openRootDocument, toggleTodoBlock } from "../home-actions";
-    import { glanceBlock, glanceDoc, handleGlanceClick } from "../home-glance";
-    import { getLiveHeroSearchConfig, homeClickOpenMode, ht, isGlanceDefaultForZone, notifyHomeDataChanged } from "../home-ui";
+    import { appendToTodayDailyNote, openJumpBlock, toggleTodoBlock } from "../home-actions";
+    import { glanceBlock, handleGlanceClick } from "../home-glance";
+    import { getLiveHeroSearchConfig, ht, notifyHomeDataChanged } from "../home-ui";
     import JumpCollectionPane from "../deck/JumpCollectionPane.svelte";
 
     export let app: App;
@@ -207,21 +207,6 @@
         {/if}
     </form>
 
-    <svelte:fragment slot="toolbar-right">
-        {#if dailyNoteIds.length > 0}
-            <button
-                type="button"
-                class="today-daily-btn"
-                on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, dailyNoteIds[0], ht("今日日记", "Daily Note")), () => openRootDocument(app, dailyNoteIds[0]))}
-                title={isGlanceDefaultForZone($homeClickOpenMode)
-                    ? ht("点击悬浮预览今日日记 · ⌥+点击打开页签", "Click to Glance daily note · Alt+Click to open tab")
-                    : ht("打开今日日记（⌥+点击悬浮预览）", "Open daily note (Alt+Click to Glance)")}
-            >
-                {ht("日记 ↗", "Daily ↗")}
-            </button>
-        {/if}
-    </svelte:fragment>
-
     <div
         slot="item"
         let:item
@@ -250,12 +235,11 @@
                 <span class="today-title-row">
                     <span class="ix-bento-item-title">{item.title}</span>
                     {#if item.badge === "daily"}
-                        <span class="today-tag is-daily">{ht("今日日记", "Daily")}</span>
+                        <span class="today-tag is-daily">{ht("日记", "Daily")}</span>
                     {:else if item.badge === "created"}
-                        <span class="today-tag is-created">{ht("今日新建", "Today")}</span>
+                        <span class="today-tag is-created">{ht("今天", "Today")}</span>
                     {/if}
                 </span>
-                <span class="ix-bento-item-meta">{item.notebookName}{item.hpath}</span>
             </span>
             {#if item.timeText}
                 <span class="ix-bento-item-time">{item.timeText}</span>
@@ -322,25 +306,6 @@
         font-weight: 700;
         cursor: pointer;
         flex-shrink: 0;
-    }
-
-    .today-daily-btn {
-        height: 24px;
-        padding: 0 8px;
-        border: 1px solid var(--home-glass-border);
-        border-radius: 6px;
-        background: var(--home-glass-soft);
-        color: var(--deck-chip-text, var(--index-accent-primary));
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: background 0.14s ease, border-color 0.14s ease;
-    }
-
-    .today-daily-btn:hover {
-        background: var(--home-glass-strong);
-        border-color: var(--deck-accent, var(--index-accent-primary));
     }
 
     .today-title-row {
