@@ -16,10 +16,8 @@ import {
     parseSiYuanBlockId
 } from "./home-actions";
 import {
-    hasOpenHomepageHandler,
     ht,
     resolveUrlOpenBehavior,
-    triggerOpenHomepage,
     type HomeShortcut,
     type OmniSearchEngine,
     type UrlOpenMode
@@ -306,21 +304,6 @@ function toWebHistoryOption(entry: WebHistoryEntry, keyPrefix: string, ctx: Omni
 
 export function buildZeroQueryOptions(recents: WorkspaceDocSummary[], ctx: OmniOptionContext): SearchOption[] {
     const options: SearchOption[] = [];
-    if (ctx.floating && hasOpenHomepageHandler()) {
-        options.push({
-            key: "home:open",
-            kind: "open",
-            badge: ht("主页", "Home"),
-            title: ht("打开主页", "Open Homepage"),
-            subtitle: ht("切换至天光云影主页工作台", "Switch to Homepage"),
-            icon: "🏠",
-            iconIsImage: false,
-            action: () => {
-                ctx.finishAndClose();
-                triggerOpenHomepage();
-            }
-        });
-    }
     const seenDocIds = new Set<string>();
     const seenUrls = new Set<string>();
     for (const sc of ctx.shortcuts) {

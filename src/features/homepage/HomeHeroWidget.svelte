@@ -4,7 +4,7 @@
     import { dispatchCommand } from "../command/dispatcher/dispatcher-core";
     import { openShortcutTarget, normalizeExternalUrl, parseSiYuanBlockId } from "./home-actions";
     import { ensureTodayDailyNoteId } from "./home-habits";
-    import { glanceDoc, glanceUrl } from "./home-glance";
+    import { glanceDoc, glanceUrl, shouldUseGlance } from "./home-glance";
     import {
         getLiveHomeGlobalSettings,
         ht,
@@ -140,23 +140,21 @@
     }
 
     async function runShortcut(sc: HomeShortcut, altKey = false): Promise<void> {
-        if (altKey) {
-            if (sc.kind === "cmd" && sc.target === "index.openDailyNote") {
-                const dailyId = await ensureTodayDailyNoteId();
-                if (dailyId) {
-                    glanceDoc(app, dailyId, sc.label, true);
-                    return;
-                }
-            }
-            if (sc.kind === "doc") {
-                const blockId = parseSiYuanBlockId(sc.target) || sc.target.trim();
-                if (blockId) glanceDoc(app, blockId, sc.label, true);
+        if (sc.kind === "cmd" && sc.target === "index.openDailyNote" && shouldUseGlance(altKey, "jump")) {
+            const dailyId = await ensureTodayDailyNoteId();
+            if (dailyId) {
+                glanceDoc(app, dailyId, sc.label, true);
                 return;
             }
-            if (sc.kind === "url") {
-                glanceUrl(app, sc.target, sc.label);
-                return;
-            }
+        }
+        if (sc.kind === "doc" && shouldUseGlance(altKey, "jump")) {
+            const blockId = parseSiYuanBlockId(sc.target) || sc.target.trim();
+            if (blockId) glanceDoc(app, blockId, sc.label, true);
+            return;
+        }
+        if (sc.kind === "url" && altKey) {
+            glanceUrl(app, sc.target, sc.label);
+            return;
         }
         if (sc.kind === "cmd") {
             const res = await dispatchCommand(sc.target, sc.cmdParams, { executionMode: "foreground" });

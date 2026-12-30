@@ -46,9 +46,10 @@
     const canUseInAppWebview = supportsInAppWebview();
     const isMacPlatform = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
     const isWinPlatform = typeof navigator !== "undefined" && /win/i.test(navigator.platform || navigator.userAgent || "");
-    const dailyShortcutLabel = isMacPlatform ? "⇧↵" : "Shift↵";
+    const dailyShortcutLabel = isMacPlatform ? "⌥↵" : "Alt+↵";
+    const glanceShortcutLabel = isMacPlatform ? "⇧↵" : "Shift+↵";
     const agentShortcutLabel = isMacPlatform ? "⌘↵" : "Ctrl↵";
-    const omniHotkeyLabel = isMacPlatform ? "⌥⇧Space" : "Alt+Shift+Space";
+    const omniHotkeyLabel = isMacPlatform ? "⌥⌘S" : "Ctrl+Alt+S";
     const dictationTooltip = isMacPlatform
         ? ht("系统听写（点击或双击 Fn）", "System Dictation (Click or double-tap Fn)")
         : isWinPlatform
@@ -290,10 +291,12 @@
             void triggerAgentWithQuery(searchQuery);
             return;
         }
-        if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key === "Enter") {
-            ev.preventDefault();
-            void triggerDailyCapture(searchQuery);
-            return;
+        if (ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.key === "Enter") {
+            if (searchQuery.trim()) {
+                ev.preventDefault();
+                void triggerDailyCapture(searchQuery);
+                return;
+            }
         }
         if (ev.key === "ArrowDown" && searchOptions.length > 0) {
             ev.preventDefault();
@@ -322,7 +325,7 @@
             keyboardNavActive = false;
             return;
         }
-        if (ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.key === "Enter") {
+        if (ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key === "Enter") {
             if (activeOption?.glance) {
                 ev.preventDefault();
                 activeOption.glance();
@@ -523,7 +526,7 @@
                             class="omni-bar-btn"
                             on:mousedown|preventDefault={activeOption.glance}
                         >
-                            <kbd class="omni-kbd">{isMacPlatform ? "⌥↵" : "Alt+↵"}</kbd>
+                            <kbd class="omni-kbd">{glanceShortcutLabel}</kbd>
                             <span>{ht("预览", "Glance")}</span>
                         </button>
                     {/if}

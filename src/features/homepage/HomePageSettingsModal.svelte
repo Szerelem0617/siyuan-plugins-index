@@ -4,6 +4,7 @@
     import HomeModalShell from "./HomeModalShell.svelte";
     import {
         ht,
+        type HomeClickOpenMode,
         type HomeThemeStyle,
         type UrlOpenMode
     } from "./home-ui";
@@ -11,6 +12,7 @@
     export let openOnStartup = false;
     export let hideTabBarInHome = false;
     export let themeStyle: HomeThemeStyle = "crystal";
+    export let clickOpenMode: HomeClickOpenMode = "smart";
     export let urlOpenMode: UrlOpenMode = "external";
     export let dailyNotebookId = "";
     export let notebooks: WorkspaceNotebook[] = [];
@@ -23,6 +25,7 @@
             openOnStartup: boolean;
             hideTabBarInHome: boolean;
             themeStyle: HomeThemeStyle;
+            clickOpenMode: HomeClickOpenMode;
             urlOpenMode: UrlOpenMode;
             dailyNotebookId: string;
         };
@@ -31,6 +34,7 @@
     let draftOpenOnStartup = openOnStartup;
     let draftHideTabBarInHome = hideTabBarInHome;
     let draftThemeStyle: HomeThemeStyle = themeStyle;
+    let draftClickOpenMode: HomeClickOpenMode = clickOpenMode;
     let draftUrlOpenMode: UrlOpenMode = urlOpenMode;
     let draftDailyNotebookId = dailyNotebookId;
     let confirmUnbind = false;
@@ -52,6 +56,7 @@
             openOnStartup: draftOpenOnStartup,
             hideTabBarInHome: draftHideTabBarInHome,
             themeStyle: draftThemeStyle,
+            clickOpenMode: draftClickOpenMode,
             urlOpenMode: draftUrlOpenMode,
             dailyNotebookId: draftDailyNotebookId
         });
@@ -104,6 +109,45 @@
                     ◐ {ht("跟随思源主题", "Native SiYuan")}
                 </button>
             </div>
+        </div>
+
+        <div class="index-home-field">
+            <span class="index-home-label">{ht("卡片条目默认点击方式", "Default Click Action")}</span>
+            <div class="index-seg-tabs tri">
+                <button
+                    type="button"
+                    class="index-seg-tab"
+                    class:active={draftClickOpenMode === "smart"}
+                    on:click={() => { draftClickOpenMode = "smart"; }}
+                >
+                    🧭 {ht("智能分流", "Smart")}
+                </button>
+                <button
+                    type="button"
+                    class="index-seg-tab"
+                    class:active={draftClickOpenMode === "glance"}
+                    on:click={() => { draftClickOpenMode = "glance"; }}
+                >
+                    ✨ {ht("全部悬浮", "All Glance")}
+                </button>
+                <button
+                    type="button"
+                    class="index-seg-tab"
+                    class:active={draftClickOpenMode === "tab"}
+                    on:click={() => { draftClickOpenMode = "tab"; }}
+                >
+                    🗔 {ht("全部页签", "All Tab")}
+                </button>
+            </div>
+            <span class="hps-field-hint">
+                {#if draftClickOpenMode === "smart"}
+                    {ht("快速跳转栏与快捷方式直接开页签，其余栏位悬浮预览/复习；⌥+点击切换另一种方式", "Quick Jump & shortcuts open tabs; other decks open floating Glance/Review; Alt+Click toggles")}
+                {:else if draftClickOpenMode === "glance"}
+                    {ht("所有卡片条目与闪卡均悬浮打开不离开主页；按住 ⌥+点击 改为打开页签", "All items & flashcards open floating on homepage; Alt+Click opens a tab")}
+                {:else}
+                    {ht("所有卡片条目与闪卡均直接在思源页签打开；按住 ⌥+点击 改为悬浮打开", "All items & flashcards open in a SiYuan tab; Alt+Click opens floating")}
+                {/if}
+            </span>
         </div>
 
         {#if canUseInAppWebview}
@@ -197,6 +241,12 @@
     .hps-switch-desc {
         font-size: 11px;
         color: var(--home-text-sub);
+    }
+
+    .hps-field-hint {
+        font-size: 11px;
+        color: var(--home-text-sub);
+        line-height: 1.45;
     }
 
     .hps-switch-input {

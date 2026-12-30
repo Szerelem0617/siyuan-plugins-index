@@ -174,8 +174,8 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
     "today-overview": {
         tab: { id: "today-overview", kind: "today-overview", label: "今日速览" },
         nameEn: "Today Overview",
-        desc: "今日更新、未完待办、待复习与本周七天节律",
-        descEn: "Today's edits, open todos, due cards & weekly rhythm"
+        desc: "此刻时段聚焦、今日习惯/待办/履约/闪卡收口进度与今日焦点文档",
+        descEn: "Current time slot, daily closure progress & top edited docs today"
     },
     heatmap: {
         tab: { id: "heatmap", kind: "heatmap", label: "创作月历" },
@@ -196,28 +196,28 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         descEn: "Most active recent notes & top backlink hubs"
     },
     flashcards: {
-        tab: { id: "flashcards", kind: "flashcards", label: "待复习" },
+        tab: { id: "flashcards", kind: "flashcards", label: "闪卡复习" },
         nameEn: "Flashcards",
-        desc: "思源原生闪卡待复习总览与一键开刷",
-        descEn: "SiYuan native flashcard due summary"
+        desc: "思源原生闪卡复习总览与一键开刷",
+        descEn: "SiYuan native flashcard review summary"
     },
     random: {
         tab: { id: "random", kind: "random", label: "旧记重温" },
         nameEn: "Revisit",
-        desc: "每批 8 篇（随机 / 往年 / 沉睡），打标沉淀或顺手丢弃清理",
-        descEn: "Batch of 8 (Random / On This Day / Dormant) — label or discard"
+        desc: "每批 8 篇（随机 / 往年 / 沉睡），点击悬浮渐进标注、加书签/标签或清理",
+        descEn: "Batch of 8 (Random / On This Day / Dormant) — Glance & progressive summarize"
     },
     excerpts: {
         tab: { id: "excerpts", kind: "excerpts", label: "摘录回味" },
         nameEn: "Excerpts",
-        desc: "结合你的 Label 标记与全库高亮/引述原文片段，扫一眼就能复习",
-        descEn: "Review your labeled takeaways, ==highlights== & blockquotes"
+        desc: "Readwise 式单条慢品摘录，聚焦行内标记、代码、键盘等重点并顺手记感悟",
+        descEn: "Readwise-style excerpt reader for marks, code, kbd & highlights with quick reflections"
     },
     "daily-question": {
-        tab: { id: "daily-question", kind: "daily-question", label: "每日一问" },
-        nameEn: "Daily Question",
-        desc: "每日一道启发式深度问题，回车直接写入今日日记",
-        descEn: "One thought-provoking prompt a day, saved straight to daily note"
+        tab: { id: "daily-question", kind: "daily-question", label: "启发一问" },
+        nameEn: "Thought Prompt",
+        desc: "精选 48 道启发式思考问题，随时换题、回车直接写入今日日记",
+        descEn: "48 thought-provoking prompts — shuffle anytime, Enter saves to daily note"
     }
 };
 
@@ -282,16 +282,16 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "knowledge-review",
         name: "知识回顾",
         nameEn: "Knowledge Review",
-        desc: "旧记重温整理、摘录回味、每日一问与闪卡待复习",
-        descEn: "Revisit curation, excerpts review, daily prompt & flashcards",
-        defaultTabs: [BUILTIN_TABS.random.tab],
+        desc: "启发一问、旧记重温、摘录回味与闪卡复习",
+        descEn: "Thought prompts, revisit curation, excerpts & flashcards",
+        defaultTabs: [BUILTIN_TABS["daily-question"].tab],
         nativeKinds: new Set<DeckTabKind>([
+            "daily-question",
             "random",
             "excerpts",
-            "daily-question",
             "flashcards"
         ]),
-        builtinOptions: ["random", "excerpts", "daily-question", "flashcards"]
+        builtinOptions: ["daily-question", "random", "excerpts", "flashcards"]
     }
 };
 
@@ -440,6 +440,59 @@ export function getAllGroupedBuiltinOptions(): Array<{ deckId: DeckId; groupName
             items
         };
     }).filter(g => g.items.length > 0);
+}
+
+export interface MountedDeckHandle {
+    blockId: string;
+    deckId: DeckId;
+    isVisible: () => boolean;
+    getTabs: () => readonly DeckTabItem[];
+    removeTab: (tabId: string) => Promise<void>;
+}
+
+export interface OtherCardTabStatus {
+    sourceDeckId: DeckId;
+    canMove: boolean;
+}
+
+const mountedDecks = new Set<MountedDeckHandle>();
+
+export function registerMountedDeck(handle: MountedDeckHandle): () => void {
+    mountedDecks.add(handle);
+    return () => mountedDecks.delete(handle);
+}
+
+export function findOtherMountedDecksWithTab(selfBlockId: string, tabId: string): MountedDeckHandle[] {
+    const out: MountedDeckHandle[] = [];
+    for (const h of mountedDecks) {
+        if (h.blockId === selfBlockId || !h.isVisible()) continue;
+        if (h.getTabs().some(t => t.id === tabId)) {
+            out.push(h);
+        }
+    }
+    return out;
+}
+
+/** 扫描主页其他可见卡片上已挂载的页签，供卡片 `+` 弹窗执行「全局单例 + 一键移入本卡」 */
+export function collectOtherDecksTabStatus(
+    selfBlockId: string,
+    isHomeLocked: boolean
+): Map<string, OtherCardTabStatus> {
+    const map = new Map<string, OtherCardTabStatus>();
+    for (const h of mountedDecks) {
+        if (h.blockId === selfBlockId || !h.isVisible()) continue;
+        const list = h.getTabs();
+        const movableFromSource = !isHomeLocked || list.length > 1;
+        for (const tab of list) {
+            const prev = map.get(tab.id);
+            if (!prev) {
+                map.set(tab.id, { sourceDeckId: h.deckId, canMove: movableFromSource });
+            } else if (!movableFromSource) {
+                prev.canMove = false;
+            }
+        }
+    }
+    return map;
 }
 
 let currentTabDrag: ActiveDeckTabDrag | null = null;

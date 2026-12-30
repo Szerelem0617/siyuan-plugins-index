@@ -13,6 +13,33 @@ import type { HabitDefinition } from "./home-habits";
 
 export const HOME_WIDGET_PREFS_STORAGE = "index-home-prefs.json";
 
+export type ExcerptStyleKind =
+    | "mark"
+    | "u"
+    | "text"
+    | "inline-memo"
+    | "code"
+    | "kbd"
+    | "block-color"
+    | "quote";
+
+export const EXCERPT_STYLE_ORDER: readonly ExcerptStyleKind[] = [
+    "mark",
+    "u",
+    "text",
+    "inline-memo",
+    "code",
+    "kbd",
+    "block-color",
+    "quote"
+];
+
+const EXCERPT_STYLE_SET = new Set<string>(EXCERPT_STYLE_ORDER);
+
+export interface ExcerptsPrefs {
+    styles: ExcerptStyleKind[];
+}
+
 export interface TimeMilestoneItem {
     id: string;
     title: string;
@@ -36,6 +63,7 @@ export interface HomeWidgetPrefsStorage {
     version: 1;
     habits: HabitDefinition[];
     timeProgress: TimeProgressPrefs;
+    excerpts: ExcerptsPrefs;
 }
 
 const DEFAULT_HABITS: readonly HabitDefinition[] = [
@@ -61,6 +89,24 @@ function cloneDefaultHabits(): HabitDefinition[] {
 
 function cloneDefaultTimeProgress(): TimeProgressPrefs {
     return { ...DEFAULT_TIME_PROGRESS, milestones: [] };
+}
+
+function cloneDefaultExcerpts(): ExcerptsPrefs {
+    return { styles: ["mark"] };
+}
+
+function sanitizeExcerpts(raw?: unknown): ExcerptsPrefs {
+    if (!raw || typeof raw !== "object") return cloneDefaultExcerpts();
+    const list = (raw as Partial<ExcerptsPrefs>).styles;
+    if (!Array.isArray(list)) return cloneDefaultExcerpts();
+    const picked = new Set<ExcerptStyleKind>();
+    for (const item of list) {
+        if (typeof item === "string" && EXCERPT_STYLE_SET.has(item)) {
+            picked.add(item as ExcerptStyleKind);
+        }
+    }
+    const ordered = EXCERPT_STYLE_ORDER.filter(k => picked.has(k));
+    return ordered.length > 0 ? { styles: ordered } : cloneDefaultExcerpts();
 }
 
 function sanitizeHabits(raw?: unknown): HabitDefinition[] {
@@ -118,7 +164,8 @@ class HomeWidgetPrefsStore {
     private data: HomeWidgetPrefsStorage = {
         version: 1,
         habits: cloneDefaultHabits(),
-        timeProgress: cloneDefaultTimeProgress()
+        timeProgress: cloneDefaultTimeProgress(),
+        excerpts: cloneDefaultExcerpts()
     };
     private loaded = false;
     private loadPromise: Promise<void> | null = null;
@@ -139,7 +186,8 @@ class HomeWidgetPrefsStore {
             this.data = {
                 version: 1,
                 habits: sanitizeHabits(raw.habits),
-                timeProgress: sanitizeTimeProgress(raw.timeProgress)
+                timeProgress: sanitizeTimeProgress(raw.timeProgress),
+                excerpts: sanitizeExcerpts(raw.excerpts)
             };
         }
         this.loaded = true;
@@ -179,6 +227,19 @@ class HomeWidgetPrefsStore {
         this.data = {
             ...this.data,
             timeProgress: sanitizeTimeProgress(next)
+        };
+        this.gate.scheduleSave(() => this.data);
+        this.notify();
+    }
+
+    public getExcerpts(): ExcerptsPrefs {
+        return { styles: [...this.data.excerpts.styles] };
+    }
+
+    public setExcerpts(next: ExcerptsPrefs): void {
+        this.data = {
+            ...this.data,
+            excerpts: sanitizeExcerpts(next)
         };
         this.gate.scheduleSave(() => this.data);
         this.notify();

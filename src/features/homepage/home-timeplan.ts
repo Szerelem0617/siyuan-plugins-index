@@ -11,7 +11,7 @@
 import { fetchSyncPost } from "siyuan";
 import { PersistGate } from "../command/store/persist-gate";
 import { ensureTodayDailyNoteId } from "./home-habits";
-import { ht } from "./home-ui";
+import { ht, notifyHomeDataChanged } from "./home-ui";
 
 export const TIMEPLAN_STORAGE_KEY = "index-timeplan.json";
 export const TIMEPLAN_DAILY_ATTR = "custom-ix-timeplan";
@@ -339,6 +339,7 @@ class TimePlanStore {
         if (getISOWeekKey(todayKey) === bucket.weekKey && bucket.days[todayKey]) {
             this.scheduleDailyNoteArchive(todayKey, todayKey);
         }
+        notifyHomeDataChanged("timeplan");
     }
 
     private schedulePersist(dateKey: string, todayKey: string): void {
@@ -346,6 +347,7 @@ class TimePlanStore {
         if (dateKey <= todayKey) {
             this.scheduleDailyNoteArchive(dateKey, todayKey);
         }
+        notifyHomeDataChanged("timeplan");
     }
 
     /** 立即刷盘所有待写入的周排期与 Daily Note 归档（插件卸载/主页销毁时调用） */
@@ -391,10 +393,11 @@ class TimePlanStore {
         if (!docId) return;
 
         if (!rec || (rec.plan === TIMEPLAN_EMPTY_SLOTS && rec.actual === TIMEPLAN_EMPTY_SLOTS)) {
-            await fetchSyncPost("/api/attr/setBlockAttrs", {
+            const clearRes = await fetchSyncPost("/api/attr/setBlockAttrs", {
                 id: docId,
                 attrs: { [TIMEPLAN_DAILY_ATTR]: "" }
             });
+            if (clearRes?.code === 0) notifyHomeDataChanged("timeplan");
             return;
         }
 
@@ -407,7 +410,7 @@ class TimePlanStore {
             if (usedCodes.has(cat.code)) labels[cat.code] = cat.label;
         }
 
-        await fetchSyncPost("/api/attr/setBlockAttrs", {
+        const writeRes = await fetchSyncPost("/api/attr/setBlockAttrs", {
             id: docId,
             attrs: {
                 [TIMEPLAN_DAILY_ATTR]: JSON.stringify({
@@ -418,6 +421,7 @@ class TimePlanStore {
                 })
             }
         });
+        if (writeRes?.code === 0) notifyHomeDataChanged("timeplan");
     }
 }
 

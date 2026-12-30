@@ -8,9 +8,10 @@
 import type { App } from "siyuan";
 import HomeGlanceModal, { type GlanceTarget } from "./HomeGlanceModal.svelte";
 import { normalizeExternalUrl } from "./home-actions";
+import { getLiveHomeGlobalSettings, isGlanceDefaultForZone, type HomeClickZone } from "./home-ui";
 import { supportsInAppWebview } from "./web-tab";
 
-let activeMount: { instance: HomeGlanceModal; host: HTMLElement } | null = null;
+let activeMount: { instance: HomeGlanceModal; host: HTMLElement; onClose?: () => void } | null = null;
 
 function allocateGlanceZIndex(): number {
     const sy = (window as unknown as { siyuan?: { zIndex?: number } }).siyuan;
@@ -34,10 +35,11 @@ export function closeHomeGlance(): void {
         current.instance.$destroy();
     } finally {
         current.host.remove();
+        current.onClose?.();
     }
 }
 
-export function openHomeGlance(target: GlanceTarget): void {
+export function openHomeGlance(target: GlanceTarget, onClose?: () => void): void {
     if (typeof document === "undefined") return;
 
     if (target.kind === "url") {
@@ -64,31 +66,44 @@ export function openHomeGlance(target: GlanceTarget): void {
             props: { target, zIndex }
         });
         instance.$on("close", () => closeHomeGlance());
-        activeMount = { instance, host };
+        activeMount = { instance, host, onClose };
     } catch (err) {
         console.error("[Index:Glance] modal mount failed", err);
         host.remove();
     }
 }
 
+/**
+ * 根据全局 `clickOpenMode`、点击区域 `zone` 与本次是否按住 Option/Alt 键，判断是否走悬浮预览/悬浮复习。
+ * - `smart`（默认）：快速跳转栏与快捷方式单击开页签、其余栏位单击走悬浮；⌥+点击反向切换；
+ * - `glance`：全部单击走悬浮，⌥+点击走页签；
+ * - `tab`：全部单击走页签，⌥+点击走悬浮。
+ */
+export function shouldUseGlance(altKey: boolean, zone: HomeClickZone = "other"): boolean {
+    const preferGlance = isGlanceDefaultForZone(getLiveHomeGlobalSettings().clickOpenMode, zone);
+    return preferGlance ? !altKey : altKey;
+}
+
 export function handleGlanceClick(
     ev: MouseEvent,
     onGlance: () => void,
     onNormal: () => void,
-    _source?: string
+    zone: HomeClickZone = "other"
 ): void {
     if (ev.altKey) {
         ev.preventDefault();
         ev.stopPropagation();
+    }
+    if (shouldUseGlance(ev.altKey, zone)) {
         onGlance();
         return;
     }
     onNormal();
 }
 
-export function glanceDoc(app: App, blockId: string, title?: string, isDoc = true): void {
+export function glanceDoc(app: App, blockId: string, title?: string, isDoc = true, onClose?: () => void): void {
     if (!blockId) return;
-    openHomeGlance({ kind: "doc", app, blockId, title, isDoc });
+    openHomeGlance({ kind: "doc", app, blockId, title, isDoc }, onClose);
 }
 
 export function glanceBlock(app: App, item: { id: string; rootId?: string; type?: string; title?: string }): void {

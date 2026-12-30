@@ -11,12 +11,13 @@ import { fetchSyncPost, getAllModels, openTab, Protyle, showMessage, type Plugin
 import {
     ht,
     parseHeroSearchConfigFromKramdown,
+    parseHomeClickOpenMode,
     parseHomeThemeStyle,
     parseUrlOpenMode,
     registerLeaveHomepageHandler,
-    registerOpenHomepageHandler,
     setLiveHeroSearchConfig,
     setLiveHomeGlobalSettings,
+    type HomeClickOpenMode,
     type HomeThemeStyle,
     type UrlOpenMode
 } from "./home-ui";
@@ -26,6 +27,7 @@ import FloatingOmniSearch from "./FloatingOmniSearch.svelte";
 import HomePageSettingsModal from "./HomePageSettingsModal.svelte";
 import WidgetPickerModal, { type BuiltinWidgetKind } from "./WidgetPickerModal.svelte";
 import { closeHomeGlance } from "./home-glance";
+import { closeFloatingFlashcardReview } from "./home-flashcards";
 import { HomeWaterSurface } from "./water-canvas";
 import { type WeatherMode, isWeatherMode } from "./water/weather-model";
 import {
@@ -91,6 +93,7 @@ interface HomeConfig {
     openOnStartup?: boolean;
     hideTabBarInHome?: boolean;
     themeStyle?: HomeThemeStyle;
+    clickOpenMode?: HomeClickOpenMode;
     urlOpenMode?: UrlOpenMode;
     dailyNotebookId?: string;
     weather?: WeatherMode;
@@ -320,6 +323,7 @@ export class NativeHomeController {
     public hideHomeOverlay(): void {
         if (!this.homeOverlayVisible) return;
         closeHomeGlance();
+        closeFloatingFlashcardReview();
         this.homeOverlayVisible = false;
         this.underlyingTabId = "";
         this.underlyingRootId = "";
@@ -364,6 +368,7 @@ export class NativeHomeController {
     private syncLiveGlobalSettings(): void {
         setLiveHomeGlobalSettings({
             themeStyle: this.getThemeStyle(),
+            clickOpenMode: parseHomeClickOpenMode(this.config.clickOpenMode),
             urlOpenMode: parseUrlOpenMode(this.config.urlOpenMode),
             dailyNotebookId: typeof this.config.dailyNotebookId === "string" ? this.config.dailyNotebookId : ""
         });
@@ -403,6 +408,7 @@ export class NativeHomeController {
                 openOnStartup: Boolean(this.config.openOnStartup),
                 hideTabBarInHome: Boolean(this.config.hideTabBarInHome),
                 themeStyle: this.getThemeStyle(),
+                clickOpenMode: parseHomeClickOpenMode(this.config.clickOpenMode),
                 urlOpenMode: parseUrlOpenMode(this.config.urlOpenMode),
                 dailyNotebookId: this.config.dailyNotebookId || "",
                 notebooks,
@@ -419,6 +425,7 @@ export class NativeHomeController {
             this.config.openOnStartup = d.openOnStartup;
             this.config.hideTabBarInHome = d.hideTabBarInHome;
             this.config.themeStyle = d.themeStyle;
+            this.config.clickOpenMode = d.clickOpenMode;
             this.config.urlOpenMode = d.urlOpenMode;
             this.config.dailyNotebookId = d.dailyNotebookId;
             this.syncLiveGlobalSettings();
@@ -554,6 +561,7 @@ export class NativeHomeController {
         this.config.openOnStartup = Boolean(saved?.openOnStartup);
         this.config.hideTabBarInHome = Boolean(saved?.hideTabBarInHome);
         this.config.themeStyle = parseHomeThemeStyle(saved?.themeStyle);
+        this.config.clickOpenMode = parseHomeClickOpenMode(saved?.clickOpenMode);
         this.config.urlOpenMode = parseUrlOpenMode(saved?.urlOpenMode);
         this.config.dailyNotebookId = typeof saved?.dailyNotebookId === "string" ? saved.dailyNotebookId : "";
         this.config.weather = isWeatherMode(saved?.weather) ? saved.weather : "auto";
@@ -610,11 +618,6 @@ export class NativeHomeController {
             this.closeHomeTabs(false);
         }
         registerLeaveHomepageHandler(() => this.hideHomeOverlay());
-        registerOpenHomepageHandler(() => {
-            if (this.active && !this.isHomeCurrentlyActive()) {
-                void this.handleHomeAction();
-            }
-        });
 
         if (!this.topBarEl) {
             this.topBarEl = this.plugin.addTopBar({
@@ -638,13 +641,13 @@ export class NativeHomeController {
         this.plugin.addCommand({
             langKey: "openIndexOmniSearch",
             langText: ht("呼出快速搜索", "Open Quick Search"),
-            hotkey: "⌥⇧ ",
+            hotkey: "⌥⌘S",
             callback: () => { if (this.active) this.toggleFloatingOmniSearch(); }
         });
         this.plugin.addCommand({
             langKey: "openIndexHome",
             langText: ht("打开主页", "Open Homepage"),
-            hotkey: "",
+            hotkey: "⌥⌘H",
             callback: () => { if (this.active) void this.handleHomeAction(); }
         });
         this.plugin.addCommand({
@@ -686,10 +689,10 @@ export class NativeHomeController {
             this.fileTreeClickHandler = null;
         }
         registerLeaveHomepageHandler(null);
-        registerOpenHomepageHandler(null);
-        setLiveHomeGlobalSettings({ themeStyle: "crystal", urlOpenMode: "external", dailyNotebookId: "" });
+        setLiveHomeGlobalSettings({ themeStyle: "crystal", clickOpenMode: "smart", urlOpenMode: "external", dailyNotebookId: "" });
         this.destroyHomeOverlay();
         closeHomeGlance();
+        closeFloatingFlashcardReview();
         this.closeFloatingOmniSearch();
         this.closeWidgetPicker();
         this.closePageSettings();
@@ -773,7 +776,6 @@ export class NativeHomeController {
                 inventory,
                 onCreateDefault: async (groupId) => this.createDefaultDeckCard(groupId, protyleEl),
                 onToggleWidget: async (groupId, kind) => this.toggleDeckWidget(groupId, kind, protyleEl),
-                onAddAllGroup: async (groupId) => this.addAllInDeckGroup(groupId, protyleEl),
                 onInsertHero: async () => this.insertHeroToHome()
             }
         });
@@ -1030,49 +1032,6 @@ export class NativeHomeController {
                 const ok = await this.insertNewBlockToHome(md, protyleEl);
                 if (!ok) return null;
             }
-        }
-
-        this.scheduleSnapshotBackup();
-        return inspectHomepageWidgets(docId, this.plugin.name);
-    }
-
-    private async addAllInDeckGroup(
-        groupId: DeckId,
-        protyleEl: HTMLElement
-    ): Promise<HomepageWidgetInventory | null> {
-        const docId = this.config.homeDocId;
-        if (!docId) return null;
-
-        const def = DECK_DEFINITIONS[groupId];
-        const groupKinds = def.builtinOptions as readonly BuiltinWidgetKind[];
-        const inv = await inspectHomepageWidgets(docId, this.plugin.name);
-        const missingTabs = groupKinds
-            .filter(k => !inv.presentTabKinds.has(k))
-            .map(k => BUILTIN_TABS[k].tab);
-        if (missingTabs.length === 0) return inv;
-
-        const target = this.pickTargetDeckForGroup(inv.decks, groupId);
-        if (target) {
-            const nextTabs = [...target.tabs, ...missingTabs];
-            const md = this.buildDeckMarkdown(target.deckId, nextTabs, target.limit);
-            const res = await fetchSyncPost("/api/block/updateBlock", {
-                id: target.blockId,
-                dataType: "markdown",
-                data: md
-            });
-            if (res?.code !== 0) {
-                showMessage(`更新组件失败：${res?.msg || "当前文档可能不可编辑"}`, 3000, "error");
-                return null;
-            }
-        } else if (inv.isCanonical && !inv.decks.some(d => d.deckId === groupId)) {
-            return this.applyCanonicalDeckLayout(inv, [
-                ...inv.decks,
-                { deckId: groupId, tabs: missingTabs, limit: 16 }
-            ]);
-        } else {
-            const md = this.buildDeckMarkdown(groupId, missingTabs);
-            const ok = await this.insertNewBlockToHome(md, protyleEl);
-            if (!ok) return null;
         }
 
         this.scheduleSnapshotBackup();

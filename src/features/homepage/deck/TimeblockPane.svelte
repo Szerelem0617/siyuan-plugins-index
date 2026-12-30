@@ -5,7 +5,7 @@
     import { searchWorkspaceDocuments, type WorkspaceDocSummary } from "../home-queries";
     import { openJumpBlock, parseSiYuanBlockId } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
-    import { ht, isZhLocale } from "../home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, isZhLocale } from "../home-ui";
     import {
         TIMEPLAN_HOURS_COUNT,
         TIMEPLAN_SLOTS_COUNT,
@@ -114,7 +114,7 @@
         const targetId = cat.targetId;
         const title = cat.targetTitle || cat.label;
         if (ev) {
-            handleGlanceClick(ev, () => glanceDoc(app, targetId, title), () => openJumpBlock(app, { id: targetId }), "timeplan-cat");
+            handleGlanceClick(ev, () => glanceDoc(app, targetId, title), () => openJumpBlock(app, { id: targetId }));
         } else {
             openJumpBlock(app, { id: targetId });
         }
@@ -375,6 +375,24 @@
     }));
 
     $: weekTotalPlanHours = weekDays.reduce((acc, d) => acc + d.planHours, 0);
+    $: weekSummarySegments = (() => {
+        const counts: Record<string, number> = {};
+        for (const day of weekDays) {
+            for (const grp of day.hourGroups) {
+                for (const half of grp.halves) {
+                    if (half.code !== ".") {
+                        counts[half.code] = (counts[half.code] || 0) + 1;
+                    }
+                }
+            }
+        }
+        return categories
+            .filter(cat => (counts[cat.code] || 0) > 0)
+            .map(cat => ({
+                ...cat,
+                hours: counts[cat.code] * 0.5
+            }));
+    })();
     $: weekRangeLabel = formatWeekRange(weekStartKey);
 
     $: todayNowPct = (() => {
@@ -487,7 +505,7 @@
                             type="button"
                             class="tb-brush-jump"
                             on:click={(ev) => jumpToCategoryTarget(cat, ev)}
-                            title={ht(`跳转「${cat.targetTitle || cat.targetId}」（⌥+点击悬浮预览）`, `Open "${cat.targetTitle || cat.targetId}"`)}
+                            title={`${ht("跳转", "Open")}「${cat.targetTitle || cat.targetId}」（${isGlanceDefaultForZone($homeClickOpenMode) ? ht("点击悬浮预览 · ⌥+点击开页签", "Click Glance · Alt+Click Tab") : ht("⌥+点击悬浮预览", "Alt+Click to Glance")}）`}
                             aria-label={`跳转到 ${cat.targetTitle || cat.label}`}
                         >
                             ↗
@@ -623,7 +641,7 @@
                                         type="button"
                                         class="tb-stat-item is-link"
                                         on:click={(ev) => jumpToCategoryTarget(seg, ev)}
-                                        title={ht(`打开绑定目标：${seg.targetTitle || seg.targetId}（⌥+点击悬浮预览）`, `Open ${seg.targetTitle || seg.targetId}`)}
+                                        title={`${ht("打开绑定目标：", "Open ")}${seg.targetTitle || seg.targetId}（${isGlanceDefaultForZone($homeClickOpenMode) ? ht("点击悬浮预览 · ⌥+点击开页签", "Click Glance · Alt+Click Tab") : ht("⌥+点击悬浮预览", "Alt+Click to Glance")}）`}
                                     >
                                         <span class="tb-stat-dot" style={`background:${seg.color};`}></span>
                                         <span>{seg.label} <strong>{formatDurationHours(seg.hours)}</strong> ↗</span>
@@ -724,6 +742,40 @@
                             <span class="tb-week-sum">{day.planHours > 0 ? formatDurationHours(day.planHours) : "–"}</span>
                         </div>
                     {/each}
+                </div>
+
+                <div class="tb-summary is-week">
+                    {#if weekSummarySegments.length > 0}
+                        <div class="tb-summary-stats">
+                            {#each weekSummarySegments as seg (seg.code)}
+                                {#if seg.targetId}
+                                    <button
+                                        type="button"
+                                        class="tb-stat-item is-link"
+                                        on:click={(ev) => jumpToCategoryTarget(seg, ev)}
+                                        title={`${ht("打开绑定目标：", "Open ")}${seg.targetTitle || seg.targetId}（${isGlanceDefaultForZone($homeClickOpenMode) ? ht("点击悬浮预览 · ⌥+点击开页签", "Click Glance · Alt+Click Tab") : ht("⌥+点击悬浮预览", "Alt+Click to Glance")}）`}
+                                    >
+                                        <span class="tb-stat-dot" style={`background:${seg.color};`}></span>
+                                        <span>{seg.label} <strong>{formatDurationHours(seg.hours)}</strong> ↗</span>
+                                    </button>
+                                {:else}
+                                    <span class="tb-stat-item">
+                                        <span class="tb-stat-dot" style={`background:${seg.color};`}></span>
+                                        <span>{seg.label} <strong>{formatDurationHours(seg.hours)}</strong></span>
+                                    </span>
+                                {/if}
+                            {/each}
+                            <span class="tb-stat-right">
+                                <span class="tb-stat-total">
+                                    {ht("本周规划", "Week Plan")} <strong>{formatDurationHours(weekTotalPlanHours)}</strong>
+                                </span>
+                            </span>
+                        </div>
+                    {:else}
+                        <div class="tb-empty-tip">
+                            {ht("点击或拖拽格子规划本周排期；点击左侧日期可跳转当日执行", "Click or drag slots to plan your week; click a day to view execution")}
+                        </div>
+                    {/if}
                 </div>
             </div>
         {/if}
@@ -1332,6 +1384,21 @@
         min-width: 0;
     }
 
+    .tb-summary.is-week {
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 6px;
+    }
+
+    .tb-summary.is-week .tb-summary-stats {
+        font-size: 10.5px;
+        gap: 7px;
+    }
+
+    .tb-summary.is-week .tb-empty-tip {
+        font-size: 10.5px;
+    }
+
     .tb-summary-stats {
         flex: 1;
         display: flex;
@@ -1440,7 +1507,7 @@
         flex: 1;
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: 2px;
         min-height: 0;
     }
 
@@ -1448,7 +1515,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        height: 12px;
+        height: 11px;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: 9px;
         color: var(--home-text-sub);

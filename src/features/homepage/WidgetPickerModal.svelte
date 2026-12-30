@@ -19,7 +19,6 @@
     export let inventory: HomepageWidgetInventory;
     export let onCreateDefault: (groupId: DeckId) => Promise<HomepageWidgetInventory | null>;
     export let onToggleWidget: (groupId: DeckId, kind: BuiltinWidgetKind) => Promise<HomepageWidgetInventory | null>;
-    export let onAddAllGroup: (groupId: DeckId) => Promise<HomepageWidgetInventory | null>;
     export let onInsertHero: () => Promise<HomepageWidgetInventory | null>;
 
     const dispatch = createEventDispatcher<{ close: void }>();
@@ -65,17 +64,6 @@
                     focusChipIdx = -1;
                 }
             }
-        } finally {
-            busy = false;
-        }
-    }
-
-    async function handleAddAllGroup(deckId: DeckId): Promise<void> {
-        if (busy) return;
-        busy = true;
-        try {
-            const next = await onAddAllGroup(deckId);
-            if (next) inventory = next;
         } finally {
             busy = false;
         }
@@ -171,7 +159,6 @@
             {@const def = DECK_DEFINITIONS[deckId]}
             {@const kinds = def.builtinOptions}
             {@const activeCount = kinds.filter(k => inventory.presentTabKinds.has(k)).length}
-            {@const allActive = activeCount === kinds.length}
             {@const expanded = activeCount > 0 && (hoveredQuadIdx === qIdx || (keyboardActive && focusQuadIdx === qIdx && focusChipIdx >= 0))}
 
             {#if activeCount === 0}
@@ -229,19 +216,6 @@
                                 <span class="quad-title">{ht(def.name, def.nameEn)}</span>
                                 <span class="quad-badge">{activeCount}/{kinds.length}</span>
                             </div>
-                            {#if !allActive}
-                                <button
-                                    type="button"
-                                    class="quad-all-btn"
-                                    disabled={busy}
-                                    tabindex={expanded ? 0 : -1}
-                                    on:click={() => void handleAddAllGroup(deckId)}
-                                >
-                                    + {ht("全选", "All")}
-                                </button>
-                            {:else}
-                                <span class="quad-full-tag">✓ {ht("已全选", "All on")}</span>
-                            {/if}
                         </header>
 
                         <div class="quad-chips">
@@ -639,44 +613,6 @@
         border-radius: 999px;
         background: var(--deck-chip-bg);
         color: var(--deck-chip-text);
-    }
-
-    .quad-all-btn {
-        height: 23px;
-        padding: 0 9px;
-        border-radius: 7px;
-        border: 1px solid var(--deck-border-tint);
-        background: rgba(255, 255, 255, 0.72);
-        color: var(--deck-chip-text);
-        font-size: 11px;
-        font-weight: 700;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
-    }
-
-    :global(html[data-theme-mode="dark"]) .quad-all-btn,
-    :global(.theme-dark) .quad-all-btn {
-        background: rgba(15, 26, 46, 0.56);
-    }
-
-    .quad-all-btn:hover:not(:disabled) {
-        border-color: var(--deck-accent);
-        background: var(--deck-chip-bg);
-        transform: translateY(-0.5px);
-    }
-
-    .quad-all-btn:disabled {
-        opacity: 0.5;
-        cursor: wait;
-    }
-
-    .quad-full-tag {
-        font-size: 10.5px;
-        font-weight: 700;
-        color: var(--deck-chip-text);
-        opacity: 0.85;
-        white-space: nowrap;
     }
 
     .quad-chips {

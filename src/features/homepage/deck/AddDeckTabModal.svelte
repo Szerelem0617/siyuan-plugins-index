@@ -10,11 +10,13 @@
         type BuiltinTabMeta,
         type DeckId,
         type DeckTabItem,
-        type DeckVisualTone
+        type DeckVisualTone,
+        type OtherCardTabStatus
     } from "./deck-types";
 
     export let tone: DeckVisualTone;
     export let existingTabIds: Set<string> = new Set();
+    export let otherCardTabs: Map<string, OtherCardTabStatus> = new Map();
 
     const dispatch = createEventDispatcher<{
         close: void;
@@ -34,11 +36,17 @@
 
     $: flatItems = groupedOptions.flatMap(g => g.items);
 
+    function isDisabled(tabId: string): boolean {
+        if (existingTabIds.has(tabId)) return true;
+        const other = otherCardTabs.get(tabId);
+        return Boolean(other && !other.canMove);
+    }
+
     let selectedIndex = 0;
 
     $: {
-        const firstEnabled = flatItems.findIndex(m => !existingTabIds.has(m.tab.id));
-        if (selectedIndex < 0 || selectedIndex >= flatItems.length || existingTabIds.has(flatItems[selectedIndex]?.tab.id)) {
+        const firstEnabled = flatItems.findIndex(m => !isDisabled(m.tab.id));
+        if (selectedIndex < 0 || selectedIndex >= flatItems.length || isDisabled(flatItems[selectedIndex]?.tab.id)) {
             selectedIndex = firstEnabled;
         }
     }
@@ -48,7 +56,7 @@
         if (len === 0) return;
         for (let step = 1; step <= len; step++) {
             const idx = (selectedIndex + delta * step + len) % len;
-            if (!existingTabIds.has(flatItems[idx].tab.id)) {
+            if (!isDisabled(flatItems[idx].tab.id)) {
                 selectedIndex = idx;
                 return;
             }
@@ -65,7 +73,7 @@
             moveSelection(-1);
         } else if (ev.key === "Enter") {
             const meta = flatItems[selectedIndex];
-            if (meta && !existingTabIds.has(meta.tab.id)) {
+            if (meta && !isDisabled(meta.tab.id)) {
                 ev.preventDefault();
                 pick(meta);
             }
@@ -109,18 +117,32 @@
                 </div>
             {/if}
             {#each group.items as opt (opt.tab.id)}
-                {@const exists = existingTabIds.has(opt.tab.id)}
+                {@const inSelf = existingTabIds.has(opt.tab.id)}
+                {@const other = otherCardTabs.get(opt.tab.id)}
+                {@const disabled = inSelf || Boolean(other && !other.canMove)}
                 {@const flatIdx = getFlatIndex(opt.tab.id)}
+                {@const srcDef = other ? DECK_DEFINITIONS[other.sourceDeckId] : null}
                 <button
                     type="button"
                     class="picker-option"
-                    class:is-selected={!exists && selectedIndex === flatIdx}
-                    disabled={exists}
-                    on:mouseenter={() => { if (!exists && flatIdx >= 0) selectedIndex = flatIdx; }}
+                    class:is-selected={!disabled && selectedIndex === flatIdx}
+                    class:is-move={Boolean(!inSelf && other?.canMove)}
+                    {disabled}
+                    on:mouseenter={() => { if (!disabled && flatIdx >= 0) selectedIndex = flatIdx; }}
                     on:click={() => pick(opt)}
                 >
                     <span class="opt-label">{getTabIcon(opt.tab)} {ht(opt.tab.label, opt.nameEn)}</span>
-                    <span class="opt-meta">{exists ? ht("已添加", "Added") : ht(opt.desc, opt.descEn)}</span>
+                    {#if inSelf}
+                        <span class="opt-meta">{ht("已在本卡", "In this card")}</span>
+                    {:else if other?.canMove}
+                        <span class="opt-move-pill">
+                            {ht(`移自「${srcDef?.name}」→`, `Move from ${srcDef?.nameEn} →`)}
+                        </span>
+                    {:else if other}
+                        <span class="opt-meta">{ht(`已在「${srcDef?.name}」（单卡锁定）`, `In ${srcDef?.nameEn} (locked)`)}</span>
+                    {:else}
+                        <span class="opt-meta">{ht(opt.desc, opt.descEn)}</span>
+                    {/if}
                 </button>
             {/each}
         {/each}
@@ -205,5 +227,23 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    .opt-move-pill {
+        flex-shrink: 0;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--home-glass-border-strong);
+        background: var(--home-glass-soft);
+        color: var(--index-accent-primary);
+        font-size: 10.5px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .picker-option.is-move:hover .opt-move-pill,
+    .picker-option.is-move.is-selected .opt-move-pill {
+        border-color: var(--index-accent-primary);
+        background: var(--home-chip-active-bg);
     }
 </style>

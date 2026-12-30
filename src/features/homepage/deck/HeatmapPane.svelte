@@ -10,6 +10,8 @@
     } from "../home-queries";
     import { openRootDocument } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
+    import { fetchDayRetroSummary, type DayRetroSummary } from "../home-knowledge";
+    import { formatDurationHours } from "../home-timeplan";
     import { ht, isZhLocale, onHomeDataChanged } from "../home-ui";
 
     export let app: App;
@@ -48,10 +50,11 @@
         maxDaily: 0
     };
     let dayDailyNoteId = "";
+    let dayRetro: DayRetroSummary | null = null;
     let dayDocs: WorkspaceDocSummary[] = [];
     let dayPage = 0;
+    let dayLoadSeq = 0;
 
-    const DAY_PAGE_SIZE = 3;
     const WEEKDAYS = isZhLocale()
         ? ["一", "二", "三", "四", "五", "六", "日"]
         : ["M", "T", "W", "T", "F", "S", "S"];
@@ -86,15 +89,33 @@
     }
 
     async function loadDay(dateKey: string): Promise<void> {
+        const seq = ++dayLoadSeq;
         dayLoading = true;
         dayPage = 0;
         try {
             const res = await fetchDocsByDateKey(dateKey, 18, excludeDocId);
-            dayDailyNoteId = res.dailyNoteId || monthData.dailyNoteByDate[dateKey] || "";
+            if (seq !== dayLoadSeq) return;
+            const resolvedDailyId = res.dailyNoteId || monthData.dailyNoteByDate[dateKey] || "";
+            dayDailyNoteId = resolvedDailyId;
             dayDocs = res.docs;
+            if (resolvedDailyId) {
+                const retro = await fetchDayRetroSummary(resolvedDailyId, dateKey);
+                if (seq === dayLoadSeq) dayRetro = retro;
+            } else {
+                dayRetro = null;
+            }
         } finally {
-            dayLoading = false;
+            if (seq === dayLoadSeq) dayLoading = false;
         }
+    }
+
+    function openSelectedDaily(ev: MouseEvent): void {
+        if (!dayDailyNoteId) return;
+        handleGlanceClick(
+            ev,
+            () => glanceDoc(app, dayDailyNoteId, `${selectedDateKey} ${ht("日记", "Daily")}`),
+            () => openRootDocument(app, dayDailyNoteId)
+        );
     }
 
     export async function refresh(): Promise<void> {
@@ -170,9 +191,10 @@
 
     $: weekRowsCount = Math.max(5, Math.ceil(calendarWeeks.length / 7));
     $: selectedDayCount = monthData.countsByDate[selectedDateKey] || 0;
-    $: totalDayPages = Math.max(1, Math.ceil(dayDocs.length / DAY_PAGE_SIZE));
+    $: dayPageSize = dayRetro ? 2 : 3;
+    $: totalDayPages = Math.max(1, Math.ceil(dayDocs.length / dayPageSize));
     $: if (dayPage >= totalDayPages) dayPage = totalDayPages - 1;
-    $: visibleDayDocs = dayDocs.slice(dayPage * DAY_PAGE_SIZE, (dayPage + 1) * DAY_PAGE_SIZE);
+    $: visibleDayDocs = dayDocs.slice(dayPage * dayPageSize, (dayPage + 1) * dayPageSize);
 
     let syncTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -276,7 +298,7 @@
                         <button
                             type="button"
                             class="cal-daily-btn"
-                            on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, dayDailyNoteId, `${selectedDateKey} ${ht("日记", "Daily")}`), () => openRootDocument(app, dayDailyNoteId), "cal-daily")}
+                            on:click={openSelectedDaily}
                             title={ht("打开当日日记（⌥+点击悬浮预览）", "Open daily note (Alt+Click to Glance)")}
                         >
                             {ht("日记 ↗", "Daily ↗")}
@@ -292,6 +314,58 @@
                 </div>
             </div>
 
+            {#if dayRetro}
+                <div class="cal-retro-strip">
+                    {#if dayRetro.habits}
+                        <button
+                            type="button"
+                            class="cal-retro-pill"
+                            class:is-done={dayRetro.habits.done >= dayRetro.habits.total && dayRetro.habits.total > 0}
+                            on:click={openSelectedDaily}
+                            title={dayRetro.habits.detail ? `${ht("习惯打卡", "Habits")} · ${dayRetro.habits.detail}` : ht("当日习惯打卡记录", "Daily habits")}
+                        >
+                            💧 {dayRetro.habits.done}/{dayRetro.habits.total}
+                        </button>
+                    {/if}
+                    {#if dayRetro.pomodoro}
+                        <button
+                            type="button"
+                            class="cal-retro-pill"
+                            on:click={openSelectedDaily}
+                            title={ht(`当日专注 ${dayRetro.pomodoro.count} 个番茄（共 ${dayRetro.pomodoro.minutes} 分钟）`, `${dayRetro.pomodoro.count} Pomodoros (${dayRetro.pomodoro.minutes}m)`)}
+                        >
+                            🍅 {dayRetro.pomodoro.count}
+                        </button>
+                    {/if}
+                    {#if dayRetro.timeplan}
+                        <button
+                            type="button"
+                            class="cal-retro-pill"
+                            on:click={openSelectedDaily}
+                            title={dayRetro.timeplan.detail}
+                        >
+                            🧱 {dayRetro.timeplan.elapsedPlannedHours > 0
+                                ? ht(`履约 ${dayRetro.timeplan.adherencePct}%`, `${dayRetro.timeplan.adherencePct}%`)
+                                : dayRetro.timeplan.actualHours > 0
+                                    ? formatDurationHours(dayRetro.timeplan.actualHours)
+                                    : ht(`规划 ${formatDurationHours(dayRetro.timeplan.totalPlannedHours)}`, `Plan ${formatDurationHours(dayRetro.timeplan.totalPlannedHours)}`)}
+                        </button>
+                    {/if}
+                    {#if dayRetro.dailyQuestion}
+                        <button
+                            type="button"
+                            class="cal-retro-pill"
+                            on:click={openSelectedDaily}
+                            title={dayRetro.dailyQuestion.question
+                                ? `${dayRetro.dailyQuestion.question}\n— ${dayRetro.dailyQuestion.answer}`
+                                : dayRetro.dailyQuestion.answer}
+                        >
+                            🪞 {ht("已答", "Q&A")}
+                        </button>
+                    {/if}
+                </div>
+            {/if}
+
             <div class="cal-day-body">
                 {#if dayLoading && dayDocs.length === 0}
                     <div class="cal-day-empty">{ht("正在读取当日文档…", "Loading documents…")}</div>
@@ -303,7 +377,7 @@
                             <button
                                 type="button"
                                 class="cal-doc-item"
-                                on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id), "cal-day-doc")}
+                                on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, doc.id, doc.title), () => openRootDocument(app, doc.id))}
                                 title={`${doc.notebookName}${doc.hpath}`}
                             >
                                 <span class="cal-doc-icon">
@@ -520,9 +594,59 @@
         min-width: 0;
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 6px;
         padding-left: 14px;
         border-left: 1px solid var(--home-glass-divider);
+    }
+
+    .cal-retro-strip {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 22px;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+        flex-shrink: 0;
+    }
+
+    .cal-retro-strip::-webkit-scrollbar {
+        display: none;
+    }
+
+    .cal-retro-pill {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 999px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        color: var(--home-text-hero);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .cal-retro-pill:hover {
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        background: var(--home-glass-strong);
+    }
+
+    .cal-retro-pill.is-done {
+        border-color: color-mix(in srgb, #10B981 48%, transparent);
+        background: color-mix(in srgb, #10B981 12%, var(--home-glass-strong));
+        color: #047857;
+    }
+
+    :global(html[data-theme-mode="dark"]) .cal-retro-pill.is-done,
+    :global(.theme-dark) .cal-retro-pill.is-done {
+        color: #6EE7B7;
     }
 
     .cal-wrap.is-narrow .cal-right {

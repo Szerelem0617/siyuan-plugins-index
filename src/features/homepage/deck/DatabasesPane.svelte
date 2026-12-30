@@ -114,7 +114,7 @@
         class="ix-bento-item dbp-item"
         on:click={(ev) => {
             const blk = toJumpBlock(item);
-            handleGlanceClick(ev, () => glanceBlock(app, blk), () => openJumpBlock(app, blk), "av-database");
+            handleGlanceClick(ev, () => glanceBlock(app, blk), () => openJumpBlock(app, blk), "jump");
         }}
         title={`${item.name} · ${item.notebookName}${item.hpath}（${item.rowCount} 条 / ${item.colCount} 列 / ${item.viewCount} 视图）`}
     >

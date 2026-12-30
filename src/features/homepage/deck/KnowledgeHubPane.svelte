@@ -77,7 +77,7 @@
         let:item
         type="button"
         class="ix-bento-item khub-item"
-        on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id), "knowledge-hub")}
+        on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id))}
         title={`${item.notebookName}${item.hpath}`}
     >
         <span class="ix-bento-glyph">

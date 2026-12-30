@@ -145,7 +145,7 @@
             let:item
             type="button"
             class="ix-bento-item"
-            on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, item), () => openJumpBlock(app, item), "supertag-entity")}
+            on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, item), () => openJumpBlock(app, item), "jump")}
             title={`${item.notebookName}${item.hpath}`}
         >
             <span class="ix-bento-glyph">

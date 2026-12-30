@@ -5,7 +5,7 @@
 
 import { fetchSyncPost, getAllModels, openTab, type App } from "siyuan";
 import { fetchOpenNotebooks } from "./home-queries";
-import { getLiveHomeGlobalSettings, ht, notifyLeaveHomepage } from "./home-ui";
+import { getLiveHomeGlobalSettings, ht, notifyHomeDataChanged, notifyLeaveHomepage } from "./home-ui";
 
 const SIYUAN_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
 const SIYUAN_URL_ID_RE = /^siyuan:\/\/blocks\/(\d{14}-[0-9a-z]{7})/i;
@@ -113,6 +113,7 @@ export async function appendToTodayDailyNote(
         return { ok: false, error: appendRes?.msg || ht("写入今日日记失败", "Failed to append to daily note") };
     }
     const createdBlockId = appendRes?.data?.[0]?.doOperations?.[0]?.id;
+    notifyHomeDataChanged(TASK_UNCHECKED_RE.test(clean) || TASK_CHECKED_RE.test(clean) ? "todo" : "doc");
     return {
         ok: true,
         docId: dailyDocId,

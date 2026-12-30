@@ -1,7 +1,7 @@
 <script lang="ts">
     import { createEventDispatcher } from "svelte";
     import { extractDisplayHost } from "./home-actions";
-    import { ht, type HomeShortcut } from "./home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, type HomeShortcut } from "./home-ui";
     import { cancelHoverPreconnect, scheduleHoverPreconnect } from "./web-session";
 
     export let shortcuts: HomeShortcut[] = [];
@@ -62,10 +62,12 @@
                         dispatch("run", { item, altKey: ev.altKey });
                     }}
                     title={item.kind === "cmd"
-                        ? `${item.label} (${item.target})`
+                        ? item.target === "index.openDailyNote"
+                            ? `${item.label} · ${isGlanceDefaultForZone($homeClickOpenMode, "jump") ? ht("点击悬浮预览 · ⌥+点击开页签", "Click Glance · Alt+Click Tab") : ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`
+                            : `${item.label} (${item.target})`
                         : item.kind === "url"
                             ? `${item.label} (${item.target}) · ${ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`
-                            : `${item.label} · ${ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`}
+                            : `${item.label} · ${isGlanceDefaultForZone($homeClickOpenMode, "jump") ? ht("点击悬浮预览 · ⌥+点击开页签", "Click Glance · Alt+Click Tab") : ht("⌥+点击悬浮预览", "Alt+Click to Glance")}`}
                 >
                     <span class="droplet-circle" class:is-cmd={item.kind === "cmd"}>
                         {#if item.icon && item.iconIsImage}

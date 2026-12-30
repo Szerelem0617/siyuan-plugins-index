@@ -6,6 +6,8 @@
 import { openEmoji } from "siyuan";
 
 export type HomeThemeStyle = "crystal" | "calm-blue" | "native";
+export type HomeClickOpenMode = "smart" | "glance" | "tab";
+export type HomeClickZone = "jump" | "other";
 export type UrlOpenMode = "external" | "tab" | "split";
 export type ShortcutUrlOpenMode = "inherit" | UrlOpenMode;
 export type ShortcutKind = "doc" | "url" | "cmd";
@@ -26,6 +28,7 @@ export interface HomeShortcut {
 
 export interface HomeGlobalSettings {
     themeStyle: HomeThemeStyle;
+    clickOpenMode: HomeClickOpenMode;
     urlOpenMode: UrlOpenMode;
     dailyNotebookId: string;
 }
@@ -39,6 +42,7 @@ export interface HeroSearchRuntimeConfig {
 
 let liveGlobalSettings: HomeGlobalSettings = {
     themeStyle: "crystal",
+    clickOpenMode: "smart",
     urlOpenMode: "external",
     dailyNotebookId: ""
 };
@@ -46,12 +50,13 @@ let liveGlobalSettings: HomeGlobalSettings = {
 let liveHeroShortcuts: HomeShortcut[] = [];
 let liveHeroSearchEngine: OmniSearchEngine = "siyuan";
 let leaveHomepageHandler: (() => void) | null = null;
-let openHomepageHandler: (() => void) | null = null;
 let addHeroUrlShortcutHandler: ((url: string, label: string) => "added" | "exists") | null = null;
 
-export type HomeDataChangeScope = "todo" | "habit" | "pomodoro" | "flashcard" | "doc";
+export type HomeDataChangeScope = "todo" | "habit" | "pomodoro" | "flashcard" | "doc" | "timeplan";
 const globalListeners = new Set<(settings: HomeGlobalSettings) => void>();
 const dataChangeListeners = new Set<(scope: HomeDataChangeScope) => void>();
+type FocusTabHandler = (kind: string) => boolean;
+const focusTabHandlers = new Set<FocusTabHandler>();
 
 export function notifyHomeDataChanged(scope: HomeDataChangeScope): void {
     for (const fn of dataChangeListeners) fn(scope);
@@ -62,24 +67,24 @@ export function onHomeDataChanged(fn: (scope: HomeDataChangeScope) => void): () 
     return () => dataChangeListeners.delete(fn);
 }
 
+export function registerFocusHomepageTabHandler(fn: FocusTabHandler): () => void {
+    focusTabHandlers.add(fn);
+    return () => focusTabHandlers.delete(fn);
+}
+
+export function requestFocusHomepageTab(kind: string): boolean {
+    for (const fn of focusTabHandlers) {
+        if (fn(kind)) return true;
+    }
+    return false;
+}
+
 export function registerLeaveHomepageHandler(fn: (() => void) | null): void {
     leaveHomepageHandler = fn;
 }
 
 export function notifyLeaveHomepage(): void {
     leaveHomepageHandler?.();
-}
-
-export function registerOpenHomepageHandler(fn: (() => void) | null): void {
-    openHomepageHandler = fn;
-}
-
-export function hasOpenHomepageHandler(): boolean {
-    return openHomepageHandler !== null;
-}
-
-export function triggerOpenHomepage(): void {
-    openHomepageHandler?.();
 }
 
 export function registerAddHeroUrlShortcutHandler(
@@ -115,9 +120,37 @@ export function subscribeHomeGlobalSettings(fn: (settings: HomeGlobalSettings) =
     return () => globalListeners.delete(fn);
 }
 
+/** Svelte 可直接 `$homeClickOpenMode` 订阅的全局点击打开方式只读 Store */
+export const homeClickOpenMode = {
+    subscribe(run: (mode: HomeClickOpenMode) => void): () => void {
+        let last = liveGlobalSettings.clickOpenMode;
+        run(last);
+        return subscribeHomeGlobalSettings((s) => {
+            if (s.clickOpenMode === last) return;
+            last = s.clickOpenMode;
+            run(last);
+        });
+    }
+};
+
 export function parseHomeThemeStyle(raw: unknown): HomeThemeStyle {
     if (raw === "calm-blue" || raw === "native") return raw;
     return "crystal";
+}
+
+export function parseHomeClickOpenMode(raw: unknown): HomeClickOpenMode {
+    if (raw === "glance" || raw === "tab") return raw;
+    return "smart";
+}
+
+/** 判定某个区域在当前全局设置下，直接单击是否默认走悬浮窗（智能模式下：快速跳转栏走页签，其余栏位走悬浮） */
+export function isGlanceDefaultForZone(
+    mode: HomeClickOpenMode,
+    zone: HomeClickZone = "other"
+): boolean {
+    if (mode === "glance") return true;
+    if (mode === "tab") return false;
+    return zone !== "jump";
 }
 
 export function parseUrlOpenMode(raw: unknown): UrlOpenMode {

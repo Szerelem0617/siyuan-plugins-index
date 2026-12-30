@@ -4,7 +4,7 @@
     import { formatRelativeSiYuanTime, type BlockJumpItem, type TodayTodoItem } from "../home-queries";
     import { appendToTodayDailyNote, openJumpBlock, openRootDocument, toggleTodoBlock } from "../home-actions";
     import { glanceBlock, glanceDoc, handleGlanceClick } from "../home-glance";
-    import { getLiveHeroSearchConfig, ht, notifyHomeDataChanged } from "../home-ui";
+    import { getLiveHeroSearchConfig, homeClickOpenMode, ht, isGlanceDefaultForZone, notifyHomeDataChanged } from "../home-ui";
     import JumpCollectionPane from "../deck/JumpCollectionPane.svelte";
 
     export let app: App;
@@ -212,8 +212,10 @@
             <button
                 type="button"
                 class="today-daily-btn"
-                on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, dailyNoteIds[0], ht("今日日记", "Daily Note")), () => openRootDocument(app, dailyNoteIds[0]), "today-daily-link")}
-                title={ht("打开今日日记（⌥+点击悬浮预览）", "Open daily note (Alt+Click to Glance)")}
+                on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, dailyNoteIds[0], ht("今日日记", "Daily Note")), () => openRootDocument(app, dailyNoteIds[0]))}
+                title={isGlanceDefaultForZone($homeClickOpenMode)
+                    ? ht("点击悬浮预览今日日记 · ⌥+点击打开页签", "Click to Glance daily note · Alt+Click to open tab")
+                    : ht("打开今日日记（⌥+点击悬浮预览）", "Open daily note (Alt+Click to Glance)")}
             >
                 {ht("日记 ↗", "Daily ↗")}
             </button>
@@ -241,7 +243,7 @@
         <button
             type="button"
             class="ix-todo-jump"
-            on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, item.raw), () => openJumpBlock(app, item.raw), "today-todo")}
+            on:click={(ev) => handleGlanceClick(ev, () => glanceBlock(app, item.raw), () => openJumpBlock(app, item.raw))}
             title={`${item.notebookName}${item.hpath}`}
         >
             <span class="ix-bento-main">

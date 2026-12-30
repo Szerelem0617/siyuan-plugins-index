@@ -22,12 +22,14 @@
         type WorkspaceSupertagSummary
     } from "./home-queries";
     import { openRootDocument } from "./home-actions";
-    import { fetchFlashcardOverview, openNativeFlashcardReview, type FlashcardOverview } from "./home-flashcards";
+    import { fetchFlashcardOverview, openFloatingFlashcardReview, openNativeFlashcardReview, type FlashcardOverview } from "./home-flashcards";
     import { glanceDoc, handleGlanceClick } from "./home-glance";
-    import { ht } from "./home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, registerFocusHomepageTabHandler, requestFocusHomepageTab, type HomeDataChangeScope } from "./home-ui";
     import {
         BUILTIN_TABS,
         clearExternalProtyleDropIndicator,
+        collectOtherDecksTabStatus,
+        findOtherMountedDecksWithTab,
         getActiveDeckTabDrag,
         getNativeDeckForTab,
         getTabIcon,
@@ -35,12 +37,14 @@
         loadRememberedActiveTab,
         makeSpecificTab,
         parseDeckConfig,
+        registerMountedDeck,
         removeRememberedActiveTab,
         resolveDeckTone,
         saveRememberedActiveTab,
         setActiveDeckTabDrag,
         type DeckId,
-        type DeckTabItem
+        type DeckTabItem,
+        type OtherCardTabStatus
     } from "./deck/deck-types";
     import AddDeckTabModal from "./deck/AddDeckTabModal.svelte";
     import HeatmapPane from "./deck/HeatmapPane.svelte";
@@ -142,7 +146,14 @@
     let previewInsertIndex: number | null = null;
     let tabBarDropHover = false;
     let mergeHover = false;
+    let focusFlash = false;
     let addModalOpen = false;
+    let addModalOtherTabs = new Map<string, OtherCardTabStatus>();
+
+    function openAddTabModal(): void {
+        addModalOtherTabs = collectOtherDecksTabStatus(blockId, isHomeLocked());
+        addModalOpen = true;
+    }
 
     function persistConfig(): void {
         setContent?.(JSON.stringify({ tabs, limit }));
@@ -301,6 +312,23 @@
         void loadTabData(item);
     }
 
+    async function addOrMoveTabAndActivate(item: DeckTabItem): Promise<void> {
+        const sources = findOtherMountedDecksWithTab(blockId, item.id);
+        if (sources.length > 0) {
+            if (isHomeLocked() && sources.some(s => s.getTabs().length <= 1)) return;
+            addTabAndActivate(item);
+            for (const src of sources) {
+                await src.removeTab(item.id);
+            }
+            return;
+        }
+        addTabAndActivate(item);
+    }
+
+    function openOrAddBuiltinTab(kind: "random" | "excerpts"): void {
+        if (requestFocusHomepageTab(kind)) return;
+        addTabAndActivate(BUILTIN_TABS[kind].tab);
+    }
     async function removeTabOrDeleteBlock(tabId: string): Promise<void> {
         const remaining = tabs.filter(t => t.id !== tabId);
         if (remaining.length === 0) {
@@ -761,13 +789,86 @@
         await tearOffTabOutside(drag.tab, ev, false, extDrop);
     }
 
+    const DOC_SYNC_KINDS = new Set<DeckTabItem["kind"]>([
+        "recent",
+        "bookmarks-tags",
+        "bookmark",
+        "tag",
+        "supertags",
+        "supertag",
+        "today-todos",
+        "knowledge-hub",
+        "databases"
+    ]);
+    const TODO_SYNC_KINDS = new Set<DeckTabItem["kind"]>(["today-todos", "recent"]);
+
     onMount(() => {
         void refresh();
-        if (!tabsStripEl) return;
-        updateTabsScrollMask();
-        const ro = new ResizeObserver(() => updateTabsScrollMask());
-        ro.observe(tabsStripEl);
-        return () => ro.disconnect();
+
+        // 跨卡事件总线联动：在任意卡片完成标注/制卡/速记待办/删文档后，按 scope 精准静默刷新受影响的页签
+        let syncTimer: ReturnType<typeof setTimeout> | null = null;
+        const pendingScopes = new Set<HomeDataChangeScope>();
+        const unsubData = onHomeDataChanged((scope) => {
+            if (scope !== "doc" && scope !== "todo" && scope !== "flashcard") return;
+            pendingScopes.add(scope);
+            if (syncTimer) clearTimeout(syncTimer);
+            syncTimer = setTimeout(() => {
+                syncTimer = null;
+                const scopes = Array.from(pendingScopes);
+                pendingScopes.clear();
+                const targets = tabs.filter((t) => {
+                    if (scopes.includes("doc") && DOC_SYNC_KINDS.has(t.kind)) return true;
+                    if (scopes.includes("todo") && TODO_SYNC_KINDS.has(t.kind)) return true;
+                    if (scopes.includes("flashcard") && t.kind === "flashcards") return true;
+                    return false;
+                });
+                if (targets.length > 0) {
+                    void Promise.all(targets.map(t => loadTabData(t)));
+                }
+            }, 260);
+        });
+
+        let focusFlashTimer: ReturnType<typeof setTimeout> | null = null;
+        const unsubFocus = registerFocusHomepageTabHandler((kind) => {
+            if (!panelEl || !panelEl.isConnected || panelEl.offsetParent === null) return false;
+            const match = tabs.find(t => t.kind === kind);
+            if (!match) return false;
+            switchTab(match.id);
+            panelEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            focusFlash = false;
+            requestAnimationFrame(() => {
+                focusFlash = true;
+                if (focusFlashTimer) clearTimeout(focusFlashTimer);
+                focusFlashTimer = setTimeout(() => {
+                    focusFlashTimer = null;
+                    focusFlash = false;
+                }, 680);
+            });
+            return true;
+        });
+
+        const unsubDeck = registerMountedDeck({
+            blockId,
+            deckId,
+            isVisible: () => Boolean(panelEl && panelEl.isConnected && panelEl.offsetParent !== null),
+            getTabs: () => tabs,
+            removeTab: (tabId) => removeTabOrDeleteBlock(tabId)
+        });
+
+        let ro: ResizeObserver | null = null;
+        if (tabsStripEl) {
+            updateTabsScrollMask();
+            ro = new ResizeObserver(() => updateTabsScrollMask());
+            ro.observe(tabsStripEl);
+        }
+        return () => {
+            unsubData();
+            unsubFocus();
+            unsubDeck();
+            if (syncTimer) clearTimeout(syncTimer);
+            if (focusFlashTimer) clearTimeout(focusFlashTimer);
+            ro?.disconnect();
+        };
     });
 
     $: tabs, activeTabId, requestAnimationFrame(updateTabsScrollMask);
@@ -778,6 +879,7 @@
     class="ix-bento focus-panel index-glass-panel"
     data-deck-tone={deckTone}
     class:merge-hover={mergeHover}
+    class:focus-flash={focusFlash}
     on:dragover={handlePanelDragOver}
     on:dragleave={handlePanelDragLeave}
     on:drop={(ev) => void handlePanelDrop(ev)}
@@ -868,9 +970,8 @@
             <button
                 type="button"
                 class="tab-add-btn"
-                class:is-featured={tabs.length === 1}
-                on:click={() => { addModalOpen = true; }}
-                title={deckTone === "mixed" ? ht("添加任意页签", "Add any tab") : ht("点击添加本卡其他页签", "Add more tabs to this card")}
+                on:click={openAddTabModal}
+                title={deckTone === "mixed" ? ht("添加或移入任意页签", "Add or move any tab") : ht("点击添加或移入本卡页签", "Add or move tabs to this card")}
                 aria-label={ht("添加页签", "Add tab")}
             >
                 +
@@ -901,8 +1002,10 @@
                 <button
                     type="button"
                     class="deck-cta-btn"
-                    on:click={() => openNativeFlashcardReview(app)}
-                    title={ht("进入思源原生闪卡复习流", "Start native SiYuan flashcard review")}
+                    on:click={(ev) => handleGlanceClick(ev, () => openFloatingFlashcardReview(app), () => openNativeFlashcardReview(app))}
+                    title={isGlanceDefaultForZone($homeClickOpenMode)
+                        ? ht("悬浮窗原地复习（不离开主页）· ⌥+点击打开思源原生页签", "Floating review (stay on homepage) · Alt+Click native tab")
+                        : ht("打开思源原生复习页签 · ⌥+点击悬浮窗原地复习", "Open native review tab · Alt+Click floating modal")}
                 >
                     ▶ {ht("开始复习", "Study")}
                 </button>
@@ -943,7 +1046,9 @@
                         emptyText={ht("暂无最近编辑文档", "No recent documents")}
                     >
                         <span slot="toolbar" let:total class="recent-toolbar-hint">
-                            {ht(`最近更新 ${total} 篇 · ⌥+点击悬浮预览`, `${total} recently edited · Alt+Click to Glance`)}
+                            {isGlanceDefaultForZone($homeClickOpenMode, "jump")
+                                ? ht(`最近更新 ${total} 篇 · 点击悬浮预览 · ⌥+点击开页签`, `${total} recently edited · Click Glance · Alt+Click Tab`)
+                                : ht(`最近更新 ${total} 篇 · ⌥+点击悬浮预览`, `${total} recently edited · Alt+Click to Glance`)}
                         </span>
 
                         <button
@@ -953,7 +1058,7 @@
                             type="button"
                             class="ix-bento-item"
                             class:is-fresh={index === 0 && isFreshlyEdited(item.updated)}
-                            on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id), "recent-doc")}
+                            on:click={(ev) => handleGlanceClick(ev, () => glanceDoc(app, item.id, item.title), () => openRootDocument(app, item.id), "jump")}
                             title={`${item.notebookName}${item.hpath}`}
                         >
                             <span class="ix-bento-glyph">
@@ -1058,6 +1163,7 @@
                     <TodayOverviewPane
                         bind:this={todayOverviewPaneRef}
                         {app}
+                        excludeDocId={getHomeDocId?.() || ""}
                     />
                 {:else if activeTabObj?.kind === "pomodoro"}
                     <PomodoroPane />
@@ -1085,7 +1191,7 @@
                         excludeDocId={getHomeDocId?.() || ""}
                         {flashcardOverview}
                         on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
-                        on:openTab={(ev) => addTabAndActivate(BUILTIN_TABS[ev.detail].tab)}
+                        on:openTab={(ev) => openOrAddBuiltinTab(ev.detail)}
                     />
                 {:else if activeTabObj?.kind === "excerpts"}
                     <ExcerptsPane
@@ -1093,7 +1199,7 @@
                         {app}
                         excludeDocId={getHomeDocId?.() || ""}
                         on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
-                        on:openTab={(ev) => addTabAndActivate(BUILTIN_TABS[ev.detail].tab)}
+                        on:openTab={(ev) => openOrAddBuiltinTab(ev.detail)}
                     />
                 {:else if activeTabObj?.kind === "daily-question"}
                     <DailyQuestionPane
@@ -1110,8 +1216,9 @@
     <AddDeckTabModal
         tone={deckTone}
         {existingTabIds}
+        otherCardTabs={addModalOtherTabs}
         on:close={() => { addModalOpen = false; }}
-        on:add={(ev) => addTabAndActivate(ev.detail)}
+        on:add={(ev) => void addOrMoveTabAndActivate(ev.detail)}
     />
 {/if}
 
@@ -1127,6 +1234,11 @@
     .focus-panel.merge-hover {
         border-color: rgba(217, 167, 74, 0.88);
         box-shadow: var(--home-glass-specular), 0 0 0 2px rgba(217, 167, 74, 0.34), 0 0 18px rgba(217, 167, 74, 0.22), var(--home-glass-shadow-hover);
+    }
+
+    .focus-panel.focus-flash {
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        box-shadow: var(--home-glass-specular), 0 0 0 2.5px color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 34%, transparent), var(--home-glass-shadow-hover);
     }
 
     .focus-panel > :global(.ix-bento-head) {
@@ -1321,16 +1433,6 @@
         justify-content: center;
         cursor: pointer;
         transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-    }
-
-    /* 单页签卡片高亮「+」按钮，温和提示可在此扩展本卡其余功能，扩到 2+ 页签后自动收敛为克制虚线态 */
-    .tab-add-btn.is-featured {
-        border-style: solid;
-        border-color: color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 78%, transparent);
-        background: color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 16%, var(--home-glass-strong));
-        color: var(--deck-chip-text, var(--deck-accent, var(--index-accent-primary)));
-        font-weight: 700;
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 16%, transparent);
     }
 
     .tab-add-btn:hover {

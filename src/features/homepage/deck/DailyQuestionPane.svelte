@@ -3,7 +3,7 @@
     import { showMessage, type App } from "siyuan";
     import { openJumpBlock } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
-    import { ht, isZhLocale } from "../home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, isZhLocale } from "../home-ui";
     import {
         fetchTodayDailyQuestionRecord,
         getDailyQuestionForDate,
@@ -24,12 +24,6 @@
 
     $: currentQuestion = getDailyQuestionForDate(todayKey, offset);
     $: questionText = isZhLocale() ? currentQuestion.zh : currentQuestion.en;
-    $: dateLabel = (() => {
-        const d = new Date();
-        return isZhLocale()
-            ? `${d.getMonth() + 1}月${d.getDate()}日`
-            : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    })();
     $: showAnsweredView = Boolean(todayRecord && !writingAnother);
 
     function nextQuestion(): void {
@@ -69,8 +63,7 @@
         handleGlanceClick(
             ev,
             () => glanceDoc(app, targetId, ht("今日日记", "Daily Note")),
-            () => openJumpBlock(app, { id: targetId }),
-            "daily-question"
+            () => openJumpBlock(app, { id: targetId })
         );
     }
 
@@ -91,11 +84,10 @@
 <div class="dq-wrap">
     <div class="dq-toolbar">
         <div class="dq-meta">
-            <span class="dq-date">{dateLabel}</span>
             {#if todayRecord}
-                <span class="dq-done-badge">✓ {ht("今日已记录", "Answered")}</span>
+                <span class="dq-done-badge">✓ {ht("已记入今日日记", "Saved to note")}</span>
             {:else}
-                <span class="dq-sub">{ht("回车直写今日日记", "Enter to save to daily note")}</span>
+                <span class="dq-sub">{ht("随时换题 · 回车存入今日日记", "Shuffle anytime · Enter saves to daily note")}</span>
             {/if}
         </div>
 
@@ -115,7 +107,7 @@
                         class="dq-btn"
                         on:click={() => { writingAnother = false; }}
                     >
-                        {ht("看今日记录", "View today")}
+                        {ht("查看已记", "View saved")}
                     </button>
                 {/if}
                 <button
@@ -132,7 +124,7 @@
 
     <div class="dq-stage">
         {#if loading}
-            <div class="dq-loading">{ht("正在准备今日问题…", "Loading prompt…")}</div>
+            <div class="dq-loading">{ht("正在准备问题…", "Loading prompt…")}</div>
         {:else if showAnsweredView && todayRecord}
             <div class="dq-answered-card">
                 <div class="dq-prompt is-compact">{todayRecord.question}</div>
@@ -142,7 +134,9 @@
                         type="button"
                         class="dq-jump-btn"
                         on:click={openSavedBlock}
-                        title={ht("打开今日日记定位原块（⌥+点击悬浮预览）", "Open in today's daily note")}
+                        title={isGlanceDefaultForZone($homeClickOpenMode)
+                            ? ht("点击悬浮预览今日日记 · ⌥+点击打开页签", "Click to Glance daily note · Alt+Click to open tab")
+                            : ht("打开今日日记定位原块（⌥+点击悬浮预览）", "Open in today's daily note (Alt+Click to Glance)")}
                     >
                         {ht("日记 ↗", "Note ↗")}
                     </button>
@@ -196,14 +190,6 @@
         align-items: center;
         gap: 7px;
         min-width: 0;
-    }
-
-    .dq-date {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--home-text-hero);
-        white-space: nowrap;
     }
 
     .dq-sub {
