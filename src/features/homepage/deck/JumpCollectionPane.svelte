@@ -98,7 +98,7 @@
     <div
         bind:this={stageEl}
         class="jcp-stage"
-        style={`min-height:${stageHeight}px;--jcp-cols:${cols};--jcp-row-h:${itemHeight}px;--jcp-gap:${gap}px;`}
+        style={`min-height:${stageHeight}px;--jcp-cols:${cols};--jcp-rows:${rows};--jcp-row-h:${itemHeight}px;--jcp-gap:${gap}px;`}
     >
         {#if loading && items.length === 0}
             <div class="jcp-grid" aria-busy="true" aria-label={loadingText}>
@@ -128,6 +128,7 @@
 
 <style>
     .jcp-root {
+        flex: 1;
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -159,6 +160,7 @@
     }
 
     .jcp-stage {
+        flex: 1;
         display: flex;
         flex-direction: column;
         min-width: 0;
@@ -233,9 +235,10 @@
     }
 
     .jcp-grid {
+        flex: 1;
         display: grid;
         grid-template-columns: repeat(var(--jcp-cols, 2), minmax(0, 1fr));
-        grid-auto-rows: var(--jcp-row-h, 52px);
+        grid-template-rows: repeat(var(--jcp-rows, 2), minmax(var(--jcp-row-h, 52px), 1fr));
         gap: var(--jcp-gap, 9px);
     }
 

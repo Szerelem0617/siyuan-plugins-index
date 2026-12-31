@@ -173,11 +173,11 @@ export interface HomepageWidgetInventory {
     heroBlockId: string;
     decks: HomepageDeckBlockInfo[];
     presentTabKinds: Set<DeckTabKind>;
-    /** 当前主页 Deck 区域是否严格符合插件默认自动排版结构（未经过用户拖拽改位 / 拆卡 / 加栏 / 插入其他块） */
+    /** 当前主页 Deck 区域是否可安全自动重排（允许上下存在任意用户内容、无 Hero 或删卡后残余单栏；仅在混搭灰卡 / 重复同色卡 / 自定义列宽 / 卡间夹杂用户内容 / 卡片嵌在混排超级块内时禁用） */
     isCanonical: boolean;
-    /** 仅当 isCanonical 为 true 时有意义：Deck 区域在文档顶层的块 ID 列表（供整体替换为新标准排版） */
+    /** 仅当 isCanonical 为 true 时有意义：连续 Deck 区域在文档顶层的块 ID 列表（供原地替换为新标准排版，不触碰上下用户块） */
     deckTopLevelBlockIds: string[];
-    /** 文档中存在的空白占位段落 ID（首次空白建卡后顺手清理） */
+    /** 仅纯空白主页存在的占位段落 ID（首次建卡后顺手清理；文档存在用户内容时为空数组） */
     emptyPlaceholderIds: string[];
 }
 
@@ -186,80 +186,59 @@ const VALID_DECK_IDS = new Set<string>(Object.keys(DECK_DEFINITIONS));
 type TopLevelNode =
     | { kind: "hero"; blockId: string }
     | { kind: "deck"; blockId: string; deck: HomepageDeckBlockInfo; hasCustomFlex: boolean }
-    | { kind: "col"; blockId: string; decks: HomepageDeckBlockInfo[]; hasCustomFlex: boolean };
+    | { kind: "col"; blockId: string; decks: HomepageDeckBlockInfo[]; hasCustomFlex: boolean }
+    | { kind: "other" };
 
-function matchesCanonicalShape(nodes: readonly TopLevelNode[], allDecks: readonly HomepageDeckBlockInfo[]): boolean {
-    // 若包含混搭灰卡、重复同色卡、或用户自定义列宽 flex，视为用户自定义排版
+function isDeckTopNode(n: TopLevelNode): n is Extract<TopLevelNode, { kind: "deck" | "col" }> {
+    return n.kind === "deck" || n.kind === "col";
+}
+
+function resolveCanonicalDeckZone(
+    nodes: readonly TopLevelNode[],
+    allDecks: readonly HomepageDeckBlockInfo[],
+    hasMisplacedDeck: boolean
+): { isCanonical: boolean; deckTopLevelBlockIds: string[] } {
+    if (hasMisplacedDeck || allDecks.length > QUADRANT_DECK_ORDER.length) {
+        return { isCanonical: false, deckTopLevelBlockIds: [] };
+    }
+
+    // 混搭灰卡或重复同色卡属于用户显式拆分/混搭，绝不自动重排
     const seenDeckIds = new Set<DeckId>();
     for (const d of allDecks) {
-        if (d.tone !== d.deckId) return false;
-        if (seenDeckIds.has(d.deckId)) return false;
+        if (d.tone !== d.deckId) return { isCanonical: false, deckTopLevelBlockIds: [] };
+        if (seenDeckIds.has(d.deckId)) return { isCanonical: false, deckTopLevelBlockIds: [] };
         seenDeckIds.add(d.deckId);
     }
 
-    // 校验 Hero 只允许出现在首位（或不存在）
-    let deckStartIdx = 0;
+    let firstDeckIdx = -1;
+    let lastDeckIdx = -1;
     for (let i = 0; i < nodes.length; i++) {
-        if (nodes[i].kind === "hero") {
-            if (i !== 0) return false;
-            deckStartIdx = 1;
+        if (isDeckTopNode(nodes[i])) {
+            if (firstDeckIdx === -1) firstDeckIdx = i;
+            lastDeckIdx = i;
         }
     }
 
-    const deckNodes = nodes.slice(deckStartIdx);
-    for (const n of deckNodes) {
-        if (n.kind === "hero") return false;
-        if (n.hasCustomFlex) return false;
+    // 尚无任何 Deck 卡时，允许按标准位置直接插入首卡（无论上下是否有用户笔记）
+    if (firstDeckIdx === -1) {
+        return { isCanonical: true, deckTopLevelBlockIds: [] };
     }
 
-    const sortedIds = QUADRANT_DECK_ORDER.filter(id => seenDeckIds.has(id));
-    const k = sortedIds.length;
-    if (k === 0) return deckNodes.length === 0;
-    if (k === 1) {
-        return deckNodes.length === 1 &&
-            deckNodes[0].kind === "deck" &&
-            deckNodes[0].deck.deckId === sortedIds[0];
+    const deckTopLevelBlockIds: string[] = [];
+    for (let i = firstDeckIdx; i <= lastDeckIdx; i++) {
+        const n = nodes[i];
+        // Deck 区域中间夹杂了用户块或 Hero，说明用户刻意分区摆放，绝不跨区合并
+        if (!isDeckTopNode(n)) return { isCanonical: false, deckTopLevelBlockIds: [] };
+        if (n.hasCustomFlex) return { isCanonical: false, deckTopLevelBlockIds: [] };
+        deckTopLevelBlockIds.push(n.blockId);
     }
-    if (k === 2) {
-        // 2 张卡的标准形态：两行全宽横排
-        return deckNodes.length === 2 &&
-            deckNodes[0].kind === "deck" && deckNodes[0].deck.deckId === sortedIds[0] &&
-            deckNodes[1].kind === "deck" && deckNodes[1].deck.deckId === sortedIds[1];
-    }
-    if (k === 3) {
-        // 3 张卡的标准形态：含「今日焦点」时让今日焦点独占首行全宽 + 次行 2 列；否则首行 2 列 + 次行 1 全宽
-        if (sortedIds[0] === "today-focus") {
-            return deckNodes.length === 2 &&
-                deckNodes[0].kind === "deck" &&
-                deckNodes[0].deck.deckId === sortedIds[0] &&
-                deckNodes[1].kind === "col" &&
-                deckNodes[1].decks.length === 2 &&
-                deckNodes[1].decks[0].deckId === sortedIds[1] &&
-                deckNodes[1].decks[1].deckId === sortedIds[2];
-        }
-        return deckNodes.length === 2 &&
-            deckNodes[0].kind === "col" &&
-            deckNodes[0].decks.length === 2 &&
-            deckNodes[0].decks[0].deckId === sortedIds[0] &&
-            deckNodes[0].decks[1].deckId === sortedIds[1] &&
-            deckNodes[1].kind === "deck" &&
-            deckNodes[1].deck.deckId === sortedIds[2];
-    }
-    // 4 张卡的标准形态：2×2 四象限（上排 红|黄，下排 蓝|粉）
-    return deckNodes.length === 2 &&
-        deckNodes[0].kind === "col" &&
-        deckNodes[0].decks.length === 2 &&
-        deckNodes[0].decks[0].deckId === sortedIds[0] &&
-        deckNodes[0].decks[1].deckId === sortedIds[1] &&
-        deckNodes[1].kind === "col" &&
-        deckNodes[1].decks.length === 2 &&
-        deckNodes[1].decks[0].deckId === sortedIds[2] &&
-        deckNodes[1].decks[1].deckId === sortedIds[3];
+
+    return { isCanonical: true, deckTopLevelBlockIds };
 }
 
 /**
  * 解析主页文档 Kramdown，盘点当前已挂载的 Hero、全部 Deck 卡片及其内部页签，
- * 并通过精确顶层结构校验判断用户是否手动拖拽自定义过排版。
+ * 并判定 Deck 区域是否构成可安全原地自动重排的连续区域（文档上下允许自由书写任意思源内容）。
  */
 export async function inspectHomepageWidgets(
     docId: string,
@@ -271,7 +250,8 @@ export async function inspectHomepageWidgets(
     const emptyPlaceholderIds: string[] = [];
     let hasHero = false;
     let heroBlockId = "";
-    let hasNonPluginContent = false;
+    let hasUserContent = false;
+    let hasMisplacedDeck = false;
 
     if (!docId) {
         return {
@@ -302,15 +282,38 @@ export async function inspectHomepageWidgets(
     const prefix = `;;;${pluginName}/`;
     const lines = raw.split(/\r?\n/);
 
+    let inCodeFence: string | null = null;
     let inColSb = false;
     let sbDepth = 0;
     let currentColDecks: HomepageDeckBlockInfo[] = [];
     let currentColHasFlex = false;
-    let currentColInvalid = false;
+    let currentColHasNonDeck = false;
+
+    const pushOtherTopNode = (): void => {
+        hasUserContent = true;
+        if (topLevelNodes[topLevelNodes.length - 1]?.kind !== "other") {
+            topLevelNodes.push({ kind: "other" });
+        }
+    };
 
     for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
         if (!trimmed) continue;
+
+        // 围栏代码块跳过，避免用户代码片段里的 {{{ 或 ;;; 干扰结构扫描
+        const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+        if (fenceMatch) {
+            const marker = fenceMatch[1][0];
+            if (!inCodeFence) {
+                inCodeFence = marker;
+                if (sbDepth === 0) pushOtherTopNode();
+                else if (inColSb) currentColHasNonDeck = true;
+            } else if (inCodeFence === marker && new RegExp(`^${marker}{3,}$`).test(trimmed)) {
+                inCodeFence = null;
+            }
+            continue;
+        }
+        if (inCodeFence) continue;
 
         // 顶层或嵌套超级块开闭检测
         if (trimmed.startsWith("{{{")) {
@@ -319,10 +322,10 @@ export async function inspectHomepageWidgets(
                 inColSb = true;
                 currentColDecks = [];
                 currentColHasFlex = false;
-                currentColInvalid = false;
+                currentColHasNonDeck = false;
             } else {
-                hasNonPluginContent = true;
-                if (inColSb) currentColInvalid = true;
+                if (sbDepth === 1) pushOtherTopNode();
+                if (inColSb) currentColHasNonDeck = true;
             }
             continue;
         }
@@ -336,7 +339,7 @@ export async function inspectHomepageWidgets(
                     if (m) sbId = m[1];
                     i += 1;
                 }
-                if (!currentColInvalid && sbId && currentColDecks.length > 0) {
+                if (!currentColHasNonDeck && sbId && currentColDecks.length > 0) {
                     topLevelNodes.push({
                         kind: "col",
                         blockId: sbId,
@@ -344,7 +347,8 @@ export async function inspectHomepageWidgets(
                         hasCustomFlex: currentColHasFlex
                     });
                 } else {
-                    hasNonPluginContent = true;
+                    if (currentColDecks.length > 0) hasMisplacedDeck = true;
+                    pushOtherTopNode();
                 }
                 inColSb = false;
             }
@@ -384,8 +388,8 @@ export async function inspectHomepageWidgets(
                 if (!heroBlockId && blockId) heroBlockId = blockId;
                 if (sbDepth === 0 && blockId) {
                     topLevelNodes.push({ kind: "hero", blockId });
-                } else {
-                    hasNonPluginContent = true;
+                } else if (inColSb) {
+                    currentColHasNonDeck = true;
                 }
             } else if (isOurs && VALID_DECK_IDS.has(widgetId) && blockId) {
                 const deckId = widgetId as DeckId;
@@ -408,11 +412,11 @@ export async function inspectHomepageWidgets(
                     currentColDecks.push(info);
                     if (hasCustomFlex) currentColHasFlex = true;
                 } else {
-                    hasNonPluginContent = true;
+                    hasMisplacedDeck = true;
                 }
             } else {
-                hasNonPluginContent = true;
-                if (inColSb) currentColInvalid = true;
+                if (sbDepth === 0) pushOtherTopNode();
+                else if (inColSb) currentColHasNonDeck = true;
             }
             continue;
         }
@@ -428,17 +432,18 @@ export async function inspectHomepageWidgets(
             continue;
         }
 
-        // 忽略纯零宽空白字符的空段；其余任意用户文本/标题/数据库/引述等均标记为自定义内容
+        // 忽略纯零宽空白字符的空段；其余任意用户文本/标题/数据库/引述等记录为非组件内容
         if (trimmed.replace(/\u200B/g, "") !== "") {
-            hasNonPluginContent = true;
-            if (inColSb) currentColInvalid = true;
+            if (sbDepth === 0) pushOtherTopNode();
+            else if (inColSb) currentColHasNonDeck = true;
         }
     }
 
-    const isCanonical = !hasNonPluginContent && matchesCanonicalShape(topLevelNodes, decks);
-    const deckTopLevelBlockIds = isCanonical
-        ? topLevelNodes.filter(n => n.kind !== "hero").map(n => n.blockId)
-        : [];
+    const { isCanonical, deckTopLevelBlockIds } = resolveCanonicalDeckZone(
+        topLevelNodes,
+        decks,
+        hasMisplacedDeck
+    );
 
     return {
         hasHero,
@@ -447,7 +452,7 @@ export async function inspectHomepageWidgets(
         presentTabKinds,
         isCanonical,
         deckTopLevelBlockIds,
-        emptyPlaceholderIds
+        emptyPlaceholderIds: hasUserContent ? [] : emptyPlaceholderIds
     };
 }
 

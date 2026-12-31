@@ -254,13 +254,19 @@ export async function searchWorkspaceDocuments(query: string, limit = 10): Promi
 }
 
 export async function fetchRecentDocuments(limit = 8, excludeDocId = ""): Promise<WorkspaceDocSummary[]> {
-    const safeLimit = Math.max(1, Math.min(limit + 3, 24));
+    const safeLimit = Math.max(1, Math.min(limit + 6, 32));
     const [sqlRes, notebookMap] = await Promise.all([
         fetchSyncPost("/api/query/sql", {
-            stmt: `SELECT id, box, hpath, content, updated, ial
-                   FROM blocks
-                   WHERE type = 'd'
-                   ORDER BY updated DESC
+            stmt: `SELECT d.id, d.box, d.hpath, d.content, d.updated, d.ial
+                   FROM blocks d
+                   WHERE d.type = 'd'
+                     AND EXISTS (
+                         SELECT 1 FROM blocks c
+                         WHERE c.root_id = d.id
+                           AND c.id != d.id
+                           AND (c.type != 'p' OR TRIM(c.markdown) != '')
+                     )
+                   ORDER BY d.updated DESC
                    LIMIT ${safeLimit}`
         }),
         fetchNotebookNameMap()

@@ -432,7 +432,7 @@
         align-content: flex-start;
         align-items: stretch;
         gap: 8px;
-        max-height: 168px;
+        max-height: 176px;
         overflow-y: auto;
         scrollbar-width: none;
     }

@@ -334,6 +334,15 @@
             >
                 {ht("+ 节点", "+ Node")}
             </button>
+            <button
+                type="button"
+                class="tp-cfg-btn"
+                on:click={openSettings}
+                title={ht("配置显示的周期进度维度", "Configure time cycle bars")}
+                aria-label={ht("配置周期进度", "Configure time cycles")}
+            >
+                ✎
+            </button>
             {#if totalPages > 1}
                 <div class="tp-pager">
                     <button type="button" class="tp-page-btn" disabled={page === 0} on:click={() => { page -= 1; }} aria-label={ht("上一页", "Previous")}>‹</button>
@@ -465,6 +474,7 @@
 
 <style>
     .tp-wrap {
+        flex: 1;
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -542,6 +552,30 @@
         background: var(--home-glass-strong);
     }
 
+    .tp-cfg-btn {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid var(--home-glass-border);
+        border-radius: 6px;
+        background: var(--home-glass-strong);
+        color: var(--home-text-sub);
+        font-size: 11px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+    }
+
+    .tp-cfg-btn:hover {
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        background: var(--home-glass-hover);
+        color: var(--home-text-hero);
+    }
+
     .tp-pager {
         display: inline-flex;
         align-items: center;
@@ -590,6 +624,7 @@
     }
 
     .tp-stage {
+        flex: 1;
         min-height: 113px;
         display: flex;
         flex-direction: column;
@@ -609,7 +644,7 @@
         flex: 1;
         display: flex;
         flex-direction: column;
-        justify-content: flex-start;
+        justify-content: space-between;
         gap: 6px;
     }
 

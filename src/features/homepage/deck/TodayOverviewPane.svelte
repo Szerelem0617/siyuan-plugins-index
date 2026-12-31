@@ -364,6 +364,15 @@
                             : ht(`${activeSpan.remainMin}m 后`, `in ${activeSpan.remainMin}m`)}
                     </span>
                 {/if}
+                <button
+                    type="button"
+                    class="ov-cfg-btn"
+                    on:click={openConfigModal}
+                    title={ht("自定义今日速览展示的指标卡", "Choose overview metric cards")}
+                    aria-label={ht("自定义今日速览指标", "Configure overview cards")}
+                >
+                    ✎
+                </button>
             </div>
         {:else}
             <div class="ov-now-main">
@@ -377,6 +386,17 @@
                         {ht("今日暂无排期", "No blocks planned today")}
                     {/if}
                 </span>
+            </div>
+            <div class="ov-now-right">
+                <button
+                    type="button"
+                    class="ov-cfg-btn"
+                    on:click={openConfigModal}
+                    title={ht("自定义今日速览展示的指标卡", "Choose overview metric cards")}
+                    aria-label={ht("自定义今日速览指标", "Configure overview cards")}
+                >
+                    ✎
+                </button>
             </div>
         {/if}
     </div>
@@ -721,6 +741,32 @@
     .ov-now-link:hover {
         border-color: var(--deck-accent, var(--index-accent-primary));
         background: var(--home-glass-hover);
+    }
+
+    .ov-cfg-btn {
+        width: 21px;
+        height: 21px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 11px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        opacity: 0.68;
+        flex-shrink: 0;
+        transition: opacity 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .ov-cfg-btn:hover {
+        opacity: 1;
+        background: var(--home-glass-strong);
+        border-color: var(--home-glass-border);
+        color: var(--home-text-hero);
     }
 
     .ov-stats {

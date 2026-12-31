@@ -64,6 +64,10 @@ const homeEnterListeners = new Set<() => void>();
 let lastHomeEnterMs = 0;
 type FocusTabHandler = (kind: string) => boolean;
 const focusTabHandlers = new Set<FocusTabHandler>();
+type OpenWeeklyPlanHandler = () => { handled: boolean; preferred: boolean };
+const openWeeklyPlanHandlers = new Set<OpenWeeklyPlanHandler>();
+const weeklyReviewSubtabListeners = new Set<(subtab: "review" | "plan") => void>();
+let pendingWeeklyReviewSubtab: "review" | "plan" | null = null;
 
 export function notifyHomeDataChanged(scope: HomeDataChangeScope, detail?: HomeDataChangeDetail): void {
     for (const fn of dataChangeListeners) fn(scope, detail);
@@ -94,6 +98,40 @@ export function registerFocusHomepageTabHandler(fn: FocusTabHandler): () => void
 export function requestFocusHomepageTab(kind: string): boolean {
     for (const fn of focusTabHandlers) {
         if (fn(kind)) return true;
+    }
+    return false;
+}
+
+export function registerOpenWeeklyPlanHandler(fn: OpenWeeklyPlanHandler): () => void {
+    openWeeklyPlanHandlers.add(fn);
+    return () => openWeeklyPlanHandlers.delete(fn);
+}
+
+export function onWeeklyReviewSubtabRequested(fn: (subtab: "review" | "plan") => void): () => void {
+    weeklyReviewSubtabListeners.add(fn);
+    return () => weeklyReviewSubtabListeners.delete(fn);
+}
+
+export function consumePendingWeeklyReviewSubtab(): "review" | "plan" | null {
+    const val = pendingWeeklyReviewSubtab;
+    pendingWeeklyReviewSubtab = null;
+    return val;
+}
+
+/** 从「今日执行」一键跳转到「每周回顾 → 规划」（若主页尚未添加该页签则自动创建） */
+export function requestOpenWeeklyPlan(): boolean {
+    pendingWeeklyReviewSubtab = "plan";
+    for (const fn of weeklyReviewSubtabListeners) fn("plan");
+    if (requestFocusHomepageTab("weekly-review")) return true;
+    // 优先交给「知识回顾」卡片自动创建页签，其次由任意可见卡片承接
+    const handlers = Array.from(openWeeklyPlanHandlers);
+    for (const fn of handlers) {
+        const res = fn();
+        if (res.preferred && res.handled) return true;
+    }
+    for (const fn of handlers) {
+        const res = fn();
+        if (res.handled) return true;
     }
     return false;
 }

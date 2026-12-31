@@ -348,7 +348,7 @@
 {/if}
 
 <style>
-    .ex-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .ex-wrap { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
     .ex-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; min-width: 0; }
     .ex-filters { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; }
     .ex-filters::-webkit-scrollbar { display: none; }
@@ -380,7 +380,7 @@
     .ex-wrap:focus-within .ex-add-btn { opacity: 1; pointer-events: auto; }
     .ex-add-btn:hover { border-color: var(--deck-accent, var(--home-season-lake)); color: var(--deck-chip-text, var(--home-text-hero)); background: var(--deck-chip-bg, var(--home-glass-soft)); }
 
-    .ex-stage { height: 113px; display: flex; flex-direction: column; min-width: 0; }
+    .ex-stage { flex: 1; min-height: 113px; display: flex; flex-direction: column; min-width: 0; }
     .ex-reader-card {
         flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
         padding: 4px 2px 0;
@@ -392,7 +392,7 @@
     }
     .ex-quote {
         margin: 0; width: 100%; font-size: 12.5px; line-height: 1.56; color: var(--home-text-hero);
-        display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;
+        display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;
     }
     .ex-quote.has-block-tint { padding: 3px 7px; border-radius: 6px; }
 

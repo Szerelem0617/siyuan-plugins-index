@@ -65,11 +65,11 @@ export interface AdherenceStats {
 
 export function getDefaultCategories(): TimePlanCategory[] {
     return [
-        { code: "d", label: ht("深度工作", "Deep Work"), color: "#10B981" },
-        { code: "r", label: ht("学习成长", "Learning"), color: "#3B82F6" },
-        { code: "m", label: ht("必要事务", "Routine"), color: "#F59E0B" },
-        { code: "b", label: ht("沟通协作", "Collab"), color: "#8B5CF6" },
-        { code: "i", label: ht("休息消耗", "Rest & Idle"), color: "#EF4444" }
+        { code: "d", label: ht("本职工作", "Core Work"), color: "#10B981" },
+        { code: "r", label: ht("学习阅读", "Study & Read"), color: "#3B82F6" },
+        { code: "m", label: ht("创作输出", "Create & Build"), color: "#F59E0B" },
+        { code: "b", label: ht("家庭活动", "Family"), color: "#8B5CF6" },
+        { code: "i", label: ht("运动健身", "Exercise"), color: "#EF4444" }
     ];
 }
 

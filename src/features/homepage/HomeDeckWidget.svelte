@@ -24,7 +24,8 @@
     import { openRootDocument } from "./home-actions";
     import { fetchFlashcardOverview, openFloatingFlashcardReview, openNativeFlashcardReview, type FlashcardOverview } from "./home-flashcards";
     import { glanceDoc, handleGlanceClick } from "./home-glance";
-    import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, onHomeEntered, registerFocusHomepageTabHandler, requestFocusHomepageTab, type HomeDataChangeScope } from "./home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, onHomeEntered, registerFocusHomepageTabHandler, registerOpenWeeklyPlanHandler, requestFocusHomepageTab, type HomeDataChangeScope } from "./home-ui";
+    import { consumeRitualAutoFocusToday, weeklyReviewStore } from "./home-weekly-review";
     import {
         clearExternalProtyleDropIndicator,
         computeDropSide,
@@ -802,8 +803,29 @@
 
         const unsubEnter = onHomeEntered(() => {
             if (!panelEl || !panelEl.isConnected || panelEl.offsetParent === null) return;
+            void tryRitualAutoFocus();
             if (!activeTabObj) return;
             void loadTabData(activeTabObj, false);
+        });
+
+        async function tryRitualAutoFocus(): Promise<void> {
+            const wrTab = tabs.find(t => t.kind === "weekly-review");
+            if (!wrTab) return;
+            await weeklyReviewStore.init();
+            if (consumeRitualAutoFocusToday()) {
+                switchTab(wrTab.id);
+            }
+        }
+        void tryRitualAutoFocus();
+
+        const unsubOpenWeeklyPlan = registerOpenWeeklyPlanHandler(() => {
+            if (!panelEl || !panelEl.isConnected || panelEl.offsetParent === null) {
+                return { handled: false, preferred: false };
+            }
+            const preferred = deckId === "knowledge-review";
+            openOrAddBuiltinTab("weekly-review");
+            panelEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            return { handled: true, preferred };
         });
 
         let focusFlashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -842,6 +864,7 @@
         return () => {
             unsubData();
             unsubEnter();
+            unsubOpenWeeklyPlan();
             unsubFocus();
             unsubDeck();
             if (syncTimer) clearTimeout(syncTimer);
@@ -959,48 +982,7 @@
         </div>
 
         <div class="header-right">
-            {#if activeTabObj?.kind === "timeblock"}
-                <button
-                    type="button"
-                    class="ix-bento-icon-btn"
-                    on:click={() => timeblockPaneRef?.openConfigModal()}
-                    title={ht("配置本周分类名称、颜色与绑定的思源文档", "Configure weekly categories & links")}
-                    aria-label={ht("配置本周分类", "Configure weekly categories")}
-                >
-                    ✎
-                </button>
-            {:else if activeTabObj?.kind === "today-overview"}
-                <button
-                    type="button"
-                    class="ix-bento-icon-btn"
-                    on:click={() => todayOverviewPaneRef?.openConfigModal()}
-                    title={ht("自定义今日速览展示的指标卡", "Choose overview metric cards")}
-                    aria-label={ht("自定义今日速览指标", "Configure overview cards")}
-                >
-                    ✎
-                </button>
-            {:else if activeTabObj?.kind === "time-progress"}
-                <button
-                    type="button"
-                    class="ix-bento-icon-btn index-home-edit-only"
-                    on:click={() => timeProgressPaneRef?.openSettings()}
-                    title={ht("配置显示的周期进度维度", "Configure time cycle bars")}
-                    aria-label={ht("配置周期进度", "Configure time cycles")}
-                >
-                    ✎
-                </button>
-            {:else if activeTabObj?.kind === "flashcards" && flashcardOverview && flashcardOverview.totalDue > 0}
-                <button
-                    type="button"
-                    class="deck-cta-btn"
-                    on:click={(ev) => handleGlanceClick(ev, () => openFloatingFlashcardReview(app), () => openNativeFlashcardReview(app))}
-                    title={isGlanceDefaultForZone($homeClickOpenMode)
-                        ? ht("悬浮窗原地复习（不离开主页）· ⌥+点击打开思源原生页签", "Floating review (stay on homepage) · Alt+Click native tab")
-                        : ht("打开思源原生复习页签 · ⌥+点击悬浮窗原地复习", "Open native review tab · Alt+Click floating modal")}
-                >
-                    ▶ {ht("开始复习", "Study")}
-                </button>
-            {:else if activeTabObj?.kind === "random" || activeTabObj?.kind === "excerpts"}
+            {#if activeTabObj?.kind === "random" || activeTabObj?.kind === "excerpts"}
                 <button
                     type="button"
                     class="deck-subtle-btn"
@@ -1010,7 +992,7 @@
                 >
                     {ht("↻ 换一批", "↻ Shuffle")}
                 </button>
-            {:else if activeTabObj?.kind !== "timeblock" && activeTabObj?.kind !== "scratchpad" && activeTabObj?.kind !== "habits"}
+            {:else if activeTabObj?.kind !== "timeblock" && activeTabObj?.kind !== "scratchpad" && activeTabObj?.kind !== "habits" && activeTabObj?.kind !== "time-progress"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
@@ -1195,6 +1177,7 @@
                 {:else if activeTabObj?.kind === "weekly-review"}
                     <WeeklyReviewPane
                         bind:this={weeklyReviewPaneRef}
+                        {app}
                         excludeDocId={getHomeDocId?.() || ""}
                     />
                 {/if}

@@ -160,10 +160,10 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         descEn: "Daily note, today tasks & all open todos in one place"
     },
     timeblock: {
-        tab: { id: "timeblock", kind: "timeblock", label: "时间规划" },
-        nameEn: "Time Planner",
-        desc: "按小时涂格规划单日与本周排期，可自定义分类并绑定思源页面",
-        descEn: "Hourly day & week time planner with linked SiYuan docs"
+        tab: { id: "timeblock", kind: "timeblock", label: "今日执行" },
+        nameEn: "Today Execution",
+        desc: "单日双轨执行记录（上轨只读规划、下轨涂色执行），点击规划直达周规划",
+        descEn: "Daily dual-track execution with read-only plan track & quick jump to weekly planner"
     },
     scratchpad: {
         tab: { id: "scratchpad", kind: "scratchpad", label: "草稿板" },
@@ -215,9 +215,9 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
     },
     "weekly-review": {
         tab: { id: "weekly-review", kind: "weekly-review", label: "每周回顾" },
-        nameEn: "Weekly Review",
-        desc: "自动汇总本周时间规划、习惯、番茄与活跃文档战报，两句话极轻复盘并支持写入日记",
-        descEn: "Auto-aggregated weekly summary with 2-line reflection & daily note export"
+        nameEn: "Weekly Ritual",
+        desc: "每周复盘（KPT/高光骨架、双周环比、上周焦点验收）与本周时间规划一体化卡片",
+        descEn: "Weekly review & time planner in one ritual card with auto-focus day"
     }
 };
 

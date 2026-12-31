@@ -3,7 +3,7 @@
     import type { App } from "siyuan";
     import { openJumpBlock } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
-    import { homeClickOpenMode, ht, isGlanceDefaultForZone, isZhLocale } from "../home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, isZhLocale, requestFocusHomepageTab, requestOpenWeeklyPlan } from "../home-ui";
     import {
         TIMEPLAN_HOURS_COUNT,
         TIMEPLAN_SLOTS_COUNT,
@@ -27,6 +27,7 @@
     type ActiveBrushMode = TimePlanBrushCode | "="; // "=" = 履约刷（滑过执行轨自动按上方计划上色）
 
     export let app: App;
+    export let mode: ViewMode = "day";
 
     const DAY_NAMES = isZhLocale()
         ? ["一", "二", "三", "四", "五", "六", "日"]
@@ -37,14 +38,18 @@
     const nowInit = new Date();
     const todayKey = formatDateKey(nowInit);
     const thisWeekMonday = getMondayKey(todayKey);
+    const nextWeekMonday = addDays(thisWeekMonday, 7);
 
-    let view: ViewMode = "day";
+    $: view = mode;
     let activeBrush: ActiveBrushMode = "d";
     let lastColorBrush: TimePlanCatCode = "d";
     let selectedDateKey = todayKey;
     let weekStartKey = thisWeekMonday;
-    let planUnlocked = false;
     let storeRev = 0;
+
+    $: if (mode === "week" && activeBrush === "=") {
+        activeBrush = lastColorBrush;
+    }
 
     // 涂色状态：唯一机制 —— 容器原生 Pointer Capture，且单次拖拽锁定起始轨道（绝不串涂到另一轨）
     let paintMode: ActiveBrushMode = "d";
@@ -70,21 +75,6 @@
         const s = parseDateKey(mondayKey);
         const e = parseDateKey(addDays(mondayKey, 6));
         return `${s.getMonth() + 1}/${s.getDate()} – ${e.getMonth() + 1}/${e.getDate()}`;
-    }
-
-    function setView(next: ViewMode): void {
-        if (view === next) return;
-        view = next;
-        if (view === "week") {
-            // 本周规划仅允许查看当前周及未来周；并退出仅执行态可用的履约刷
-            const candidate = getMondayKey(selectedDateKey);
-            weekStartKey = candidate < thisWeekMonday ? thisWeekMonday : candidate;
-            if (activeBrush === "=") activeBrush = lastColorBrush;
-        } else {
-            // 今日执行仅允许查看今日及过往日期，且计划轨默认重新锁定
-            if (selectedDateKey > todayKey) selectedDateKey = todayKey;
-            planUnlocked = false;
-        }
     }
 
     function selectBrush(code: ActiveBrushMode): void {
@@ -130,8 +120,8 @@
         const slotEl = (ev.target as HTMLElement | null)?.closest<HTMLElement>("[data-tb-slot]");
         if (!slotEl) return;
         const track = slotEl.dataset.tbTrack as TimePlanTrack;
-        // 执行视图中，计划轨默认锁定（解锁后才可改）；履约刷仅作用于执行轨
-        if (track === "plan" && (!planUnlocked || (ev.button === 0 && activeBrush === "="))) return;
+        // 单日执行视图中，规划轨严格只读（编辑规划统一在周规划卡完成）
+        if (track === "plan") return;
         const idx = Number(slotEl.dataset.tbSlot);
         ev.preventDefault();
         (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
@@ -199,7 +189,6 @@
         const next = addDays(selectedDateKey, delta);
         if (next > todayKey) return;
         selectedDateKey = next;
-        planUnlocked = false;
     }
 
     function shiftWeek(delta: number): void {
@@ -211,7 +200,6 @@
     function jumpToToday(): void {
         if (view === "day") {
             selectedDateKey = todayKey;
-            planUnlocked = false;
         } else {
             weekStartKey = thisWeekMonday;
         }
@@ -219,9 +207,7 @@
 
     function openDayFromWeek(dateKey: string): void {
         if (dateKey > todayKey) return;
-        selectedDateKey = dateKey;
-        planUnlocked = false;
-        view = "day";
+        requestFocusHomepageTab("timeblock");
     }
 
     export function openConfigModal(): void {
@@ -357,7 +343,13 @@
                 hours: counts[cat.code] * 0.5
             }));
     })();
-    $: weekRangeLabel = formatWeekRange(weekStartKey);
+    $: weekRangeLabel =
+        weekStartKey === thisWeekMonday
+            ? ht("本周", "This Week")
+            : weekStartKey === nextWeekMonday
+                ? ht("下周", "Next Week")
+                : formatWeekRange(weekStartKey);
+    $: weekRangeFullText = `${activeWeekKey} · ${formatWeekRange(weekStartKey)}`;
 
     $: todayNowPct = (() => {
         const startMin = TIMEPLAN_START_HOUR * 60;
@@ -382,7 +374,7 @@
         const cat = catMap.get(code);
         const targetLabel = cat?.targetTitle || cat?.targetId || "";
         const linkHint = cat?.targetId
-            ? track === "plan" && !dateKey && !planUnlocked
+            ? track === "plan" && !dateKey
                 ? ht(` · 单击直达「${targetLabel}」`, ` · Click to open "${targetLabel}"`)
                 : ht(` · 双击跳转「${targetLabel}」`, ` · Dbl-click to open "${targetLabel}"`)
             : "";
@@ -412,15 +404,7 @@
 <div class="tb-wrap">
     <div class="tb-toolbar">
         <div class="tb-left">
-            <div class="ix-seg" role="tablist">
-                <button type="button" role="tab" class="ix-seg-btn" class:active={view === "week"} aria-selected={view === "week"} on:click={() => setView("week")}>
-                    {ht("本周规划", "Plan")}
-                </button>
-                <button type="button" role="tab" class="ix-seg-btn" class:active={view === "day"} aria-selected={view === "day"} on:click={() => setView("day")}>
-                    {ht("今日执行", "Today")}
-                </button>
-            </div>
-
+            <slot name="toolbar-start" />
             <div class="tb-nav">
                 <button
                     type="button"
@@ -430,7 +414,7 @@
                     aria-label={view === "day" ? ht("前一天", "Prev day") : ht("上一周", "Prev week")}
                     title={view === "week" && !canGoPrevWeek ? ht("规划仅支持当前周及未来周", "Planning starts from current week") : undefined}
                 >‹</button>
-                <span class="tb-date-lbl" title={activeWeekKey}>{view === "day" ? selectedDateLabel : weekRangeLabel}</span>
+                <span class="tb-date-lbl" title={view === "week" ? weekRangeFullText : activeWeekKey}>{view === "day" ? selectedDateLabel : weekRangeLabel}</span>
                 <button
                     type="button"
                     class="tb-nav-btn"
@@ -439,7 +423,7 @@
                     aria-label={view === "day" ? ht("后一天", "Next day") : ht("下一周", "Next week")}
                     title={view === "day" && !canGoNextDay ? ht("执行仅支持今日及过往日期", "Execution only covers today and past days") : undefined}
                 >›</button>
-                {#if (view === "day" && selectedDateKey !== todayKey) || (view === "week" && weekStartKey !== thisWeekMonday)}
+                {#if (view === "day" && selectedDateKey !== todayKey) || (view === "week" && weekStartKey !== thisWeekMonday && weekStartKey !== nextWeekMonday)}
                     <button type="button" class="tb-today-btn" on:click={jumpToToday}>
                         {view === "day" ? ht("今", "Now") : ht("本周", "Now")}
                     </button>
@@ -499,6 +483,15 @@
                         <span class="tb-palette-lbl">{activeCategory.label}</span>
                     {/if}
                 {/if}
+                <button
+                    type="button"
+                    class="tb-cfg-btn"
+                    on:click|stopPropagation={openConfigModal}
+                    title={ht("配置本周分类名称、颜色与绑定的思源文档", "Configure weekly categories & links")}
+                    aria-label={ht("配置本周分类", "Configure weekly categories")}
+                >
+                    ✎
+                </button>
             </div>
         </div>
     </div>
@@ -510,25 +503,13 @@
                     <div class="tb-track-labels">
                         <button
                             type="button"
-                            class="tb-track-lock-btn"
-                            class:is-unlocked={planUnlocked}
-                            on:click={() => { planUnlocked = !planUnlocked; }}
-                            title={planUnlocked
-                                ? ht("规划轨可编辑（点击完成并重新锁定，防止误改）", "Plan editable — click to lock")
-                                : ht("规划轨已锁定（点击解锁以修改今日规划）", "Plan locked — click to unlock & edit")}
-                            aria-label={planUnlocked ? ht("锁定规划轨", "Lock plan track") : ht("解锁规划轨", "Unlock plan track")}
+                            class="tb-plan-jump-btn"
+                            on:click={() => requestOpenWeeklyPlan()}
+                            title={ht("规划轨为只读参考 · 点击打开周规划进行排期编辑", "Plan track is read-only · Click to open Weekly Planner")}
+                            aria-label={ht("打开周规划", "Open Weekly Planner")}
                         >
-                            {#if planUnlocked}
-                                <svg class="tb-lock-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M11.5 2.5l2 2L6 12H4v-2l7.5-7.5z" />
-                                </svg>
-                            {:else}
-                                <svg class="tb-lock-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="3.5" y="7" width="9" height="6.5" rx="1.6" />
-                                    <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-                                </svg>
-                            {/if}
                             <span>{ht("规划", "Plan")}</span>
+                            <span class="tb-plan-jump-arrow" aria-hidden="true">↗</span>
                         </button>
                         <span class="tb-track-lbl is-actual">{ht("执行", "Done")}</span>
                         <span class="tb-track-lbl-spacer"></span>
@@ -537,7 +518,7 @@
                     <div
                         class="tb-tracks-shell"
                         role="grid"
-                        aria-label={ht("单日双轨时间轴：上轨规划（默认锁定）、下轨执行（最小半格 30 分钟）", "Daily dual-track timeline: Plan & Actual")}
+                        aria-label={ht("单日双轨时间轴：上轨只读规划、下轨执行（最小半格 30 分钟）", "Daily dual-track timeline: Read-only Plan & Actual")}
                         on:pointerdown={handleDayPointerDown}
                         on:pointermove={handleDayPointerMove}
                         on:contextmenu|preventDefault
@@ -550,7 +531,7 @@
                             </div>
                         {/if}
 
-                        <div class="tb-strip is-plan" class:is-locked={!planUnlocked || activeBrush === "="} class:is-unlocked={planUnlocked && activeBrush !== "="}>
+                        <div class="tb-strip is-plan is-locked">
                             {#each dayPlanGroups as grp (grp.hIdx)}
                                 <div
                                     class="tb-hour-group"
@@ -562,13 +543,12 @@
                                             class="tb-half"
                                             class:is-second={hPos === 1}
                                             class:is-filled={half.code !== "."}
-                                            class:is-linkable={!planUnlocked && half.code !== "." && Boolean(catMap.get(half.code)?.targetId)}
+                                            class:is-linkable={half.code !== "." && Boolean(catMap.get(half.code)?.targetId)}
                                             data-tb-track="plan"
                                             data-tb-slot={half.slotIdx}
                                             style={cellBgStyle(half.code)}
                                             title={trackCellTooltip(half.slotIdx, "plan", half.code)}
-                                            on:click={(ev) => { if (!planUnlocked && half.code !== ".") jumpToCategoryTarget(catMap.get(half.code), ev); }}
-                                            on:dblclick={(ev) => { if (planUnlocked && half.code !== ".") jumpToCategoryTarget(catMap.get(half.code), ev); }}
+                                            on:click={(ev) => { if (half.code !== ".") jumpToCategoryTarget(catMap.get(half.code), ev); }}
                                         ></div>
                                     {/each}
                                 </div>
@@ -759,6 +739,7 @@
 
 <style>
     .tb-wrap {
+        flex: 1;
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -846,9 +827,9 @@
     .tb-palette {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 3px;
         height: 24px;
-        padding: 0 9px 0 7px;
+        padding: 0 7px 0 5px;
         border-radius: 999px;
         border: 1px solid color-mix(in srgb, var(--active-brush-color, var(--home-glass-border)) 36%, var(--home-glass-border));
         background: var(--home-glass-strong);
@@ -899,27 +880,44 @@
     }
 
     .tb-swatch {
-        width: 10px;
-        height: 10px;
+        position: relative;
+        width: 18px;
+        height: 18px;
         padding: 0;
-        border: none;
+        border: 1.5px solid transparent;
         border-radius: 999px;
-        background: var(--brush-color);
+        background: transparent;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         cursor: pointer;
         flex-shrink: 0;
-        opacity: 0.44;
-        transition: transform 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
+        transition: border-color 0.14s ease, background 0.14s ease;
     }
 
-    .tb-swatch:hover {
-        opacity: 0.9;
-        transform: scale(1.18);
+    .tb-swatch::after {
+        content: "";
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: var(--brush-color);
+        opacity: 0.5;
+        transition: transform 0.14s ease, opacity 0.14s ease;
+    }
+
+    .tb-swatch:hover::after {
+        opacity: 0.92;
+        transform: scale(1.08);
     }
 
     .tb-swatch.active {
+        border-color: var(--brush-color);
+        background: color-mix(in srgb, var(--brush-color) 12%, transparent);
+    }
+
+    .tb-swatch.active::after {
         opacity: 1;
-        transform: scale(1.3);
-        box-shadow: 0 0 0 2px var(--home-glass-strong), 0 0 0 3.6px var(--brush-color);
+        transform: scale(1);
     }
 
     .tb-palette-lbl {
@@ -959,8 +957,34 @@
         text-decoration: underline;
     }
 
+    .tb-cfg-btn {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: none;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--home-text-sub);
+        font-size: 11px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        opacity: 0.72;
+        flex-shrink: 0;
+        transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+    }
+
+    .tb-cfg-btn:hover {
+        opacity: 1;
+        background: var(--home-glass-strong);
+        color: var(--home-text-hero);
+    }
+
     .tb-stage {
-        height: 113px;
+        flex: 1;
+        min-height: 113px;
         display: flex;
         flex-direction: column;
         min-width: 0;
@@ -992,44 +1016,36 @@
         gap: 3px;
     }
 
-    .tb-track-lock-btn {
-        height: 24px;
-        padding: 0 5px;
-        border-radius: 6px;
-        border: 1px solid var(--home-glass-divider);
-        background: var(--home-glass-soft);
+    .tb-plan-jump-btn {
+        height: 20px;
+        padding: 0 4px;
+        border-radius: 5px;
+        border: 1px dashed var(--home-glass-border);
+        background: transparent;
         color: var(--home-text-sub);
-        font-size: 10px;
-        font-weight: 700;
-        opacity: 0.78;
+        font-size: 9.5px;
+        font-weight: 600;
+        opacity: 0.72;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 3px;
+        gap: 2px;
         cursor: pointer;
         white-space: nowrap;
-        transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+        transition: opacity 0.14s ease, border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
     }
 
-    .tb-track-lock-btn:hover {
+    .tb-plan-jump-btn:hover {
         opacity: 1;
+        border-style: solid;
         background: var(--home-glass-strong);
-        border-color: var(--home-glass-border-strong);
-        color: var(--home-text-hero);
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        color: var(--deck-chip-text, var(--home-text-hero));
     }
 
-    .tb-track-lock-btn.is-unlocked {
-        opacity: 1;
-        border-color: var(--deck-accent, var(--home-season-maple));
-        background: var(--deck-accent, var(--home-season-maple));
-        color: #fff;
-        box-shadow: 0 1px 6px color-mix(in srgb, var(--deck-accent, var(--home-season-maple)) 35%, transparent);
-    }
-
-    .tb-lock-svg {
-        width: 10.5px;
-        height: 10.5px;
-        flex-shrink: 0;
+    .tb-plan-jump-arrow {
+        font-size: 8.5px;
+        opacity: 0.75;
     }
 
     .tb-track-lbl {
@@ -1044,7 +1060,7 @@
     }
 
     .tb-track-lbl.is-actual {
-        height: 26px;
+        height: 34px;
         color: var(--home-text-hero);
     }
 
@@ -1118,17 +1134,12 @@
     }
 
     .tb-strip.is-plan {
-        height: 24px;
+        height: 20px;
+        padding: 2px;
         border-style: dashed;
-        opacity: 0.78;
-        transition: border-color 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
-    }
-
-    .tb-strip.is-plan.is-unlocked {
-        border-style: solid;
-        border-color: var(--deck-accent, var(--home-season-maple));
-        opacity: 1;
-        box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--deck-accent, var(--home-season-maple)) 18%, transparent);
+        border-color: var(--home-glass-divider);
+        background: transparent;
+        opacity: 0.62;
     }
 
     .tb-strip.is-plan.is-locked .tb-half {
@@ -1144,11 +1155,11 @@
     }
 
     .tb-strip.is-plan.is-locked .tb-half.is-linkable:hover {
-        filter: brightness(1.08);
+        filter: brightness(1.1);
     }
 
     .tb-strip.is-actual {
-        height: 26px;
+        height: 34px;
         transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
 

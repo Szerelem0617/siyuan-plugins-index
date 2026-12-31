@@ -55,7 +55,18 @@
                 <span class="fc-stat-num ix-mono">{flashcardOverview.totalCards}</span>
                 <span class="fc-stat-label">{ht("总卡片", "Total")}</span>
             </span>
-            {#if flashcardOverview.totalDue === 0 && flashcardOverview.totalCards > 0}
+            {#if flashcardOverview.totalDue > 0}
+                <button
+                    type="button"
+                    class="fc-study-btn"
+                    on:click={(ev) => launchReview(ev)}
+                    title={glanceFirst
+                        ? ht("悬浮窗原地复习（不离开主页）· ⌥+点击打开思源原生页签", "Floating review (stay on homepage) · Alt+Click native tab")
+                        : ht("打开思源原生复习页签 · ⌥+点击悬浮窗原地复习", "Open native review tab · Alt+Click floating modal")}
+                >
+                    ▶ {ht("开始复习", "Study")}
+                </button>
+            {:else if flashcardOverview.totalCards > 0}
                 <span class="fc-clear-tag">{ht("今日已清零 ✓", "All caught up ✓")}</span>
             {/if}
         {:else}
@@ -167,10 +178,34 @@
     }
 
     .fc-clear-tag {
+        margin-left: auto;
         font-size: 10.5px;
         font-weight: 600;
         color: var(--index-status-success);
         white-space: nowrap;
+    }
+
+    .fc-study-btn {
+        margin-left: auto;
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 7px;
+        border: 1px solid color-mix(in srgb, var(--deck-accent, var(--index-accent-primary)) 45%, transparent);
+        background: var(--deck-chip-bg, var(--home-chip-active-bg));
+        color: var(--deck-chip-text, var(--index-accent-primary));
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    }
+
+    .fc-study-btn:hover {
+        background: var(--deck-accent, var(--index-accent-primary));
+        border-color: var(--deck-accent, var(--index-accent-primary));
+        color: #ffffff;
+        transform: translateY(-0.5px);
     }
 
     .fc-due-pill {

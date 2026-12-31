@@ -46,7 +46,7 @@ html[data-theme-mode="light"],
     --home-topbar-fill: rgba(122, 184, 245, 0.24);
     --home-topbar-door-bg: rgba(255, 255, 255, 0.72);
     --home-bento-header-height: 46px;
-    --home-bento-body-min-height: 181px;
+    --home-bento-body-min-height: 200px;
     --home-bento-px: 16px;
     --home-bento-body-pad: 14px 16px 16px;
     --home-bento-radius-panel: 14px;
@@ -370,9 +370,9 @@ html[data-theme-mode="dark"] [data-index-home-theme="calm-blue"],
 
 /* 锁定态存在两行 Bento 卡片（2–4 组）时自适应收紧纵向节奏，确保完整落在一屏内无微小滚动 */
 .protyle[data-index-home="true"][data-index-home-locked="true"] .protyle-wysiwyg:has(> :nth-child(3)) {
-    padding-top: clamp(8px, 1.5vh, 20px) !important;
-    padding-bottom: clamp(8px, 1.5vh, 20px) !important;
-    --home-bento-body-min-height: clamp(148px, 20.5vh, 174px);
+    padding-top: clamp(14px, 2.6vh, 32px) !important;
+    padding-bottom: clamp(10px, 2vh, 22px) !important;
+    --home-bento-body-min-height: clamp(154px, 22vh, 198px);
     --home-bento-body-pad: 12px 15px 13px;
 }
 

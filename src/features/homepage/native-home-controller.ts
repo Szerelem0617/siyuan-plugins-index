@@ -878,8 +878,8 @@ export class NativeHomeController {
     }
 
     /**
-     * 仅在主页仍处于标准排版（isCanonical === true）时整体替换为新标准排版；
-     * 若用户已拖拽换位、调整列宽、拆分混搭卡或插入过其他块，绝不破坏原布局。
+     * 仅在 Deck 区域构成可安全原地重排的连续区（isCanonical === true）时原地替换为新标准排版；
+     * 文档上下任意用户内容（笔记、标题、数据库等）完全保留不受触碰。
      */
     private async applyCanonicalDeckLayout(
         prevInv: HomepageWidgetInventory,
@@ -906,13 +906,18 @@ export class NativeHomeController {
         stageRebuiltDeckActiveTabs(savedTabsByDeckId);
         try {
             if (md) {
-                const insertRes = prevInv.heroBlockId
+                // 原地锚点：优先插在现有连续 Deck 区末块之后（随后删掉旧 Deck 区），
+                // 既保持在原位置、又绝不惊动上方或下方的用户内容；尚无 Deck 时优先紧接 Hero 之后，否则置顶。
+                const anchorPrevId = prevInv.deckTopLevelBlockIds.length > 0
+                    ? prevInv.deckTopLevelBlockIds[prevInv.deckTopLevelBlockIds.length - 1]
+                    : prevInv.heroBlockId;
+                const insertRes = anchorPrevId
                     ? await fetchSyncPost("/api/block/insertBlock", {
                         dataType: "markdown",
                         data: md,
-                        previousID: prevInv.heroBlockId
+                        previousID: anchorPrevId
                     })
-                    : await fetchSyncPost("/api/block/appendBlock", {
+                    : await fetchSyncPost("/api/block/prependBlock", {
                         dataType: "markdown",
                         data: md,
                         parentID: docId
