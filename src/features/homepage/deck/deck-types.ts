@@ -166,7 +166,7 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         descEn: "Daily dual-track execution with read-only plan track & quick jump to weekly planner"
     },
     scratchpad: {
-        tab: { id: "scratchpad", kind: "scratchpad", label: "草稿板" },
+        tab: { id: "scratchpad", kind: "scratchpad", label: "随手便签" },
         nameEn: "Scratchpad",
         desc: "最多 5 页极简活页便签，自动保存并支持一键存日记或转为思源正式文档",
         descEn: "Up to 5 auto-saved scratchpad notes — copy, append to daily note, or promote to doc"
@@ -247,7 +247,7 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "today-focus",
         name: "今日焦点",
         nameEn: "Today Focus",
-        desc: "习惯养成、今日任务、时间规划与草稿板，聚焦当下行动",
+        desc: "习惯养成、今日任务、时间规划与随手便签，聚焦当下行动",
         descEn: "Habits, today tasks, time planner & scratchpad for daily execution",
         defaultTabs: [BUILTIN_TABS.scratchpad.tab],
         // 兼容待复习与今日速览拖入不变灰
@@ -544,6 +544,11 @@ export function parseDeckConfig(
     }
 
     return { tabs, limit };
+}
+
+export function getTabSvgSymbol(tab: DeckTabItem): string | null {
+    if (tab.kind === "databases") return "#iconDatabase";
+    return null;
 }
 
 export function getTabIcon(tab: DeckTabItem): string {

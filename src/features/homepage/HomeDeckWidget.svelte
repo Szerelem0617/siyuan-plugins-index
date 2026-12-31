@@ -39,6 +39,7 @@
         collectOtherDecksTabStatus,
         findOtherMountedDecksWithTab,
         getTabIcon,
+        getTabSvgSymbol,
         isFreshlyEdited,
         loadRememberedActiveTab,
         makeSpecificTab,
@@ -913,7 +914,13 @@
                             on:dragover={handleGhostDragOver}
                             on:drop={(ev) => void handleGhostDrop(ev)}
                         >
-                            <span>{getTabIcon(previewTab)} {previewTab.label}</span>
+                            <span class="tab-label-inner">
+                                {getTabIcon(previewTab)}
+                                {#if getTabSvgSymbol(previewTab)}
+                                    <svg class="ix-tab-svg-ico" aria-hidden="true"><use xlink:href={getTabSvgSymbol(previewTab)}></use></svg>
+                                {/if}
+                                {previewTab.label}
+                            </span>
                         </div>
                     {/if}
                     <button
@@ -934,7 +941,13 @@
                         on:dragend={(ev) => void handleTabDragEnd(ev)}
                     >
                         <span class="drag-grip index-home-edit-only" aria-hidden="true">⋮⋮</span>
-                        <span>{getTabIcon(tab)} {tab.label}</span>
+                        <span class="tab-label-inner">
+                            {getTabIcon(tab)}
+                            {#if getTabSvgSymbol(tab)}
+                                <svg class="ix-tab-svg-ico" aria-hidden="true"><use xlink:href={getTabSvgSymbol(tab)}></use></svg>
+                            {/if}
+                            {tab.label}
+                        </span>
                         {#if tab.kind === "today-todos" && todayPendingCount > 0}
                             <span class="ix-bento-badge">{todayPendingCount}</span>
                         {:else if (tab.kind === "bookmark" || tab.kind === "tag" || tab.kind === "supertag") && (blockItemsByTabId[tab.id]?.length || 0) > 0}
@@ -965,7 +978,13 @@
                         on:dragover={handleGhostDragOver}
                         on:drop={(ev) => void handleGhostDrop(ev)}
                     >
-                        <span>{getTabIcon(previewTab)} {previewTab.label}</span>
+                        <span class="tab-label-inner">
+                            {getTabIcon(previewTab)}
+                            {#if getTabSvgSymbol(previewTab)}
+                                <svg class="ix-tab-svg-ico" aria-hidden="true"><use xlink:href={getTabSvgSymbol(previewTab)}></use></svg>
+                            {/if}
+                            {previewTab.label}
+                        </span>
                     </div>
                 {/if}
             </div>

@@ -1361,6 +1361,20 @@ html[data-theme-mode="dark"] .index-home-modal-card.ix-widget-hub-modal .index-h
     color: var(--index-accent-primary);
 }
 
+.ix-tab-svg-ico {
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
+    flex-shrink: 0;
+    vertical-align: -2px;
+}
+
+.tab-label-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
 .ix-bento-body {
     flex: 1 0 auto;
     min-height: var(--home-bento-body-min-height);

@@ -7,6 +7,7 @@
         getAllGroupedBuiltinOptions,
         getBuiltinOptionsForDeck,
         getTabIcon,
+        getTabSvgSymbol,
         type BuiltinTabMeta,
         type DeckId,
         type DeckTabItem,
@@ -131,7 +132,13 @@
                     on:mouseenter={() => { if (!disabled && flatIdx >= 0) selectedIndex = flatIdx; }}
                     on:click={() => pick(opt)}
                 >
-                    <span class="opt-label">{getTabIcon(opt.tab)} {ht(opt.tab.label, opt.nameEn)}</span>
+                    <span class="opt-label">
+                        {getTabIcon(opt.tab)}
+                        {#if getTabSvgSymbol(opt.tab)}
+                            <svg class="ix-tab-svg-ico" aria-hidden="true"><use xlink:href={getTabSvgSymbol(opt.tab)}></use></svg>
+                        {/if}
+                        {ht(opt.tab.label, opt.nameEn)}
+                    </span>
                     {#if inSelf}
                         <span class="opt-meta">{ht("已在本卡", "In this card")}</span>
                     {:else if other?.canMove}

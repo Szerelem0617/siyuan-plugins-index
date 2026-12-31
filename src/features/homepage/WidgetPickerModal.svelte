@@ -13,7 +13,7 @@
     import { createEventDispatcher, onDestroy, onMount } from "svelte";
     import HomeModalShell from "./HomeModalShell.svelte";
     import { ht } from "./home-ui";
-    import { BUILTIN_TABS, getTabIcon } from "./deck/deck-types";
+    import { BUILTIN_TABS, getTabIcon, getTabSvgSymbol } from "./deck/deck-types";
     import type { HomepageWidgetInventory } from "./home-snapshot";
 
     export let inventory: HomepageWidgetInventory;
@@ -235,7 +235,12 @@
                                     on:click={() => void handleToggleChip(deckId, kind)}
                                 >
                                     <span class="chip-ico" aria-hidden="true">{getTabIcon(meta.tab)}</span>
-                                    <span class="chip-label">{ht(meta.tab.label, meta.nameEn)}</span>
+                                    <span class="chip-label">
+                                        {#if getTabSvgSymbol(meta.tab)}
+                                            <svg class="ix-tab-svg-ico" aria-hidden="true"><use xlink:href={getTabSvgSymbol(meta.tab)}></use></svg>
+                                        {/if}
+                                        {ht(meta.tab.label, meta.nameEn)}
+                                    </span>
                                     <span class="chip-state" aria-hidden="true">{present ? "✓" : "+"}</span>
                                 </button>
                             {/each}
