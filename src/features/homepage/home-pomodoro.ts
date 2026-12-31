@@ -12,10 +12,16 @@ import { ht, notifyHomeDataChanged } from "./home-ui";
 import {
     ensureTodayDailyNoteId,
     fetchTodayPomodoroRecord,
-    saveDailyPomodoroRecord
+    saveDailyPomodoroRecord,
+    type PomodoroSessionLog
 } from "./home-habits";
 
 export type PomoMode = "focus" | "break";
+
+export interface PomoFocusContext {
+    blockId?: string;
+    label?: string;
+}
 
 export interface PomoSnapshot {
     mode: PomoMode;
@@ -24,6 +30,8 @@ export interface PomoSnapshot {
     running: boolean;
     /** 为 true 时在全局显示悬浮灵动岛（静息默认隐藏） */
     islandVisible: boolean;
+    focusBlockId: string;
+    focusLabel: string;
     completedToday: number;
     minutesToday: number;
 }
@@ -36,11 +44,14 @@ let gTotalSeconds = POMO_FOCUS_MINUTES * 60;
 let gRemainingSeconds = gTotalSeconds;
 let gRunning = false;
 let gIslandEngaged = false;
+let gFocusBlockId = "";
+let gFocusLabel = "";
 let gEndAtMs = 0;
 let gTimer: ReturnType<typeof setInterval> | null = null;
 let gTodayDocId = "";
 let gCompletedToday = 0;
 let gMinutesToday = 0;
+let gSessionsToday: PomodoroSessionLog[] = [];
 let gLoadedDateKey = "";
 
 const listeners = new Set<(snap: PomoSnapshot) => void>();
@@ -64,6 +75,8 @@ export function getPomodoroSnapshot(): PomoSnapshot {
         remainingSeconds: gRemainingSeconds,
         running: gRunning,
         islandVisible: gRunning || gIslandEngaged,
+        focusBlockId: gFocusBlockId,
+        focusLabel: gFocusLabel,
         completedToday: gCompletedToday,
         minutesToday: gMinutesToday
     };
@@ -125,18 +138,23 @@ export async function loadPomodoroDailyIfNeeded(): Promise<void> {
     gTodayDocId = rec.docId;
     gCompletedToday = rec.count;
     gMinutesToday = rec.minutes;
+    gSessionsToday = rec.sessions;
     gLoadedDateKey = key;
     broadcast();
 }
 
-async function persistDailyRecord(nextCount: number, nextMinutes: number): Promise<void> {
+async function persistDailyRecord(
+    nextCount: number,
+    nextMinutes: number,
+    nextSessions: readonly PomodoroSessionLog[]
+): Promise<void> {
     const docId = await ensureTodayDailyNoteId(gTodayDocId || undefined);
     if (!docId) {
         showMessage(ht("无法定位或创建今日日记，本次番茄记录未保存", "Failed to locate today's daily note"), 3000, "error");
         return;
     }
     gTodayDocId = docId;
-    const ok = await saveDailyPomodoroRecord(docId, nextCount, nextMinutes);
+    const ok = await saveDailyPomodoroRecord(docId, nextCount, nextMinutes, nextSessions);
     if (!ok) {
         showMessage(ht("写入今日日记番茄属性失败", "Failed to save Pomodoro record to daily note"), 2800, "error");
     } else {
@@ -159,10 +177,27 @@ function finishGlobalSession(): void {
     gRunning = false;
     gRemainingSeconds = 0;
     if (gMode === "focus") {
+        const now = new Date();
+        const at = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+        const key = currentDayKey();
+        if (gLoadedDateKey !== key) {
+            gCompletedToday = 0;
+            gMinutesToday = 0;
+            gSessionsToday = [];
+            gLoadedDateKey = key;
+        }
         gCompletedToday += 1;
         gMinutesToday += POMO_FOCUS_MINUTES;
-        gLoadedDateKey = currentDayKey();
-        void persistDailyRecord(gCompletedToday, gMinutesToday);
+        gSessionsToday = [
+            ...gSessionsToday,
+            {
+                at,
+                minutes: POMO_FOCUS_MINUTES,
+                ...(gFocusBlockId ? { blockId: gFocusBlockId } : {}),
+                ...(gFocusLabel ? { label: gFocusLabel } : {})
+            }
+        ];
+        void persistDailyRecord(gCompletedToday, gMinutesToday, gSessionsToday);
         playPomodoroChime("focus-done");
         showMessage(
             ht(
@@ -210,7 +245,29 @@ export function resetPomodoroTimer(): void {
     clearGlobalTimer();
     gRunning = false;
     gIslandEngaged = false;
+    gFocusBlockId = "";
+    gFocusLabel = "";
     gTotalSeconds = (gMode === "focus" ? POMO_FOCUS_MINUTES : POMO_BREAK_MINUTES) * 60;
     gRemainingSeconds = gTotalSeconds;
     broadcast();
+}
+
+/** 从具体任务块或速览卡片一键启动 25 分钟番茄专注（携带块 ID 与标题上下文） */
+export function startPomodoroFocus(context?: PomoFocusContext): void {
+    const cleanBlockId = (context?.blockId || "").trim();
+    const cleanLabel = (context?.label || "").trim();
+    gFocusBlockId = cleanBlockId;
+    gFocusLabel = cleanLabel;
+    if (gMode !== "focus") {
+        clearGlobalTimer();
+        gRunning = false;
+        gMode = "focus";
+        gTotalSeconds = POMO_FOCUS_MINUTES * 60;
+        gRemainingSeconds = gTotalSeconds;
+    }
+    if (!gRunning) {
+        togglePomodoroRun();
+    } else {
+        broadcast();
+    }
 }

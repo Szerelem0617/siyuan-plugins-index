@@ -443,7 +443,7 @@
         class:is-dragging={dragging}
         data-dock-slot={mountedSlot}
         style={activePosStyle}
-        title={`${isBreak ? ht("短休息", "Break") : ht("专注中", "Focus")} ${clockText} · ${
+        title={`${isBreak ? ht("短休息", "Break") : (snap.focusLabel ? `${ht("专注", "Focus")}：${snap.focusLabel}` : ht("专注中", "Focus"))} ${clockText} · ${
             snap.running
                 ? ht("点击暂停 · 拖拽自由悬浮或靠近边缘栏吸附", "Click to pause · Drag to float or snap near any bar")
                 : ht("点击继续 · 拖拽自由悬浮或靠近边缘栏吸附", "Click to resume · Drag to float or snap near any bar")
@@ -520,11 +520,11 @@
                 type="button"
                 class="pomo-dock-act is-reset"
                 on:click|stopPropagation={resetPomodoroTimer}
-                title={ht("结束并隐藏", "Reset & hide")}
-                aria-label={ht("结束并隐藏", "Reset & hide")}
+                title={ht("停止并隐藏", "Stop & hide")}
+                aria-label={ht("停止并隐藏", "Stop & hide")}
             >
-                <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                    <path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" />
+                <svg viewBox="0 0 12 12" width="10" height="10" fill="currentColor" aria-hidden="true">
+                    <rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1.4" />
                 </svg>
             </button>
         </span>
@@ -761,8 +761,7 @@
         transition: max-width 150ms ease, max-height 150ms ease, opacity 130ms ease, margin 140ms ease;
     }
 
-    .index-pomo-island:not(.is-vertical):hover .pomo-dock-controls,
-    .index-pomo-island:not(.is-vertical).is-paused .pomo-dock-controls {
+    .index-pomo-island:not(.is-vertical):hover .pomo-dock-controls {
         max-width: 64px;
         opacity: 1;
         margin-left: 2px;
@@ -774,8 +773,7 @@
         max-height: 0;
     }
 
-    .index-pomo-island.is-vertical:hover .pomo-dock-controls,
-    .index-pomo-island.is-vertical.is-paused .pomo-dock-controls {
+    .index-pomo-island.is-vertical:hover .pomo-dock-controls {
         max-height: 64px;
         opacity: 1;
         margin-top: 2px;

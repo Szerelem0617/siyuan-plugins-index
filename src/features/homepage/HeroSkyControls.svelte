@@ -12,6 +12,14 @@
     import { formatHourClock, getLocalDayHour } from "./water/sky-model";
     import { MIN_TREE_YEAR } from "./water/tree-atlas";
     import { AUTO_WEATHER_META, WEATHER_PRESETS, getWeatherPreset, type WeatherMode } from "./water/weather-model";
+    import {
+        formatPomodoroClock,
+        getPomodoroSnapshot,
+        loadPomodoroDailyIfNeeded,
+        subscribePomodoro,
+        togglePomodoroRun,
+        type PomoSnapshot
+    } from "./home-pomodoro";
 
     export let titleMode: HeroTitleMode = "clock";
     export let customTitle = "";
@@ -38,6 +46,8 @@
     let isDraggingHour = false;
     let heroIdentityEl: HTMLDivElement | null = null;
     let unsubSkyControl: (() => void) | null = null;
+    let unsubPomodoro: (() => void) | null = null;
+    let pomoSnap: PomoSnapshot = getPomodoroSnapshot();
 
     function formatDisplayDate(d: Date): string {
         if (isZhLocale()) {
@@ -244,6 +254,8 @@
     onMount(() => {
         clockTimer = setInterval(updateClock, 30000);
         unsubSkyControl = subscribeSkyControl((st) => { skyState = st; });
+        unsubPomodoro = subscribePomodoro((next) => { pomoSnap = next; });
+        void loadPomodoroDailyIfNeeded();
         document.addEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
         document.addEventListener("keydown", handleGlobalKeyDown);
         document.addEventListener("pointerup", stopDateHold, { capture: true });
@@ -260,6 +272,8 @@
         if (clockTimer) clearInterval(clockTimer);
         unsubSkyControl?.();
         unsubSkyControl = null;
+        unsubPomodoro?.();
+        unsubPomodoro = null;
         document.removeEventListener("pointerdown", handleGlobalPointerDown, { capture: true });
         document.removeEventListener("keydown", handleGlobalKeyDown);
         document.removeEventListener("pointerup", stopDateHold, { capture: true });
@@ -309,6 +323,31 @@
             aria-label={ht("配置起始页头", "Hero Settings")}
         >
             ✎
+        </button>
+        <button
+            type="button"
+            class="hero-pomo-btn"
+            class:is-active={pomoSnap.islandVisible}
+            class:is-running={pomoSnap.running}
+            class:is-break={pomoSnap.mode === "break"}
+            on:click|stopPropagation={togglePomodoroRun}
+            title={pomoSnap.running
+                ? ht(
+                    `${pomoSnap.mode === "break" ? "短休息" : "番茄专注"}中 ${formatPomodoroClock(pomoSnap.remainingSeconds)} · 点击暂停`,
+                    `${pomoSnap.mode === "break" ? "Break" : "Focus"} ${formatPomodoroClock(pomoSnap.remainingSeconds)} · Click to pause`
+                )
+                : pomoSnap.islandVisible
+                    ? ht(
+                        `番茄已暂停 ${formatPomodoroClock(pomoSnap.remainingSeconds)} · 点击继续`,
+                        `Paused ${formatPomodoroClock(pomoSnap.remainingSeconds)} · Click to resume`
+                    )
+                    : ht(
+                        `开始 25 分钟番茄专注${pomoSnap.completedToday > 0 ? `（今日已完成 ${pomoSnap.completedToday} 个）` : ""}`,
+                        `Start 25m Pomodoro${pomoSnap.completedToday > 0 ? ` (${pomoSnap.completedToday} done today)` : ""}`
+                    )}
+            aria-label={ht("番茄专注", "Pomodoro")}
+        >
+            {pomoSnap.islandVisible && pomoSnap.mode === "break" ? "☕" : "🍅"}
         </button>
     </div>
 
@@ -919,6 +958,49 @@
         background: var(--home-glass-strong);
         border-color: var(--index-accent-primary);
         color: var(--index-accent-primary);
+    }
+
+    .hero-pomo-btn {
+        position: absolute;
+        right: -34px;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 1px solid var(--home-glass-border);
+        border-radius: 999px;
+        background: var(--home-glass-soft);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12.5px;
+        line-height: 1;
+        cursor: pointer;
+        opacity: 0.42;
+        transition: opacity 0.16s ease, background 0.16s ease, border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .hero-identity:hover .hero-pomo-btn,
+    .hero-pomo-btn:focus-visible {
+        opacity: 0.92;
+    }
+
+    .hero-pomo-btn:hover {
+        opacity: 1;
+        background: var(--home-glass-strong);
+        border-color: rgba(239, 68, 68, 0.45);
+        transform: scale(1.06);
+    }
+
+    .hero-pomo-btn.is-active {
+        opacity: 0.96;
+        background: var(--home-glass-strong);
+        border-color: rgba(239, 68, 68, 0.55);
+        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12);
+    }
+
+    .hero-pomo-btn.is-active.is-break {
+        border-color: rgba(16, 185, 129, 0.55);
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
     }
 
     .hero-sub {

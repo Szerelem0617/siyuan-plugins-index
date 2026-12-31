@@ -42,8 +42,6 @@ import {
 
 export { EXCERPT_STYLE_ORDER, type ExcerptStyleKind };
 
-export const DAILY_QUESTION_ATTR = "custom-ix-daily-q";
-
 export const REVISIT_BATCH_SIZE = 8;
 
 export type RevisitSourceMode = "random" | "onthisday" | "dormant";
@@ -98,70 +96,6 @@ export interface ExcerptsData {
     items: ExcerptItem[];
     styleCounts: Record<ExcerptStyleKind, number>;
 }
-
-export interface DailyQuestionItem {
-    zh: string;
-    en: string;
-}
-
-export interface DailyQuestionRecord {
-    dateKey: string;
-    docId: string;
-    blockId: string;
-    question: string;
-    answer: string;
-}
-
-const DAILY_QUESTIONS: readonly DailyQuestionItem[] = [
-    { zh: "如果今天只能做成一件事，哪一件完成后会让你觉得今天很值？", en: "If today had room for only one win, which one would make the day worthwhile?" },
-    { zh: "最近哪个曾深信不疑的观念，正在被新的事实动摇？", en: "Which belief you once held firmly is being challenged by new evidence?" },
-    { zh: "此刻占用你最多心力的事，一年后回头看还重要吗？", en: "Will what consumes most of your mind today still matter a year from now?" },
-    { zh: "最近哪一次「主动说不」帮你省下了最宝贵的时间或精力？", en: "What recent 'no' saved you the most precious time or energy?" },
-    { zh: "有没有一件事，你明明知道该做，却一直在用「准备」来拖延？", en: "What are you postponing under the disguise of 'preparing'?" },
-    { zh: "本周哪一个微小瞬间，让你感到内心非常平静或充实？", en: "Which small moment this week brought you genuine calm or fulfillment?" },
-    { zh: "如果把你现在最难的卡点交给最佩服的朋友处理，他第一步会做什么？", en: "If a friend you deeply admire faced your hardest blocker, what would their first move be?" },
-    { zh: "最近读过或听过的一句话里，哪一句最值得你放进日常行动？", en: "Which line you read or heard recently deserves to become a daily habit?" },
-    { zh: "你最近做的事情中，哪 20% 产生了 80% 的真实推进？", en: "Which 20% of your recent effort created 80% of the real progress?" },
-    { zh: "如果不考虑别人怎么看，你现在最想尝试的一个小实验是什么？", en: "Ignoring outside expectations, what small experiment would you try right now?" },
-    { zh: "最近哪个让你烦躁的瞬间，其实暴露了你在意的一条底线？", en: "What recent annoyance quietly revealed a boundary you truly care about?" },
-    { zh: "过去一周里，你学到了哪一个「反直觉」的细节？", en: "What counterintuitive detail did you learn over the past week?" },
-    { zh: "此刻如果必须从你的待办清单里永久删掉一半，你会先划掉哪些？", en: "If you had to permanently delete half of your task list, what goes first?" },
-    { zh: "哪一个老问题反复出现，说明你一直在治标而没治本？", en: "Which recurring problem signals you've been treating symptoms instead of the root cause?" },
-    { zh: "最近是谁的一句提醒或帮助，你还没来得及认真说声谢谢？", en: "Who helped or reminded you recently that you haven't properly thanked yet?" },
-    { zh: "如果把今天当成未来十年的一个微缩样本，你喜欢这个节奏吗？", en: "If today were a miniature sample of your next decade, would you love its rhythm?" },
-    { zh: "你最近是在「解决真实问题」，还是在「打磨一个看起来很忙的幻觉」？", en: "Have you been solving a real problem lately, or polishing the illusion of being busy?" },
-    { zh: "有没有一个拖了很久的 5 分钟小事，现在顺手做掉就能立刻松一口气？", en: "What lingering 5-minute task would bring instant relief if cleared right now?" },
-    { zh: "最近你在哪件事上明显比半年前更从容了？", en: "Where are you noticeably calmer and more capable than six months ago?" },
-    { zh: "如果只能保留 3 个核心项目，其余全部暂停一个月，你会留哪 3 个？", en: "If you could keep only 3 projects and pause everything else for a month, which 3 stay?" },
-    { zh: "最近哪一次犯错或走弯路，回头看其实是最便宜的一堂学费？", en: "Which recent mistake or detour turned out to be the cheapest tuition you could pay?" },
-    { zh: "今天有什么事情，其实只需要做到 70 分就完全够用了？", en: "What on your plate today only needs to be 70% good to be completely done?" },
-    { zh: "你上一次完全忘记看时间、沉浸在心流里，是在做什么？", en: "What were you doing the last time you lost track of time in deep flow?" },
-    { zh: "最近有没有一个模糊的想法，只要写下 3 行大纲就能立刻变清晰？", en: "What vague idea in your head would snap into focus if you wrote 3 bullet points?" },
-    { zh: "你现在拥有的哪一样平常东西，其实是三年前的你非常向往的？", en: "What ordinary part of your life today was something your 3-years-ago self longed for?" },
-    { zh: "如果在某个领域你想成为「不可替代」，下一步最该补齐哪块拼图？", en: "To become irreplaceable in your craft, which missing piece matters most next?" },
-    { zh: "最近哪一类信息消费让你看完只剩焦虑，几乎没留下任何收获？", en: "Which source of information leaves you anxious without leaving anything useful behind?" },
-    { zh: "你最近一次改变主意是什么时候？是什么说服了你？", en: "When did you last change your mind, and what actually convinced you?" },
-    { zh: "今天结束后，怎么判断自己今天「休息得很好」而不是「刷手机刷累了」？", en: "How will you tell if tonight was true rest rather than exhausted scrolling?" },
-    { zh: "如果明早醒来一切复杂工具都消失，只剩纸和笔，你最先会写下什么？", en: "If all tools vanished tomorrow leaving only pen and paper, what would you write first?" },
-    { zh: "哪一个长期目标，其实可以通过「每天只做 10 分钟」无痛启动？", en: "Which long-term goal could start painlessly with just 10 minutes a day?" },
-    { zh: "你知识库里攒下的那么多笔记，哪一个主题最值得整理成一篇给自己的指南？", en: "Across all your notes, which topic most deserves to be distilled into a personal guide?" },
-    { zh: "最近有没有一个你一直回避的对话，其实早点摊开讲反而更轻松？", en: "Which avoided conversation would actually bring relief once spoken honestly?" },
-    { zh: "如果给当下的生活状态起一个章节名，你会叫它什么？", en: "If this phase of your life were a book chapter, what would its title be?" },
-    { zh: "你最近做的决定里，哪一个是出于「害怕错过」，而不是「真心想要」？", en: "Which recent decision came from fear of missing out rather than genuine desire?" },
-    { zh: "有什么好习惯曾让你受益匪浅，但最近不知不觉断掉了？", en: "What habit once served you deeply but quietly slipped away recently?" },
-    { zh: "当精力降到 30% 时，哪一件低耗能的小事依然能让你保持前进？", en: "When your energy is at 30%, what low-friction task still moves the needle?" },
-    { zh: "最近哪一个人、一本书或一个作品，悄然拉高了你的审美标准？", en: "Which person, book, or work quietly raised your bar of taste recently?" },
-    { zh: "你现在担心的最坏结果如果真的发生，具体会怎样？你能怎么兜底？", en: "If your current worst-case fear happened, what concretely follows and how would you recover?" },
-    { zh: "今天的日程里，有没有留出哪怕 30 分钟完全属于自己的空白时间？", en: "Does today's schedule leave even 30 minutes of unscheduled space just for yourself?" },
-    { zh: "最近完成的事情中，哪一件是你愿意发自内心给自己鼓掌的？", en: "Which recent accomplishment genuinely deserves your own quiet applause?" },
-    { zh: "如果只能向五年后的自己提一个问题，你会问什么？", en: "If you could ask your 5-years-from-now self just one question, what would it be?" },
-    { zh: "你手头哪件看起来很复杂的事，其实可以拆成「先发一条消息 / 先写第一行」？", en: "Which intimidating task reduces to simply sending one message or writing one first line?" },
-    { zh: "最近哪一个瞬间让你意识到：慢一点，反而更快？", en: "What recent moment reminded you that going slower is actually faster?" },
-    { zh: "如果本周结束时只复盘一条教训，你最不想重复踩哪个坑？", en: "If you take only one lesson from this week, which trap do you refuse to step into again?" },
-    { zh: "有哪些一直在消耗你、却其实完全不是你责任的事情？", en: "What has been draining you lately that was never actually your responsibility?" },
-    { zh: "最近什么事情让你产生了纯粹的好奇心，不图回报也想弄明白？", en: "What sparked pure curiosity recently—something you'd explore with zero reward?" },
-    { zh: "如果把今天的自己当成要细心照顾的好朋友，你现在会建议他做什么？", en: "If you treated yourself today like a close friend you care for, what would you suggest right now?" }
-];
 
 function formatDormantAge(days: number): string {
     if (days >= 365) {
@@ -707,98 +641,6 @@ export async function fetchReviewExcerpts(
     return { items, styleCounts };
 }
 
-/** 选出「启发一问」，支持 offset 随时换题 */
-export function getDailyQuestionForDate(dateKey: string, offset = 0): DailyQuestionItem {
-    let hash = 2166136261;
-    for (let i = 0; i < dateKey.length; i++) {
-        hash ^= dateKey.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-    }
-    const len = DAILY_QUESTIONS.length;
-    const idx = (((hash >>> 0) % len) + ((offset % len) + len)) % len;
-    return DAILY_QUESTIONS[idx];
-}
-
-export function getTodayDateStamp(): string {
-    return formatDateKey(new Date());
-}
-
-/** 读取今日日记上已记录的「启发一问」原生属性（若今日尚未建日记或未作答则返回 null） */
-export async function fetchTodayDailyQuestionRecord(): Promise<DailyQuestionRecord | null> {
-    const todayKey = getTodayDateStamp();
-    const stamp = todayKey.replace(/-/g, "");
-    const sqlRes = await fetchSyncPost("/api/query/sql", {
-        stmt: `SELECT a1.block_id AS doc_id, a2.value AS payload
-               FROM attributes a1
-               JOIN attributes a2 ON a2.block_id = a1.block_id AND a2.name = '${DAILY_QUESTION_ATTR}'
-               WHERE a1.name = 'custom-dailynote-${stamp}'
-               LIMIT 1`
-    });
-    const row = Array.isArray(sqlRes?.data) ? sqlRes.data[0] : null;
-    if (!row?.doc_id || !row?.payload) return null;
-    try {
-        const parsed = JSON.parse(String(row.payload));
-        if (!parsed || typeof parsed.answer !== "string" || !parsed.answer.trim()) return null;
-        return {
-            dateKey: todayKey,
-            docId: String(row.doc_id),
-            blockId: String(parsed.blockId || row.doc_id),
-            question: String(parsed.question || ""),
-            answer: String(parsed.answer).trim()
-        };
-    } catch {
-        return null;
-    }
-}
-
-/** 将「启发一问」回答以清爽引述块写入今日日记，并在日记属性记录回显 */
-export async function submitDailyQuestionAnswer(
-    question: string,
-    answer: string
-): Promise<DailyQuestionRecord | null> {
-    const cleanAnswer = answer.trim();
-    if (!cleanAnswer) return null;
-
-    const docId = await ensureTodayDailyNoteId();
-    if (!docId) return null;
-
-    const safeQ = question.trim();
-    const answerLines = cleanAnswer.split(/\r?\n/).map(line => `> ${line}`).join("\n");
-    const md = `> **🪞 ${ht("启发一问", "Thought Prompt")}**：${safeQ}\n>\n${answerLines}`;
-
-    const appendRes = await fetchSyncPost("/api/block/appendBlock", {
-        dataType: "markdown",
-        data: md,
-        parentID: docId
-    });
-    if (appendRes?.code !== 0) return null;
-
-    const createdId = appendRes?.data?.[0]?.doOperations?.[0]?.id
-        ? String(appendRes.data[0].doOperations[0].id)
-        : docId;
-
-    const record: DailyQuestionRecord = {
-        dateKey: getTodayDateStamp(),
-        docId,
-        blockId: createdId,
-        question: safeQ,
-        answer: cleanAnswer
-    };
-
-    await fetchSyncPost("/api/attr/setBlockAttrs", {
-        id: docId,
-        attrs: {
-            [DAILY_QUESTION_ATTR]: JSON.stringify({
-                question: record.question,
-                answer: record.answer,
-                blockId: record.blockId
-            })
-        }
-    });
-    notifyHomeDataChanged("doc");
-    return record;
-}
-
 export interface DayRetroSummary {
     habits?: {
         done: number;
@@ -818,10 +660,6 @@ export interface DayRetroSummary {
         totalPlannedHours: number;
         detail: string;
     };
-    dailyQuestion?: {
-        question: string;
-        answer: string;
-    };
 }
 
 /** 读取某一天 Daily Note 上已归档的原生主页属性，供「创作月历」历史回溯展示 */
@@ -836,7 +674,7 @@ export async function fetchDayRetroSummary(
         stmt: `SELECT name, value
                FROM attributes
                WHERE block_id = '${escapeSql(dailyNoteId)}'
-                 AND name IN ('${HABIT_ATTR_NAME}', '${POMODORO_ATTR_NAME}', '${TIMEPLAN_DAILY_ATTR}', '${DAILY_QUESTION_ATTR}')`
+                 AND name IN ('${HABIT_ATTR_NAME}', '${POMODORO_ATTR_NAME}', '${TIMEPLAN_DAILY_ATTR}')`
     });
     const rows: Array<{ name?: string; value?: string }> =
         res?.code === 0 && Array.isArray(res?.data) ? res.data : [];
@@ -946,22 +784,7 @@ export async function fetchDayRetroSummary(
         }
     }
 
-    // 4. 启发一问回顾
-    const rawDq = attrMap.get(DAILY_QUESTION_ATTR);
-    if (rawDq) {
-        try {
-            const parsed = JSON.parse(rawDq);
-            const answer = typeof parsed?.answer === "string" ? parsed.answer.trim() : "";
-            const question = typeof parsed?.question === "string" ? parsed.question.trim() : "";
-            if (answer) {
-                summary.dailyQuestion = { question, answer };
-            }
-        } catch {
-            // ignore malformed JSON
-        }
-    }
-
-    if (!summary.habits && !summary.pomodoro && !summary.timeplan && !summary.dailyQuestion) {
+    if (!summary.habits && !summary.pomodoro && !summary.timeplan) {
         return null;
     }
     return summary;

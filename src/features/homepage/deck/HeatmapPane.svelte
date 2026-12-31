@@ -350,18 +350,6 @@
                                 : formatDurationHours(dayRetro.timeplan.actualHours)}
                         </button>
                     {/if}
-                    {#if dayRetro.dailyQuestion}
-                        <button
-                            type="button"
-                            class="cal-retro-pill"
-                            on:click={openSelectedDaily}
-                            title={dayRetro.dailyQuestion.question
-                                ? `${dayRetro.dailyQuestion.question}\n— ${dayRetro.dailyQuestion.answer}`
-                                : dayRetro.dailyQuestion.answer}
-                        >
-                            🪞 {ht("已答", "Q&A")}
-                        </button>
-                    {/if}
                 </div>
             {/if}
 

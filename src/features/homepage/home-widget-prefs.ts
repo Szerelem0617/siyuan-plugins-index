@@ -40,6 +40,29 @@ export interface ExcerptsPrefs {
     styles: ExcerptStyleKind[];
 }
 
+export type OverviewMetricId =
+    | "habits"
+    | "todos"
+    | "timeplan"
+    | "pomodoro"
+    | "flashcards"
+    | "docs";
+
+export const OVERVIEW_METRIC_ORDER: readonly OverviewMetricId[] = [
+    "habits",
+    "todos",
+    "timeplan",
+    "pomodoro",
+    "flashcards",
+    "docs"
+];
+
+const OVERVIEW_METRIC_SET = new Set<string>(OVERVIEW_METRIC_ORDER);
+
+export interface OverviewPrefs {
+    metrics: OverviewMetricId[];
+}
+
 export interface TimeMilestoneItem {
     id: string;
     title: string;
@@ -64,6 +87,7 @@ export interface HomeWidgetPrefsStorage {
     habits: HabitDefinition[];
     timeProgress: TimeProgressPrefs;
     excerpts: ExcerptsPrefs;
+    overview: OverviewPrefs;
 }
 
 const DEFAULT_HABITS: readonly HabitDefinition[] = [
@@ -95,6 +119,24 @@ function cloneDefaultExcerpts(): ExcerptsPrefs {
     return { styles: ["mark"] };
 }
 
+function cloneDefaultOverview(): OverviewPrefs {
+    return { metrics: ["habits", "todos", "timeplan", "flashcards"] };
+}
+
+function sanitizeOverview(raw?: unknown): OverviewPrefs {
+    if (!raw || typeof raw !== "object") return cloneDefaultOverview();
+    const list = (raw as Partial<OverviewPrefs>).metrics;
+    if (!Array.isArray(list)) return cloneDefaultOverview();
+    const picked = new Set<OverviewMetricId>();
+    for (const item of list) {
+        if (typeof item === "string" && OVERVIEW_METRIC_SET.has(item)) {
+            picked.add(item as OverviewMetricId);
+        }
+    }
+    const ordered = OVERVIEW_METRIC_ORDER.filter(k => picked.has(k));
+    return ordered.length > 0 ? { metrics: ordered } : cloneDefaultOverview();
+}
+
 function sanitizeExcerpts(raw?: unknown): ExcerptsPrefs {
     if (!raw || typeof raw !== "object") return cloneDefaultExcerpts();
     const list = (raw as Partial<ExcerptsPrefs>).styles;
@@ -117,7 +159,8 @@ function sanitizeHabits(raw?: unknown): HabitDefinition[] {
             id: String(h.id),
             label: String(h.label),
             icon: String(h.icon || "💧"),
-            target: Math.max(1, Math.min(99, Number(h.target) || 1))
+            target: Math.max(1, Math.min(99, Number(h.target) || 1)),
+            ...(typeof h.createdAt === "string" && /^\d{8}$/.test(h.createdAt) ? { createdAt: h.createdAt } : {})
         }));
 }
 
@@ -165,7 +208,8 @@ class HomeWidgetPrefsStore {
         version: 1,
         habits: cloneDefaultHabits(),
         timeProgress: cloneDefaultTimeProgress(),
-        excerpts: cloneDefaultExcerpts()
+        excerpts: cloneDefaultExcerpts(),
+        overview: cloneDefaultOverview()
     };
     private loaded = false;
     private loadPromise: Promise<void> | null = null;
@@ -187,7 +231,8 @@ class HomeWidgetPrefsStore {
                 version: 1,
                 habits: sanitizeHabits(raw.habits),
                 timeProgress: sanitizeTimeProgress(raw.timeProgress),
-                excerpts: sanitizeExcerpts(raw.excerpts)
+                excerpts: sanitizeExcerpts(raw.excerpts),
+                overview: sanitizeOverview(raw.overview)
             };
         }
         this.loaded = true;
@@ -240,6 +285,19 @@ class HomeWidgetPrefsStore {
         this.data = {
             ...this.data,
             excerpts: sanitizeExcerpts(next)
+        };
+        this.gate.scheduleSave(() => this.data);
+        this.notify();
+    }
+
+    public getOverview(): OverviewPrefs {
+        return { metrics: [...this.data.overview.metrics] };
+    }
+
+    public setOverview(next: OverviewPrefs): void {
+        this.data = {
+            ...this.data,
+            overview: sanitizeOverview(next)
         };
         this.gate.scheduleSave(() => this.data);
         this.notify();

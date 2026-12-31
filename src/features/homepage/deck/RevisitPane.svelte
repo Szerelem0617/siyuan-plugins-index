@@ -1,8 +1,8 @@
 <script context="module" lang="ts">
     import type { RevisitDocItem, RevisitSourceMode } from "../home-knowledge";
 
-    // 模块级缓存本批 8 篇整理队列：切走或打开文档渐进标注再回来时，已处理条目不回弹。
-    let cachedSourceMode: RevisitSourceMode = "random";
+    // 模块级缓存本批 8 篇整理队列：默认沉睡笔记，切走或打开文档渐进标注再回来时已处理条目不回弹。
+    let cachedSourceMode: RevisitSourceMode = "dormant";
     const cachedBatches = new Map<RevisitSourceMode, { items: RevisitDocItem[]; initialCount: number }>();
 </script>
 

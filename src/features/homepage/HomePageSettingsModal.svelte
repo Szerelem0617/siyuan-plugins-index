@@ -10,7 +10,6 @@
     } from "./home-ui";
 
     export let openOnStartup = false;
-    export let hideTabBarInHome = false;
     export let themeStyle: HomeThemeStyle = "crystal";
     export let clickOpenMode: HomeClickOpenMode = "smart";
     export let urlOpenMode: UrlOpenMode = "external";
@@ -23,7 +22,6 @@
         unbind: void;
         save: {
             openOnStartup: boolean;
-            hideTabBarInHome: boolean;
             themeStyle: HomeThemeStyle;
             clickOpenMode: HomeClickOpenMode;
             urlOpenMode: UrlOpenMode;
@@ -32,7 +30,6 @@
     }>();
 
     let draftOpenOnStartup = openOnStartup;
-    let draftHideTabBarInHome = hideTabBarInHome;
     let draftThemeStyle: HomeThemeStyle = themeStyle;
     let draftClickOpenMode: HomeClickOpenMode = clickOpenMode;
     let draftUrlOpenMode: UrlOpenMode = urlOpenMode;
@@ -54,7 +51,6 @@
     function save(): void {
         dispatch("save", {
             openOnStartup: draftOpenOnStartup,
-            hideTabBarInHome: draftHideTabBarInHome,
             themeStyle: draftThemeStyle,
             clickOpenMode: draftClickOpenMode,
             urlOpenMode: draftUrlOpenMode,
@@ -71,14 +67,6 @@
                 <span class="hps-switch-desc">{ht("启动桌面端后自动切换到已绑定的主页文档", "Automatically open your bound homepage when SiYuan starts")}</span>
             </span>
             <input type="checkbox" class="hps-switch-input" bind:checked={draftOpenOnStartup} />
-        </label>
-
-        <label class="hps-switch-row">
-            <span class="hps-switch-text">
-                <span class="hps-switch-title">{ht("主页全屏沉浸", "Immersive homepage")}</span>
-                <span class="hps-switch-desc">{ht("会隐藏顶部页签栏", "Hides the top tab bar")}</span>
-            </span>
-            <input type="checkbox" class="hps-switch-input" bind:checked={draftHideTabBarInHome} />
         </label>
 
         <div class="index-home-field">

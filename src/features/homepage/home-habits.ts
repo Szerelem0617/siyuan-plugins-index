@@ -17,10 +17,18 @@ export { formatDayStamp };
 export const HABIT_ATTR_NAME = "custom-ix-habits";
 export const POMODORO_ATTR_NAME = "custom-ix-pomodoro";
 
+export interface PomodoroSessionLog {
+    at: string;
+    minutes: number;
+    blockId?: string;
+    label?: string;
+}
+
 export interface DailyPomodoroRecord {
     docId: string;
     count: number;
     minutes: number;
+    sessions: PomodoroSessionLog[];
 }
 
 export interface HabitDefinition {
@@ -28,6 +36,7 @@ export interface HabitDefinition {
     label: string;
     icon: string;
     target: number; // 1 = 单次勾选，>1 = 每日计次目标
+    createdAt?: string; // YYYYMMDD，用于从创建日起计算养成强度与达标率
 }
 
 export interface DailyHabitRecord {
@@ -191,6 +200,7 @@ export async function fetchTodayPomodoroRecord(): Promise<DailyPomodoroRecord> {
     let docId = "";
     let count = 0;
     let minutes = 0;
+    let sessions: PomodoroSessionLog[] = [];
     for (const row of rows) {
         const id = String(row.doc_id || "");
         if (!id) continue;
@@ -198,30 +208,46 @@ export async function fetchTodayPomodoroRecord(): Promise<DailyPomodoroRecord> {
         const raw = String(row.pomo_json || "").trim();
         if (!raw) continue;
         try {
-            const parsed = JSON.parse(raw) as { count?: unknown; minutes?: unknown };
+            const parsed = JSON.parse(raw) as { count?: unknown; minutes?: unknown; sessions?: unknown };
             const c = Number(parsed?.count);
             const m = Number(parsed?.minutes);
             if (Number.isFinite(c) && c > count) {
                 count = Math.floor(c);
                 minutes = Number.isFinite(m) && m > 0 ? Math.floor(m) : 0;
+                sessions = Array.isArray(parsed?.sessions)
+                    ? parsed.sessions
+                        .filter((s): s is PomodoroSessionLog => Boolean(s && typeof s === "object" && typeof (s as PomodoroSessionLog).at === "string"))
+                        .map(s => ({
+                            at: String(s.at),
+                            minutes: Math.max(1, Math.floor(Number(s.minutes) || 25)),
+                            ...(typeof s.blockId === "string" && s.blockId.trim() ? { blockId: s.blockId.trim() } : {}),
+                            ...(typeof s.label === "string" && s.label.trim() ? { label: s.label.trim() } : {})
+                        }))
+                    : [];
                 docId = id;
             }
         } catch {
             // ignore malformed JSON
         }
     }
-    return { docId, count, minutes };
+    return { docId, count, minutes, sessions };
 }
 
-/** 将当日番茄专注累计写回目标 Daily Note 的 `custom-ix-pomodoro` 属性 */
+/** 将当日番茄专注累计与单次上下文记录（含 blockId / label）写回目标 Daily Note 的 `custom-ix-pomodoro` 属性 */
 export async function saveDailyPomodoroRecord(
     docId: string,
     count: number,
-    minutes: number
+    minutes: number,
+    sessions: readonly PomodoroSessionLog[] = []
 ): Promise<boolean> {
     const cleanCount = Math.max(0, Math.floor(count));
     const cleanMinutes = Math.max(0, Math.floor(minutes));
-    const serialized = cleanCount > 0 ? JSON.stringify({ count: cleanCount, minutes: cleanMinutes }) : "";
+    const payload = {
+        count: cleanCount,
+        minutes: cleanMinutes,
+        ...(sessions.length > 0 ? { sessions } : {})
+    };
+    const serialized = cleanCount > 0 ? JSON.stringify(payload) : "";
     const res = await fetchSyncPost("/api/attr/setBlockAttrs", {
         id: docId,
         attrs: { [POMODORO_ATTR_NAME]: serialized }

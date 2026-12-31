@@ -24,7 +24,7 @@
     import { openRootDocument } from "./home-actions";
     import { fetchFlashcardOverview, openFloatingFlashcardReview, openNativeFlashcardReview, type FlashcardOverview } from "./home-flashcards";
     import { glanceDoc, handleGlanceClick } from "./home-glance";
-    import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, registerFocusHomepageTabHandler, requestFocusHomepageTab, type HomeDataChangeScope } from "./home-ui";
+    import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, onHomeEntered, registerFocusHomepageTabHandler, requestFocusHomepageTab, type HomeDataChangeScope } from "./home-ui";
     import {
         clearExternalProtyleDropIndicator,
         computeDropSide,
@@ -54,7 +54,6 @@
     import HeatmapPane from "./deck/HeatmapPane.svelte";
     import HabitPane from "./deck/HabitPane.svelte";
     import TodayOverviewPane from "./deck/TodayOverviewPane.svelte";
-    import PomodoroPane from "./deck/PomodoroPane.svelte";
     import TimeblockPane from "./deck/TimeblockPane.svelte";
     import TimeProgressPane from "./deck/TimeProgressPane.svelte";
     import KnowledgeHubPane from "./deck/KnowledgeHubPane.svelte";
@@ -63,7 +62,8 @@
     import FlashcardsPane from "./deck/FlashcardsPane.svelte";
     import RevisitPane from "./deck/RevisitPane.svelte";
     import ExcerptsPane from "./deck/ExcerptsPane.svelte";
-    import DailyQuestionPane from "./deck/DailyQuestionPane.svelte";
+    import ScratchpadPane from "./deck/ScratchpadPane.svelte";
+    import WeeklyReviewPane from "./deck/WeeklyReviewPane.svelte";
     import FocusBlockGrid from "./focus/FocusBlockGrid.svelte";
     import TodayTodosView from "./focus/TodayTodosView.svelte";
     import BookmarkTagExplorer from "./focus/BookmarkTagExplorer.svelte";
@@ -114,7 +114,7 @@
     let databasesPaneRef: DatabasesPane | null = null;
     let revisitPaneRef: RevisitPane | null = null;
     let excerptsPaneRef: ExcerptsPane | null = null;
-    let dailyQuestionPaneRef: DailyQuestionPane | null = null;
+    let weeklyReviewPaneRef: WeeklyReviewPane | null = null;
     let habitBadgeText = "";
 
     // ─── 拖拽与弹窗态 ───
@@ -252,8 +252,8 @@
             if (force) await revisitPaneRef?.refreshBatch();
         } else if (tab.kind === "excerpts") {
             if (force) await excerptsPaneRef?.refresh();
-        } else if (tab.kind === "daily-question") {
-            await dailyQuestionPaneRef?.refresh();
+        } else if (tab.kind === "weekly-review") {
+            await weeklyReviewPaneRef?.refresh();
         } else if (tab.kind === "heatmap") {
             await heatmapPaneRef?.refresh();
         } else if (tab.kind === "habits") {
@@ -393,8 +393,6 @@
     function handleTodayTodoToggled(ev: CustomEvent<{ id: string; checked: boolean }>): void {
         if (ev.detail.checked) {
             todoItems = todoItems.filter(t => t.id !== ev.detail.id);
-        } else {
-            void fetchPendingTodos(24).then(list => { todoItems = list; });
         }
     }
 
@@ -781,7 +779,8 @@
         // 跨卡事件总线联动：在任意卡片完成标注/制卡/速记待办/删文档后，按 scope 精准静默刷新受影响的页签
         let syncTimer: ReturnType<typeof setTimeout> | null = null;
         const pendingScopes = new Set<HomeDataChangeScope>();
-        const unsubData = onHomeDataChanged((scope) => {
+        const unsubData = onHomeDataChanged((scope, detail) => {
+            if (detail?.optimistic) return;
             if (scope !== "doc" && scope !== "todo" && scope !== "flashcard") return;
             pendingScopes.add(scope);
             if (syncTimer) clearTimeout(syncTimer);
@@ -799,6 +798,12 @@
                     void Promise.all(targets.map(t => loadTabData(t)));
                 }
             }, 260);
+        });
+
+        const unsubEnter = onHomeEntered(() => {
+            if (!panelEl || !panelEl.isConnected || panelEl.offsetParent === null) return;
+            if (!activeTabObj) return;
+            void loadTabData(activeTabObj, false);
         });
 
         let focusFlashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -836,6 +841,7 @@
         }
         return () => {
             unsubData();
+            unsubEnter();
             unsubFocus();
             unsubDeck();
             if (syncTimer) clearTimeout(syncTimer);
@@ -953,22 +959,23 @@
         </div>
 
         <div class="header-right">
-            {#if activeTabObj?.kind === "habits"}
-                <button
-                    type="button"
-                    class="deck-action-btn"
-                    on:click={() => habitPaneRef?.openAddModal()}
-                    title={ht("添加每日习惯或计数器", "Add habit")}
-                >
-                    {ht("+ 添加习惯", "+ Habit")}
-                </button>
-            {:else if activeTabObj?.kind === "timeblock"}
+            {#if activeTabObj?.kind === "timeblock"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
                     on:click={() => timeblockPaneRef?.openConfigModal()}
                     title={ht("配置本周分类名称、颜色与绑定的思源文档", "Configure weekly categories & links")}
                     aria-label={ht("配置本周分类", "Configure weekly categories")}
+                >
+                    ✎
+                </button>
+            {:else if activeTabObj?.kind === "today-overview"}
+                <button
+                    type="button"
+                    class="ix-bento-icon-btn"
+                    on:click={() => todayOverviewPaneRef?.openConfigModal()}
+                    title={ht("自定义今日速览展示的指标卡", "Choose overview metric cards")}
+                    aria-label={ht("自定义今日速览指标", "Configure overview cards")}
                 >
                     ✎
                 </button>
@@ -1003,16 +1010,7 @@
                 >
                     {ht("↻ 换一批", "↻ Shuffle")}
                 </button>
-            {:else if activeTabObj?.kind === "daily-question"}
-                <button
-                    type="button"
-                    class="deck-subtle-btn"
-                    on:click={() => dailyQuestionPaneRef?.nextQuestion()}
-                    title={ht("换一道启发问题", "Next prompt")}
-                >
-                    {ht("↻ 换一题", "↻ Next")}
-                </button>
-            {:else if activeTabObj?.kind !== "pomodoro" && activeTabObj?.kind !== "timeblock"}
+            {:else if activeTabObj?.kind !== "timeblock" && activeTabObj?.kind !== "scratchpad" && activeTabObj?.kind !== "habits"}
                 <button
                     type="button"
                     class="ix-bento-icon-btn"
@@ -1149,14 +1147,14 @@
                         bind:this={habitPaneRef}
                         bind:badgeText={habitBadgeText}
                     />
+                {:else if activeTabObj?.kind === "scratchpad"}
+                    <ScratchpadPane {app} />
                 {:else if activeTabObj?.kind === "today-overview"}
                     <TodayOverviewPane
                         bind:this={todayOverviewPaneRef}
                         {app}
                         excludeDocId={getHomeDocId?.() || ""}
                     />
-                {:else if activeTabObj?.kind === "pomodoro"}
-                    <PomodoroPane />
                 {:else if activeTabObj?.kind === "time-progress"}
                     <TimeProgressPane
                         bind:this={timeProgressPaneRef}
@@ -1194,10 +1192,10 @@
                         on:cardAdded={() => void loadTabData(BUILTIN_TABS.flashcards.tab, true)}
                         on:openTab={(ev) => openOrAddBuiltinTab(ev.detail)}
                     />
-                {:else if activeTabObj?.kind === "daily-question"}
-                    <DailyQuestionPane
-                        bind:this={dailyQuestionPaneRef}
-                        {app}
+                {:else if activeTabObj?.kind === "weekly-review"}
+                    <WeeklyReviewPane
+                        bind:this={weeklyReviewPaneRef}
+                        excludeDocId={getHomeDocId?.() || ""}
                     />
                 {/if}
             </div>

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { showMessage, type App } from "siyuan";
+    import { fetchSyncPost, showMessage, type App } from "siyuan";
+    import HomeModalShell from "../HomeModalShell.svelte";
     import { fetchPendingTodos, fetchTodayTodos } from "../home-queries";
     import {
         fetchHabitHistory,
@@ -12,7 +13,6 @@
         openFloatingFlashcardReview,
         openNativeFlashcardReview
     } from "../home-flashcards";
-    import { fetchTodayDailyQuestionRecord } from "../home-knowledge";
     import {
         TIMEPLAN_SLOTS_COUNT,
         TIMEPLAN_START_HOUR,
@@ -25,10 +25,22 @@
         type TimePlanCatCode,
         type TimePlanCategory
     } from "../home-timeplan";
-    import { homeWidgetPrefsStore } from "../home-widget-prefs";
+    import {
+        OVERVIEW_METRIC_ORDER,
+        homeWidgetPrefsStore,
+        type OverviewMetricId
+    } from "../home-widget-prefs";
     import { openJumpBlock, openRootDocument } from "../home-actions";
     import { glanceDoc, handleGlanceClick } from "../home-glance";
+    import {
+        formatPomodoroClock,
+        getPomodoroSnapshot,
+        subscribePomodoro,
+        togglePomodoroRun,
+        type PomoSnapshot
+    } from "../home-pomodoro";
     import { homeClickOpenMode, ht, isGlanceDefaultForZone, onHomeDataChanged, requestFocusHomepageTab } from "../home-ui";
+    import { escapeSql } from "../home-utils";
 
     export let app: App;
     export let excludeDocId = "";
@@ -44,16 +56,21 @@
         remainMin: number;
     }
 
+    const METRIC_META: Record<OverviewMetricId, { icon: string; name: string; nameEn: string; desc: string; descEn: string }> = {
+        habits: { icon: "💧", name: "习惯养成", nameEn: "Habits", desc: "今日已完成习惯数 / 目标总数", descEn: "Daily habit check-ins" },
+        todos: { icon: "📅", name: "今日待办", nameEn: "Tasks", desc: "今日任务完成进度或全库未完成数", descEn: "Today & open todo progress" },
+        timeplan: { icon: "🧱", name: "时间完成", nameEn: "Time Plan", desc: "今日时间规划总量完成率与按点履约", descEn: "Timeplan quota completion & adherence" },
+        pomodoro: { icon: "🍅", name: "番茄专注", nameEn: "Pomodoro", desc: "今日完成番茄个数与专注时长，点击直接启停", descEn: "Daily Pomodoros — click to start/pause" },
+        flashcards: { icon: "🃏", name: "闪卡复习", nameEn: "Flashcards", desc: "今日待复习闪卡数量，点击直接开刷", descEn: "Due flashcards — click to study" },
+        docs: { icon: "📝", name: "今日文档", nameEn: "Today Docs", desc: "今日编辑或更新过的文档篇数", descEn: "Docs edited today" }
+    };
+
     let loading = true;
     let loadedOnce = false;
 
-    // 1. 此刻聚焦条（联动时间规划 + 番茄 + 启发一问）
     let activeSpan: ActiveTimeSpan | null = null;
     let dailyNoteId = "";
-    let dqAnswered = false;
-    let dqSummaryTip = "";
 
-    // 2. 今日收口 4 格
     let habitsDone = 0;
     let habitsTotal = 0;
     let habitsDetail = "";
@@ -68,11 +85,36 @@
     let elapsedPlannedHours = 0;
     let actualHours = 0;
     let totalPlannedHours = 0;
+
     let pomoCount = 0;
     let pomoMinutes = 0;
+    let pomoSnap: PomoSnapshot = getPomodoroSnapshot();
 
     let dueCards = 0;
     let totalCards = 0;
+    let todayDocsCount = 0;
+
+    let visibleMetrics: OverviewMetricId[] = homeWidgetPrefsStore.getOverview().metrics;
+    let configModalOpen = false;
+
+    export function openConfigModal(): void {
+        configModalOpen = true;
+    }
+
+    function toggleMetric(id: OverviewMetricId): void {
+        let next: OverviewMetricId[];
+        if (visibleMetrics.includes(id)) {
+            if (visibleMetrics.length <= 1) {
+                showMessage(ht("至少保留 1 项展示指标", "Keep at least 1 metric card"), 1600, "info");
+                return;
+            }
+            next = visibleMetrics.filter(x => x !== id);
+        } else {
+            next = OVERVIEW_METRIC_ORDER.filter(k => k === id || visibleMetrics.includes(k));
+        }
+        visibleMetrics = next;
+        homeWidgetPrefsStore.setOverview({ metrics: next });
+    }
 
     function fmtClock(totalMin: number): string {
         const h = Math.floor(totalMin / 60);
@@ -146,14 +188,27 @@
         totalPlannedHours = stats.totalPlannedHours;
     }
 
+    async function fetchTodayEditedDocsCount(todayStamp: string): Promise<number> {
+        const excludeClause = excludeDocId ? `AND id != '${escapeSql(excludeDocId)}'` : "";
+        const res = await fetchSyncPost("/api/query/sql", {
+            stmt: `SELECT COUNT(DISTINCT id) AS cnt
+                   FROM blocks
+                   WHERE type = 'd'
+                     AND updated >= '${escapeSql(todayStamp)}000000'
+                     ${excludeClause}`
+        });
+        return res?.code === 0 && Array.isArray(res?.data) && res.data[0]
+            ? Number(res.data[0].cnt) || 0
+            : 0;
+    }
+
     export async function refresh(): Promise<void> {
         loading = true;
         try {
             const now = new Date();
-            const todayKey = formatDateKey(now);
             const todayStamp = formatDayStamp(now);
 
-            const [, , todayTaskData, allPending, habitHist, pomoRec, flashcards, dqRec] = await Promise.all([
+            const [, , todayTaskData, allPending, habitHist, pomoRec, flashcards, docsCnt] = await Promise.all([
                 timePlanStore.init(),
                 homeWidgetPrefsStore.init(),
                 fetchTodayTodos(40),
@@ -161,14 +216,14 @@
                 fetchHabitHistory(1),
                 fetchTodayPomodoroRecord(),
                 fetchFlashcardOverview(),
-                fetchTodayDailyQuestionRecord()
+                fetchTodayEditedDocsCount(todayStamp)
             ]);
 
+            visibleMetrics = homeWidgetPrefsStore.getOverview().metrics;
             computeTimePlanSnapshot();
 
             dailyNoteId = todayTaskData.dailyNoteIds[0] || "";
 
-            // 习惯打卡收口
             const habitDefs = homeWidgetPrefsStore.getHabits();
             const todayCounts = habitHist.get(todayStamp)?.counts || {};
             habitsTotal = habitDefs.length;
@@ -182,21 +237,16 @@
             habitsDone = doneCnt;
             habitsDetail = detailParts.join(" · ");
 
-            // 待办收口
             const todayAll = [...todayTaskData.dailyNoteTasks, ...todayTaskData.createdTodayTasks];
             todayTodosTotal = todayAll.length;
             todayTodosDone = todayAll.filter(t => t.checked).length;
             pendingTodos = allPending.length;
 
-            // 番茄 & 闪卡 & 启发一问
             pomoCount = pomoRec.count;
             pomoMinutes = pomoRec.minutes;
             dueCards = flashcards.totalDue;
             totalCards = flashcards.totalCards;
-            dqAnswered = Boolean(dqRec);
-            dqSummaryTip = dqRec
-                ? `${dqRec.question}\n— ${dqRec.answer}`
-                : ht("启发一问尚未作答", "Thought prompt not answered yet");
+            todayDocsCount = docsCnt;
 
             loadedOnce = true;
         } finally {
@@ -221,12 +271,18 @@
         showMessage(ht(`当前主页尚未添加「${label}」，可点右上角 + 添加`, `"${label}" is not on this homepage yet — add it via top-right +`), 2200, "info");
     }
 
+    $: gridCols = visibleMetrics.length <= 4 ? Math.max(1, visibleMetrics.length) : 3;
     $: habitsPct = habitsTotal > 0 ? Math.min(100, Math.round((habitsDone / habitsTotal) * 100)) : 0;
     $: habitsClear = habitsTotal > 0 && habitsDone >= habitsTotal;
     $: todosPct = todayTodosTotal > 0 ? Math.min(100, Math.round((todayTodosDone / todayTodosTotal) * 100)) : (pendingTodos === 0 ? 100 : 0);
     $: todosClear = todayTodosTotal > 0 ? todayTodosDone >= todayTodosTotal : pendingTodos === 0;
-    $: timePct = totalPlannedHours > 0 ? Math.min(100, completionPct) : (actualHours > 0 || pomoCount > 0 ? 100 : 0);
+    $: timePct = totalPlannedHours > 0 ? Math.min(100, completionPct) : (actualHours > 0 ? 100 : 0);
     $: timeGood = totalPlannedHours > 0 ? completionPct >= 80 : false;
+    $: livePomoCount = Math.max(pomoCount, pomoSnap.completedToday);
+    $: livePomoMinutes = Math.max(pomoMinutes, pomoSnap.minutesToday);
+    $: pomoPct = pomoSnap.running
+        ? Math.round((1 - pomoSnap.remainingSeconds / Math.max(1, pomoSnap.totalSeconds)) * 100)
+        : Math.min(100, livePomoCount * 25);
     $: cardsClear = totalCards > 0 && dueCards === 0;
 
     let syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -234,7 +290,16 @@
 
     onMount(() => {
         void refresh();
-        const unsubData = onHomeDataChanged(() => {
+        const unsubData = onHomeDataChanged((scope, detail) => {
+            if (scope === "todo" && detail?.optimistic && typeof detail.todoChecked === "boolean") {
+                const delta = detail.todoChecked ? 1 : -1;
+                if (detail.fromPending) {
+                    todayTodosTotal = Math.max(0, todayTodosTotal + delta);
+                }
+                todayTodosDone = Math.max(0, Math.min(todayTodosTotal, todayTodosDone + delta));
+                pendingTodos = Math.max(0, pendingTodos - delta);
+                return;
+            }
             if (syncTimer) clearTimeout(syncTimer);
             syncTimer = setTimeout(() => {
                 syncTimer = null;
@@ -242,14 +307,17 @@
             }, 260);
         });
         const unsubPrefs = homeWidgetPrefsStore.subscribe(() => {
+            visibleMetrics = homeWidgetPrefsStore.getOverview().metrics;
             if (loadedOnce) void refresh();
         });
+        const unsubPomo = subscribePomodoro((next) => { pomoSnap = next; });
         clockTimer = setInterval(() => {
             if (loadedOnce) computeTimePlanSnapshot();
         }, 60_000);
         return () => {
             unsubData();
             unsubPrefs();
+            unsubPomo();
             if (syncTimer) clearTimeout(syncTimer);
             if (clockTimer) clearInterval(clockTimer);
         };
@@ -262,7 +330,7 @@
 </script>
 
 <div class="ov-wrap">
-    <!-- 1. 此刻聚焦条（联动时间规划当前/下一时段 + 绑定文档直达 + 番茄/每日一问状态） -->
+    <!-- 1. 此刻聚焦条 -->
     <div class="ov-now-bar" class:is-live={activeSpan?.kind === "now"}>
         {#if activeSpan}
             <div class="ov-now-main">
@@ -300,11 +368,11 @@
         {:else}
             <div class="ov-now-main">
                 <span class="ov-now-idle-ico" aria-hidden="true">
-                    {pomoCount > 0 ? "🍅" : "✦"}
+                    {livePomoCount > 0 ? "🍅" : "✦"}
                 </span>
                 <span class="ov-now-idle-txt">
-                    {#if pomoCount > 0}
-                        {ht(`今日已专注 ${pomoCount} 个番茄（${pomoMinutes}m）`, `${pomoCount} Pomodoros today (${pomoMinutes}m)`)}
+                    {#if livePomoCount > 0}
+                        {ht(`今日已专注 ${livePomoCount} 个番茄（${livePomoMinutes}m）`, `${livePomoCount} Pomodoros today (${livePomoMinutes}m)`)}
                     {:else}
                         {ht("今日暂无排期", "No blocks planned today")}
                     {/if}
@@ -313,158 +381,231 @@
         {/if}
     </div>
 
-    <!-- 2. 今日收口 4 格（习惯 / 待办 / 履约或专注 / 闪卡） -->
-    <div class="ov-stats">
-        <button
-            type="button"
-            class="ov-card ov-card--btn"
-            class:is-done={habitsClear}
-            on:click={(ev) => jumpToWidgetTab("habits", ht("习惯养成", "Habits"), ev)}
-            title={habitsDetail
-                ? `${habitsDetail}\n${ht("点击跳转到「习惯养成」", "Click to jump to Habits")}`
-                : ht("点击跳转到「习惯养成」打卡", "Click to jump to Habits")}
-        >
-            <div class="ov-card-val">
-                <span class="ov-num" class:is-green={habitsClear}>
-                    {loading && !loadedOnce ? "…" : (habitsTotal > 0 ? `${habitsDone}/${habitsTotal}` : "—")}
-                </span>
-            </div>
-            <span class="ov-label">{habitsClear ? ht("习惯 ✓", "Habits ✓") : ht("习惯", "Habits")}</span>
-            <span class="ov-bar-track" aria-hidden="true">
-                <span class="ov-bar-fill" class:is-green={habitsClear} style={`width:${habitsPct}%;`}></span>
-            </span>
-        </button>
-
-        <button
-            type="button"
-            class="ov-card ov-card--btn"
-            class:is-done={todosClear && loadedOnce}
-            on:click={(ev) => jumpToWidgetTab("today-todos", ht("今日任务", "Today Tasks"), ev, true)}
-            title={todayTodosTotal > 0
-                ? ht(`今日待办完成 ${todayTodosDone}/${todayTodosTotal} · 全库未完 ${pendingTodos} 项（点击跳转今日任务）`, `Today ${todayTodosDone}/${todayTodosTotal} · ${pendingTodos} open total`)
-                : ht(`全库未完待办 ${pendingTodos} 项（点击跳转今日任务）`, `${pendingTodos} open todos`)}
-        >
-            <div class="ov-card-val">
-                <span class="ov-num" class:is-green={todosClear && loadedOnce}>
-                    {#if loading && !loadedOnce}
-                        …
-                    {:else if todayTodosTotal > 0}
-                        {todayTodosDone}/{todayTodosTotal}
-                    {:else}
-                        {pendingTodos}
-                    {/if}
-                </span>
-            </div>
-            <span class="ov-label">
-                {#if todayTodosTotal > 0}
-                    {todosClear ? ht("待办 ✓", "Tasks ✓") : ht("待办", "Tasks")}
-                {:else}
-                    {pendingTodos === 0 && loadedOnce ? ht("待办 ✓", "Clear ✓") : ht("待办", "Open")}
-                {/if}
-            </span>
-            <span class="ov-bar-track" aria-hidden="true">
-                <span class="ov-bar-fill" class:is-green={todosClear && loadedOnce} style={`width:${todosPct}%;`}></span>
-            </span>
-        </button>
-
-        <button
-            type="button"
-            class="ov-card ov-card--btn"
-            class:is-done={timeGood}
-            on:click={(ev) => {
-                const usePomo = elapsedPlannedHours === 0 && actualHours === 0 && totalPlannedHours === 0 && pomoCount > 0;
-                jumpToWidgetTab(usePomo ? "pomodoro" : "timeblock", usePomo ? ht("番茄专注", "Pomodoro") : ht("时间规划", "Time Planner"), ev);
-            }}
-            title={totalPlannedHours > 0
-                ? ht(
-                    `总量完成 ${completionPct}%（按类封顶 ${formatDurationHours(completedHours)} / 规划 ${formatDurationHours(totalPlannedHours)}）` +
-                    (elapsedPlannedHours > 0 ? ` · 按点履约 ${adherencePct}%` : "") +
-                    (pomoCount > 0 ? ` · 🍅 ${pomoCount}个(${pomoMinutes}m)` : "") +
-                    ` · 点击跳转时间规划`,
-                    `Quota done ${completionPct}% (${formatDurationHours(completedHours)}/${formatDurationHours(totalPlannedHours)})` +
-                    (elapsedPlannedHours > 0 ? ` · On-time ${adherencePct}%` : "")
-                )
-                : actualHours > 0
-                    ? ht(`今日执行 ${formatDurationHours(actualHours)}${pomoCount > 0 ? ` · 🍅 ${pomoCount}个(${pomoMinutes}m)` : ""} · 点击跳转时间规划`, `Executed ${formatDurationHours(actualHours)}`)
-                    : pomoCount > 0
-                        ? ht(`今日专注 ${pomoCount} 个番茄（${pomoMinutes} 分钟）· 点击跳转番茄专注`, `${pomoCount} Pomodoros (${pomoMinutes}m)`)
-                        : ht("点击跳转到「时间规划」记录今日投入", "Click to jump to Time Planner")}
-        >
-            <div class="ov-card-val">
-                <span class="ov-num" class:is-green={timeGood} class:accent={totalPlannedHours > 0 && !timeGood}>
-                    {#if loading && !loadedOnce}
-                        …
-                    {:else if totalPlannedHours > 0}
-                        {completionPct}%
-                    {:else if actualHours > 0}
-                        {formatDurationHours(actualHours)}
-                    {:else if pomoCount > 0}
-                        {pomoCount}🍅
-                    {:else}
-                        —
-                    {/if}
-                </span>
-            </div>
-            <span class="ov-label">
-                {#if totalPlannedHours > 0}
-                    {ht("完成", "Done")}
-                {:else if actualHours > 0}
-                    {ht("执行", "Done")}
-                {:else if pomoCount > 0}
-                    {ht(`专注 ${pomoMinutes}m`, `${pomoMinutes}m`)}
-                {:else}
-                    {ht("专注", "Focus")}
-                {/if}
-            </span>
-            <span class="ov-bar-track" aria-hidden="true">
-                <span class="ov-bar-fill" class:is-green={timeGood} style={`width:${timePct}%;`}></span>
-            </span>
-        </button>
-
-        <button
-            type="button"
-            class="ov-card ov-card--btn"
-            class:is-done={cardsClear}
-            disabled={dueCards <= 0}
-            on:click={(ev) => {
-                if (dueCards <= 0) return;
-                handleGlanceClick(ev, () => openFloatingFlashcardReview(app), () => openNativeFlashcardReview(app));
-            }}
-            title={dueCards > 0
-                ? isGlanceDefaultForZone($homeClickOpenMode)
-                    ? ht(`点击悬浮开刷闪卡（待复习 ${dueCards} / 总计 ${totalCards}）· ⌥+点击打开原生页签`, `Study ${dueCards} due flashcards floating · Alt+Click native tab`)
-                    : ht(`点击打开原生复习页签（待复习 ${dueCards} / 总计 ${totalCards}）· ⌥+点击悬浮开刷`, `Study ${dueCards} due flashcards in tab · Alt+Click floating`)
-                : ht("今日闪卡已清零", "All flashcards done")}
-        >
-            <div class="ov-card-val">
-                <span class="ov-num" class:accent={dueCards > 0} class:is-green={cardsClear}>
-                    {loading && !loadedOnce ? "…" : dueCards}
-                </span>
-            </div>
-            <span class="ov-label">
-                {dueCards > 0 ? ht("闪卡 ▸", "Cards ▸") : ht("闪卡 ✓", "Cards ✓")}
-            </span>
-            <span class="ov-bar-track" aria-hidden="true">
-                <span
-                    class="ov-bar-fill"
-                    class:is-green={cardsClear}
-                    style={`width:${dueCards === 0 ? 100 : (totalCards > 0 ? Math.max(12, Math.round(((totalCards - dueCards) / totalCards) * 100)) : 20)}%;`}
-                ></span>
-            </span>
-        </button>
+    <!-- 2. 可自定义今日指标卡（支持 1–6 项自由组合） -->
+    <div class="ov-stats" style={`--ov-cols:${gridCols};`} class:is-compact={visibleMetrics.length > 4}>
+        {#each visibleMetrics as metric (metric)}
+            {#if metric === "habits"}
+                <button
+                    type="button"
+                    class="ov-card ov-card--btn"
+                    class:is-done={habitsClear}
+                    on:click={(ev) => jumpToWidgetTab("habits", ht("习惯养成", "Habits"), ev)}
+                    title={habitsDetail
+                        ? `${habitsDetail}\n${ht("点击跳转到「习惯养成」", "Click to jump to Habits")}`
+                        : ht("点击跳转到「习惯养成」打卡", "Click to jump to Habits")}
+                >
+                    <div class="ov-card-val">
+                        <span class="ov-num" class:is-green={habitsClear}>
+                            {loading && !loadedOnce ? "…" : (habitsTotal > 0 ? `${habitsDone}/${habitsTotal}` : "—")}
+                        </span>
+                    </div>
+                    <span class="ov-label">{habitsClear ? ht("习惯 ✓", "Habits ✓") : ht("习惯", "Habits")}</span>
+                    <span class="ov-bar-track" aria-hidden="true">
+                        <span class="ov-bar-fill" class:is-green={habitsClear} style={`width:${habitsPct}%;`}></span>
+                    </span>
+                </button>
+            {:else if metric === "todos"}
+                <button
+                    type="button"
+                    class="ov-card ov-card--btn"
+                    class:is-done={todosClear && loadedOnce}
+                    on:click={(ev) => jumpToWidgetTab("today-todos", ht("今日任务", "Today Tasks"), ev, true)}
+                    title={todayTodosTotal > 0
+                        ? ht(`今日任务已完成 ${todayTodosDone}/${todayTodosTotal} · 全库待办 ${pendingTodos} 项 · 点击跳转`, `Today ${todayTodosDone}/${todayTodosTotal} · ${pendingTodos} open`)
+                        : ht(`全库未完成待办 ${pendingTodos} 项 · 点击跳转`, `${pendingTodos} open todos`)}
+                >
+                    <div class="ov-card-val">
+                        <span class="ov-num" class:is-green={todosClear && loadedOnce}>
+                            {#if loading && !loadedOnce}
+                                …
+                            {:else if todayTodosTotal > 0}
+                                {todayTodosDone}/{todayTodosTotal}
+                            {:else}
+                                {pendingTodos}
+                            {/if}
+                        </span>
+                    </div>
+                    <span class="ov-label">
+                        {#if todayTodosTotal > 0}
+                            {todosClear ? ht("待办 ✓", "Tasks ✓") : ht("待办", "Tasks")}
+                        {:else}
+                            {pendingTodos === 0 && loadedOnce ? ht("待办 ✓", "Clear ✓") : ht("待办", "Open")}
+                        {/if}
+                    </span>
+                    <span class="ov-bar-track" aria-hidden="true">
+                        <span class="ov-bar-fill" class:is-green={todosClear && loadedOnce} style={`width:${todosPct}%;`}></span>
+                    </span>
+                </button>
+            {:else if metric === "timeplan"}
+                <button
+                    type="button"
+                    class="ov-card ov-card--btn"
+                    class:is-done={timeGood}
+                    on:click={(ev) => jumpToWidgetTab("timeblock", ht("时间规划", "Time Planner"), ev)}
+                    title={totalPlannedHours > 0
+                        ? ht(
+                            `总量完成 ${completionPct}%（按类封顶 ${formatDurationHours(completedHours)} / 规划 ${formatDurationHours(totalPlannedHours)}）` +
+                            (elapsedPlannedHours > 0 ? ` · 按点履约 ${adherencePct}%` : "") +
+                            ` · 点击跳转时间规划`,
+                            `Quota done ${completionPct}% (${formatDurationHours(completedHours)}/${formatDurationHours(totalPlannedHours)})`
+                        )
+                        : actualHours > 0
+                            ? ht(`今日执行 ${formatDurationHours(actualHours)} · 点击跳转时间规划`, `Executed ${formatDurationHours(actualHours)}`)
+                            : ht("点击跳转到「时间规划」记录今日投入", "Click to jump to Time Planner")}
+                >
+                    <div class="ov-card-val">
+                        <span class="ov-num" class:is-green={timeGood} class:accent={totalPlannedHours > 0 && !timeGood}>
+                            {#if loading && !loadedOnce}
+                                …
+                            {:else if totalPlannedHours > 0}
+                                {completionPct}%
+                            {:else if actualHours > 0}
+                                {formatDurationHours(actualHours)}
+                            {:else}
+                                —
+                            {/if}
+                        </span>
+                    </div>
+                    <span class="ov-label">
+                        {totalPlannedHours > 0 ? ht("完成", "Done") : actualHours > 0 ? ht("执行", "Logged") : ht("规划", "Plan")}
+                    </span>
+                    <span class="ov-bar-track" aria-hidden="true">
+                        <span class="ov-bar-fill" class:is-green={timeGood} style={`width:${timePct}%;`}></span>
+                    </span>
+                </button>
+            {:else if metric === "pomodoro"}
+                <button
+                    type="button"
+                    class="ov-card ov-card--btn"
+                    class:is-done={livePomoCount >= 4 && !pomoSnap.running}
+                    on:click={() => togglePomodoroRun()}
+                    title={pomoSnap.running
+                        ? ht(`专注进行中 ${formatPomodoroClock(pomoSnap.remainingSeconds)} · 点击暂停`, `Running ${formatPomodoroClock(pomoSnap.remainingSeconds)} · Click to pause`)
+                        : ht(`今日完成 ${livePomoCount} 个番茄（${livePomoMinutes} 分钟）· 点击直接开始 25m 专注`, `${livePomoCount} Pomodoros (${livePomoMinutes}m) · Click to start 25m`)}
+                >
+                    <div class="ov-card-val">
+                        <span class="ov-num" class:accent={pomoSnap.running} class:is-green={livePomoCount >= 4 && !pomoSnap.running}>
+                            {#if pomoSnap.running}
+                                {formatPomodoroClock(pomoSnap.remainingSeconds)}
+                            {:else if loading && !loadedOnce}
+                                …
+                            {:else}
+                                {livePomoCount}🍅
+                            {/if}
+                        </span>
+                    </div>
+                    <span class="ov-label">
+                        {#if pomoSnap.running}
+                            {pomoSnap.mode === "break" ? ht("休息中", "Break") : ht("专注中", "Focusing")}
+                        {:else if livePomoMinutes > 0}
+                            {ht(`番茄 ${livePomoMinutes}m`, `${livePomoMinutes}m`)}
+                        {:else}
+                            {ht("番茄 ▶", "Focus ▶")}
+                        {/if}
+                    </span>
+                    <span class="ov-bar-track" aria-hidden="true">
+                        <span class="ov-bar-fill" class:is-green={livePomoCount >= 4 && !pomoSnap.running} style={`width:${pomoPct}%;`}></span>
+                    </span>
+                </button>
+            {:else if metric === "flashcards"}
+                <button
+                    type="button"
+                    class="ov-card ov-card--btn"
+                    class:is-done={cardsClear}
+                    disabled={dueCards <= 0}
+                    on:click={(ev) => {
+                        if (dueCards <= 0) return;
+                        handleGlanceClick(ev, () => openFloatingFlashcardReview(app), () => openNativeFlashcardReview(app));
+                    }}
+                    title={dueCards > 0
+                        ? isGlanceDefaultForZone($homeClickOpenMode)
+                            ? ht(`点击悬浮开刷闪卡（待复习 ${dueCards} / 总计 ${totalCards}）· ⌥+点击打开原生页签`, `Study ${dueCards} due flashcards floating · Alt+Click native tab`)
+                            : ht(`点击打开原生复习页签（待复习 ${dueCards} / 总计 ${totalCards}）· ⌥+点击悬浮开刷`, `Study ${dueCards} due flashcards in tab · Alt+Click floating`)
+                        : ht("今日闪卡已清零", "All flashcards done")}
+                >
+                    <div class="ov-card-val">
+                        <span class="ov-num" class:accent={dueCards > 0} class:is-green={cardsClear}>
+                            {loading && !loadedOnce ? "…" : dueCards}
+                        </span>
+                    </div>
+                    <span class="ov-label">
+                        {dueCards > 0 ? ht("闪卡 ▸", "Cards ▸") : ht("闪卡 ✓", "Cards ✓")}
+                    </span>
+                    <span class="ov-bar-track" aria-hidden="true">
+                        <span
+                            class="ov-bar-fill"
+                            class:is-green={cardsClear}
+                            style={`width:${dueCards === 0 ? 100 : (totalCards > 0 ? Math.max(12, Math.round(((totalCards - dueCards) / totalCards) * 100)) : 20)}%;`}
+                        ></span>
+                    </span>
+                </button>
+            {:else if metric === "docs"}
+                <button
+                    type="button"
+                    class="ov-card ov-card--btn"
+                    class:is-done={todayDocsCount >= 3}
+                    on:click={(ev) => jumpToWidgetTab("recent", ht("最近编辑", "Recent"), ev)}
+                    title={ht(`今日已更新 ${todayDocsCount} 篇文档 · 点击跳转最近编辑`, `${todayDocsCount} docs updated today · Jump to Recent`)}
+                >
+                    <div class="ov-card-val">
+                        <span class="ov-num" class:is-green={todayDocsCount >= 3}>
+                            {loading && !loadedOnce ? "…" : todayDocsCount}
+                        </span>
+                    </div>
+                    <span class="ov-label">{ht("今日文档", "Docs")}</span>
+                    <span class="ov-bar-track" aria-hidden="true">
+                        <span class="ov-bar-fill" class:is-green={todayDocsCount >= 3} style={`width:${Math.min(100, todayDocsCount * 25)}%;`}></span>
+                    </span>
+                </button>
+            {/if}
+        {/each}
     </div>
 </div>
 
+{#if configModalOpen}
+    <HomeModalShell
+        title={ht("自定义今日速览指标", "Configure Today Overview")}
+        subtitle={ht("勾选即刻生效（支持 1–6 项，自动适配排布）", "Changes apply immediately (1–6 cards)")}
+        compact={true}
+        on:close={() => { configModalOpen = false; }}
+    >
+        <div class="ov-cfg-list">
+            {#each OVERVIEW_METRIC_ORDER as id (id)}
+                {@const meta = METRIC_META[id]}
+                {@const picked = visibleMetrics.includes(id)}
+                <button
+                    type="button"
+                    class="ov-cfg-item"
+                    class:active={picked}
+                    on:click={() => toggleMetric(id)}
+                >
+                    <span class="ov-cfg-ico">{meta.icon}</span>
+                    <span class="ov-cfg-text">
+                        <span class="ov-cfg-name">{ht(meta.name, meta.nameEn)}</span>
+                        <span class="ov-cfg-desc">{ht(meta.desc, meta.descEn)}</span>
+                    </span>
+                    <span class="ov-cfg-check">{picked ? "✓" : ""}</span>
+                </button>
+            {/each}
+        </div>
+        <div class="ov-cfg-footer">
+            <button type="button" class="ov-cfg-done-btn" on:click={() => { configModalOpen = false; }}>
+                {ht("完成", "Done")}
+            </button>
+        </div>
+    </HomeModalShell>
+{/if}
+
 <style>
     .ov-wrap {
-        height: 151px;
+        flex: 1;
+        min-height: 140px;
         display: flex;
         flex-direction: column;
         gap: 8px;
         min-width: 0;
     }
 
-    /* ─── 1. 此刻聚焦条 ─── */
     .ov-now-bar {
         display: flex;
         align-items: center;
@@ -582,12 +723,11 @@
         background: var(--home-glass-hover);
     }
 
-    /* ─── 2. 今日收口 4 格 ─── */
     .ov-stats {
         flex: 1;
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 8px;
+        grid-template-columns: repeat(var(--ov-cols, 4), minmax(0, 1fr));
+        gap: 7px;
         min-height: 0;
     }
 
@@ -605,13 +745,22 @@
         align-items: center;
         justify-content: center;
         gap: 3px;
-        padding: 7px 6px 9px;
+        padding: 6px 6px 8px;
         border-radius: var(--home-bento-radius-card);
         border: 1px solid var(--home-glass-border);
         background: var(--home-glass-strong);
         box-shadow: var(--home-glass-specular);
         text-align: center;
         min-width: 0;
+    }
+
+    .ov-stats.is-compact .ov-card {
+        padding: 4px 5px 6px;
+        gap: 1px;
+    }
+
+    .ov-stats.is-compact .ov-num {
+        font-size: 15px;
     }
 
     .ov-card.is-done {
@@ -690,5 +839,101 @@
 
     .ov-bar-fill.is-green {
         background: #10B981;
+    }
+
+    /* 自定义指标弹窗 */
+    .ov-cfg-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .ov-cfg-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 9px;
+        border: 1px solid var(--home-glass-border);
+        background: var(--home-glass-soft);
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 130ms ease, background 130ms ease;
+    }
+
+    .ov-cfg-item:hover {
+        background: var(--home-glass-strong);
+    }
+
+    .ov-cfg-item.active {
+        border-color: var(--index-accent-primary);
+        background: var(--home-glass-strong);
+    }
+
+    .ov-cfg-ico {
+        font-size: 16px;
+        line-height: 1;
+        flex-shrink: 0;
+    }
+
+    .ov-cfg-text {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+    }
+
+    .ov-cfg-name {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--home-text-hero);
+    }
+
+    .ov-cfg-desc {
+        font-size: 11px;
+        color: var(--home-text-sub);
+    }
+
+    .ov-cfg-check {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        border: 1px solid var(--home-glass-border-strong);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffffff;
+        flex-shrink: 0;
+    }
+
+    .ov-cfg-item.active .ov-cfg-check {
+        background: var(--index-accent-primary);
+        border-color: var(--index-accent-primary);
+    }
+
+    .ov-cfg-footer {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 12px;
+    }
+
+    .ov-cfg-done-btn {
+        height: 28px;
+        padding: 0 14px;
+        border: 1px solid var(--index-accent-primary);
+        border-radius: 7px;
+        background: var(--index-accent-primary);
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 130ms ease;
+    }
+
+    .ov-cfg-done-btn:hover {
+        opacity: 0.9;
     }
 </style>

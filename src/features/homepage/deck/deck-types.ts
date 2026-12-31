@@ -27,7 +27,7 @@ export type DeckTabKind =
     | "habits"
     | "today-todos"
     | "timeblock"
-    | "pomodoro"
+    | "scratchpad"
     | "today-overview"
     | "heatmap"
     | "time-progress"
@@ -35,7 +35,7 @@ export type DeckTabKind =
     | "flashcards"
     | "random"
     | "excerpts"
-    | "daily-question";
+    | "weekly-review";
 
 export type BuiltinDeckTabKind = Exclude<DeckTabKind, "bookmark" | "tag" | "supertag">;
 
@@ -111,7 +111,7 @@ const ALL_VALID_KINDS = new Set<DeckTabKind>([
     "habits",
     "today-todos",
     "timeblock",
-    "pomodoro",
+    "scratchpad",
     "today-overview",
     "heatmap",
     "time-progress",
@@ -119,7 +119,7 @@ const ALL_VALID_KINDS = new Set<DeckTabKind>([
     "flashcards",
     "random",
     "excerpts",
-    "daily-question"
+    "weekly-review"
 ]);
 
 export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "supertag">, BuiltinTabMeta> = {
@@ -165,11 +165,11 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         desc: "按小时涂格规划单日与本周排期，可自定义分类并绑定思源页面",
         descEn: "Hourly day & week time planner with linked SiYuan docs"
     },
-    pomodoro: {
-        tab: { id: "pomodoro", kind: "pomodoro", label: "番茄专注" },
-        nameEn: "Pomodoro",
-        desc: "极简专注计时器与今日番茄计数",
-        descEn: "Minimal focus timer with daily session counter"
+    scratchpad: {
+        tab: { id: "scratchpad", kind: "scratchpad", label: "草稿板" },
+        nameEn: "Scratchpad",
+        desc: "最多 5 页极简活页便签，自动保存并支持一键存日记或转为思源正式文档",
+        descEn: "Up to 5 auto-saved scratchpad notes — copy, append to daily note, or promote to doc"
     },
     "today-overview": {
         tab: { id: "today-overview", kind: "today-overview", label: "今日速览" },
@@ -213,11 +213,11 @@ export const BUILTIN_TABS: Record<Exclude<DeckTabKind, "bookmark" | "tag" | "sup
         desc: "Readwise 式单条慢品摘录，聚焦行内标记、代码、键盘等重点并顺手记感悟",
         descEn: "Readwise-style excerpt reader for marks, code, kbd & highlights with quick reflections"
     },
-    "daily-question": {
-        tab: { id: "daily-question", kind: "daily-question", label: "启发一问" },
-        nameEn: "Thought Prompt",
-        desc: "精选 48 道启发式思考问题，随时换题、回车直接写入今日日记",
-        descEn: "48 thought-provoking prompts — shuffle anytime, Enter saves to daily note"
+    "weekly-review": {
+        tab: { id: "weekly-review", kind: "weekly-review", label: "每周回顾" },
+        nameEn: "Weekly Review",
+        desc: "自动汇总本周时间规划、习惯、番茄与活跃文档战报，两句话极轻复盘并支持写入日记",
+        descEn: "Auto-aggregated weekly summary with 2-line reflection & daily note export"
     }
 };
 
@@ -247,19 +247,19 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "today-focus",
         name: "今日焦点",
         nameEn: "Today Focus",
-        desc: "习惯养成、今日任务、时间规划与番茄专注，聚焦当下行动",
-        descEn: "Habits, today tasks, time planner & Pomodoro focus",
-        defaultTabs: [BUILTIN_TABS.habits.tab],
-        // `+` 弹窗严格只推本组 4 项；同时兼容待复习与今日速览拖入不变灰
+        desc: "习惯养成、今日任务、时间规划与草稿板，聚焦当下行动",
+        descEn: "Habits, today tasks, time planner & scratchpad for daily execution",
+        defaultTabs: [BUILTIN_TABS.scratchpad.tab],
+        // 兼容待复习与今日速览拖入不变灰
         nativeKinds: new Set<DeckTabKind>([
             "habits",
             "today-todos",
             "timeblock",
-            "pomodoro",
+            "scratchpad",
             "flashcards",
             "today-overview"
         ]),
-        builtinOptions: ["habits", "today-todos", "timeblock", "pomodoro"]
+        builtinOptions: ["habits", "today-todos", "timeblock", "scratchpad"]
     },
     "visual-board": {
         id: "visual-board",
@@ -282,16 +282,16 @@ export const DECK_DEFINITIONS: Record<DeckId, DeckDefinition> = {
         id: "knowledge-review",
         name: "知识回顾",
         nameEn: "Knowledge Review",
-        desc: "启发一问、旧记重温、摘录回味与闪卡复习",
-        descEn: "Thought prompts, revisit curation, excerpts & flashcards",
-        defaultTabs: [BUILTIN_TABS["daily-question"].tab],
+        desc: "旧记重温、摘录回味、闪卡复习与每周回顾",
+        descEn: "Revisit curation, excerpts, flashcards & weekly review",
+        defaultTabs: [BUILTIN_TABS.random.tab],
         nativeKinds: new Set<DeckTabKind>([
-            "daily-question",
             "random",
             "excerpts",
-            "flashcards"
+            "flashcards",
+            "weekly-review"
         ]),
-        builtinOptions: ["daily-question", "random", "excerpts", "flashcards"]
+        builtinOptions: ["random", "excerpts", "flashcards", "weekly-review"]
     }
 };
 
@@ -558,7 +558,7 @@ export function getTabIcon(tab: DeckTabItem): string {
         case "habits": return "💧";
         case "today-todos": return "📅";
         case "timeblock": return "🧱";
-        case "pomodoro": return "🍅";
+        case "scratchpad": return "📝";
         case "today-overview": return "📊";
         case "heatmap": return "🗓";
         case "time-progress": return "⏳";
@@ -566,7 +566,7 @@ export function getTabIcon(tab: DeckTabItem): string {
         case "flashcards": return "🃏";
         case "random": return "🎲";
         case "excerpts": return "💬";
-        case "daily-question": return "🪞";
+        case "weekly-review": return "📆";
     }
 }
 

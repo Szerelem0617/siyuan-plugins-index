@@ -530,9 +530,12 @@ export async function fetchTodayTodos(limit = 40): Promise<TodayTodosData> {
             stmt: `SELECT id, root_id, box, type, hpath, fcontent, content, markdown, created, updated, ial
                    FROM blocks
                    WHERE type = 'i' AND subtype = 't'
-                     AND created >= '${todayStamp}000000'
-                     AND created <= '${todayStamp}235959'
-                   ORDER BY created DESC
+                     AND (
+                         (created >= '${todayStamp}000000' AND created <= '${todayStamp}235959')
+                         OR (updated >= '${todayStamp}000000' AND updated <= '${todayStamp}235959'
+                             AND (markdown LIKE '%[x]%' OR markdown LIKE '%[X]%'))
+                     )
+                   ORDER BY updated DESC, created DESC
                    LIMIT ${safeLimit * 2}`
         }),
         fetchNotebookNameMap()

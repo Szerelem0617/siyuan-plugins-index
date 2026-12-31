@@ -53,18 +53,37 @@ let leaveHomepageHandler: ((options?: { splitRight?: boolean }) => void) | null 
 let addHeroUrlShortcutHandler: ((url: string, label: string) => "added" | "exists") | null = null;
 
 export type HomeDataChangeScope = "todo" | "habit" | "pomodoro" | "flashcard" | "doc" | "timeplan";
+export interface HomeDataChangeDetail {
+    optimistic?: boolean;
+    todoChecked?: boolean;
+    fromPending?: boolean;
+}
 const globalListeners = new Set<(settings: HomeGlobalSettings) => void>();
-const dataChangeListeners = new Set<(scope: HomeDataChangeScope) => void>();
+const dataChangeListeners = new Set<(scope: HomeDataChangeScope, detail?: HomeDataChangeDetail) => void>();
+const homeEnterListeners = new Set<() => void>();
+let lastHomeEnterMs = 0;
 type FocusTabHandler = (kind: string) => boolean;
 const focusTabHandlers = new Set<FocusTabHandler>();
 
-export function notifyHomeDataChanged(scope: HomeDataChangeScope): void {
-    for (const fn of dataChangeListeners) fn(scope);
+export function notifyHomeDataChanged(scope: HomeDataChangeScope, detail?: HomeDataChangeDetail): void {
+    for (const fn of dataChangeListeners) fn(scope, detail);
 }
 
-export function onHomeDataChanged(fn: (scope: HomeDataChangeScope) => void): () => void {
+export function onHomeDataChanged(fn: (scope: HomeDataChangeScope, detail?: HomeDataChangeDetail) => void): () => void {
     dataChangeListeners.add(fn);
     return () => dataChangeListeners.delete(fn);
+}
+
+export function notifyHomeEntered(): void {
+    const now = Date.now();
+    if (now - lastHomeEnterMs < 600) return;
+    lastHomeEnterMs = now;
+    for (const fn of homeEnterListeners) fn();
+}
+
+export function onHomeEntered(fn: () => void): () => void {
+    homeEnterListeners.add(fn);
+    return () => homeEnterListeners.delete(fn);
 }
 
 export function registerFocusHomepageTabHandler(fn: FocusTabHandler): () => void {

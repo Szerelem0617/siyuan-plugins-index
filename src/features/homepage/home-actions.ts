@@ -127,18 +127,31 @@ const TASK_CHECKED_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[[xX]\]/;
 
 export async function toggleTodoBlock(blockId: string, checked: boolean): Promise<boolean> {
     if (!blockId) return false;
-    const kramRes = await fetchSyncPost("/api/block/getBlockKramdown", { id: blockId });
-    const kramdown = String(kramRes?.data?.kramdown || "");
-    const re = checked ? TASK_UNCHECKED_RE : TASK_CHECKED_RE;
-    if (!kramdown || !re.test(kramdown)) return false;
+    const domRes = await fetchSyncPost("/api/block/getBlockDOM", { id: blockId });
+    const rawDom = String(domRes?.data?.dom || "");
+    if (!rawDom) return false;
 
-    const updated = kramdown.replace(re, checked ? "$1[x]" : "$1[ ]");
+    const tpl = document.createElement("template");
+    tpl.innerHTML = rawDom.trim();
+    const itemEl = tpl.content.firstElementChild as HTMLElement | null;
+    if (!itemEl || itemEl.getAttribute("data-subtype") !== "t") return false;
+
+    const marker = checked ? "X" : " ";
+    itemEl.setAttribute("data-task", marker);
+    itemEl.classList.toggle("protyle-task--done", checked);
+    const useEl = itemEl.querySelector(":scope > .protyle-action use");
+    if (useEl) {
+        useEl.setAttribute("xlink:href", checked ? "#iconCheck" : "#iconUncheck");
+    }
+
     const res = await fetchSyncPost("/api/block/updateBlock", {
-        dataType: "markdown",
-        data: updated,
+        dataType: "dom",
+        data: itemEl.outerHTML,
         id: blockId
     });
-    return res?.code === 0;
+    if (res?.code !== 0) return false;
+    await fetchSyncPost("/api/sqlite/flushTransaction", {});
+    return true;
 }
 
 export function openSiYuanGlobalSearch(app: App, rawKeyword: string): void {

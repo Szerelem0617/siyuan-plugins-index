@@ -10,6 +10,7 @@
 import { fetchSyncPost, getAllModels, openTab, Protyle, showMessage, type Plugin } from "siyuan";
 import {
     ht,
+    notifyHomeEntered,
     parseHeroSearchConfigFromKramdown,
     parseHomeClickOpenMode,
     parseHomeThemeStyle,
@@ -92,7 +93,6 @@ const HOME_COMMAND_KEYS = new Set([
 interface HomeConfig {
     homeDocId: string;
     openOnStartup?: boolean;
-    hideTabBarInHome?: boolean;
     themeStyle?: HomeThemeStyle;
     clickOpenMode?: HomeClickOpenMode;
     urlOpenMode?: UrlOpenMode;
@@ -238,10 +238,6 @@ export class NativeHomeController {
 
     private syncHomeOverlayOffset(): void {
         if (!this.homeOverlayEl) return;
-        if (this.config.hideTabBarInHome) {
-            this.homeOverlayEl.style.top = "0px";
-            return;
-        }
         const centerEl = this.homeOverlayEl.parentElement;
         const tabBar = centerEl?.querySelector<HTMLElement>(".layout-tab-bar");
         const barHeight = tabBar ? Math.round(tabBar.getBoundingClientRect().height) : 0;
@@ -256,6 +252,9 @@ export class NativeHomeController {
         if (this.homeProtyle && (this.homeOverlayDocId !== docId || !this.homeOverlayEl?.isConnected)) {
             this.destroyHomeOverlay();
         }
+
+        const wasVisible = this.homeOverlayVisible;
+        const reusedExisting = Boolean(this.homeOverlayEl);
 
         if (!this.homeOverlayEl) {
             stageHost.classList.add("index-home-stage-host");
@@ -342,7 +341,7 @@ export class NativeHomeController {
             document.addEventListener("keydown", this.homeKeydownHandler);
         }
 
-        if (!this.homeOverlayVisible) {
+        if (!wasVisible) {
             this.captureUnderlyingCenterTab();
         }
         this.homeOverlayVisible = true;
@@ -350,6 +349,9 @@ export class NativeHomeController {
         this.dismissUnpinnedBlockPanels();
         this.syncHomeOverlayOffset();
         this.syncHomeThemeMark();
+        if (!wasVisible && reusedExisting) {
+            notifyHomeEntered();
+        }
         setTimeout(() => this.focusHomepageSearchInput(), 60);
     }
 
@@ -450,7 +452,6 @@ export class NativeHomeController {
             target: host,
             props: {
                 openOnStartup: Boolean(this.config.openOnStartup),
-                hideTabBarInHome: Boolean(this.config.hideTabBarInHome),
                 themeStyle: this.getThemeStyle(),
                 clickOpenMode: parseHomeClickOpenMode(this.config.clickOpenMode),
                 urlOpenMode: parseUrlOpenMode(this.config.urlOpenMode),
@@ -467,7 +468,6 @@ export class NativeHomeController {
         instance.$on("save", (ev) => {
             const d = ev.detail;
             this.config.openOnStartup = d.openOnStartup;
-            this.config.hideTabBarInHome = d.hideTabBarInHome;
             this.config.themeStyle = d.themeStyle;
             this.config.clickOpenMode = d.clickOpenMode;
             this.config.urlOpenMode = d.urlOpenMode;
@@ -604,7 +604,6 @@ export class NativeHomeController {
             this.config.homeDocId = saved.homeDocId;
         }
         this.config.openOnStartup = Boolean(saved?.openOnStartup);
-        this.config.hideTabBarInHome = Boolean(saved?.hideTabBarInHome);
         this.config.themeStyle = parseHomeThemeStyle(saved?.themeStyle);
         this.config.clickOpenMode = parseHomeClickOpenMode(saved?.clickOpenMode);
         this.config.urlOpenMode = parseUrlOpenMode(saved?.urlOpenMode);

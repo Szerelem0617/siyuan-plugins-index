@@ -359,9 +359,36 @@ html[data-theme-mode="dark"] [data-index-home-theme="calm-blue"],
 }
 
 .protyle[data-index-home="true"][data-index-home-locked="true"] .protyle-wysiwyg {
-    padding-top: clamp(46px, 8vh, 84px) !important;
-    padding-bottom: 28px !important;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-top: clamp(24px, 4.5vh, 56px) !important;
+    padding-bottom: clamp(28px, 5.5vh, 64px) !important;
     cursor: default;
+}
+
+/* 锁定态存在两行 Bento 卡片（2–4 组）时自适应收紧纵向节奏，确保完整落在一屏内无微小滚动 */
+.protyle[data-index-home="true"][data-index-home-locked="true"] .protyle-wysiwyg:has(> :nth-child(3)) {
+    padding-top: clamp(8px, 1.5vh, 20px) !important;
+    padding-bottom: clamp(8px, 1.5vh, 20px) !important;
+    --home-bento-body-min-height: clamp(148px, 20.5vh, 174px);
+    --home-bento-body-pad: 12px 15px 13px;
+}
+
+.protyle[data-index-home="true"][data-index-home-locked="true"] .protyle-wysiwyg:has(> :nth-child(3)) .hero-stage {
+    gap: clamp(10px, 1.6vh, 16px) !important;
+    padding: clamp(4px, 0.9vh, 12px) 12px clamp(4px, 0.9vh, 10px) !important;
+}
+
+.protyle[data-index-home="true"][data-index-home-locked="true"] .protyle-wysiwyg:has(> :nth-child(3)) [data-type="NodeCustomBlock"],
+.protyle[data-index-home="true"][data-index-home-locked="true"] .protyle-wysiwyg:has(> :nth-child(3)) .sb[data-sb-layout="col"] {
+    margin: 6px 0 !important;
+}
+
+/* 锁定态仅包含标准 Hero + 1~2 行组件（<=3 顶级块）时锁死一屏不出现微小误滚；用户额外插入更多块时自动恢复滚动 */
+.protyle[data-index-home="true"][data-index-home-locked="true"] > .protyle-content:has(> .protyle-wysiwyg:not(:has(> :nth-child(4)))) {
+    overflow-y: hidden !important;
 }
 
 /* 锁定态屏蔽列表项圆点/序号的悬停高亮与右键属性菜单，保持纯净浏览体验 */
